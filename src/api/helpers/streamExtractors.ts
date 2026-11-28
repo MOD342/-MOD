@@ -318,10 +318,27 @@ export async function extractDirectStream(
   directUrl: string;
   type: "direct" | "hls" | "iframe";
   sources?: { file: string; label: string; type: string }[];
+  isDead?: boolean;
 }> {
   try {
+    const isDeadEmbedHtml = (rawHtml: string): boolean => {
+      const visible = rawHtml.replace(
+        /<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>/gi,
+        " ",
+      );
+      return /(?:file is no longer available|as it expired or has been deleted|file was deleted|this video has been removed|this file has been removed|video has expired or was deleted|video has been deleted|file has been deleted)/i.test(
+        visible,
+      );
+    };
     const buildProxyUrl = (mediaUrl: string, refererUrl: string) =>
       `/api/anime/stream-proxy?url=${encodeURIComponent(mediaUrl)}&referer=${encodeURIComponent(refererUrl)}`;
+
+    if (targetUrl.toLowerCase().includes("uqload") && !targetUrl.includes("/embed-")) {
+      const uqNorm = targetUrl.match(/(https?:\/\/[^/]+\/)(?:e\/)?([A-Za-z0-9_-]+)/i);
+      if (uqNorm) {
+        targetUrl = `${uqNorm[1]}embed-${uqNorm[2]}.html`;
+      }
+    }
 
     // MegaMax / Share4Max multi-resolution direct mirror extraction (تخطي الإعلانات المنبثقة وتشغيل الجودة المتعددة مباشرة)
     if (
@@ -573,6 +590,15 @@ export async function extractDirectStream(
       4500,
     );
     if (!response.ok) {
+      if (response.status === 410) {
+        return { directUrl: "", type: "iframe", sources: [], isDead: true };
+      }
+      if (response.status === 404) {
+        const errBody = await response.text().catch(() => "");
+        if (isDeadEmbedHtml(errBody)) {
+          return { directUrl: "", type: "iframe", sources: [], isDead: true };
+        }
+      }
       return {
         directUrl: targetUrl,
         type: "iframe",
@@ -601,8 +627,11 @@ export async function extractDirectStream(
     }
 
     let html = await response.text();
+    if (isDeadEmbedHtml(html)) {
+      return { directUrl: "", type: "iframe", sources: [], isDead: true };
+    }
     let currentHtml = html;
-    let currentUrl = targetUrl;
+    let currentUrl = response.url || targetUrl;
     let nestedIframeUrl = "";
 
     // تتبع الـ iframe المتداخل للحصول على كود البث النظيف بدلاً من إطار الموقع الخارجي
@@ -685,9 +714,14 @@ export async function extractDirectStream(
               }
 
               const nextHtml = await nextResp.text();
+              if (isDeadEmbedHtml(nextHtml)) {
+                return { directUrl: "", type: "iframe", sources: [], isDead: true };
+              }
               currentUrl = iframeSrc;
               currentHtml = nextHtml;
               html = nextHtml; // تحديث كود الـ html للتنقيب التابع أدناه
+            } else if (nextResp.status === 410) {
+              return { directUrl: "", type: "iframe", sources: [], isDead: true };
             }
           } catch (e) {
             // Quietly ignore nested iframe fetching failures
@@ -853,18 +887,27 @@ export async function extractDirectStream(
       }
     }
 
-    // Uqload Direct HLS/MP4 Extraction (تجاوز جدار الـ Sandbox والإعلانات المنبثقة)
+    // Uqload Direct HLS/MP4 Extraction via Stream Proxy (تجاوز فحص Referer وصفحة Direct HLS Premium وإعلانات التضمين)
     if (currentUrl.includes("uqload")) {
+      const uqReferer = (() => {
+        try {
+          const u = new URL(currentUrl);
+          return `${u.protocol}//${u.host}/`;
+        } catch {
+          return "https://uqload.vc/";
+        }
+      })();
       const uqHlsMatch =
         combinedCodeToScan.match(/file\s*:\s*["'](https?:[^"']+\.m3u8[^"']*)["']/i) ||
         combinedCodeToScan.match(/(https?:\/\/[^\s'"]*uqload[^\s'"]+\.m3u8[^\s'"]*)/i);
       if (uqHlsMatch && uqHlsMatch[1]) {
+        const proxiedUrl = buildProxyUrl(uqHlsMatch[1], uqReferer);
         return {
-          directUrl: uqHlsMatch[1],
+          directUrl: proxiedUrl,
           type: "hls",
           sources: [
             {
-              file: uqHlsMatch[1],
+              file: proxiedUrl,
               label: "FHD",
               type: "hls",
             },
@@ -876,12 +919,13 @@ export async function extractDirectStream(
         html.match(/sources\s*:\s*\[\s*['"](https?:[^'"]+\.mp4[^'"]*)['"]/i) ||
         combinedCodeToScan.match(/file\s*:\s*['"](https?:[^'"]+\.mp4[^'"]*)['"]/i);
       if (uqMp4Match && uqMp4Match[1]) {
+        const proxiedUrl = buildProxyUrl(uqMp4Match[1], uqReferer);
         return {
-          directUrl: uqMp4Match[1],
+          directUrl: proxiedUrl,
           type: "direct",
           sources: [
             {
-              file: uqMp4Match[1],
+              file: proxiedUrl,
               label: "HD",
               type: "mp4",
             },

@@ -69,6 +69,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     type: 'direct' | 'hls';
     sources?: { file: string; label: string; type: string }[];
   } | null>(null);
+  const [extractingStream, setExtractingStream] = useState(false);
+  const [deadServerError, setDeadServerError] = useState(false);
   const [loadingServers, setLoadingServers] = useState(false);
   const [copiedDownloadUrl, setCopiedDownloadUrl] = useState<string | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
@@ -85,6 +87,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   } | null>(null);
   const activeBlobUrlRef = React.useRef<string | null>(null);
   const extractAbortRef = React.useRef<AbortController | null>(null);
+  const failedServerUrlsRef = React.useRef<Set<string>>(new Set());
+  const serversRef = React.useRef<any[]>([]);
   const playerContainerRef = React.useRef<HTMLDivElement | null>(null);
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const hlsInstanceRef = React.useRef<Hls | null>(null);
@@ -149,8 +153,10 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     // Fetch Servers with 3-tier cloud server intelligence (RAM/IDB -> Shared Cloud -> Live Scraper)
     if (episode) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      failedServerUrlsRef.current.clear();
+      setDeadServerError(false);
       const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
-      const serversCacheKey = `servers_v15_${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
+      const serversCacheKey = `servers_v16_${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
       const cachedServers = clientCache.get<any[]>(serversCacheKey);
       let initialized = false;
 
@@ -161,15 +167,18 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       ) {
         const normalized = normalizeWatchServersList(cachedServers);
         initialized = true;
+        serversRef.current = normalized;
         setServers(normalized);
         setLoadingServers(false);
         const firstWatch = normalized.find((s: any) => s.category !== 'download') || normalized[0];
-        if (firstWatch?.url) handleServerSelect(firstWatch.url);
+        if (firstWatch?.url) handleServerSelect(firstWatch.url, false, normalized);
       } else {
         setLoadingServers(true);
+        serversRef.current = [];
         setServers([]);
         setActiveServerUrl(null);
         setExtractedStream(null);
+        setExtractingStream(false);
       }
 
       const serverLookup = {
@@ -188,13 +197,14 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           onData: (list) => {
             if (Array.isArray(list) && list.length > 0) {
               const normalized = normalizeWatchServersList(list);
+              serversRef.current = normalized;
               setServers(normalized);
               setLoadingServers(false);
               clientCache.set(serversCacheKey, normalized, 2 * 60 * 60 * 1000);
               if (!initialized) {
                 initialized = true;
                 const firstWatch = normalized.find((s: any) => s.category !== 'download') || normalized[0];
-                if (firstWatch?.url) handleServerSelect(firstWatch.url);
+                if (firstWatch?.url) handleServerSelect(firstWatch.url, false, normalized);
               }
             }
           },
@@ -202,14 +212,16 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         .then((finalList) => {
           if (Array.isArray(finalList) && finalList.length > 0) {
             const normalized = normalizeWatchServersList(finalList);
+            serversRef.current = normalized;
             setServers(normalized);
             clientCache.set(serversCacheKey, normalized, 2 * 60 * 60 * 1000);
             if (!initialized) {
               initialized = true;
               const firstWatch = normalized.find((s: any) => s.category !== 'download') || normalized[0];
-              if (firstWatch?.url) handleServerSelect(firstWatch.url);
+              if (firstWatch?.url) handleServerSelect(firstWatch.url, false, normalized);
             }
           } else if (!initialized) {
+            serversRef.current = [];
             setServers([]);
             setActiveServerUrl(null);
           }
@@ -271,7 +283,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (lowerUrl.includes('hgcloud') || lowerUrl.includes('dhcplay')) return 'CloudStream';
     if (lowerUrl.includes('ok.ru')) return 'Ok.ru';
     if (lowerUrl.includes('drive.google') || lowerUrl.includes('gdrive')) return 'Google Drive';
-    if (lowerUrl.includes('dood') || lowerUrl.includes('d000d')) return 'DoodStream';
+    if (lowerUrl.includes('dood') || lowerUrl.includes('d000d') || lowerUrl.includes('playmogo')) return 'DoodStream';
     if (lowerUrl.includes('streamtape')) return 'Streamtape';
     if (lowerUrl.includes('sibnet')) return 'Sibnet';
     if (lowerUrl.includes('voe')) return 'VOE';
@@ -292,6 +304,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (lowerUrl.includes('yourupload')) return 'YourUpload';
     if (lowerUrl.includes('drop.download')) return 'DropDownload';
     if (lowerUrl.includes('megaup')) return 'MegaUp';
+    if (lowerUrl.includes('4u.') || lowerRaw.includes('anime4up')) return 'Anime4up';
 
     const cleaned = (rawName || '')
       .replace(/\(.*?\)/g, '')
@@ -335,6 +348,9 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (n.includes('drive') || u.includes('drive.google')) return 85;
     if (n.includes('uqload') || u.includes('uqload')) return 75;
     if (n.includes('streamwish') || u.includes('asnwish') || u.includes('filemoon')) return 70;
+    if (n.includes('dood') || u.includes('dood') || u.includes('d000d') || u.includes('playmogo')) return 60;
+    if (n.includes('voe') || u.includes('voe.')) return 55;
+    if (n.includes('anime4up') || u.includes('4u.')) return 35;
     if (n.includes('vidmoly') || u.includes('vidmoly')) return 20;
     if (n.includes('sibnet') || u.includes('sibnet')) return 10;
     return 50;
@@ -520,8 +536,10 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
 
   const handleRefreshServers = () => {
     if (!episode || loadingServers) return;
+    failedServerUrlsRef.current.clear();
+    setDeadServerError(false);
     const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
-    const serversCacheKey = `servers_v15_${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
+    const serversCacheKey = `servers_v16_${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
     setLoadingServers(true);
     setActionNotice(null);
     void cloudCatalogService
@@ -541,11 +559,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       .then((list) => {
         if (Array.isArray(list) && list.length > 0) {
           const normalized = normalizeWatchServersList(list);
+          serversRef.current = normalized;
           setServers(normalized);
           clientCache.set(serversCacheKey, normalized, 2 * 60 * 60 * 1000);
           const firstWatch = normalized.find((s: any) => s.category !== 'download') || normalized[0];
-          if (firstWatch?.url) handleServerSelect(firstWatch.url);
+          if (firstWatch?.url) handleServerSelect(firstWatch.url, false, normalized);
         } else {
+          serversRef.current = [];
           setServers([]);
         }
       })
@@ -553,11 +573,12 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       .finally(() => setLoadingServers(false));
   };
 
-  const handleServerSelect = (url: string, userInitiated = false) => {
+  const handleServerSelect = (url: string, userInitiated = false, explicitServersList?: any[]) => {
     if (userInitiated && url) {
       cloudCatalogService.setPreferredServerHost(url);
     }
     setActiveServerUrl(url);
+    setDeadServerError(false);
     setExtractedStream(null);
     if (extractAbortRef.current) {
       try { extractAbortRef.current.abort(); } catch (_) {}
@@ -594,10 +615,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         lower.includes('uqload') ||
         lower.includes('streamtape'));
 
-    if (isExtractableHost && typeof AbortController !== 'undefined') {
+    const shouldExtract = isExtractableHost && typeof AbortController !== 'undefined';
+    setExtractingStream(shouldExtract);
+
+    if (shouldExtract) {
       const ctrl = new AbortController();
       extractAbortRef.current = ctrl;
-      fetch('/api/anime/extract', {
+      fetch(resolveApiUrl('/api/anime/extract'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url }),
@@ -606,6 +630,32 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         .then(r => r.json())
         .then(res => {
           if (ctrl.signal.aborted) return;
+          if (res?.isDead || res?.data?.isDead) {
+            failedServerUrlsRef.current.add(url);
+            if (episode) {
+              void cloudCatalogService.recordServerOutcome(
+                {
+                  url: episode.id || episode.link || '',
+                  animeId: anime?._id || anime?.malId,
+                  seasonNumber: episode?.seasonNumber || watchSeasonNum || 1,
+                  episodeNum: episode?.num,
+                },
+                url,
+                false,
+              );
+            }
+            const pool = explicitServersList || serversRef.current || servers;
+            const nextWatch = pool.find(
+              (s: any) => s && s.category !== 'download' && s.url && !failedServerUrlsRef.current.has(s.url),
+            );
+            if (nextWatch?.url) {
+              handleServerSelect(nextWatch.url, false, pool);
+            } else {
+              setDeadServerError(true);
+              setExtractingStream(false);
+            }
+            return;
+          }
           const directUrl = res?.data?.directUrl;
           const streamType = res?.data?.type;
           const sources = Array.isArray(res?.data?.sources) ? res.data.sources : [];
@@ -615,17 +665,43 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             (directUrl.startsWith('http') || directUrl.startsWith('/api/')) &&
             (streamType === 'direct' || streamType === 'hls')
           ) {
+            const ensureProxiedStreamUrl = (rawFile: string): string => {
+              const trimmed = String(rawFile || '').trim();
+              if (!trimmed) return '';
+              if (
+                /^https?:\/\//i.test(trimmed) &&
+                !trimmed.includes('/api/anime/stream-proxy') &&
+                (trimmed.toLowerCase().includes('uqload') || lower.includes('uqload'))
+              ) {
+                let uqRef = 'https://uqload.vc/';
+                try {
+                  const parsed = new URL(url);
+                  if (parsed.hostname.toLowerCase().includes('uqload')) {
+                    uqRef = `${parsed.protocol}//${parsed.host}/`;
+                  }
+                } catch {}
+                return resolveApiUrl(
+                  `/api/anime/stream-proxy?url=${encodeURIComponent(trimmed)}&referer=${encodeURIComponent(uqRef)}`
+                );
+              }
+              return resolveApiUrl(trimmed);
+            };
             setExtractedStream({
-              url: resolveApiUrl(directUrl),
+              url: ensureProxiedStreamUrl(directUrl),
               type: streamType,
               sources: sources.map((src: any) => ({
                 ...src,
-                file: resolveApiUrl(String(src.file || '')),
+                file: ensureProxiedStreamUrl(String(src.file || '')),
               })),
             });
           }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          if (!ctrl.signal.aborted) {
+            setExtractingStream(false);
+          }
+        });
     }
   };
 
@@ -759,7 +835,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         (window.location.hostname === 'localhost' && !window.location.port);
       const isRestrictedPreviewContext = isInIframe || isLocalNativeOrigin;
 
-      const resp = await fetch('/api/anime/resolve-download', {
+      const resp = await fetch(resolveApiUrl('/api/anime/resolve-download'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -929,7 +1005,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
 
     setLaunchingExternalPlayer(true);
     try {
-      const resp = await fetch('/api/anime/resolve-play', {
+      const resp = await fetch(resolveApiUrl('/api/anime/resolve-play'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -986,7 +1062,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
 
     setLaunchingExternalDownload(true);
     try {
-      const resp = await fetch('/api/anime/resolve-download', {
+      const resp = await fetch(resolveApiUrl('/api/anime/resolve-download'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1196,7 +1272,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             isPlayerFullscreen || display.isTabletopPosture ? 'h-full' : 'aspect-video'
           }`}>
             {/* Compact Fullscreen / Expand button (guarantees working fullscreen on all WebViews & embeds) */}
-            {(extractedStream || activeServerUrl) && (
+            {(extractedStream || (activeServerUrl && !deadServerError)) && (
               <button
                 type="button"
                 onClick={togglePlayerFullscreen}
@@ -1209,10 +1285,12 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             )}
 
             <div className="absolute inset-0 flex items-center justify-center bg-neutral-950">
-              {loadingServers ? (
+              {loadingServers || extractingStream ? (
                 <div className="flex flex-col items-center gap-3 px-4 text-center">
                   <div className="w-10 h-10 rounded-full border-2 border-purple-500 border-t-transparent animate-spin" />
-                  <span className="text-xs sm:text-sm font-bold text-neutral-400">جاري تجهيز الحلقة...</span>
+                  <span className="text-xs sm:text-sm font-bold text-neutral-400">
+                    {loadingServers ? 'جاري تجهيز الحلقة...' : 'جاري تجهيز البث المباشر...'}
+                  </span>
                 </div>
               ) : extractedStream && (extractedStream.type === 'direct' || extractedStream.type === 'hls') ? (
                 <div className="w-full h-full relative bg-black">
@@ -1285,6 +1363,22 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                     }}
                     className="w-full h-full bg-black"
                   />
+                </div>
+              ) : deadServerError ? (
+                <div className="text-center px-4">
+                  <div className="w-14 h-14 mx-auto rounded-full bg-red-500/10 border border-red-500/30 flex items-center justify-center mb-3">
+                    <AlertCircle size={24} className="text-red-400" />
+                  </div>
+                  <p className="text-neutral-200 font-black text-xs sm:text-sm mb-1.5">
+                    تعذر تشغيل هذا السيرفر لأن الملف غير متاح حالياً
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleRefreshServers}
+                    className="mt-2 px-3.5 py-1.5 rounded-xl bg-purple-600/80 hover:bg-purple-500 text-white text-xs font-black transition cursor-pointer"
+                  >
+                    تحديث السيرفرات
+                  </button>
                 </div>
               ) : activeServerUrl ? (
                 (() => {

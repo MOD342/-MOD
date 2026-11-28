@@ -590,6 +590,13 @@ export default function CinematicHeroBanner({
               >
                 <UniformCinemaArtwork item={item} />
 
+                {isHomeMode && !useSideRail && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 top-0 h-20 z-10 bg-gradient-to-b from-black/50 via-black/15 to-transparent"
+                  />
+                )}
+
                 <div
                   className="absolute inset-x-0 bottom-0 z-10 pt-10 pb-8 sm:pb-10 px-4 sm:px-8 md:px-12 bg-gradient-to-t from-black/80 via-black/40 to-transparent"
                   style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}

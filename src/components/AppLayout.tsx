@@ -250,60 +250,68 @@ export function AppLayout({
         </aside>
       )}
 
-      {/* Camera-Cutout Aligned Full-Width Top Bar for Phones & Cover Screens on Home */}
+      {/* Camera-Cutout Aligned Floating Buttons for Phones & Cover Screens on Home (No Bar / Transparent Canvas) */}
       {!useSideRail && activeTab === 'home' && (() => {
         const barGeo = computeCutoutBarGeometry(display);
         const isFlankCenter = barGeo.mode === 'flank-center';
-        const isTightLeftZone = isFlankCenter && barGeo.leftZoneWidth > 0 && barGeo.leftZoneWidth < 138;
+        const isTightLeftZone = isFlankCenter && barGeo.leftZoneWidth > 0 && barGeo.leftZoneWidth < 142;
+        const btnSizeClass = isTightLeftZone
+          ? 'w-10 h-11 min-w-[40px] min-h-[44px]'
+          : 'w-11 h-11 min-w-[44px] min-h-[44px]';
+        const floatingBtnSurface =
+          'rounded-full bg-black/50 backdrop-blur-md border border-white/20 shadow-[0_6px_20px_rgba(0,0,0,0.65)] pointer-events-auto transition-all duration-200 active:scale-95 cursor-pointer shrink-0';
 
         return (
           <header
-            aria-label="الشريط العلوي"
+            aria-label="أزرار التنقل السريع العلوية"
             style={{
               paddingTop: `${barGeo.headerTopPx}px`,
-              paddingBottom: '6px',
+              paddingBottom: '4px',
               paddingLeft: `${barGeo.paddingLeftPx}px`,
               paddingRight: `${barGeo.paddingRightPx}px`,
             }}
-            className={`theme-keep-dark fixed top-0 left-0 right-0 w-full z-50 bg-[#07080e]/92 backdrop-blur-xl border-b border-white/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.48)] transition-all duration-200 ${
-              showNav ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none'
+            className={`theme-keep-dark fixed top-0 left-0 right-0 w-full z-50 bg-transparent border-0 shadow-none pointer-events-none transition-all duration-200 ${
+              showNav ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0'
             }`}
           >
             <div
               dir="ltr"
               className="w-full max-w-7xl mx-auto flex items-center justify-between min-h-[44px]"
             >
-              {/* Physical Left Side: Compact Utility Triggers */}
+              {/* Physical Left Side: Distinctive Floating Action Buttons */}
               <div
                 style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
-                className={`flex items-center justify-start ${isTightLeftZone ? 'gap-0' : 'gap-1'} shrink-0 min-w-0`}
+                className={`flex items-center justify-start ${isTightLeftZone ? 'gap-1' : 'gap-1.5'} shrink-0 min-w-0`}
               >
                 <button
                   type="button"
                   onClick={() => window.dispatchEvent(new Event('open-ai-chat'))}
                   aria-label="مود (MOD)"
-                  className={`${isTightLeftZone ? '-mx-0.5' : ''} min-w-[44px] min-h-[44px] rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-rose-400 hover:bg-rose-500/20 hover:text-white active:scale-95 transition cursor-pointer shrink-0`}
+                  title="مود (MOD)"
+                  className={`${btnSizeClass} ${floatingBtnSurface} flex items-center justify-center text-rose-400 hover:bg-rose-500/30 hover:border-rose-400/55 hover:text-white`}
                 >
-                  <Bot size={17} />
+                  <Bot size={18} strokeWidth={2.2} />
                 </button>
                 <button
                   type="button"
                   onClick={handleRandomAnime}
                   aria-label="أنمي عشوائي"
-                  className={`${isTightLeftZone ? '-mx-0.5' : ''} min-w-[44px] min-h-[44px] rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-orange-400 hover:bg-orange-500/20 hover:text-white active:scale-95 transition cursor-pointer shrink-0`}
+                  title="أنمي عشوائي"
+                  className={`${btnSizeClass} ${floatingBtnSurface} flex items-center justify-center text-amber-300 hover:bg-amber-500/30 hover:border-amber-400/55 hover:text-white`}
                 >
-                  <Shuffle size={17} />
+                  <Shuffle size={18} strokeWidth={2.2} />
                 </button>
                 {user && (
                   <button
                     type="button"
                     onClick={() => onNavigateTo('notifications')}
                     aria-label="الإشعارات"
-                    className={`${isTightLeftZone ? '-mx-0.5' : ''} min-w-[44px] min-h-[44px] rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-blue-400 hover:bg-blue-500/20 hover:text-white active:scale-95 transition relative cursor-pointer shrink-0`}
+                    title="الإشعارات"
+                    className={`${btnSizeClass} ${floatingBtnSurface} relative flex items-center justify-center text-sky-400 hover:bg-sky-500/30 hover:border-sky-400/55 hover:text-white`}
                   >
-                    <Bell size={17} />
+                    <Bell size={18} strokeWidth={2.2} />
                     {unreadNotifsCount > 0 && (
-                      <span className="absolute top-1.5 left-1.5 bg-red-600 text-white text-[10px] font-black min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center border border-[#07080e] tabular-nums">
+                      <span className="absolute -top-0.5 -left-0.5 bg-red-600 text-white text-[10px] font-black min-w-[17px] h-[17px] px-1 rounded-full flex items-center justify-center border border-black/80 tabular-nums shadow">
                         {unreadNotifsCount > 99 ? '99+' : unreadNotifsCount}
                       </span>
                     )}
@@ -320,17 +328,18 @@ export function AppLayout({
                 />
               )}
 
-              {/* Physical Right Side (RTL Start): Avatar + Brand Wordmark */}
+              {/* Physical Right Side (RTL Start): Standalone Floating Profile & Mode Switcher Buttons */}
               <div
                 dir="rtl"
                 style={isFlankCenter ? { width: `${barGeo.rightZoneWidth}px` } : undefined}
-                className={`flex items-center justify-start ${isFlankCenter ? 'gap-1' : 'gap-2'} min-w-0`}
+                className="flex items-center justify-start gap-1.5 min-w-0"
               >
                 <button
                   type="button"
                   onClick={() => onNavigateTo('profile')}
                   aria-label={user ? 'الملف الشخصي' : 'حسابي وتسجيل الدخول'}
-                  className="min-w-[44px] min-h-[44px] -my-1 flex items-center justify-center rounded-xl hover:bg-white/[0.06] active:scale-95 transition cursor-pointer shrink-0"
+                  title={user ? 'الملف الشخصي' : 'حسابي وتسجيل الدخول'}
+                  className={`w-11 h-11 min-w-[44px] min-h-[44px] ${floatingBtnSurface} flex items-center justify-center hover:border-white/40`}
                 >
                   {user ? (
                     user.photoURL ? (
@@ -338,7 +347,7 @@ export function AppLayout({
                         src={user.photoURL}
                         alt="Profile"
                         referrerPolicy="no-referrer"
-                        className="w-8 h-8 rounded-full object-cover border border-purple-500/45 shrink-0"
+                        className="w-8 h-8 rounded-full object-cover border border-purple-400/60 shrink-0"
                       />
                     ) : (
                       <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-purple-600 flex items-center justify-center font-black text-xs text-white shrink-0">
@@ -346,13 +355,9 @@ export function AppLayout({
                       </div>
                     )
                   ) : (
-                    <div className="w-8 h-8 rounded-full bg-[#FF1744]/20 border border-[#FF1744]/40 flex items-center justify-center text-[#FF1744] shrink-0">
-                      <UserCircle size={18} />
-                    </div>
+                    <UserCircle size={22} className="text-[#FF1744]" />
                   )}
                 </button>
-
-                <span className="w-px h-4 bg-white/15 shrink-0" aria-hidden="true" />
 
                 <button
                   type="button"
@@ -373,9 +378,11 @@ export function AppLayout({
                         : 'اضغط للتبديل إلى الأنمي'
                       : 'أوتاكو MOD'
                   }
-                  className="flex items-center min-h-[44px] px-1 rounded-xl hover:bg-white/[0.05] active:scale-95 transition cursor-pointer min-w-0"
+                  className={`min-h-[44px] ${
+                    isFlankCenter && barGeo.rightZoneWidth < 135 ? 'px-2.5' : 'px-3.5'
+                  } ${floatingBtnSurface} flex items-center justify-center hover:border-white/40 min-w-0`}
                 >
-                  <h1 className={`${isFlankCenter && barGeo.rightZoneWidth < 135 ? 'text-[11px]' : 'text-[13px] sm:text-sm'} font-black tracking-tight text-white whitespace-nowrap truncate`}>
+                  <span className={`${isFlankCenter && barGeo.rightZoneWidth < 135 ? 'text-[11px]' : 'text-[13px] sm:text-sm'} font-black tracking-tight text-white whitespace-nowrap truncate drop-shadow`}>
                     أوتاكو{' '}
                     <span
                       className={
@@ -386,7 +393,7 @@ export function AppLayout({
                     >
                       MOD
                     </span>
-                  </h1>
+                  </span>
                 </button>
               </div>
             </div>

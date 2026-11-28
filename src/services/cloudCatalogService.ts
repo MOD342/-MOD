@@ -1703,7 +1703,7 @@ export async function getEpisodeServersWithCloud(
 ): Promise<any[]> {
   const rawEpKey = `${params.animeId || 'unknown'}_s${params.seasonNumber || 1}_ep${params.episodeNum || params.url || '1'}`;
   const epKey = toCanonicalKey('ep', rawEpKey);
-  const localKey = `servers_v4:${epKey}`;
+  const localKey = `servers_v5:${epKey}`;
   const force = options?.forceRefresh === true;
 
   if (!force) {
@@ -1717,7 +1717,7 @@ export async function getEpisodeServersWithCloud(
     const cloudDoc = await safeCloudGetFast('server_intelligence', epKey, 650);
     if (
       cloudDoc &&
-      Number(cloudDoc.schemaVersion || 0) >= 4 &&
+      Number(cloudDoc.schemaVersion || 0) >= 5 &&
       Array.isArray(cloudDoc.servers) &&
       cloudDoc.servers.length > 0 &&
       Number(cloudDoc.failReports || 0) < 3
@@ -1773,7 +1773,7 @@ export async function getEpisodeServersWithCloud(
   if (canAttemptCloudWrite()) {
     void safeCloudSet('server_intelligence', epKey, {
       epKey,
-      schemaVersion: 4,
+      schemaVersion: 5,
       servers: sanitizedServers,
       serversCount: sanitizedServers.length,
       scores: {},
@@ -1792,7 +1792,7 @@ export async function tryReadEpisodeServersCacheOrCloud(
 ): Promise<any[] | null> {
   const rawEpKey = `${params.animeId || 'unknown'}_s${params.seasonNumber || 1}_ep${params.episodeNum || params.url || '1'}`;
   const epKey = toCanonicalKey('ep', rawEpKey);
-  const localKey = `servers_v4:${epKey}`;
+  const localKey = `servers_v5:${epKey}`;
 
   const localHit = ramGet<any[]>(localKey) || (await idbGet<any[]>(localKey));
   if (
@@ -1806,7 +1806,7 @@ export async function tryReadEpisodeServersCacheOrCloud(
   const cloudDoc = await safeCloudGetFast('server_intelligence', epKey, 650);
   if (
     cloudDoc &&
-    Number(cloudDoc.schemaVersion || 0) >= 4 &&
+    Number(cloudDoc.schemaVersion || 0) >= 5 &&
     Array.isArray(cloudDoc.servers) &&
     cloudDoc.servers.length > 0 &&
     Number(cloudDoc.failReports || 0) < 3
@@ -1841,7 +1841,7 @@ export async function cacheResolvedEpisodeServers(
   if (!Array.isArray(servers) || servers.length === 0) return;
   const rawEpKey = `${params.animeId || 'unknown'}_s${params.seasonNumber || 1}_ep${params.episodeNum || params.url || '1'}`;
   const epKey = toCanonicalKey('ep', rawEpKey);
-  const localKey = `servers_v4:${epKey}`;
+  const localKey = `servers_v5:${epKey}`;
 
   const sanitizedServers = sanitizeFirestoreData(servers.slice(0, 40));
   const now = Date.now();
@@ -1862,7 +1862,7 @@ export async function cacheResolvedEpisodeServers(
   if (canAttemptCloudWrite()) {
     void safeCloudSet('server_intelligence', epKey, {
       epKey,
-      schemaVersion: 4,
+      schemaVersion: 5,
       servers: sanitizedServers,
       serversCount: sanitizedServers.length,
       scores: {},
@@ -1879,7 +1879,7 @@ export async function invalidateEpisodeServersCache(
 ): Promise<void> {
   const rawEpKey = `${params.animeId || 'unknown'}_s${params.seasonNumber || 1}_ep${params.episodeNum || params.url || '1'}`;
   const epKey = toCanonicalKey('ep', rawEpKey);
-  const localKey = `servers_v4:${epKey}`;
+  const localKey = `servers_v5:${epKey}`;
   ramCatalog.delete(localKey);
   const database = await openCatalogDb();
   if (database) {

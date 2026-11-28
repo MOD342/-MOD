@@ -546,10 +546,13 @@ async function resolveSingleCandidateToVideo(
     }
 
     const extracted = await serverCache.getOrFetch(
-      `extract_stream_v7:${extractInput}`,
+      `extract_stream_v9:${extractInput}`,
       () => extractDirectStream(extractInput),
       5 * 60 * 1000,
     );
+    if (extracted.isDead) {
+      return {};
+    }
 
     const allSources = [
       ...(extracted.directUrl

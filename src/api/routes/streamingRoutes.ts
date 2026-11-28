@@ -615,7 +615,7 @@ router.post(
       return res.status(400).json({ success: false, message: "رابط غير صالح أو غير مسموح" });
     }
 
-    const extractKey = `extract_stream_v6:${url}`;
+    const extractKey = `extract_stream_v9:${url}`;
     const extracted = await serverCache.getOrFetch(
       extractKey,
       () => extractDirectStream(url),
@@ -623,12 +623,16 @@ router.post(
     );
 
     res.json({
-      success: true,
-      message: "تم تجهيز رابط المشاهدة بنجاح.",
+      success: !extracted.isDead,
+      isDead: Boolean(extracted.isDead),
+      message: extracted.isDead
+        ? "هذا السيرفر منتهي الصلاحية أو محذوف من المصدر."
+        : "تم تجهيز رابط المشاهدة بنجاح.",
       data: {
         directUrl: extracted.directUrl,
         type: extracted.type,
         sources: extracted.sources || [],
+        isDead: Boolean(extracted.isDead),
       },
     });
   }),
