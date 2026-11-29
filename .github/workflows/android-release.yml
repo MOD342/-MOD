@@ -42,7 +42,7 @@ jobs:
       - name: Install dependencies
         run: |
           set -euo pipefail
-          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npm install --no-audit --no-fund
 
       - name: Set optional app environment
         env:
