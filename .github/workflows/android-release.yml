@@ -93,11 +93,19 @@ jobs:
           SECRET_FB_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
           SECRET_FB_DB_ID: ${{ secrets.VITE_FIREBASE_DATABASE_ID }}
         run: |
-          PKG_VERSION=$(jq -r '.version' package.json)
-          [ "$PKG_VERSION" == "null" ] && PKG_VERSION="1.0.0"
+          # Read package version safely; fall back if package.json is missing/invalid
+          PKG_VERSION=""
+          if [ -f "package.json" ]; then
+            PKG_VERSION="$(jq -r '.version // empty' package.json 2>/dev/null || true)"
+          fi
+          if [ -z "$PKG_VERSION" ] || [ "$PKG_VERSION" = "null" ]; then
+            PKG_VERSION="1.0.0"
+          fi
           
           TAG_VERSION=""
-          [ "${GITHUB_REF_TYPE:-}" = "tag" ] && TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+          fi
           
           VERSION_NAME="${INPUT_VERSION_NAME:-${TAG_VERSION:-$PKG_VERSION}}"
           VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
@@ -111,12 +119,12 @@ jobs:
           
           {
             echo "VITE_API_URL=${RESOLVED_API_URL}"
-            [ -n "${SECRET_GOOGLE_CLIENT_ID:-}" ] && echo "VITE_GOOGLE_CLIENT_ID=${SECRET_GOOGLE_CLIENT_ID}"
-            [ -n "${SECRET_FB_API_KEY:-}" ] && echo "VITE_FIREBASE_API_KEY=${SECRET_FB_API_KEY}"
-            [ -n "${SECRET_FB_AUTH_DOMAIN:-}" ] && echo "VITE_FIREBASE_AUTH_DOMAIN=${SECRET_FB_AUTH_DOMAIN}"
-            [ -n "${SECRET_FB_PROJECT_ID:-}" ] && echo "VITE_FIREBASE_PROJECT_ID=${SECRET_FB_PROJECT_ID}"
-            [ -n "${SECRET_FB_STORAGE_BUCKET:-}" ] && echo "VITE_FIREBASE_STORAGE_BUCKET=${SECRET_FB_STORAGE_BUCKET}"
-            [ -n "${SECRET_FB_SENDER_ID:-}" ] && echo "VITE_FIREBASE_MESSAGING_SENDER_ID=${SECRET_FB_SENDER_ID}"
-            [ -n "${SECRET_FB_APP_ID:-}" ] && echo "VITE_FIREBASE_APP_ID=${SECRET_FB_APP_ID}"
-            [ -n "${SECRET_FB_DB_ID:-}" ] && echo "VITE_FIREBASE_DATABASE_ID=${SECRET_FB_DB_ID}"
+            if [ -n "${SECRET_GOOGLE_CLIENT_ID:-}" ]; then echo "VITE_GOOGLE_CLIENT_ID=${SECRET_GOOGLE_CLIENT_ID}"; fi
+            if [ -n "${SECRET_FB_API_KEY:-}" ]; then echo "VITE_FIREBASE_API_KEY=${SECRET_FB_API_KEY}"; fi
+            if [ -n "${SECRET_FB_AUTH_DOMAIN:-}" ]; then echo "VITE_FIREBASE_AUTH_DOMAIN=${SECRET_FB_AUTH_DOMAIN}"; fi
+            if [ -n "${SECRET_FB_PROJECT_ID:-}" ]; then echo "VITE_FIREBASE_PROJECT_ID=${SECRET_FB_PROJECT_ID}"; fi
+            if [ -n "${SECRET_FB_STORAGE_BUCKET:-}" ]; then echo "VITE_FIREBASE_STORAGE_BUCKET=${SECRET_FB_STORAGE_BUCKET}"; fi
+            if [ -n "${SECRET_FB_SENDER_ID:-}" ]; then echo "VITE_FIREBASE_MESSAGING_SENDER_ID=${SECRET_FB_SENDER_ID}"; fi
+            if [ -n "${SECRET_FB_APP_ID:-}" ]; then echo "VITE_FIREBASE_APP_ID=${SECRET_FB_APP_ID}"; fi
+            if [ -n "${SECRET_FB_DB_ID:-}" ]; then echo "VITE_FIREBASE_DATABASE_ID=${SECRET_FB_DB_ID}"; fi
           } >> "$GITHUB_ENV"
