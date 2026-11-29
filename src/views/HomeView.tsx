@@ -14,7 +14,8 @@ import {
   AlertCircle,
   Shuffle,
   Film,
-  Crown
+  Crown,
+  Mic
 } from 'lucide-react';
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -54,6 +55,7 @@ interface HomeViewProps {
   onNavigateToSeason?: () => void;
   onNavigateToMovies?: () => void;
   onNavigateToTopAnime?: () => void;
+  onNavigateToDubbed?: () => void;
 }
 
 interface LegendaryAnimeQuote {
@@ -136,7 +138,8 @@ export default function HomeView({
   onNavigateToRecent,
   onNavigateToSeason,
   onNavigateToMovies,
-  onNavigateToTopAnime
+  onNavigateToTopAnime,
+  onNavigateToDubbed
 }: HomeViewProps) {
   const { user, userData } = useAuth();
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -147,7 +150,7 @@ export default function HomeView({
   });
   const todayKey = WEEK_DAYS[new Date().getDay()].key;
   const ramSeedDashboard = useMemo(
-    () => cloudCatalogService.peekBundleRam<any>('dashboard', `dash_v8_${todayKey}_auto_best_season`),
+    () => cloudCatalogService.peekBundleRam<any>('dashboard', `dash_v9_${todayKey}_auto_best_season`),
     [todayKey],
   );
   const [dashboardError, setDashboardError] = useState(false);
@@ -169,7 +172,8 @@ export default function HomeView({
     currentSeason: [],
     schedule: [],
     movies: [],
-    topAnime: []
+    topAnime: [],
+    dubbedAnime: []
   });
 
   const [dashboard, setDashboard] = useState<{
@@ -180,6 +184,7 @@ export default function HomeView({
     schedule: any[];
     movies: any[];
     topAnime: any[];
+    dubbedAnime?: any[];
   }>(() => ramSeedDashboard || getFallbackDashboard());
 
   const [history, setHistory] = useState<any[]>(() =>
@@ -228,7 +233,7 @@ export default function HomeView({
       const clientDay = daysMap[new Date().getDay()];
       const activeSeason = customSeason || sliderSettings.season || 'auto';
       const activeMode = customSliderMode || sliderSettings.sliderMode || 'best_season';
-      const bundleId = `dash_v8_${clientDay}_${activeSeason}_${activeMode}`;
+      const bundleId = `dash_v9_${clientDay}_${activeSeason}_${activeMode}`;
 
       const applyDashboardData = (data: any) => {
         if (!data) return;
@@ -238,10 +243,22 @@ export default function HomeView({
           data.currentSeason?.length > 0 ||
           data.schedule?.length > 0 ||
           data.movies?.length > 0 ||
-          data.topAnime?.length > 0;
+          data.topAnime?.length > 0 ||
+          data.dubbedAnime?.length > 0;
         if (hasAnyContent) {
           setDashboard(data);
           setDashboardError(false);
+          if ((!Array.isArray(data.dubbedAnime) || data.dubbedAnime.length === 0) && !fetchedDubbedFallbackRef.current) {
+            fetchedDubbedFallbackRef.current = true;
+            void fetch('/api/anime/dubbed?page=1')
+              .then((r) => (r.ok ? r.json() : null))
+              .then((json) => {
+                if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+                  setDashboard((prev) => ({ ...prev, dubbedAnime: json.data.slice(0, 18) }));
+                }
+              })
+              .catch(() => {});
+          }
         }
       };
 
@@ -307,6 +324,7 @@ export default function HomeView({
   };
 
   const cachedCloudHistoryRef = React.useRef<{ uid: string; items: any[] } | null>(null);
+  const fetchedDubbedFallbackRef = React.useRef(false);
   const privacyKey = useMemo(() => JSON.stringify(userData?.privacySettings || null), [userData?.privacySettings]);
 
   // Load Continue Watching from scoped localStorage and cloud entries when signed in (respecting cleared/dismissed ledger)
@@ -549,6 +567,14 @@ export default function HomeView({
         : [];
     return list.filter((a: any) => !isHiddenByAdmin(a));
   }, [dashboard.movies, animeCuration]);
+
+  const displayDubbedAnime = useMemo(() => {
+    const list =
+      dashboard.dubbedAnime && dashboard.dubbedAnime.length > 0
+        ? dashboard.dubbedAnime
+        : [];
+    return list.filter((a: any) => !isHiddenByAdmin(a));
+  }, [dashboard.dubbedAnime, animeCuration]);
 
   // Compute displayed schedule for today
   const displaySchedule = useMemo(() => {
@@ -1079,6 +1105,60 @@ export default function HomeView({
                   />
                   <span className="absolute top-2 left-2 bg-rose-600 text-white px-2 py-0.5 rounded text-[10px] font-black shadow-lg pointer-events-none">
                     فيلم
+                  </span>
+                  <div
+                    className="absolute inset-x-0 bottom-0 pt-5 pb-2.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
+                    style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
+                  >
+                    <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white line-clamp-2 text-right dir-rtl">
+                      <LongPressCopy text={anime.title}>{anime.title}</LongPressCopy>
+                    </h5>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 7.7. Dubbed Anime Section — الأنميات المدبلجة */}
+      {animeSec.dubbedAnime && displayDubbedAnime.length > 0 && (
+        <section className="px-4 md:px-8">
+          <div className="flex justify-between items-center mb-2 max-w-7xl mx-auto">
+            <h3 className="text-white font-black text-lg border-r-4 border-emerald-500 pr-2 flex items-center gap-2">
+              <Mic size={18} className="text-emerald-400" />
+              <span>الأنميات المدبلجة</span>
+            </h3>
+            <button
+              type="button"
+              onClick={onNavigateToDubbed}
+              title="عرض الكل"
+              aria-label="عرض كل الأنميات المدبلجة"
+              className="min-w-[36px] min-h-[36px] p-1.5 rounded-full bg-transparent border-0 hover:bg-white/5 text-neutral-300 hover:text-white flex items-center justify-center transition active:scale-90 group cursor-pointer"
+            >
+              <ChevronLeft size={23} strokeWidth={2.4} className="transition-transform group-hover:-translate-x-0.5" />
+            </button>
+          </div>
+          <div className="flex gap-3 overflow-x-auto pb-1.5 hide-scrollbar max-w-7xl mx-auto snap-x snap-mandatory">
+            {displayDubbedAnime.map((anime: any, idx: number) => {
+              const targetId = String(anime._id || anime.slug || anime.id || `search-${anime.title}`);
+              return (
+                <div
+                  key={`dubbed-anime-${targetId}-${idx}`}
+                  onClick={() => onAnimeClick?.(targetId)}
+                  onMouseEnter={() => prefetchDetails(targetId)}
+                  className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-emerald-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
+                >
+                  <img
+                    src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
+                    referrerPolicy="no-referrer"
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    alt={anime.title}
+                  />
+                  <span className="absolute top-2 left-2 bg-emerald-600 text-white px-2 py-0.5 rounded text-[10px] font-black shadow-lg pointer-events-none">
+                    مدبلج
                   </span>
                   <div
                     className="absolute inset-x-0 bottom-0 pt-5 pb-2.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronRight, ChevronLeft, RefreshCw, Play, Star, Tv, Film, Crown, AlertCircle } from 'lucide-react';
+import { ChevronRight, ChevronLeft, RefreshCw, Play, Star, Tv, Film, Crown, AlertCircle, Mic } from 'lucide-react';
 import { clientCache } from '../utils/clientCache';
 import { cloudCatalogService } from '../services/cloudCatalogService';
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
@@ -14,15 +14,16 @@ import {
 } from '../utils/useViewLayoutMode';
 
 interface CatalogCollectionViewProps {
-  mode: 'movies' | 'top';
+  mode: 'movies' | 'top' | 'dubbed';
   onBack: () => void;
   onAnimeClick: (id: string) => void;
 }
 
 export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: CatalogCollectionViewProps) {
   const isMovies = mode === 'movies';
-  const pageTitle = isMovies ? 'أفلام الأنمي' : 'أفضل الأنميات';
-  const endpointBase = isMovies ? '/api/anime/movies' : '/api/anime/top';
+  const isDubbed = mode === 'dubbed';
+  const pageTitle = isDubbed ? 'الأنميات المدبلجة' : isMovies ? 'أفلام الأنمي' : 'أفضل الأنميات';
+  const endpointBase = isDubbed ? '/api/anime/dubbed' : isMovies ? '/api/anime/movies' : '/api/anime/top';
 
   const [page, setPage] = useState<number>(1);
   const [hasNext, setHasNext] = useState<boolean>(true);
@@ -54,11 +55,11 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
     }
 
     try {
-      const bundleKind = isMovies ? 'movies' : 'top';
+      const bundleKind = isDubbed ? 'season' : isMovies ? 'movies' : 'top';
       const resolved = await cloudCatalogService.getBundleWithCloud<{ items: any[]; hasNext: boolean }>({
         bundleId: `${mode}_p_${safePage}`,
         kind: bundleKind,
-        freshTtlMs: isMovies ? 24 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000,
+        freshTtlMs: isMovies ? 24 * 60 * 60 * 1000 : isDubbed ? 6 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000,
         staleTtlMs: 7 * 24 * 60 * 60 * 1000,
         forceRefresh: forceBypass,
         countItems: (d) => (Array.isArray(d?.items) ? d.items.length : 0),
@@ -151,7 +152,9 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
               <ChevronRight size={18} />
             </button>
             <div className="flex items-center gap-2">
-              {isMovies ? (
+              {isDubbed ? (
+                <Mic size={18} className="text-emerald-400" />
+              ) : isMovies ? (
                 <Film size={18} className="text-rose-400" />
               ) : (
                 <Crown size={18} className="text-amber-400" />
@@ -185,7 +188,9 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
                   anime.rating && anime.rating !== 'N/A' && Number(anime.rating) > 0
                     ? Number(anime.rating).toFixed(1)
                     : null;
-                const badgeText = isMovies
+                const badgeText = isDubbed
+                  ? 'مدبلج'
+                  : isMovies
                   ? 'فيلم'
                   : anime.episodesCount
                   ? `${anime.episodesCount} حلقة`
@@ -207,7 +212,11 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           alt={anime.title}
                         />
-                        {!isMovies && (
+                        {isDubbed ? (
+                          <span className="absolute top-1.5 right-1.5 bg-emerald-600 text-white px-1.5 py-0.5 rounded text-[9px] font-black shadow">
+                            مدبلج
+                          </span>
+                        ) : !isMovies && (
                           <span className="absolute top-1.5 right-1.5 bg-amber-500 text-black px-1.5 py-0.5 rounded text-[9px] font-black shadow" dir="ltr">
                             #{anime.rank}
                           </span>
@@ -224,7 +233,9 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
 
                         <div className="flex flex-wrap items-center justify-start gap-1.5 text-[10px] sm:text-xs font-bold">
                           <span className={`px-2 py-0.5 rounded-lg font-black border ${
-                            isMovies
+                            isDubbed
+                              ? 'bg-emerald-600/20 border-emerald-500/30 text-emerald-300'
+                              : isMovies
                               ? 'bg-rose-600/20 border-rose-500/30 text-rose-300'
                               : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
                           }`}>
@@ -288,8 +299,8 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
                         )}
                       </div>
 
-                      <span className={`${isMovies ? 'bg-rose-600/95 text-white' : 'bg-amber-500/95 text-black'} backdrop-blur-md px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black shadow`}>
-                        {isMovies ? 'MOVIE' : `#${anime.rank}`}
+                      <span className={`${isDubbed ? 'bg-emerald-600/95 text-white' : isMovies ? 'bg-rose-600/95 text-white' : 'bg-amber-500/95 text-black'} backdrop-blur-md px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black shadow`}>
+                        {isDubbed ? 'مدبلج' : isMovies ? 'MOVIE' : `#${anime.rank}`}
                       </span>
                     </div>
 

@@ -99,7 +99,6 @@ router.get(
       recentBypassTimestamps.set(page, nowMs);
       await serverCache.delete("recent_episodes");
       await serverCache.delete(`recent_episodes_okanime_primary_v1_page_${page}`);
-      await serverCache.delete(`recent_episodes_animedar_isolated_v3_page_${page}`);
     }
     const rawData = await scraper.getRecentEpisodes(bypass, page);
 
@@ -615,7 +614,7 @@ router.post(
       return res.status(400).json({ success: false, message: "رابط غير صالح أو غير مسموح" });
     }
 
-    const extractKey = `extract_stream_v9:${url}`;
+    const extractKey = `extract_stream_v10:${url}`;
     const extracted = await serverCache.getOrFetch(
       extractKey,
       () => extractDirectStream(url),

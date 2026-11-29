@@ -979,6 +979,7 @@ export const AdminPlatformTab: React.FC = () => {
                           { key: "currentSeason", label: "أنميات الموسم الحالي" },
                           { key: "topAnime", label: "الأعلى تقييماً" },
                           { key: "movies", label: "أفلام الأنمي" },
+                          { key: "dubbedAnime", label: "الأنميات المدبلجة" },
                           { key: "schedule", label: "جدول البث الأسبوعي" },
                           { key: "quotes", label: "اقتباسات الأنمي اليومية" },
                         ] as const

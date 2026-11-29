@@ -156,17 +156,26 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       failedServerUrlsRef.current.clear();
       setDeadServerError(false);
       const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
-      const serversCacheKey = `servers_v16_${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
+      const serversCacheKey = `servers_v18_${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
       const cachedServers = clientCache.get<any[]>(serversCacheKey);
+      const hasModernWatch = (arr: any[]) =>
+        Array.isArray(arr) &&
+        arr.some((s: any) => {
+          if (!s || s.category === 'download' || !s.url) return false;
+          const h = `${s.serverName || ''} ${s.url || ''}`.toLowerCase();
+          return !h.includes('uqload') && !h.includes('sibnet');
+        });
       let initialized = false;
+      let initializedWithModern = false;
 
       if (
         cachedServers &&
         Array.isArray(cachedServers) &&
-        cachedServers.some((s: any) => s && s.category !== 'download')
+        hasModernWatch(cachedServers)
       ) {
         const normalized = normalizeWatchServersList(cachedServers);
         initialized = true;
+        initializedWithModern = true;
         serversRef.current = normalized;
         setServers(normalized);
         setLoadingServers(false);
@@ -192,34 +201,33 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         episodeNum: episode?.num,
       };
 
+      const applyResolvedServers = (rawList: any[]) => {
+        if (!Array.isArray(rawList) || rawList.length === 0) return;
+        const normalized = normalizeWatchServersList(rawList);
+        const listHasModern = hasModernWatch(normalized);
+        serversRef.current = normalized;
+        setServers(normalized);
+        setLoadingServers(false);
+        if (listHasModern) {
+          clientCache.set(serversCacheKey, normalized, 2 * 60 * 60 * 1000);
+        }
+        if (!initialized || (!initializedWithModern && listHasModern)) {
+          initialized = true;
+          if (listHasModern) initializedWithModern = true;
+          const firstWatch = normalized.find((s: any) => s.category !== 'download') || normalized[0];
+          if (firstWatch?.url) handleServerSelect(firstWatch.url, false, normalized);
+        }
+      };
+
       void cloudCatalogService
         .getEpisodeServersWithCloud(serverLookup, {
           onData: (list) => {
-            if (Array.isArray(list) && list.length > 0) {
-              const normalized = normalizeWatchServersList(list);
-              serversRef.current = normalized;
-              setServers(normalized);
-              setLoadingServers(false);
-              clientCache.set(serversCacheKey, normalized, 2 * 60 * 60 * 1000);
-              if (!initialized) {
-                initialized = true;
-                const firstWatch = normalized.find((s: any) => s.category !== 'download') || normalized[0];
-                if (firstWatch?.url) handleServerSelect(firstWatch.url, false, normalized);
-              }
-            }
+            applyResolvedServers(list);
           },
         })
         .then((finalList) => {
           if (Array.isArray(finalList) && finalList.length > 0) {
-            const normalized = normalizeWatchServersList(finalList);
-            serversRef.current = normalized;
-            setServers(normalized);
-            clientCache.set(serversCacheKey, normalized, 2 * 60 * 60 * 1000);
-            if (!initialized) {
-              initialized = true;
-              const firstWatch = normalized.find((s: any) => s.category !== 'download') || normalized[0];
-              if (firstWatch?.url) handleServerSelect(firstWatch.url, false, normalized);
-            }
+            applyResolvedServers(finalList);
           } else if (!initialized) {
             serversRef.current = [];
             setServers([]);
@@ -346,7 +354,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (n.includes('sendvid') || u.includes('sendvid')) return 95;
     if (n.includes('mp4upload') || u.includes('mp4upload')) return 90;
     if (n.includes('drive') || u.includes('drive.google')) return 85;
-    if (n.includes('uqload') || u.includes('uqload')) return 75;
+    if (n.includes('uqload') || u.includes('uqload')) return 15;
     if (n.includes('streamwish') || u.includes('asnwish') || u.includes('filemoon')) return 70;
     if (n.includes('dood') || u.includes('dood') || u.includes('d000d') || u.includes('playmogo')) return 60;
     if (n.includes('voe') || u.includes('voe.')) return 55;
@@ -539,23 +547,23 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     failedServerUrlsRef.current.clear();
     setDeadServerError(false);
     const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
-    const serversCacheKey = `servers_v16_${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
+    const serversCacheKey = `servers_v18_${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
+    clientCache.delete(serversCacheKey);
+    const lookupParams = {
+      url: episode.id || episode.link || '',
+      animeId: anime?._id || anime?.malId,
+      animeTitle: anime?.englishTitle || anime?.title,
+      englishTitle: anime?.englishTitle || anime?.title,
+      romajiTitle: anime?.romajiTitle,
+      okanimeSlug: anime?.okanimeSlug,
+      seasonNumber: activeSeasonNumber,
+      episodeNum: episode?.num,
+    };
+    void cloudCatalogService.invalidateEpisodeServersCache(lookupParams);
     setLoadingServers(true);
     setActionNotice(null);
     void cloudCatalogService
-      .getEpisodeServersWithCloud(
-        {
-          url: episode.id || episode.link || '',
-          animeId: anime?._id || anime?.malId,
-          animeTitle: anime?.englishTitle || anime?.title,
-          englishTitle: anime?.englishTitle || anime?.title,
-          romajiTitle: anime?.romajiTitle,
-          okanimeSlug: anime?.okanimeSlug,
-          seasonNumber: activeSeasonNumber,
-          episodeNum: episode?.num,
-        },
-        { forceRefresh: true },
-      )
+      .getEpisodeServersWithCloud(lookupParams, { forceRefresh: true })
       .then((list) => {
         if (Array.isArray(list) && list.length > 0) {
           const normalized = normalizeWatchServersList(list);
@@ -586,6 +594,21 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     }
 
     const lower = (url || '').toLowerCase();
+    const isDirectVideoOrProxy =
+      lower.includes('/api/anime/stream-proxy') ||
+      /\.(mp4|m3u8|webm)(\?|$)/i.test(lower);
+    if (isDirectVideoOrProxy) {
+      const resolvedDirect = resolveApiUrl(url);
+      const isHlsStream = lower.includes('.m3u8');
+      setExtractedStream({
+        url: resolvedDirect,
+        type: isHlsStream ? 'hls' : 'direct',
+        sources: [{ file: resolvedDirect, label: 'HD', type: isHlsStream ? 'hls' : 'mp4' }],
+      });
+      setExtractingStream(false);
+      return;
+    }
+
     // Keep VK Video / Ok.ru / Dailymotion inside their clean native multi-quality iframe players
     const keepNativeMultiIframe =
       lower.includes('vk.com') ||

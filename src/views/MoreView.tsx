@@ -36,7 +36,8 @@ import {
   FolderDown,
   BookOpen,
   Info,
-  History
+  History,
+  Mic
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
@@ -150,6 +151,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
         { id: 'schedule', label: 'المواعيد', icon: CalendarDays, color: 'text-emerald-400', bg: 'bg-emerald-500/10' },
         { id: 'top_anime', label: 'الأفضل', icon: Crown, color: 'text-amber-400', bg: 'bg-amber-500/10' },
         { id: 'anime_movies', label: 'الأفلام', icon: Film, color: 'text-rose-400', bg: 'bg-rose-500/10' },
+        { id: 'dubbed_anime', label: 'المدبلج', icon: Mic, color: 'text-emerald-400', bg: 'bg-emerald-500/10' },
       ]
     },
     {

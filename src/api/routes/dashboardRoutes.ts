@@ -61,7 +61,7 @@ router.get(
         ? userDay
         : days[new Date().getDay()];
 
-      const cacheKey = `dashboard-v8-${currentDay}-${requestedSeason}-${requestedSliderMode}${excludeRecent ? "-norecent" : ""}`;
+      const cacheKey = `dashboard-v9-${currentDay}-${requestedSeason}-${requestedSliderMode}${excludeRecent ? "-norecent" : ""}`;
       const nowMs = Date.now();
       const lastBypassAt = dashboardBypassTimestamps.get(cacheKey) || 0;
       const bypass = rawBypass && nowMs - lastBypassAt >= DASHBOARD_BYPASS_COOLDOWN_MS;
@@ -72,7 +72,6 @@ router.get(
         if (!excludeRecent) {
           await serverCache.delete("recent_episodes");
           await serverCache.delete("recent_episodes_okanime_primary_v1_page_1");
-          await serverCache.delete("recent_episodes_animedar_isolated_v3_page_1");
         }
       }
 
@@ -114,7 +113,7 @@ router.get(
           ? requestedSeason
           : undefined;
 
-      const [sliderListRaw, seasonListRaw, recentList, todayScheduleRaw, trendingTodayRaw, moviesResRaw, topAnimeResRaw] =
+      const [sliderListRaw, seasonListRaw, recentList, todayScheduleRaw, trendingTodayRaw, moviesResRaw, topAnimeResRaw, dubbedResRaw] =
         await Promise.all([
           fetchWithTimeout(
             anilistService.getSliderByMode(requestedSliderMode, 15, targetSeasonParam, currentYear).catch(async () => {
@@ -166,6 +165,11 @@ router.get(
           ),
           fetchWithTimeout(
             scraper.getTopAnime(1, bypass).catch(() => ({ items: [], hasNext: false })),
+            6000,
+            { items: [], hasNext: false }
+          ),
+          fetchWithTimeout(
+            scraper.getDubbedAnimeCatalog(1, "", bypass).catch(() => ({ items: [], hasNext: false })),
             6000,
             { items: [], hasNext: false }
           ),
@@ -383,6 +387,16 @@ router.get(
         rating: item.rating || null,
       }));
 
+      const dubbedAnimeList = (dubbedResRaw?.items || []).slice(0, 18).map((item: any) => ({
+        _id: String(item._id || item.slug || item.id || item.title),
+        slug: item.slug || item.id,
+        title: item.title,
+        posterUrl: item.posterUrl || item.imageUrl || "",
+        type: item.type || "مدبلج",
+        isDubbed: true,
+        rating: item.rating || null,
+      }));
+
       // If recentEpisodes failed to scrape live, try stale real scraped cache before falling back
       let finalRecent = recentEpisodes;
       if (!excludeRecent && finalRecent.length === 0) {
@@ -422,6 +436,7 @@ router.get(
         schedule: schedule.length > 0 ? schedule : getCuratedTop5(),
         movies: moviesList,
         topAnime: topAnimeList,
+        dubbedAnime: dubbedAnimeList,
       };
 
       // Only cache for full window when live recentEpisodes succeeded (or excludeRecent is requested)

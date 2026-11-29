@@ -787,7 +787,7 @@ async function fetchLiveAndSyncBundle<T>(
 // ============================================================================
 // Domain 2: Unified Anime Details + Episodes Segmentation (`catalog_anime`)
 // ============================================================================
-const ANIME_CATALOG_SCHEMA_VERSION = 4;
+const ANIME_CATALOG_SCHEMA_VERSION = 5;
 
 function isAnimeDetailsIncomplete(data: any): boolean {
   if (!data) return true;
@@ -833,7 +833,7 @@ export async function getAnimeDetailsWithCloud(
   if (!id || id === 'random' || id === 'unknown') return null;
 
   const docId = toCanonicalKey('anime', id);
-  const localKey = `anime_v4:${docId}`;
+  const localKey = `anime_v5:${docId}`;
   const force = options?.forceRefresh === true;
 
   if (!force) {
@@ -1017,7 +1017,7 @@ async function fetchLiveAnimeAndSync(
 
     // Also store under resolved _id / malId alias locally if different
     if (data._id && String(data._id) !== String(rawId)) {
-      const aliasKey = `anime_v4:${toCanonicalKey('anime', String(data._id))}`;
+      const aliasKey = `anime_v5:${toCanonicalKey('anime', String(data._id))}`;
       void idbSet({
         key: aliasKey,
         data,
@@ -1123,7 +1123,7 @@ async function syncCompactAnimeToCloud(
 export async function updateCachedAnimeSynopsis(rawId: string, translatedDesc: string): Promise<void> {
   if (!rawId || !translatedDesc || !/[\u0600-\u06FF]/.test(translatedDesc)) return;
   const docId = toCanonicalKey('anime', rawId);
-  const localKey = `anime_v4:${docId}`;
+  const localKey = `anime_v5:${docId}`;
   const existingLocal = ramGet<any>(localKey) || (await idbGet<any>(localKey));
   if (existingLocal?.data) {
     const updated = { ...existingLocal.data, description: translatedDesc };
@@ -1694,6 +1694,19 @@ export interface ServerLookupParams {
   episodeNum?: string | number;
 }
 
+const SERVERS_CLOUD_SCHEMA_VERSION = 7;
+
+function hasReliableModernServerInList(servers: any[]): boolean {
+  if (!Array.isArray(servers)) return false;
+  return servers.some((s) => {
+    if (!s || s.category === 'download' || !s.url) return false;
+    const h = `${s.serverName || ''} ${s.url || ''}`.toLowerCase();
+    if (!h.trim()) return false;
+    if (h.includes('uqload') || h.includes('sibnet')) return false;
+    return true;
+  });
+}
+
 export async function getEpisodeServersWithCloud(
   params: ServerLookupParams,
   options?: {
@@ -1703,13 +1716,14 @@ export async function getEpisodeServersWithCloud(
 ): Promise<any[]> {
   const rawEpKey = `${params.animeId || 'unknown'}_s${params.seasonNumber || 1}_ep${params.episodeNum || params.url || '1'}`;
   const epKey = toCanonicalKey('ep', rawEpKey);
-  const localKey = `servers_v5:${epKey}`;
+  const localKey = `servers_v7:${epKey}`;
   const force = options?.forceRefresh === true;
 
   if (!force) {
     const localHit = ramGet<any[]>(localKey) || (await idbGet<any[]>(localKey));
     const localHasWatch = Array.isArray(localHit?.data) && localHit.data.some((s: any) => s && s.category !== 'download');
-    if (localHit?.data?.length && localHasWatch) {
+    const localHasModern = Array.isArray(localHit?.data) && hasReliableModernServerInList(localHit.data);
+    if (localHit?.data?.length && localHasWatch && localHasModern) {
       options?.onData?.(localHit.data, ramCatalog.has(localKey) ? 'ram' : 'idb');
       if (Date.now() < localHit.freshUntil) return localHit.data;
     }
@@ -1717,7 +1731,7 @@ export async function getEpisodeServersWithCloud(
     const cloudDoc = await safeCloudGetFast('server_intelligence', epKey, 650);
     if (
       cloudDoc &&
-      Number(cloudDoc.schemaVersion || 0) >= 5 &&
+      Number(cloudDoc.schemaVersion || 0) >= SERVERS_CLOUD_SCHEMA_VERSION &&
       Array.isArray(cloudDoc.servers) &&
       cloudDoc.servers.length > 0 &&
       Number(cloudDoc.failReports || 0) < 3
@@ -1727,7 +1741,8 @@ export async function getEpisodeServersWithCloud(
       const staleUntil = Number(cloudDoc.staleUntil) || now + 24 * 3600 * 1000;
       const ranked = rankServersByIntelligence(cloudDoc.servers, cloudDoc.scores || {});
       const cloudHasWatch = ranked.some((s: any) => s && s.category !== 'download');
-      if (cloudHasWatch) {
+      const cloudHasModern = hasReliableModernServerInList(ranked);
+      if (cloudHasWatch && cloudHasModern) {
         await idbSet({
           key: localKey,
           data: ranked,
@@ -1760,20 +1775,22 @@ export async function getEpisodeServersWithCloud(
   const ranked = rankServersByIntelligence(sanitizedServers, {});
   const hash = computeContentHash(sanitizedServers);
 
-  await idbSet({
-    key: localKey,
-    data: ranked,
-    freshUntil,
-    staleUntil,
-    contentHash: hash,
-    updatedAt: now,
-  });
+  if (hasReliableModernServerInList(ranked)) {
+    await idbSet({
+      key: localKey,
+      data: ranked,
+      freshUntil,
+      staleUntil,
+      contentHash: hash,
+      updatedAt: now,
+    });
+  }
   options?.onData?.(ranked, 'live');
 
-  if (canAttemptCloudWrite()) {
+  if (canAttemptCloudWrite() && hasReliableModernServerInList(sanitizedServers)) {
     void safeCloudSet('server_intelligence', epKey, {
       epKey,
-      schemaVersion: 5,
+      schemaVersion: SERVERS_CLOUD_SCHEMA_VERSION,
       servers: sanitizedServers,
       serversCount: sanitizedServers.length,
       scores: {},
@@ -1792,12 +1809,12 @@ export async function tryReadEpisodeServersCacheOrCloud(
 ): Promise<any[] | null> {
   const rawEpKey = `${params.animeId || 'unknown'}_s${params.seasonNumber || 1}_ep${params.episodeNum || params.url || '1'}`;
   const epKey = toCanonicalKey('ep', rawEpKey);
-  const localKey = `servers_v5:${epKey}`;
+  const localKey = `servers_v7:${epKey}`;
 
   const localHit = ramGet<any[]>(localKey) || (await idbGet<any[]>(localKey));
   if (
     localHit?.data?.length &&
-    localHit.data.some((s: any) => s && s.category !== 'download') &&
+    hasReliableModernServerInList(localHit.data) &&
     Date.now() < localHit.freshUntil
   ) {
     return localHit.data;
@@ -1806,7 +1823,7 @@ export async function tryReadEpisodeServersCacheOrCloud(
   const cloudDoc = await safeCloudGetFast('server_intelligence', epKey, 650);
   if (
     cloudDoc &&
-    Number(cloudDoc.schemaVersion || 0) >= 5 &&
+    Number(cloudDoc.schemaVersion || 0) >= SERVERS_CLOUD_SCHEMA_VERSION &&
     Array.isArray(cloudDoc.servers) &&
     cloudDoc.servers.length > 0 &&
     Number(cloudDoc.failReports || 0) < 3
@@ -1815,7 +1832,7 @@ export async function tryReadEpisodeServersCacheOrCloud(
     const freshUntil = Number(cloudDoc.freshUntil) || now + 4 * 3600 * 1000;
     const staleUntil = Number(cloudDoc.staleUntil) || now + 24 * 3600 * 1000;
     const ranked = rankServersByIntelligence(cloudDoc.servers, cloudDoc.scores || {});
-    if (!ranked.some((s: any) => s && s.category !== 'download')) {
+    if (!hasReliableModernServerInList(ranked)) {
       return null;
     }
     await idbSet({
@@ -1841,9 +1858,10 @@ export async function cacheResolvedEpisodeServers(
   if (!Array.isArray(servers) || servers.length === 0) return;
   const rawEpKey = `${params.animeId || 'unknown'}_s${params.seasonNumber || 1}_ep${params.episodeNum || params.url || '1'}`;
   const epKey = toCanonicalKey('ep', rawEpKey);
-  const localKey = `servers_v5:${epKey}`;
+  const localKey = `servers_v7:${epKey}`;
 
   const sanitizedServers = sanitizeFirestoreData(servers.slice(0, 40));
+  if (!hasReliableModernServerInList(sanitizedServers)) return;
   const now = Date.now();
   const freshUntil = now + 4 * 3600 * 1000;
   const staleUntil = now + 24 * 3600 * 1000;
@@ -1862,7 +1880,7 @@ export async function cacheResolvedEpisodeServers(
   if (canAttemptCloudWrite()) {
     void safeCloudSet('server_intelligence', epKey, {
       epKey,
-      schemaVersion: 5,
+      schemaVersion: SERVERS_CLOUD_SCHEMA_VERSION,
       servers: sanitizedServers,
       serversCount: sanitizedServers.length,
       scores: {},
@@ -1879,7 +1897,7 @@ export async function invalidateEpisodeServersCache(
 ): Promise<void> {
   const rawEpKey = `${params.animeId || 'unknown'}_s${params.seasonNumber || 1}_ep${params.episodeNum || params.url || '1'}`;
   const epKey = toCanonicalKey('ep', rawEpKey);
-  const localKey = `servers_v5:${epKey}`;
+  const localKey = `servers_v7:${epKey}`;
   ramCatalog.delete(localKey);
   const database = await openCatalogDb();
   if (database) {

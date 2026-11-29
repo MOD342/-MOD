@@ -35,6 +35,7 @@ export interface AnimeSectionsVisibility {
   currentSeason: boolean;
   topAnime: boolean;
   movies: boolean;
+  dubbedAnime: boolean;
   schedule: boolean;
   quotes: boolean;
 }
@@ -84,6 +85,7 @@ export const DEFAULT_DUAL_HOME_CONFIG: DualHomeConfig = {
     currentSeason: true,
     topAnime: true,
     movies: true,
+    dubbedAnime: true,
     schedule: true,
     quotes: true,
   },

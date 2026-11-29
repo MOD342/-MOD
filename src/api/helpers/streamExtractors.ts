@@ -4,6 +4,11 @@ import { spawn } from "child_process";
 import * as cheerio from "cheerio";
 import { serverCache } from "../../services/cacheService";
 import { fetchWithTimeout } from "./jikanClient";
+import { validateSafePublicHttpUrl } from "./urlSafety";
+import {
+  decodeBase64Utf8Edge,
+  checkUqloadIsDeadOrPromoEdge,
+} from "../../utils/arabicSourcesEdge";
 
 export const STREAM_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
@@ -332,6 +337,35 @@ export async function extractDirectStream(
     };
     const buildProxyUrl = (mediaUrl: string, refererUrl: string) =>
       `/api/anime/stream-proxy?url=${encodeURIComponent(mediaUrl)}&referer=${encodeURIComponent(refererUrl)}`;
+
+    // Pre-fetch unwrap: spacepowerfan.com/video-embed-page/?video_url=...
+    if (targetUrl.includes("video-embed-page") && targetUrl.includes("video_url=")) {
+      try {
+        const parsedSpf = new URL(targetUrl);
+        const innerVideoUrl = parsedSpf.searchParams.get("video_url") || "";
+        if (innerVideoUrl && (await validateSafePublicHttpUrl(innerVideoUrl))) {
+          const proxied = buildProxyUrl(innerVideoUrl, "https://spacepowerfan.com/");
+          const isHls = /\.m3u8(?:$|[?#])/i.test(innerVideoUrl);
+          return {
+            directUrl: proxied,
+            type: isHls ? "hls" : "direct",
+            sources: [{ file: proxied, label: "HD", type: isHls ? "hls" : "mp4" }],
+          };
+        }
+      } catch {}
+    }
+
+    // Pre-fetch unwrap: m.myseed.pics/vid/?id=<base64>
+    if (depth < 2 && targetUrl.includes("myseed.pics/vid/") && targetUrl.includes("id=")) {
+      try {
+        const parsedMs = new URL(targetUrl);
+        const idB64 = parsedMs.searchParams.get("id") || "";
+        const decoded = decodeBase64Utf8Edge(idB64).trim();
+        if (decoded && (await validateSafePublicHttpUrl(decoded))) {
+          return await extractDirectStream(decoded, depth + 1);
+        }
+      } catch {}
+    }
 
     if (targetUrl.toLowerCase().includes("uqload") && !targetUrl.includes("/embed-")) {
       const uqNorm = targetUrl.match(/(https?:\/\/[^/]+\/)(?:e\/)?([A-Za-z0-9_-]+)/i);
@@ -887,7 +921,7 @@ export async function extractDirectStream(
       }
     }
 
-    // Uqload Direct HLS/MP4 Extraction via Stream Proxy (تجاوز فحص Referer وصفحة Direct HLS Premium وإعلانات التضمين)
+    // Uqload Direct HLS/MP4 Extraction via Stream Proxy (مع كشف حظر WALL/sbx2 وفيديو الترويج 30 ثانية)
     if (currentUrl.includes("uqload")) {
       const uqReferer = (() => {
         try {
@@ -897,10 +931,45 @@ export async function extractDirectStream(
           return "https://uqload.vc/";
         }
       })();
+      const uqFetcher = async (u: string, init: any = {}) => {
+        const safe = await validateSafePublicHttpUrl(u);
+        if (!safe) throw new Error("Blocked unsafe Uqload probe URL");
+        const r = await fetchWithTimeout(
+          safe.toString(),
+          {
+            method: init.method || "GET",
+            headers: { "User-Agent": STREAM_UA, ...(init.headers || {}) },
+          },
+          init.timeoutMs || 3500,
+        );
+        const h: Record<string, string> = {};
+        r.headers.forEach((v, k) => {
+          h[k.toLowerCase()] = v;
+        });
+        return {
+          ok: r.ok,
+          status: r.status,
+          url: r.url || u,
+          headers: h,
+          text: init.method === "HEAD" ? "" : await r.text(),
+        };
+      };
+
       const uqHlsMatch =
         combinedCodeToScan.match(/file\s*:\s*["'](https?:[^"']+\.m3u8[^"']*)["']/i) ||
         combinedCodeToScan.match(/(https?:\/\/[^\s'"]*uqload[^\s'"]+\.m3u8[^\s'"]*)/i);
       if (uqHlsMatch && uqHlsMatch[1]) {
+        const isDeadOrPromo = await checkUqloadIsDeadOrPromoEdge(
+          html,
+          combinedCodeToScan,
+          uqHlsMatch[1],
+          true,
+          uqReferer,
+          uqFetcher,
+        );
+        if (isDeadOrPromo) {
+          return { directUrl: "", type: "iframe", sources: [], isDead: true };
+        }
         const proxiedUrl = buildProxyUrl(uqHlsMatch[1], uqReferer);
         return {
           directUrl: proxiedUrl,
@@ -919,6 +988,17 @@ export async function extractDirectStream(
         html.match(/sources\s*:\s*\[\s*['"](https?:[^'"]+\.mp4[^'"]*)['"]/i) ||
         combinedCodeToScan.match(/file\s*:\s*['"](https?:[^'"]+\.mp4[^'"]*)['"]/i);
       if (uqMp4Match && uqMp4Match[1]) {
+        const isDeadOrPromo = await checkUqloadIsDeadOrPromoEdge(
+          html,
+          combinedCodeToScan,
+          uqMp4Match[1],
+          false,
+          uqReferer,
+          uqFetcher,
+        );
+        if (isDeadOrPromo) {
+          return { directUrl: "", type: "iframe", sources: [], isDead: true };
+        }
         const proxiedUrl = buildProxyUrl(uqMp4Match[1], uqReferer);
         return {
           directUrl: proxiedUrl,
@@ -931,6 +1011,14 @@ export async function extractDirectStream(
             },
           ],
         };
+      }
+
+      if (
+        /\bWALL\s*=\s*1\b/i.test(combinedCodeToScan) ||
+        /\bsbx2\b/i.test(combinedCodeToScan) ||
+        /uqload\.[a-z]+\/premium/i.test(combinedCodeToScan)
+      ) {
+        return { directUrl: "", type: "iframe", sources: [], isDead: true };
       }
     }
 

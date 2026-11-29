@@ -768,6 +768,7 @@ export default function App() {
                 onNavigateToSeason={() => navigateTo('current_season')}
                 onNavigateToMovies={() => navigateTo('anime_movies')}
                 onNavigateToTopAnime={() => navigateTo('top_anime')}
+                onNavigateToDubbed={() => navigateTo('dubbed_anime')}
               />
             )}
           </div>
@@ -963,6 +964,8 @@ export default function App() {
         return <CatalogCollectionView mode="movies" onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} />;
       case 'top_anime':
         return <CatalogCollectionView mode="top" onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} />;
+      case 'dubbed_anime':
+        return <CatalogCollectionView mode="dubbed" onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} />;
       case 'downloads':
         return (
           <DownloadsView
@@ -1092,13 +1095,14 @@ export default function App() {
             onNavigateToSeason={() => navigateTo('current_season')}
             onNavigateToMovies={() => navigateTo('anime_movies')}
             onNavigateToTopAnime={() => navigateTo('top_anime')}
+            onNavigateToDubbed={() => navigateTo('dubbed_anime')}
           />
         );
     }
   };
 
   // Do not show AppLayout (top/bottom navs) if we are in fullscreen views like profile, details or watch
-  const isFullScreenView = currentView.name === 'profile' || currentView.name === 'account_settings' || currentView.name === 'profile_appearance' || currentView.name === 'diagnostics' || currentView.name === 'suggestions_hub' || currentView.name === 'ai_chat' || currentView.name === 'level_perks' || currentView.name === 'anime_details' || currentView.name === 'anime_comments' || currentView.name === 'watch_episode' || currentView.name === 'manga_hub' || currentView.name === 'manga_details' || currentView.name === 'manga_reader' || currentView.name === 'admin' || currentView.name === 'games' || currentView.name === 'leaderboard' || currentView.name === 'store' || currentView.name === 'schedule' || currentView.name === 'tournaments' || currentView.name === 'recent_episodes' || currentView.name === 'current_season' || currentView.name === 'anime_movies' || currentView.name === 'top_anime' || currentView.name === 'downloads' || currentView.name === 'rewards' || currentView.name === 'other_profile' || currentView.name === 'favorites' || currentView.name === 'history' || currentView.name === 'notifications' || currentView.name === 'ad_support' || currentView.name === 'support_help' || currentView.name === 'support_suggestions' || currentView.name === 'support_donate' || currentView.name === 'support_chat' || currentView.name === 'support_news' || currentView.name === 'legal_privacy' || currentView.name === 'legal_terms' || currentView.name === 'legal_about' || currentView.name === 'legal_safety' || currentView.name === 'legal_view';
+  const isFullScreenView = currentView.name === 'profile' || currentView.name === 'account_settings' || currentView.name === 'profile_appearance' || currentView.name === 'diagnostics' || currentView.name === 'suggestions_hub' || currentView.name === 'ai_chat' || currentView.name === 'level_perks' || currentView.name === 'anime_details' || currentView.name === 'anime_comments' || currentView.name === 'watch_episode' || currentView.name === 'manga_hub' || currentView.name === 'manga_details' || currentView.name === 'manga_reader' || currentView.name === 'admin' || currentView.name === 'games' || currentView.name === 'leaderboard' || currentView.name === 'store' || currentView.name === 'schedule' || currentView.name === 'tournaments' || currentView.name === 'recent_episodes' || currentView.name === 'current_season' || currentView.name === 'anime_movies' || currentView.name === 'top_anime' || currentView.name === 'dubbed_anime' || currentView.name === 'downloads' || currentView.name === 'rewards' || currentView.name === 'other_profile' || currentView.name === 'favorites' || currentView.name === 'history' || currentView.name === 'notifications' || currentView.name === 'ad_support' || currentView.name === 'support_help' || currentView.name === 'support_suggestions' || currentView.name === 'support_donate' || currentView.name === 'support_chat' || currentView.name === 'support_news' || currentView.name === 'legal_privacy' || currentView.name === 'legal_terms' || currentView.name === 'legal_about' || currentView.name === 'legal_safety' || currentView.name === 'legal_view';
 
   return (
     <>

@@ -37,7 +37,7 @@ router.post(
     try {
       const translated = await translateToArabic(text);
       if (animeId && translated && translated !== text) {
-        const cacheKey = `anime-details-v12-${animeId}`;
+        const cacheKey = `anime-details-v13-${animeId}`;
         const cached = await serverCache.get<any>(cacheKey);
         if (cached) {
           cached.description = translated;
@@ -93,8 +93,8 @@ router.get(
         // Harvest any numeric IDs already warmed in RAM cache so random pool grows organically
         const poolSet = new Set<string>(RANDOM_ANIME_POOL);
         for (const k of serverCache.getKeys()) {
-          if (k.startsWith("anime-details-v12-")) {
-            const candidate = k.replace("anime-details-v12-", "");
+          if (k.startsWith("anime-details-v13-")) {
+            const candidate = k.replace("anime-details-v13-", "");
             if (/^\d+$/.test(candidate)) poolSet.add(candidate);
           }
         }
@@ -111,8 +111,8 @@ router.get(
         const cachedCandidates: string[] = [];
         const availableSet = new Set(available);
         for (const k of serverCache.getKeys()) {
-          if (k.startsWith("anime-details-v12-")) {
-            const candidate = k.replace("anime-details-v12-", "");
+          if (k.startsWith("anime-details-v13-")) {
+            const candidate = k.replace("anime-details-v13-", "");
             if (availableSet.has(candidate)) {
               cachedCandidates.push(candidate);
             }
@@ -128,7 +128,7 @@ router.get(
       }
 
       // Now check cache AFTER resolving random ID (honor bypass=true and reject empty/gapped caches)
-      const cached = !bypassCache ? await serverCache.get<any>(`anime-details-v12-${id}`) : null;
+      const cached = !bypassCache ? await serverCache.get<any>(`anime-details-v13-${id}`) : null;
       const cachedMaxEp = Array.isArray(cached?.episodes)
         ? cached.episodes.reduce((m: number, e: any) => Math.max(m, parseInt(e?.num, 10) || 0), 0)
         : 0;
@@ -155,7 +155,7 @@ router.get(
           const translated = await raceTimeout(translateToArabic(cleanedDesc), 2500, "");
           if (translated && /[\u0600-\u06FF]/.test(translated)) {
             cached.description = translated;
-            await serverCache.set(`anime-details-v12-${id}`, cached, 12 * 60 * 60 * 1000);
+            await serverCache.set(`anime-details-v13-${id}`, cached, 12 * 60 * 60 * 1000);
           }
         }
         return res.json({ success: true, resolvedId: cached._id || id, data: cached });
@@ -331,16 +331,17 @@ router.get(
         pushCandidateTitle(decodeURIComponent(id).replace(/-/g, " "));
       }
 
-      // 2. Scrape real Arabic series/episodes/seasons from OkAnime (#1) + AnimeDar (#2) with strict timeout & single-flight
+      // 2. Scrape real Arabic series/episodes/seasons from OkAnime + multi-source fallbacks (Anime4up / MySeed) + Dubbed (SpacePowerFan / EgyDead)
       let data: any = null;
+      const isDirectDubbedSource = animelekId.startsWith("spf__") || animelekId.startsWith("egy__");
       try {
         if (animelekId && animelekId !== "random" && !/^\d+$/.test(animelekId)) {
-          const detailKey = `route_scrape:${animelekId}:s${requestedSeasonNum || "auto"}`;
+          const detailKey = `route_scrape_v2:${animelekId}:s${requestedSeasonNum || "auto"}`;
           let p = inFlightAnimeDetails.get(detailKey);
           if (!p) {
             p = raceTimeout(
               scraper.getAnimeDetails(animelekId, requestedSeasonNum),
-              scraperDetailsTimeout,
+              isDirectDubbedSource ? 9500 : scraperDetailsTimeout,
               null
             ).finally(() => inFlightAnimeDetails.delete(detailKey));
             inFlightAnimeDetails.set(detailKey, p);
@@ -351,28 +352,37 @@ router.get(
         console.log(`[getAnimeDetails] Scraper fallback for ${animelekId}`);
       }
 
-      // If OkAnime/AnimeDar failed or returned 0 episodes, pull full episode list from Animerco
-      if ((!data || !Array.isArray(data.episodes) || data.episodes.length === 0) && candidateTitles.length > 0) {
-        const animercoData = await raceTimeout(
-          scraper.getAnimercoAnimeDetails(candidateTitles, requestedSeasonNum).catch(() => null),
-          5500,
+      // If OkAnime failed, returned 0 episodes, or returned fewer episodes than aired catalog count, pull full episode list from Anime4up / MySeed
+      const scrapedEpsCount = Array.isArray(data?.episodes) ? data.episodes.length : 0;
+      const expectedAiredForCheck = Number(catalogData?.episodes || catalogData?.nextAiringEpisode?.episode || 0);
+      const isDubbedEmptyOnly = isDirectDubbedSource && scrapedEpsCount === 0;
+      const needsMultiSourceBackfill =
+        !isDirectDubbedSource &&
+        candidateTitles.length > 0 &&
+        (!data || scrapedEpsCount === 0 || (expectedAiredForCheck >= 12 && scrapedEpsCount < Math.floor(expectedAiredForCheck * 0.5)));
+
+      if (needsMultiSourceBackfill) {
+        const multiData = await raceTimeout(
+          scraper.getFallbackAnimeDetailsFromSources(candidateTitles, requestedSeasonNum).catch(() => null),
+          10_000,
           null
         );
-        if (animercoData && Array.isArray(animercoData.episodes) && animercoData.episodes.length > 0) {
+        if (multiData && Array.isArray(multiData.episodes) && multiData.episodes.length > scrapedEpsCount) {
           if (data) {
-            data.episodes = animercoData.episodes;
-            if ((!data.seasonsList || data.seasonsList.length === 0) && animercoData.seasonsList?.length) {
-              data.seasonsList = animercoData.seasonsList;
+            data.episodes = multiData.episodes;
+            if (multiData.seasonsList?.length) {
+              data.seasonsList = multiData.seasonsList;
             }
           } else {
-            data = animercoData;
+            data = multiData;
           }
         }
       }
 
-      // If we got scraped data but still didn't have catalogData (e.g. direct slug navigation), fetch catalogData from AniList by scraped title
-      if (data && !catalogData && data.title) {
-        const aniRes = await anilistService.getAnimeFullDetails(data.title).catch(() => null);
+      // If we got scraped data (e.g. direct slug or spf__/egy__ dubbed show) without AniList metadata yet, match AniList by clean title
+      if (data && !catalogData && data.title && !isDubbedEmptyOnly) {
+        const cleanQueryTitle = cleanAnimeTitle(data.title) || data.title;
+        const aniRes = await anilistService.getAnimeFullDetails(cleanQueryTitle).catch(() => null);
         if (aniRes && aniRes.anime) {
           catalogData = aniRes.anime;
           characters = aniRes.characters || [];
@@ -629,7 +639,10 @@ router.get(
       data.characters = characters;
       data.related = related.sort((a, b) => (a.mal_id || 0) - (b.mal_id || 0));
       data.relatedGraphVersion = 2;
-      data.catalogSchemaVersion = 4;
+      data.catalogSchemaVersion = 5;
+      if (isDirectDubbedSource) {
+        data.isDubbed = true;
+      }
       data.jikanRecommendations = jikanRecommendations;
       if (aniPictures.length > 0) {
         data.pictures = aniPictures;
@@ -675,7 +688,7 @@ router.get(
         const resolvedKeyId = data._id && data._id !== "random" ? String(data._id) : id;
         if (resolvedKeyId && resolvedKeyId !== "random") {
           await serverCache.set(
-            `anime-details-v12-${resolvedKeyId}`,
+            `anime-details-v13-${resolvedKeyId}`,
             data,
             12 * 60 * 60 * 1000,
           );
@@ -683,14 +696,14 @@ router.get(
         const requestParamId = req.params.id;
         if (requestParamId && requestParamId !== "random" && requestParamId !== resolvedKeyId) {
           await serverCache.set(
-            `anime-details-v12-${requestParamId}`,
+            `anime-details-v13-${requestParamId}`,
             data,
             12 * 60 * 60 * 1000,
           );
         }
         if (data.malId && String(data.malId) !== resolvedKeyId) {
           await serverCache.set(
-            `anime-details-v12-${data.malId}`,
+            `anime-details-v13-${data.malId}`,
             data,
             12 * 60 * 60 * 1000,
           );
@@ -1253,6 +1266,23 @@ router.get(
         data: { seasonLabel: "الموسم الحالي", seasonKey: "CURRENT", year: new Date().getFullYear(), banners: [], avatars: [] },
       });
     }
+  }),
+);
+
+router.get(
+  "/anime/dubbed",
+  handleAsync(async (req: Request, res: Response) => {
+    const bypass = req.query.bypass === "true";
+    const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+    const search = typeof req.query.q === "string" ? req.query.q : "";
+    const { items, hasNext } = await scraper.getDubbedAnimeCatalog(page, search, bypass);
+    res.json({
+      success: true,
+      page,
+      hasNext,
+      hasPrev: page > 1,
+      data: items || [],
+    });
   }),
 );
 

@@ -812,6 +812,9 @@ async function handleEdgeAnimeRoutes(
   if (pathname === '/api/anime/movies' && method === 'GET') {
     return handleEdgeAnimeCollection('movies', url);
   }
+  if (pathname === '/api/anime/dubbed' && method === 'GET') {
+    return handleEdgeAnimeCollection('dubbed', url);
+  }
   if ((pathname === '/api/anime/schedule' || pathname === '/api/anime/jikan-schedule') && method === 'GET') {
     return handleEdgeAnimeSchedule(url);
   }
