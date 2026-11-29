@@ -68,6 +68,55 @@ jobs:
           test -f android/gradlew
           test -f android/app/build.gradle || test -f android/app/build.gradle.kts
 
+      # minifyEnabled belongs to buildTypes, never signingConfigs. Remove only
+      # the misplaced setting if a generated/custom Gradle file contains it.
+      - name: Fix misplaced minifyEnabled Gradle setting
+        run: |
+          set -euo pipefail
+          if [ -f android/app/build.gradle ]; then
+            python3 - <<'PYCODE'
+          from pathlib import Path
+          import re
+
+          path = Path("android/app/build.gradle")
+          lines = path.read_text().splitlines(keepends=True)
+          output = []
+          in_signing_configs = False
+          depth = 0
+          removed = 0
+
+          for line in lines:
+              if not in_signing_configs and re.search(r"\bsigningConfigs\s*\{", line):
+                  in_signing_configs = True
+                  depth = line.count("{") - line.count("}")
+                  if re.match(r"\s*minifyEnabled\b", line):
+                      removed += 1
+                      continue
+                  output.append(line)
+                  if depth <= 0:
+                      in_signing_configs = False
+                  continue
+
+              if in_signing_configs:
+                  if re.match(r"\s*minifyEnabled\b", line):
+                      removed += 1
+                  else:
+                      output.append(line)
+                  depth += line.count("{") - line.count("}")
+                  if depth <= 0:
+                      in_signing_configs = False
+                  continue
+
+              output.append(line)
+
+          if removed:
+              path.write_text("".join(output))
+              print(f"Removed {removed} misplaced minifyEnabled setting(s) from signingConfigs.")
+          else:
+              print("No misplaced minifyEnabled setting found; Gradle file unchanged.")
+          PYCODE
+          fi
+
       - name: Build Debug APK
         run: |
           set -euo pipefail
