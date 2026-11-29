@@ -38,10 +38,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
 
       - name: Install dependencies
         run: |
           set -euo pipefail
+          # package-lock.json is currently out of sync with package.json.
+          # npm install resolves the mismatch in this runner without changing local files.
           npm install --no-audit --no-fund
 
       - name: Set optional app environment
@@ -68,54 +71,45 @@ jobs:
           test -f android/gradlew
           test -f android/app/build.gradle || test -f android/app/build.gradle.kts
 
-      # minifyEnabled belongs to buildTypes, never signingConfigs. Remove only
-      # the misplaced setting if a generated/custom Gradle file contains it.
-      - name: Fix misplaced minifyEnabled Gradle setting
+      - name: Repair misplaced Debug-incompatible Gradle options
         run: |
           set -euo pipefail
-          if [ -f android/app/build.gradle ]; then
-            python3 - <<'PYCODE'
+          python3 - <<'PY'
           from pathlib import Path
           import re
 
-          path = Path("android/app/build.gradle")
-          lines = path.read_text().splitlines(keepends=True)
+          gradle_file = Path("android/app/build.gradle")
+          if not gradle_file.exists():
+              print("Groovy build.gradle not found; Kotlin DSL is not modified by this guard.")
+              raise SystemExit(0)
+
+          lines = gradle_file.read_text(encoding="utf-8").splitlines(keepends=True)
           output = []
           in_signing_configs = False
           depth = 0
-          removed = 0
+          removed = []
 
           for line in lines:
-              if not in_signing_configs and re.search(r"\bsigningConfigs\s*\{", line):
+              if not in_signing_configs and re.match(r"^\s*signingConfigs\s*\{", line):
                   in_signing_configs = True
-                  depth = line.count("{") - line.count("}")
-                  if re.match(r"\s*minifyEnabled\b", line):
-                      removed += 1
-                      continue
+                  depth = 0
+
+              if in_signing_configs and re.match(r"^\s*(minifyEnabled|shrinkResources)\b", line):
+                  removed.append(line.strip())
+              else:
                   output.append(line)
-                  if depth <= 0:
-                      in_signing_configs = False
-                  continue
 
               if in_signing_configs:
-                  if re.match(r"\s*minifyEnabled\b", line):
-                      removed += 1
-                  else:
-                      output.append(line)
                   depth += line.count("{") - line.count("}")
                   if depth <= 0:
                       in_signing_configs = False
-                  continue
-
-              output.append(line)
 
           if removed:
-              path.write_text("".join(output))
-              print(f"Removed {removed} misplaced minifyEnabled setting(s) from signingConfigs.")
+              gradle_file.write_text("".join(output), encoding="utf-8")
+              print("Removed invalid signingConfigs entries: " + ", ".join(removed))
           else:
-              print("No misplaced minifyEnabled setting found; Gradle file unchanged.")
-          PYCODE
-          fi
+              print("No misplaced minifyEnabled/shrinkResources entries found.")
+          PY
 
       - name: Build Debug APK
         run: |
