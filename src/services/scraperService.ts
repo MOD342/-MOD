@@ -19,6 +19,7 @@ import {
   fetchCombinedDubbedCatalogEdge,
   isMultiQualityWatchHost as isEdgeMultiQualityHost,
   isReliableModernWatchHost,
+  isDeadLegacyHostUrl,
   normalizeArabicHostName,
   normalizeArabicServerList,
   getArabicServerReliabilityScore,
@@ -110,29 +111,7 @@ export class ScraperService {
   }
 
   private normalizeOkanimeHostName(raw: string, url: string): string {
-    const h = `${raw} ${url}`.toLowerCase();
-    if (/\bvk\b/i.test(raw) || h.includes('vk.com') || h.includes('vkvideo') || h.includes('vk video')) return 'VK Video';
-    if (h.includes('mega.nz') || raw.trim().toLowerCase() === 'mega' || h.includes('meganz')) return 'Mega';
-    if (h.includes('mp4upload')) return 'MP4Upload';
-    if (h.includes('drive.google') || h.includes('gdrive')) return 'Google Drive';
-    if (h.includes('mediafire')) return 'MediaFire';
-    if (h.includes('sendvid')) return 'Sendvid';
-    if (h.includes('uqload')) return 'Uqload';
-    if (h.includes('4shared')) return '4Shared';
-    if (h.includes('videa')) return 'Videa';
-    if (h.includes('ok.ru')) return 'Ok.ru';
-    if (h.includes('dailymotion')) return 'Dailymotion';
-    if (h.includes('vidmoly')) return 'Vidmoly';
-    if (h.includes('streamwish') || h.includes('asnwish')) return 'Streamwish';
-    if (h.includes('share4max') || h.includes('megamax')) return 'MegaMax';
-    if (h.includes('yourupload')) return 'YourUpload';
-    if (h.includes('mixdrop')) return 'Mixdrop';
-    if (h.includes('vidoza')) return 'Vidoza';
-    if (h.includes('filemoon')) return 'Filemoon';
-    if (h.includes('dood') || h.includes('d000d') || h.includes('playmogo')) return 'DoodStream';
-    if (h.includes('voe')) return 'VOE';
-    if (h.includes('anime4up')) return 'Anime4up';
-    return raw ? raw.trim() : 'Direct Server';
+    return normalizeArabicHostName(raw, url);
   }
 
   private isMultiQualityWatchHost(serverName: string, url: string): boolean {
@@ -1726,7 +1705,7 @@ export class ScraperService {
       }
     }
 
-    const cacheKey = `servers_v16_multi:${sourceMode}:${episodeId}:${jikanId}:${okanimeSlug || ''}:${romajiTitle || animeTitle || englishTitle || ''}:${explicitSeason}:${epNum}`;
+    const cacheKey = `servers_v17_multi:${sourceMode}:${episodeId}:${jikanId}:${okanimeSlug || ''}:${romajiTitle || animeTitle || englishTitle || ''}:${explicitSeason}:${epNum}`;
     const cachedServers = await this.getCached<EpisodeServer[]>(cacheKey);
     if (cachedServers && Array.isArray(cachedServers) && cachedServers.length > 0) {
       return cachedServers;
@@ -1967,7 +1946,9 @@ export class ScraperService {
         ]);
       }
 
-      for (const w of watchServers) {
+      const activeWatchServers = watchServers.filter(w => !isDeadLegacyHostUrl(w.url));
+
+      for (const w of activeWatchServers) {
         w.serverName = normalizeArabicHostName(w.serverName, w.url);
         if (isEdgeMultiQualityHost(w.serverName, w.url)) {
           w.quality = 'multi';
@@ -1998,14 +1979,14 @@ export class ScraperService {
         }
       }
 
-      watchServers.sort(
+      activeWatchServers.sort(
         (a, b) =>
           getArabicServerReliabilityScore(b.serverName, b.url) -
           getArabicServerReliabilityScore(a.serverName, a.url)
       );
 
       const cleanDownloadServers = downloadServers
-        .filter(d => !isEdgeAdShortenerUrl(d.url))
+        .filter(d => !isEdgeAdShortenerUrl(d.url) && !isDeadLegacyHostUrl(d.url))
         .sort(
           (a, b) =>
             getArabicServerReliabilityScore(b.serverName, b.url) -
@@ -2032,9 +2013,9 @@ export class ScraperService {
         );
       };
       const bestDirectWatch =
-        watchServers.find(s => isDirectMp4Host(s.url))?.url ||
+        activeWatchServers.find(s => isDirectMp4Host(s.url))?.url ||
         cleanDownloadServers.find(s => isDirectMp4Host(s.url))?.url ||
-        watchServers[0]?.url ||
+        activeWatchServers[0]?.url ||
         '';
       const safeTitle = (animeTitle || candidateTitles[0] || 'Anime').replace(/["'<>]/g, '').trim();
       const extraDownloads: EpisodeServer[] = bestDirectWatch
@@ -2050,7 +2031,7 @@ export class ScraperService {
         : [];
 
       const finalServers = normalizeArabicServerList([
-        ...watchServers.map(w => ({ ...w, quality: w.quality || '720p', category: 'watch' as const })),
+        ...activeWatchServers.map(w => ({ ...w, quality: w.quality || '720p', category: 'watch' as const })),
         ...extraDownloads.map(d => ({ ...d, quality: d.quality || '1080p', category: 'download' as const })),
         ...cleanDownloadServers.map(d => ({ ...d, quality: d.quality || '720p', category: 'download' as const })),
       ]) as EpisodeServer[];

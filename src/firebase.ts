@@ -3,19 +3,19 @@ import { getAuth } from 'firebase/auth';
 import {
   initializeFirestore,
   persistentLocalCache,
-  persistentSingleTabManager,
   persistentMultipleTabManager,
   memoryLocalCache,
   getFirestore,
   doc,
   getDocFromServer,
+  type FirestoreSettings,
 } from 'firebase/firestore';
 import { firebaseClientConfig as firebaseConfig } from './config/firebaseRuntimeConfig';
 
 const app = initializeApp(firebaseConfig);
 
 let dbInstance: ReturnType<typeof getFirestore>;
-const isBrowser = typeof window !== 'undefined';
+const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
 
 // Check if running inside a mobile App/WebView (e.g., Cordova, Capacitor, native Android WebView)
 const isWebView =
@@ -44,19 +44,21 @@ const isIframe =
   })();
 
 if (isBrowser) {
-  // Inside preview iframes or native WebViews, single-tab persistence avoids cross-frame IndexedDB lease locks.
-  // Use auto-detect long polling (never force XHR long polling in browser iframes) so WebChannel connects fast.
-  const transportOptions = isWebView
-    ? { experimentalForceLongPolling: true }
-    : { experimentalAutoDetectLongPolling: true };
+  // Force classic XHR HTTP long polling across browser environments (especially iframes, WebViews, and mobile networks)
+  // to avoid chunked stream buffering and 10-second WebChannel auto-detection timeouts.
+  const transportOptions = {
+    experimentalForceLongPolling: true,
+    useFetchStreams: false,
+  } as FirestoreSettings;
+
+  const preferMemoryCache = isWebView || isIframe;
 
   try {
-    const localCache = persistentLocalCache({
-      tabManager:
-        isWebView || isIframe
-          ? persistentSingleTabManager({})
-          : persistentMultipleTabManager(),
-    });
+    const localCache = preferMemoryCache
+      ? memoryLocalCache()
+      : persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        });
     dbInstance = initializeFirestore(
       app,
       {

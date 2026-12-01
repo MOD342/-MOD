@@ -128,24 +128,10 @@ class ClientCacheManager {
           .catch(() => {});
       }
 
-      // Purge stale local catalog & Firestore document IndexedDB cache (preserving firebaseLocalStorageDb auth tokens)
+      // Purge stale local catalog IndexedDB cache (preserving firebase auth & active firestore persistence)
       try {
         if (typeof indexedDB !== 'undefined') {
           indexedDB.deleteDatabase('otaku_device_catalog_db');
-          if (typeof indexedDB.databases === 'function') {
-            indexedDB
-              .databases()
-              .then((dbs) => {
-                for (const dbInfo of dbs) {
-                  if (dbInfo.name && dbInfo.name.startsWith('firestore/')) {
-                    try {
-                      indexedDB.deleteDatabase(dbInfo.name);
-                    } catch {}
-                  }
-                }
-              })
-              .catch(() => {});
-          }
         }
       } catch {}
     } catch {}

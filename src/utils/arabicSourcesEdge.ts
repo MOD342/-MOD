@@ -224,6 +224,64 @@ async function defaultEdgeFetcher(
   };
 }
 
+export function isDeadLegacyHostUrl(url: string): boolean {
+  const lower = (url || '').toLowerCase();
+  if (!lower) return true;
+  return (
+    lower.includes('verystream.') ||
+    lower.includes('gounlimited.') ||
+    lower.includes('clipwatching.') ||
+    lower.includes('watchvideo.') ||
+    lower.includes('openload.') ||
+    lower.includes('oload.') ||
+    lower.includes('streamango.') ||
+    lower.includes('rapidvideo.') ||
+    lower.includes('vidlox.') ||
+    lower.includes('estream.') ||
+    lower.includes('nowvideo.') ||
+    lower.includes('thevideo.') ||
+    lower.includes('gorillavid.') ||
+    lower.includes('movpod.') ||
+    lower.includes('allvid.') ||
+    lower.includes('vshare.eu') ||
+    lower.includes('powvideo.') ||
+    lower.includes('streamplay.') ||
+    lower.includes('flashx.') ||
+    lower.includes('uptostream.') ||
+    lower.includes('uptobox.') ||
+    lower.includes('zippyshare.') ||
+    lower.includes('racaty.') ||
+    lower.includes('solidfiles.') ||
+    lower.includes('myseed.tv/player-gateway.php') ||
+    lower.includes('d.myseed.tv/player-gateway')
+  );
+}
+
+function stripSourceSiteNamesFromLabel(raw: string): string {
+  return (raw || '')
+    .replace(/\(.*?\)|\[.*?\]/g, ' ')
+    .replace(/(?:anime4up|okanime|myseed|arabseed|spacepowerfan|egydead|witanime|animelek|xsanime|animerco|animewitcher|animeblkom)/gi, ' ')
+    .replace(/(?:ماي\s*سيد|عرب\s*سيد|أوكي\s*أنمي|اوكي\s*انمي|أنمي\s*فور\s*أب|انمي\s*فور\s*اب|انمي\s*دار|سبيس\s*باور|إيجي\s*ديد|ايجي\s*ديد|ويت\s*أنمي)/gi, ' ')
+    .replace(/(?:^|\s)ال?(?:سيرفر|مشغل|تحميل|تنزيل|مباشر|احتياطي|السريع|السحابي|الرئيسي|العالمي|المتعدد|الاحتياطي|الإضافي|الاضافي)(?=\s|$)/gi, ' ')
+    .replace(/\b(?:1080p|720p|480p|360p|fhd|hd|sd)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function deriveHostLabelFromUrl(url: string): string {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./i, '').toLowerCase();
+    const parts = host.split('.').filter(Boolean);
+    const base = parts.length >= 2 ? parts[parts.length - 2] : parts[0] || '';
+    if (!base || /^\d+$/.test(base) || /(?:anime4up|okanime|myseed|arabseed|o4zpxow|nku67qv|spacepower|egydead)/.test(base)) {
+      return 'مشغل سحابي';
+    }
+    return base.charAt(0).toUpperCase() + base.slice(1);
+  } catch {
+    return 'مشغل سحابي';
+  }
+}
+
 export function normalizeArabicHostName(raw: string, url: string): string {
   const h = `${raw || ''} ${url || ''}`.toLowerCase();
   if (/\bvk\b/i.test(raw || '') || h.includes('vk.com') || h.includes('vkvideo')) return 'VK Video';
@@ -236,7 +294,7 @@ export function normalizeArabicHostName(raw: string, url: string): string {
   if (h.includes('sendvid')) return 'Sendvid';
   if (h.includes('mp4upload')) return 'MP4Upload';
   if (h.includes('drive.google') || h.includes('gdrive')) return 'Google Drive';
-  if (h.includes('streamwish') || h.includes('asnwish') || h.includes('wish')) return 'Streamwish';
+  if (h.includes('streamwish') || h.includes('asnwish') || h.includes('hgcloud') || h.includes('dhcplay') || h.includes('wish')) return 'Streamwish';
   if (h.includes('filemoon')) return 'Filemoon';
   if (h.includes('voe.') || h.includes('/voe') || /\bvoe\b/i.test(raw || '')) return 'VOE';
   if (h.includes('dood') || h.includes('d000d') || h.includes('ds2play') || h.includes('playmogo')) return 'DoodStream';
@@ -248,11 +306,35 @@ export function normalizeArabicHostName(raw: string, url: string): string {
   if (h.includes('abyss') || h.includes('abysscdn')) return 'Abyss';
   if (h.includes('mediafire')) return 'MediaFire';
   if (h.includes('mail.ru')) return 'Mail.ru';
-  if (h.includes('anime4up') || h.includes('nku67qv') || h.includes('4i.')) return 'Anime4up';
+  if (h.includes('streamtape') || h.includes('strtape')) return 'Streamtape';
+  if (h.includes('vidoza')) return 'Vidoza';
+  if (h.includes('pixeldrain')) return 'PixelDrain';
+  if (h.includes('gofile')) return 'GoFile';
+  if (h.includes('vidsrc')) return 'VidSrc';
+  if (h.includes('vidlink')) return 'VidLink';
   if (h.includes('vidmoly')) return 'Vidmoly';
   if (h.includes('uqload')) return 'Uqload';
   if (h.includes('sibnet')) return 'Sibnet';
-  return (raw || '').trim() || 'Direct Server';
+
+  const sNumMatch = (url || '').match(/Anime4up-S(\d+)/i) || (raw || '').match(/\bS([1-9]\d*)\b/i);
+  if (sNumMatch?.[1]) {
+    return `مشغل مباشر S${sNumMatch[1]}`;
+  }
+  if (h.includes('anime4up') || h.includes('nku67qv') || h.includes('o4zpxow') || h.includes('4p.') || h.includes('4i.') || h.includes('4u.')) {
+    return 'مشغل سحابي HD';
+  }
+  if (h.includes('myseed') || h.includes('arabseed') || h.includes('ماي سيد') || h.includes('عرب سيد')) {
+    return 'مشغل سحابي مباشر';
+  }
+  if (h.includes('okanime') || h.includes('أوكي أنمي') || h.includes('spacepower') || h.includes('egydead')) {
+    return 'مشغل سحابي';
+  }
+
+  const cleaned = stripSourceSiteNamesFromLabel(raw || '');
+  if (!cleaned || /^\d+$/.test(cleaned) || cleaned.length <= 2) {
+    return deriveHostLabelFromUrl(url);
+  }
+  return cleaned;
 }
 
 export function isMultiQualityWatchHost(serverName: string, url: string): boolean {
@@ -270,6 +352,7 @@ export function isMultiQualityWatchHost(serverName: string, url: string): boolea
 }
 
 export function isReliableModernWatchHost(serverName: string, url: string): boolean {
+  if (isDeadLegacyHostUrl(url)) return false;
   const host = normalizeArabicHostName(serverName, url);
   if (host === 'Uqload' || host === 'Sibnet' || host === 'Vidmoly') {
     return false;
@@ -295,12 +378,19 @@ export function isReliableModernWatchHost(serverName: string, url: string): bool
     host === 'Mixdrop' ||
     host === 'YourUpload' ||
     host === 'Abyss' ||
-    host === 'Anime4up'
+    host === 'Streamtape' ||
+    host === 'Vidoza' ||
+    host.startsWith('مشغل مباشر') ||
+    host.startsWith('مشغل سحابي')
   );
 }
 
 export function getArabicServerReliabilityScore(serverName: string, url: string): number {
+  if (isDeadLegacyHostUrl(url)) return -100;
   const host = normalizeArabicHostName(serverName, url);
+  if (host.startsWith('مشغل مباشر S1')) return 119;
+  if (host.startsWith('مشغل مباشر S2')) return 117;
+  if (host.startsWith('مشغل مباشر') || host.startsWith('مشغل سحابي')) return 115;
   switch (host) {
     case 'VK Video':
       return 130;
@@ -337,9 +427,9 @@ export function getArabicServerReliabilityScore(serverName: string, url: string)
     case 'Mixdrop':
     case 'YourUpload':
     case 'Abyss':
+    case 'Streamtape':
+    case 'Vidoza':
       return 50;
-    case 'Anime4up':
-      return 35;
     case 'Vidmoly':
       return 30;
     case 'Uqload':
@@ -385,9 +475,9 @@ export function normalizeArabicServerList<
     if (!s || !s.url) continue;
     let cleanUrl = String(s.url).trim();
     if (cleanUrl.startsWith('//')) cleanUrl = `https:${cleanUrl}`;
-    const isProxy = cleanUrl.startsWith('/api/anime/stream-proxy');
+    const isProxy = cleanUrl.startsWith('/api/anime/stream-proxy') || cleanUrl.startsWith('/api/anime/download');
     if (!isProxy && !parseSafeEdgePublicUrl(cleanUrl)) continue;
-    if (isAdShortenerUrl(cleanUrl)) continue;
+    if (isAdShortenerUrl(cleanUrl) || isDeadLegacyHostUrl(cleanUrl)) continue;
 
     if (s.category === 'watch') {
       const megaMatch = cleanUrl.match(/https?:\/\/[^/]*(?:megamax|share4max)[^/]*\/(?:iframe|e)\/([A-Za-z0-9_-]+)/i);
@@ -1091,7 +1181,7 @@ export async function extractAnime4upEpisodeServersEdge(
         let playUrl = String(payload?.play || '').replace(/\\\//g, '/').trim();
         if (playUrl.startsWith('//')) playUrl = `https:${playUrl}`;
         if (!playUrl || !parseSafeEdgePublicUrl(playUrl)) return null;
-        if (isAdShortenerUrl(playUrl)) return null;
+        if (isAdShortenerUrl(playUrl) || isDeadLegacyHostUrl(playUrl)) return null;
 
         const cleanedHint = label
           .replace(/\b(?:FHD|HD|SD|1080p|720p|480p|360p)\b/gi, '')
@@ -1156,27 +1246,29 @@ async function resolveMySeedEmbedUrlEdge(
     } catch {}
   }
 
-  // Case 2: /vids.php?t=<token>
-  if (candidate.includes('vids.php')) {
+  // Case 2: /vids.php?t=<token> or player-gateway.php (must resolve with MySeed Referer, otherwise blocked in iframe)
+  if (candidate.includes('vids.php') || candidate.includes('player-gateway.php')) {
     const safeVids = parseSafeEdgePublicUrl(candidate);
     if (!safeVids) return null;
     try {
       const res = await fetcher(safeVids.toString(), {
         headers: { Referer: watchReferer },
-        timeoutMs: 4500,
+        timeoutMs: 4200,
       });
       if (!res.ok || !res.text) return null;
+      if (/هذا الموقع غير رسمي|موقع مزيف|link expired/i.test(res.text)) return null;
       const iframeMatch =
         res.text.match(/<iframe[^>]+src=["'](https?:[^"']+)["']/i) ||
         res.text.match(/src\s*[:=]\s*["'](https?:[^"']+)["']/i) ||
         res.text.match(/file\s*:\s*["'](https?:[^"']+(?:\.mp4|\.m3u8)[^"']*)["']/i);
       if (iframeMatch?.[1]) {
         const resolved = decodeHtmlEntitiesEdge(iframeMatch[1].replace(/\\\//g, '/').trim());
-        if (parseSafeEdgePublicUrl(resolved)) return resolved;
+        if (parseSafeEdgePublicUrl(resolved) && !resolved.includes('player-gateway.php')) return resolved;
       }
     } catch {
       return null;
     }
+    return null;
   }
 
   return parseSafeEdgePublicUrl(candidate) ? candidate : null;
@@ -1404,7 +1496,7 @@ export async function extractMySeedEpisodeServersEdge(
         rawDataServerName.trim() ||
         innerLabel ||
         (/^\d+$/.test(rawDataServer.trim()) ? '' : rawDataServer.trim()) ||
-        'سيرفر احتياطي';
+        'مشغل احتياطي';
       const qualityHint =
         attrs.match(/\bdata-qu=["']([^"']+)["']/i)?.[1] ||
         stripHtmlTagsEdge(m[3] || '');
@@ -1416,7 +1508,7 @@ export async function extractMySeedEpisodeServersEdge(
     const resolved = await Promise.allSettled(
       rawEntries.slice(0, 12).map(async (entry) => {
         const finalUrl = await resolveMySeedEmbedUrlEdge(entry.rawUrl, watchUrl, fetcher);
-        if (!finalUrl || isAdShortenerUrl(finalUrl)) return null;
+        if (!finalUrl || isAdShortenerUrl(finalUrl) || isDeadLegacyHostUrl(finalUrl)) return null;
         const serverName = normalizeArabicHostName(entry.serverHint, finalUrl);
         const quality: EdgeSourceServerQuality = isMultiQualityWatchHost(serverName, finalUrl)
           ? 'multi'

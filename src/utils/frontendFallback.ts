@@ -29,6 +29,8 @@ import {
   extractEgyDeadEpisodeServersEdge,
   fetchCombinedDubbedCatalogEdge,
   isReliableModernWatchHost,
+  isDeadLegacyHostUrl,
+  normalizeArabicHostName,
   normalizeArabicServerList,
   getArabicServerReliabilityScore,
   parseSafeEdgePublicUrl,
@@ -2562,26 +2564,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
 
       const scrapedServers: any[] = [];
 
-      const mapClientHostName = (rawServer: string, embedUrl: string) => {
-        const lower = embedUrl.toLowerCase();
-        if (/\bvk\b/i.test(rawServer) || lower.includes('vk.com') || lower.includes('vkvideo')) return 'VK Video';
-        if (lower.includes('share4max') || lower.includes('megamax')) return 'MegaMax';
-        if (lower.includes('mega.nz')) return 'Mega';
-        if (lower.includes('dailymotion')) return 'Dailymotion';
-        if (lower.includes('videa')) return 'Videa';
-        if (lower.includes('uqload')) return 'Uqload';
-        if (lower.includes('sendvid')) return 'Sendvid';
-        if (lower.includes('mp4upload')) return 'MP4Upload';
-        if (lower.includes('ok.ru')) return 'Ok.ru';
-        if (lower.includes('drive.google')) return 'Google Drive';
-        if (lower.includes('yourupload')) return 'YourUpload';
-        if (lower.includes('mixdrop')) return 'Mixdrop';
-        if (lower.includes('vidoza')) return 'Vidoza';
-        if (lower.includes('filemoon')) return 'Filemoon';
-        if (lower.includes('dood') || lower.includes('d000d')) return 'DoodStream';
-        if (lower.includes('mail.ru')) return 'Mail.ru';
-        return rawServer || 'سيرفر';
-      };
+      const mapClientHostName = (rawServer: string, embedUrl: string) =>
+        normalizeArabicHostName(rawServer, embedUrl);
 
       const parseOkanimeEpisodeHtml = (okHtml: string) => {
         if (!okHtml || (!okHtml.includes('setServer(') && !okHtml.includes('ep-link')) || typeof DOMParser === 'undefined') {
@@ -2594,7 +2578,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           const urlMatch = clickAttr.match(/setServer\(['"]([^'"]+)['"]\)/i);
           if (!urlMatch || !urlMatch[1]) return;
           const embedUrl = urlMatch[1].replace(/\\u0026/g, '&').replace(/&amp;/g, '&').trim();
-          if (!embedUrl.startsWith('http')) return;
+          if (!embedUrl.startsWith('http') || isDeadLegacyHostUrl(embedUrl)) return;
           const serverName = mapClientHostName(rawServer, embedUrl);
           const isMulti = ['VK Video', 'Ok.ru', 'Dailymotion', 'Videa', 'MegaMax'].includes(serverName);
           const qText = (el.textContent || '').toUpperCase();
@@ -2621,7 +2605,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         let sm: RegExpExecArray | null;
         while ((sm = setServerRe.exec(okHtml)) !== null) {
           const embedUrl = sm[1].replace(/\\u0026/g, '&').replace(/&amp;/g, '&').trim();
-          if (!embedUrl.startsWith('http') || scrapedServers.some(s => s.url === embedUrl && s.category === 'watch')) continue;
+          if (!embedUrl.startsWith('http') || isDeadLegacyHostUrl(embedUrl) || scrapedServers.some(s => s.url === embedUrl && s.category === 'watch')) continue;
           const serverName = mapClientHostName('', embedUrl);
           const isMulti = ['VK Video', 'Ok.ru', 'Dailymotion', 'Videa', 'MegaMax'].includes(serverName);
           scrapedServers.push({
@@ -2635,13 +2619,14 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
 
         doc.querySelectorAll('a.ep-link[href^="http"], a[data-umami-event-host][href^="http"]').forEach((el) => {
           const href = (el.getAttribute('href') || '').trim();
-          if (!href || href.includes('okanime.xyz')) return;
+          if (!href || href.includes('okanime.xyz') || isDeadLegacyHostUrl(href)) return;
           const hostAttr = (el.getAttribute('data-umami-event-host') || 'Download').trim();
+          const serverName = mapClientHostName(hostAttr, href);
           const qText = (el.textContent || '').toUpperCase();
           const quality = qText.includes('FHD') || qText.includes('1080') ? '1080p' : qText.includes('SD') ? '480p' : '720p';
           if (!scrapedServers.some(s => s.url === href && s.category === 'download')) {
             scrapedServers.push({
-              serverName: hostAttr,
+              serverName,
               url: href,
               type: 'direct',
               quality,

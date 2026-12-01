@@ -323,6 +323,7 @@ export async function extractDirectStream(
   directUrl: string;
   type: "direct" | "hls" | "iframe";
   sources?: { file: string; label: string; type: string }[];
+  subtitles?: { file: string; label?: string; lang?: string }[];
   isDead?: boolean;
 }> {
   try {
@@ -331,9 +332,22 @@ export async function extractDirectStream(
         /<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>/gi,
         " ",
       );
-      return /(?:file is no longer available|as it expired or has been deleted|file was deleted|this video has been removed|this file has been removed|video has expired or was deleted|video has been deleted|file has been deleted)/i.test(
+      return /(?:file is no longer available|as it expired or has been deleted|file was deleted|this video has been removed|this file has been removed|video has expired or was deleted|video has been deleted|file has been deleted|هذا الموقع غير رسمي|link expired)/i.test(
         visible,
       );
+    };
+    const isChallengeHtml = (rawHtml: string): boolean => {
+      return /(?:<title>\s*DDoS-Guard\s*<\/title>|cf-browser-verification|Just a moment\.\.\.|Attention Required!\s*\|\s*Cloudflare|Checking your browser before accessing)/i.test(
+        rawHtml,
+      );
+    };
+    const isFramingBlockedByHeaders = (hdrs: Headers): boolean => {
+      const xfo = (hdrs.get("x-frame-options") || "").toUpperCase();
+      if (xfo.includes("DENY") || xfo.includes("SAMEORIGIN")) return true;
+      const csp = (hdrs.get("content-security-policy") || "").toLowerCase();
+      const faMatch = csp.match(/frame-ancestors\s+([^;]+)/);
+      if (faMatch && !faMatch[1].includes("*")) return true;
+      return false;
     };
     const buildProxyUrl = (mediaUrl: string, refererUrl: string) =>
       `/api/anime/stream-proxy?url=${encodeURIComponent(mediaUrl)}&referer=${encodeURIComponent(refererUrl)}`;
@@ -365,6 +379,50 @@ export async function extractDirectStream(
           return await extractDirectStream(decoded, depth + 1);
         }
       } catch {}
+    }
+
+    // Pre-fetch direct HLS + Arabic VTT extraction for VnxPlayer (Anime4up-S1/S2 CDN)
+    if (
+      /anime4up-s\d+/i.test(targetUrl) ||
+      /(?:o4zpxow|nku67qv|4p\.|4i\.|4u\.)/i.test(targetUrl)
+    ) {
+      try {
+        const vnxResp = await fetchWithTimeout(
+          targetUrl,
+          {
+            headers: {
+              "User-Agent": STREAM_UA,
+              Referer: "https://w1.anime4up.rest/",
+              Accept: "text/html,application/xhtml+xml,*/*",
+            },
+          },
+          4500,
+        );
+        if (vnxResp.ok) {
+          const vnxHtml = await vnxResp.text();
+          const normalizedVnx = vnxHtml.replace(/\\\//g, "/").replace(/&amp;/g, "&");
+          const cdnRaw =
+            normalizedVnx.match(/(https?:\/\/[^"'\s<>]+\/\?token=[^"'\s<>]+)/i)?.[1] ||
+            normalizedVnx.match(/(https?:\/\/[^"'\s<>]+\.m3u8(?:\?[^"'\s<>]*)?)/i)?.[1] ||
+            "";
+          const vttRaw =
+            normalizedVnx.match(/(https?:\/\/[^"'\s<>]+\.vtt(?:\?[^"'\s<>]*)?)/i)?.[1] ||
+            "";
+          if (cdnRaw && (await validateSafePublicHttpUrl(cdnRaw))) {
+            const subs: { file: string; label?: string; lang?: string }[] = [];
+            if (vttRaw && (await validateSafePublicHttpUrl(vttRaw))) {
+              subs.push({ file: vttRaw, label: "العربية", lang: "ar" });
+            }
+            return {
+              directUrl: cdnRaw,
+              type: "hls",
+              sources: [{ file: cdnRaw, label: "1080p", type: "hls" }],
+              subtitles: subs,
+            };
+          }
+        }
+      } catch {}
+      return { directUrl: "", type: "iframe", sources: [], isDead: true };
     }
 
     if (targetUrl.toLowerCase().includes("uqload") && !targetUrl.includes("/embed-")) {
@@ -626,15 +684,24 @@ export async function extractDirectStream(
       { headers, method: "GET" },
       4500,
     );
+    const frameBlockedByHeaders = isFramingBlockedByHeaders(response.headers);
     if (!response.ok) {
       if (response.status === 410) {
         return { directUrl: "", type: "iframe", sources: [], isDead: true };
       }
-      if (response.status === 404) {
+      if (response.status === 404 || response.status === 403 || response.status === 503) {
         const errBody = await response.text().catch(() => "");
-        if (isDeadEmbedHtml(errBody)) {
+        if (
+          frameBlockedByHeaders ||
+          isDeadEmbedHtml(errBody) ||
+          isChallengeHtml(errBody) ||
+          response.status === 404
+        ) {
           return { directUrl: "", type: "iframe", sources: [], isDead: true };
         }
+      }
+      if (frameBlockedByHeaders) {
+        return { directUrl: "", type: "iframe", sources: [], isDead: true };
       }
       return {
         directUrl: targetUrl,
@@ -664,7 +731,14 @@ export async function extractDirectStream(
     }
 
     let html = await response.text();
-    if (isDeadEmbedHtml(html)) {
+    if (
+      isDeadEmbedHtml(html) ||
+      isChallengeHtml(html) ||
+      (targetUrl.includes("ok.ru") &&
+        html.includes("AnonymVKIDAutologin") &&
+        !html.includes("data-options") &&
+        !html.includes("flashvars"))
+    ) {
       return { directUrl: "", type: "iframe", sources: [], isDead: true };
     }
     let currentHtml = html;
@@ -1357,6 +1431,16 @@ export async function extractDirectStream(
         type: primary.type === "hls" ? "hls" : "direct",
         sources,
       };
+    }
+
+    if (
+      frameBlockedByHeaders ||
+      isChallengeHtml(html) ||
+      (currentUrl.includes("ok.ru") &&
+        !html.includes("data-options") &&
+        !html.includes("flashvars"))
+    ) {
+      return { directUrl: "", type: "iframe", sources: [], isDead: true };
     }
 
     // If no direct MP4/M3U8 was unpacked from the host, return the actual embed/nested iframe URL so the player renders the real server!

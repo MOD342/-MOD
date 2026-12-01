@@ -2,6 +2,7 @@ import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firest
 import { db, auth } from '../firebase';
 import { handleFirestoreError, OperationType } from '../firebaseUtils';
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
+import { isDeadLegacyHostUrl } from '../utils/arabicSourcesEdge';
 
 // ============================================================================
 // Constants & Quotas
@@ -1694,9 +1695,11 @@ function isMultiQualityWatchServer(srv: any): boolean {
 function getBaseServerPriority(srv: any): number {
   const n = (srv?.serverName || '').toLowerCase();
   const u = (srv?.url || '').toLowerCase();
+  if (isDeadLegacyHostUrl(u)) return -50;
   if (n.includes('vk') || u.includes('vk.com') || u.includes('vkvideo')) return 35;
   if (n.includes('ok.ru') || u.includes('ok.ru')) return 28;
   if (n.includes('dailymotion') || u.includes('dailymotion.com')) return 24;
+  if (n.includes('مشغل مباشر') || n.includes('مشغل سحابي') || u.includes('o4zpxow') || u.includes('nku67qv') || u.includes('anime4up-s')) return 23;
   if (n.includes('videa') || u.includes('videa.hu')) return 22;
   if (n.includes('megamax') || u.includes('megamax') || u.includes('share4max')) return 20;
   if (n.includes('mega') && !n.includes('megamax')) return 12;
@@ -1709,6 +1712,7 @@ function getBaseServerPriority(srv: any): number {
 function rankServersByIntelligence(servers: any[], scores: Record<string, { ok: number; fail: number }>): any[] {
   const prefHost = getPreferredServerHost();
   return [...servers]
+    .filter((s) => s && s.url && !isDeadLegacyHostUrl(String(s.url)))
     .map((s) => (isMultiQualityWatchServer(s) ? { ...s, quality: 'multi' } : s))
     .sort((a, b) => {
       const hostA = extractHostKey(a?.url || a?.serverName || '');
@@ -1736,8 +1740,8 @@ export interface ServerLookupParams {
 
 function buildEpisodeServerKeys(params: ServerLookupParams) {
   const rawEpKey = `${params.animeId || 'unknown'}_s${params.seasonNumber || 1}_ep${params.episodeNum || params.url || '1'}`;
-  const epKey = toCanonicalKey('epv8', rawEpKey);
-  const localKey = `servers_v8:${epKey}`;
+  const epKey = toCanonicalKey('epv9', rawEpKey);
+  const localKey = `servers_v9:${epKey}`;
   return { epKey, localKey };
 }
 
@@ -1745,6 +1749,7 @@ function hasReliableModernServerInList(servers: any[]): boolean {
   if (!Array.isArray(servers)) return false;
   return servers.some((s) => {
     if (!s || s.category === 'download' || !s.url) return false;
+    if (isDeadLegacyHostUrl(String(s.url))) return false;
     const h = `${s.serverName || ''} ${s.url || ''}`.toLowerCase();
     if (!h.trim()) return false;
     if (h.includes('uqload') || h.includes('sibnet')) return false;

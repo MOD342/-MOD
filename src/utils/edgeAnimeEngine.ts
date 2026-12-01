@@ -14,6 +14,8 @@ import {
   decodeBase64Utf8Edge,
   checkUqloadIsDeadOrPromoEdge,
   isReliableModernWatchHost,
+  isDeadLegacyHostUrl,
+  normalizeArabicHostName,
   normalizeArabicServerList,
   getArabicServerReliabilityScore,
   isAdShortenerUrl as isAdShortenerShared,
@@ -358,29 +360,7 @@ function extractSlugFromPath(href: string): string {
 }
 
 function normalizeOkanimeHostName(raw: string, url: string): string {
-  const h = `${raw} ${url}`.toLowerCase();
-  if (/\bvk\b/i.test(raw) || h.includes('vk.com') || h.includes('vkvideo') || h.includes('vk video')) return 'VK Video';
-  if (h.includes('mega.nz') || raw.trim().toLowerCase() === 'mega' || h.includes('meganz')) return 'Mega';
-  if (h.includes('mp4upload')) return 'MP4Upload';
-  if (h.includes('drive.google') || h.includes('gdrive')) return 'Google Drive';
-  if (h.includes('mediafire')) return 'MediaFire';
-  if (h.includes('sendvid')) return 'Sendvid';
-  if (h.includes('uqload')) return 'Uqload';
-  if (h.includes('4shared')) return '4Shared';
-  if (h.includes('videa')) return 'Videa';
-  if (h.includes('ok.ru')) return 'Ok.ru';
-  if (h.includes('dailymotion')) return 'Dailymotion';
-  if (h.includes('vidmoly')) return 'Vidmoly';
-  if (h.includes('streamwish') || h.includes('asnwish')) return 'Streamwish';
-  if (h.includes('share4max') || h.includes('megamax')) return 'MegaMax';
-  if (h.includes('yourupload')) return 'YourUpload';
-  if (h.includes('mixdrop')) return 'Mixdrop';
-  if (h.includes('vidoza')) return 'Vidoza';
-  if (h.includes('filemoon')) return 'Filemoon';
-  if (h.includes('dood') || h.includes('d000d') || h.includes('playmogo')) return 'DoodStream';
-  if (h.includes('voe')) return 'VOE';
-  if (h.includes('anime4up')) return 'Anime4up';
-  return raw ? raw.trim() : 'Direct Server';
+  return normalizeArabicHostName(raw, url);
 }
 
 function isMultiQualityWatchHost(serverName: string, url: string): boolean {
@@ -1464,13 +1444,15 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
 
   const finalizeAndRespond = (rawList: EdgeEpisodeServer[]): Response => {
     const normalized = normalizeArabicServerList(
-      rawList.map((s) => ({
-        serverName: s.serverName,
-        url: s.url,
-        type: s.type === 'direct' ? 'direct' : 'iframe',
-        quality: s.quality || '720p',
-        category: s.category === 'download' ? 'download' : 'watch',
-      })),
+      rawList
+        .filter((s) => s && s.url && !isDeadLegacyHostUrl(s.url))
+        .map((s) => ({
+          serverName: s.serverName,
+          url: s.url,
+          type: s.type === 'direct' ? 'direct' : 'iframe',
+          quality: s.quality || '720p',
+          category: s.category === 'download' ? 'download' : 'watch',
+        })),
     );
     const watchServers = normalized.filter((s) => s.category === 'watch');
     const downloadServers = normalized.filter((s) => s.category === 'download');
@@ -2131,14 +2113,27 @@ export async function extractEdgeDirectStream(
   directUrl: string;
   type: 'direct' | 'hls' | 'iframe';
   sources?: { file: string; label: string; type: string }[];
+  subtitles?: { file: string; label?: string; lang?: string }[];
   isDead?: boolean;
 }> {
   try {
     const isDeadEmbedHtml = (rawHtml: string): boolean => {
       const visible = rawHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ');
-      return /(?:file is no longer available|as it expired or has been deleted|file was deleted|this video has been removed|this file has been removed|video has expired or was deleted|video has been deleted|file has been deleted)/i.test(
+      return /(?:file is no longer available|as it expired or has been deleted|file was deleted|this video has been removed|this file has been removed|video has expired or was deleted|video has been deleted|file has been deleted|هذا الموقع غير رسمي|link expired)/i.test(
         visible,
       );
+    };
+    const isChallengeHtml = (rawHtml: string): boolean =>
+      /(?:<title>\s*DDoS-Guard\s*<\/title>|cf-browser-verification|Just a moment\.\.\.|Attention Required!\s*\|\s*Cloudflare|Checking your browser before accessing)/i.test(
+        rawHtml,
+      );
+    const isFramingBlockedByHeaders = (hdrs: Headers): boolean => {
+      const xfo = (hdrs.get('x-frame-options') || '').toUpperCase();
+      if (xfo.includes('DENY') || xfo.includes('SAMEORIGIN')) return true;
+      const csp = (hdrs.get('content-security-policy') || '').toLowerCase();
+      const faMatch = csp.match(/frame-ancestors\s+([^;]+)/);
+      if (faMatch && !faMatch[1].includes('*')) return true;
+      return false;
     };
     const safeInitial = parseSafeHttpUrl(targetUrl);
     if (!safeInitial) {
@@ -2169,6 +2164,49 @@ export async function extractEdgeDirectStream(
       if (decoded && parseSafeHttpUrl(decoded)) {
         return extractEdgeDirectStream(decoded, depth + 1);
       }
+    }
+
+    // VnxPlayer (Anime4up-S1/S2 direct CDN .m3u8 + Arabic .vtt extraction)
+    if (
+      /anime4up-s\d+/i.test(targetUrl) ||
+      /(?:o4zpxow|nku67qv|4p\.|4i\.|4u\.)/i.test(targetUrl)
+    ) {
+      try {
+        const vnxResp = await fetchEdgeTimeout(
+          targetUrl,
+          {
+            headers: {
+              'User-Agent': EDGE_STREAM_UA,
+              Referer: 'https://w1.anime4up.rest/',
+              Accept: 'text/html,application/xhtml+xml,*/*',
+            },
+          },
+          4500,
+        );
+        if (vnxResp.ok) {
+          const vnxHtml = (await vnxResp.text()).replace(/\\\//g, '/').replace(/&amp;/g, '&');
+          const cdnRaw =
+            vnxHtml.match(/(https?:\/\/[^"'\s<>]+\/\?token=[^"'\s<>]+)/i)?.[1] ||
+            vnxHtml.match(/(https?:\/\/[^"'\s<>]+\.m3u8(?:\?[^"'\s<>]*)?)/i)?.[1] ||
+            '';
+          const vttRaw =
+            vnxHtml.match(/(https?:\/\/[^"'\s<>]+\.vtt(?:\?[^"'\s<>]*)?)/i)?.[1] ||
+            '';
+          if (cdnRaw && parseSafeHttpUrl(cdnRaw)) {
+            const subtitles: { file: string; label?: string; lang?: string }[] = [];
+            if (vttRaw && parseSafeHttpUrl(vttRaw)) {
+              subtitles.push({ file: vttRaw, label: 'العربية', lang: 'ar' });
+            }
+            return {
+              directUrl: cdnRaw,
+              type: 'hls',
+              sources: [{ file: cdnRaw, label: '1080p', type: 'hls' }],
+              subtitles,
+            };
+          }
+        }
+      } catch {}
+      return { directUrl: '', type: 'iframe', sources: [], isDead: true };
     }
 
     if (targetUrl.toLowerCase().includes('uqload') && !targetUrl.includes('/embed-')) {
@@ -2306,15 +2344,19 @@ export async function extractEdgeDirectStream(
     }
 
     const resp = await fetchEdgeTimeout(targetUrl, { headers: reqHeaders }, 5000);
+    const frameBlockedByHeaders = isFramingBlockedByHeaders(resp.headers);
     if (!resp.ok) {
       if (resp.status === 410) {
         return { directUrl: '', type: 'iframe', sources: [], isDead: true };
       }
-      if (resp.status === 404) {
+      if (resp.status === 404 || resp.status === 403 || resp.status === 503) {
         const errBody = await resp.text().catch(() => '');
-        if (isDeadEmbedHtml(errBody)) {
+        if (frameBlockedByHeaders || isDeadEmbedHtml(errBody) || isChallengeHtml(errBody) || resp.status === 404) {
           return { directUrl: '', type: 'iframe', sources: [], isDead: true };
         }
+      }
+      if (frameBlockedByHeaders) {
+        return { directUrl: '', type: 'iframe', sources: [], isDead: true };
       }
       return { directUrl: targetUrl, type: 'iframe', sources: [{ file: targetUrl, label: 'FHD', type: 'iframe' }] };
     }
@@ -2335,7 +2377,14 @@ export async function extractEdgeDirectStream(
     }
 
     let currentHtml = await resp.text();
-    if (isDeadEmbedHtml(currentHtml)) {
+    if (
+      isDeadEmbedHtml(currentHtml) ||
+      isChallengeHtml(currentHtml) ||
+      (targetUrl.includes('ok.ru') &&
+        currentHtml.includes('AnonymVKIDAutologin') &&
+        !currentHtml.includes('data-options') &&
+        !currentHtml.includes('flashvars'))
+    ) {
       return { directUrl: '', type: 'iframe', sources: [], isDead: true };
     }
     let currentUrl = resp.url || targetUrl;
@@ -2624,6 +2673,16 @@ export async function extractEdgeDirectStream(
       const hlsSrc = sources.find((s) => s.type === 'hls');
       const primary = mp4Src || hlsSrc || sources[0];
       return { directUrl: primary.file, type: primary.type === 'hls' ? 'hls' : 'direct', sources };
+    }
+
+    if (
+      frameBlockedByHeaders ||
+      isChallengeHtml(html) ||
+      (currentUrl.includes('ok.ru') &&
+        !html.includes('data-options') &&
+        !html.includes('flashvars'))
+    ) {
+      return { directUrl: '', type: 'iframe', sources: [], isDead: true };
     }
 
     const embedFallback = nestedIframeUrl || currentUrl || targetUrl;
@@ -3410,6 +3469,7 @@ export async function handleEdgeExtractPost(request: Request): Promise<Response>
       directUrl: extracted.directUrl,
       type: extracted.type,
       sources: extracted.sources || [],
+      subtitles: extracted.subtitles || [],
       isDead: Boolean(extracted.isDead),
     },
   });

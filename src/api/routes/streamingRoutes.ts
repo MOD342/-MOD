@@ -617,7 +617,7 @@ router.post(
       return res.status(400).json({ success: false, message: "رابط غير صالح أو غير مسموح" });
     }
 
-    const extractKey = `extract_stream_v10:${url}`;
+    const extractKey = `extract_stream_v11:${url}`;
     const extracted = await serverCache.getOrFetch(
       extractKey,
       () => extractDirectStream(url),
@@ -634,6 +634,7 @@ router.post(
         directUrl: extracted.directUrl,
         type: extracted.type,
         sources: extracted.sources || [],
+        subtitles: extracted.subtitles || [],
         isDead: Boolean(extracted.isDead),
       },
     });

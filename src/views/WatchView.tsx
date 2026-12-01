@@ -49,6 +49,7 @@ import {
 import { openDownloadManager, openExternalPlayer } from '../utils/externalNavigation';
 import { downloadManagerService } from '../services/downloadManagerService';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { isDeadLegacyHostUrl, normalizeArabicHostName } from '../utils/arabicSourcesEdge';
 
 interface WatchViewProps {
   onBack: () => void;
@@ -69,6 +70,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     url: string;
     type: 'direct' | 'hls';
     sources?: { file: string; label: string; type: string }[];
+    subtitles?: { file: string; label?: string; lang?: string }[];
   } | null>(null);
   const [extractingStream, setExtractingStream] = useState(false);
   const [deadServerError, setDeadServerError] = useState(false);
@@ -169,12 +171,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
       const epScopeKey = `${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
       activeEpisodeKeyRef.current = epScopeKey;
-      const serversCacheKey = `servers_v19_${epScopeKey}`;
+      const serversCacheKey = `servers_v20_${epScopeKey}`;
       const cachedServers = clientCache.get<any[]>(serversCacheKey);
       const hasModernWatch = (arr: any[]) =>
         Array.isArray(arr) &&
         arr.some((s: any) => {
           if (!s || s.category === 'download' || !s.url) return false;
+          if (isDeadLegacyHostUrl(String(s.url))) return false;
           const h = `${s.serverName || ''} ${s.url || ''}`.toLowerCase();
           return !h.includes('uqload') && !h.includes('sibnet');
         });
@@ -347,60 +350,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     return () => unsubscribe();
   }, [anime, episode]);
 
-  // دالة تنظيف اسم السيرفر ليعرض الاسم الرئيسي فقط بدون أي نصوص إضافية أو رموز
+  // دالة تنظيف اسم السيرفر بدون أي أسماء مواقع خارجية أو أرقام مبهمة
   const getCleanServerMainName = (rawName: string, urlStr: string, idx: number): string => {
-    const lowerUrl = (urlStr || '').toLowerCase();
-    const lowerRaw = (rawName || '').toLowerCase();
-    if (/\bvk\b/i.test(rawName || '') || lowerUrl.includes('vk.com') || lowerUrl.includes('vkvideo')) return 'VK Video';
-    if (lowerUrl.includes('vidmoly')) return 'Vidmoly';
-    if (lowerUrl.includes('mega.nz')) return 'Mega';
-    if (lowerUrl.includes('videa.hu')) return 'Videa';
-    if (lowerUrl.includes('4shared.com')) return '4Shared';
-    if (lowerUrl.includes('dailymotion.com')) return 'Dailymotion';
-    if (lowerUrl.includes('upns.online')) return 'Direct Mirror';
-    if (lowerUrl.includes('sendvid')) return 'Sendvid';
-    if (lowerUrl.includes('mp4upload')) return 'MP4Upload';
-    if (lowerUrl.includes('uqload')) return 'Uqload';
-    if (lowerUrl.includes('streamwish') || lowerUrl.includes('asnwish') || lowerUrl.includes('awish') || lowerUrl.includes('swish') || lowerUrl.includes('sfastwish') || lowerUrl.includes('flaswish') || lowerUrl.includes('obeywish') || lowerUrl.includes('cdnwish')) return 'Streamwish';
-    if (lowerUrl.includes('filemoon')) return 'Filemoon';
-    if (lowerUrl.includes('lulustream')) return 'LuluStream';
-    if (lowerUrl.includes('filelions') || lowerUrl.includes('vidhide')) return 'VidHide';
-    if (lowerUrl.includes('hgcloud') || lowerUrl.includes('dhcplay')) return 'CloudStream';
-    if (lowerUrl.includes('ok.ru')) return 'Ok.ru';
-    if (lowerUrl.includes('drive.google') || lowerUrl.includes('gdrive')) return 'Google Drive';
-    if (lowerUrl.includes('dood') || lowerUrl.includes('d000d') || lowerUrl.includes('playmogo')) return 'DoodStream';
-    if (lowerUrl.includes('streamtape')) return 'Streamtape';
-    if (lowerUrl.includes('sibnet')) return 'Sibnet';
-    if (lowerUrl.includes('voe')) return 'VOE';
-    if (lowerUrl.includes('vidoza')) return 'Vidoza';
-    if (lowerUrl.includes('mixdrop')) return 'Mixdrop';
-    if (lowerUrl.includes('mediafire')) return 'MediaFire';
-    if (lowerUrl.includes('vidlink')) return 'VidLink';
-    if (lowerUrl.includes('2embed')) return '2Embed';
-    if (lowerUrl.includes('autoembed')) return 'AutoEmbed';
-    if (lowerUrl.includes('multiembed')) return 'MultiEmbed';
-    if (lowerUrl.includes('vidsrc')) return 'VidSrc';
-    if (lowerUrl.includes('pixeldrain')) return 'PixelDrain';
-    if (lowerUrl.includes('gofile')) return 'GoFile';
-    if (lowerUrl.includes('workupload')) return 'WorkUpload';
-    if (lowerUrl.includes('krakenfiles')) return 'KrakenFiles';
-    if (lowerUrl.includes('hexupload') || lowerUrl.includes('hexload')) return 'HexUpload';
-    if (lowerUrl.includes('megamax') || lowerUrl.includes('share4max') || lowerRaw.includes('megamax')) return 'MegaMax';
-    if (lowerUrl.includes('yourupload')) return 'YourUpload';
-    if (lowerUrl.includes('drop.download')) return 'DropDownload';
-    if (lowerUrl.includes('megaup')) return 'MegaUp';
-    if (lowerUrl.includes('4u.') || lowerRaw.includes('anime4up')) return 'Anime4up';
-
-    const cleaned = (rawName || '')
-      .replace(/\(.*?\)/g, '')
-      .replace(/\[.*?\]/g, '')
-      .replace(/سيرفر|مشغل|تحميل|تنزيل|عبر|مباشر|السريع|السحابي|الرئيسي|العالمي|المتعدد|الاحتياطي|مترجم|عربي|بث|جودة|خارقة|عالية|متوسطة|فائق|السرعة/gi, '')
-      .replace(/\b(?:1080p|720p|480p|360p|fhd|hd|sd)\b/gi, '')
-      .replace(/[🔥☁️⚡🎬🚀🌟📺📁📥🌐]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-
-    return cleaned || `سيرفر ${idx + 1}`;
+    const normalized = normalizeArabicHostName(rawName, urlStr);
+    if (normalized && !/^\d+$/.test(normalized)) {
+      return normalized;
+    }
+    return `مشغل ${idx + 1}`;
   };
 
   const isMultiQualityServer = (rawName?: string, urlStr?: string, rawQuality?: string): boolean => {
@@ -422,9 +378,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const getServerPriorityRank = (srv: any): number => {
     const n = String(srv?.serverName || '').toLowerCase();
     const u = String(srv?.url || '').toLowerCase();
+    if (isDeadLegacyHostUrl(u)) return -100;
     if (n.includes('vk') || u.includes('vk.com') || u.includes('vkvideo')) return 130;
     if (n.includes('ok.ru') || u.includes('ok.ru')) return 122;
+    if (n.includes('مشغل مباشر s1') || u.includes('anime4up-s1')) return 119;
     if (n.includes('dailymotion') || u.includes('dailymotion')) return 118;
+    if (n.includes('مشغل مباشر s2') || u.includes('anime4up-s2')) return 117;
+    if (n.includes('مشغل مباشر') || n.includes('مشغل سحابي') || u.includes('o4zpxow') || u.includes('nku67qv')) return 115;
     if (n.includes('videa') || u.includes('videa')) return 115;
     if (n.includes('megamax') || u.includes('megamax') || u.includes('share4max')) return 112;
     if (n.includes('mega') && !n.includes('megamax') && !u.includes('share4max')) return 100;
@@ -435,8 +395,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (n.includes('streamwish') || u.includes('asnwish') || u.includes('filemoon')) return 70;
     if (n.includes('dood') || u.includes('dood') || u.includes('d000d') || u.includes('playmogo')) return 60;
     if (n.includes('voe') || u.includes('voe.')) return 55;
-    if (n.includes('anime4up') || u.includes('4u.')) return 35;
-    if (n.includes('vidmoly') || u.includes('vidmoly')) return 20;
+    if (n.includes('vidmoly') || u.includes('vidmoly')) return 45;
     if (n.includes('sibnet') || u.includes('sibnet')) return 10;
     return 50;
   };
@@ -450,13 +409,14 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     for (const s of list || []) {
       if (!s || !s.url) continue;
       const rawUrl = String(s.url).trim();
-      if (!rawUrl) continue;
+      if (!rawUrl || isDeadLegacyHostUrl(rawUrl)) continue;
+      const cleanName = normalizeArabicHostName(String(s.serverName || ''), rawUrl);
 
       if (s.category === 'download') {
         const dlKey = `d:${rawUrl}`;
         if (seenUrls.has(dlKey)) continue;
         seenUrls.add(dlKey);
-        downloads.push(s);
+        downloads.push({ ...s, serverName: s.serverName === 'تحميل مباشر' ? 'تحميل مباشر' : cleanName });
         continue;
       }
 
@@ -468,15 +428,15 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         const megaWatchKey = `w:${canonicalUrl}`;
         if (seenUrls.has(megaWatchKey)) continue;
         seenUrls.add(megaWatchKey);
-        watches.push({ ...s, url: canonicalUrl, quality: 'multi' });
+        watches.push({ ...s, serverName: cleanName, url: canonicalUrl, quality: 'multi' });
         continue;
       }
 
       const watchKey = `w:${rawUrl}`;
       if (seenUrls.has(watchKey)) continue;
       seenUrls.add(watchKey);
-      const isMulti = isMultiQualityServer(s.serverName, rawUrl, s.quality);
-      watches.push(isMulti ? { ...s, quality: 'multi' } : s);
+      const isMulti = isMultiQualityServer(cleanName, rawUrl, s.quality);
+      watches.push({ ...s, serverName: cleanName, ...(isMulti ? { quality: 'multi' } : {}) });
     }
 
     watches.sort((a, b) => getServerPriorityRank(b) - getServerPriorityRank(a));
@@ -567,6 +527,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         hls.loadSource(extractedStream.url);
         hls.attachMedia(videoEl);
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          try {
+            if (videoEl.textTracks && videoEl.textTracks.length > 0) {
+              for (let i = 0; i < videoEl.textTracks.length; i++) {
+                videoEl.textTracks[i].mode = i === 0 ? 'showing' : 'disabled';
+              }
+            }
+          } catch {}
           videoEl.play().catch(() => {});
         });
         hls.on(Hls.Events.ERROR, (_evt, data) => {
@@ -641,7 +608,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     setBackupLoadedForEpKey(null);
     const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
     const epScopeKey = `${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
-    const serversCacheKey = `servers_v19_${epScopeKey}`;
+    const serversCacheKey = `servers_v20_${epScopeKey}`;
     clientCache.delete(serversCacheKey);
     const lookupParams = {
       url: episode.id || episode.link || '',
@@ -671,6 +638,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           setServers(normalized);
           const listHasModern = normalized.some((s: any) => {
             if (!s || s.category === 'download' || !s.url) return false;
+            if (isDeadLegacyHostUrl(String(s.url))) return false;
             const h = `${s.serverName || ''} ${s.url || ''}`.toLowerCase();
             return !h.includes('uqload') && !h.includes('sibnet');
           });
@@ -697,7 +665,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (!episode || loadingBackupServers) return;
     const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
     const epScopeKey = `${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
-    const serversCacheKey = `servers_v19_${epScopeKey}`;
+    const serversCacheKey = `servers_v20_${epScopeKey}`;
     const lookupParams = {
       url: episode.id || episode.link || '',
       animeId: anime?._id || anime?.malId,
@@ -787,16 +755,23 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       return;
     }
 
-    // Keep VK Video / Ok.ru / Dailymotion inside their clean native multi-quality iframe players
+    // Keep VK Video / Dailymotion inside their clean native multi-quality iframe players
     const keepNativeMultiIframe =
       lower.includes('vk.com') ||
       lower.includes('vkvideo') ||
-      lower.includes('ok.ru') ||
       lower.includes('dailymotion');
 
     const isExtractableHost =
       !keepNativeMultiIframe &&
-      (lower.includes('megamax') ||
+      (lower.includes('ok.ru') ||
+        lower.includes('o4zpxow') ||
+        lower.includes('nku67qv') ||
+        lower.includes('4p.') ||
+        lower.includes('4i.') ||
+        lower.includes('4u.') ||
+        lower.includes('anime4up-s') ||
+        lower.includes('player-gateway') ||
+        lower.includes('megamax') ||
         lower.includes('share4max') ||
         lower.includes('sendvid') ||
         lower.includes('mp4upload') ||
@@ -808,6 +783,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         lower.includes('filemoon') ||
         lower.includes('dood') ||
         lower.includes('d000d') ||
+        lower.includes('playmogo') ||
+        lower.includes('voe.') ||
         lower.includes('lulustream') ||
         lower.includes('morencius') ||
         lower.includes('earnvids') ||
@@ -902,6 +879,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               }
               return resolveApiUrl(trimmed);
             };
+            const rawSubtitles = Array.isArray(res?.data?.subtitles) ? res.data.subtitles : [];
             setExtractedStream({
               url: ensureProxiedStreamUrl(directUrl),
               type: streamType,
@@ -909,6 +887,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                 ...src,
                 file: ensureProxiedStreamUrl(String(src.file || '')),
               })),
+              subtitles: rawSubtitles.filter((sub: any) => sub && typeof sub.file === 'string' && sub.file.startsWith('http')),
             });
           }
         })
@@ -1553,6 +1532,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                     ref={videoRef}
                     key={extractedStream.type === 'hls' ? 'hls-player' : extractedStream.url}
                     src={extractedStream.type === 'hls' ? undefined : extractedStream.url}
+                    crossOrigin={extractedStream.subtitles?.length ? 'anonymous' : undefined}
                     controls
                     autoPlay
                     playsInline
@@ -1586,7 +1566,19 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                       setExtractedStream(null);
                     }}
                     className="w-full h-full bg-black"
-                  />
+                  >
+                    {Array.isArray(extractedStream.subtitles) &&
+                      extractedStream.subtitles.map((sub, sIdx) => (
+                        <track
+                          key={`${sub.file}-${sIdx}`}
+                          kind="subtitles"
+                          src={sub.file}
+                          srcLang={sub.lang || 'ar'}
+                          label={sub.label || 'العربية'}
+                          default={sIdx === 0}
+                        />
+                      ))}
+                  </video>
                 </div>
               ) : deadServerError ? (
                 <div className="text-center px-4">
