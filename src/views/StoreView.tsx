@@ -184,10 +184,19 @@ export default function StoreView({ onBack }: StoreViewProps) {
   const [purchasing, setPurchasing] = useState<string | null>(null);
   const isPurchasingRef = useRef(false);
 
-  // Seasonal Dynamic Store State
-  const [seasonalItems, setSeasonalItems] = useState<StoreItem[]>([]);
-  const [seasonLabel, setSeasonLabel] = useState<string>('الموسم الحالي');
-  const [loadingSeasonal, setLoadingSeasonal] = useState<boolean>(true);
+  // Seasonal Dynamic Store State (hydrate synchronously from clientCache to avoid loading flicker)
+  const [seasonalItems, setSeasonalItems] = useState<StoreItem[]>(() => {
+    const cached = clientCache.get<any>('client_store_seasonal_v1');
+    return cached ? evaluateSeasonalStoreItems(cached) : [];
+  });
+  const [seasonLabel, setSeasonLabel] = useState<string>(() => {
+    const cached = clientCache.get<any>('client_store_seasonal_v1');
+    return cached?.seasonLabel || 'الموسم الحالي';
+  });
+  const [loadingSeasonal, setLoadingSeasonal] = useState<boolean>(() => {
+    const cached = clientCache.get<any>('client_store_seasonal_v1');
+    return !(cached && evaluateSeasonalStoreItems(cached).length > 0);
+  });
   const [seasonalError, setSeasonalError] = useState<boolean>(false);
   const [refreshingStore, setRefreshingStore] = useState<boolean>(false);
   const [seasonalSubFilter, setSeasonalSubFilter] = useState<'all' | 'avatar' | 'banner' | 'special'>('all');
@@ -740,6 +749,8 @@ export default function StoreView({ onBack }: StoreViewProps) {
             src={item.img}
             alt=""
             aria-hidden="true"
+            loading="lazy"
+            decoding="async"
             className="absolute inset-0 w-full h-full object-cover blur-2xl scale-110 opacity-25 pointer-events-none"
             referrerPolicy="no-referrer"
           />
@@ -747,6 +758,8 @@ export default function StoreView({ onBack }: StoreViewProps) {
             <img
               src={item.img}
               alt={item.name}
+              loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover object-[center_18%]"
               referrerPolicy="no-referrer"
             />
@@ -768,6 +781,8 @@ export default function StoreView({ onBack }: StoreViewProps) {
           <img
             src={item.img}
             alt={item.name}
+            loading="lazy"
+            decoding="async"
             className="max-h-full max-w-full w-auto h-auto object-contain transition-transform duration-300 group-hover:scale-[1.03]"
             referrerPolicy="no-referrer"
           />

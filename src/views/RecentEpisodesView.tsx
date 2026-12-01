@@ -29,7 +29,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
     const safePage = Math.max(1, targetPage);
     setFetchError(false);
 
-    // On normal mount/page-switch without explicit manual refresh, serve strictly from device cache first
+    // On normal mount/page-switch without explicit manual refresh, serve from device cache first and SWR-refresh if > 15m old
     if (!forceBypass) {
       const deviceCached = recentEpisodesLocal.getCached(safePage);
       if (deviceCached && deviceCached.items.length > 0) {
@@ -37,7 +37,24 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
         setHasNext(deviceCached.hasNext);
         setLastFetchedAt(deviceCached.fetchedAt);
         setLoading(false);
-        setRefreshing(false);
+
+        const ageMs = Date.now() - (deviceCached.fetchedAt || 0);
+        if (ageMs < 15 * 60 * 1000) {
+          setRefreshing(false);
+          return;
+        }
+        setRefreshing(true);
+        try {
+          const liveState = await recentEpisodesLocal.refreshFromLive(safePage, true);
+          if (liveState && liveState.items.length > 0) {
+            setEpisodes(liveState.items);
+            setHasNext(liveState.hasNext);
+            setLastFetchedAt(liveState.fetchedAt);
+          }
+        } catch {
+        } finally {
+          setRefreshing(false);
+        }
         return;
       }
     }
@@ -157,7 +174,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                 return (
                   <div
                     key={`recent-p${page}-${ep._id || idx}-${idx}`}
-                    onClick={() => onAnimeClick(String(animeTargetId), String(epNumber))}
+                    onClick={() => onAnimeClick(String(animeTargetId))}
                     onMouseEnter={() => clientCache.prefetchDetails(animeTargetId)}
                     className="cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-red-500/60 rounded-xl transition-all overflow-hidden shadow-md min-h-[124px] sm:min-h-[132px]"
                   >
@@ -166,8 +183,12 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                         src={epPoster}
                         onError={(e) => {
                           const target = e.currentTarget;
-                          if (target.src && target.src.includes('-poster.')) {
+                          if (target.dataset.fbStep !== 'thumb' && target.src && target.src.includes('-poster.')) {
+                            target.dataset.fbStep = 'thumb';
                             target.src = target.src.replace('-poster.', '-thumbnail.');
+                          } else if (target.dataset.fbStep !== 'done') {
+                            target.dataset.fbStep = 'done';
+                            target.src = FALLBACK_POSTER_DATA_URL;
                           }
                         }}
                         referrerPolicy="no-referrer"
@@ -233,7 +254,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
               return (
                 <div 
                   key={`recent-p${page}-${ep._id || idx}-${idx}`} 
-                  onClick={() => onAnimeClick(String(animeTargetId), String(epNumber))}
+                  onClick={() => onAnimeClick(String(animeTargetId))}
                   onMouseEnter={() => clientCache.prefetchDetails(animeTargetId)}
                   className="theme-keep-dark cursor-pointer group relative aspect-[3/4] overflow-hidden bg-neutral-950 border-b border-l border-white/10"
                 >
@@ -241,8 +262,12 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                     src={epPoster} 
                     onError={(e) => {
                       const target = e.currentTarget;
-                      if (target.src && target.src.includes('-poster.')) {
+                      if (target.dataset.fbStep !== 'thumb' && target.src && target.src.includes('-poster.')) {
+                        target.dataset.fbStep = 'thumb';
                         target.src = target.src.replace('-poster.', '-thumbnail.');
+                      } else if (target.dataset.fbStep !== 'done') {
+                        target.dataset.fbStep = 'done';
+                        target.src = FALLBACK_POSTER_DATA_URL;
                       }
                     }}
                     referrerPolicy="no-referrer"

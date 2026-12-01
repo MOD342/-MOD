@@ -54,14 +54,14 @@ export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onA
       try {
         setLoadingAnime(true);
         const cached =
-          clientCache.get<any>(`client_anime_details_v10_${animeId}`) ||
+          clientCache.get<any>(`client_anime_details_v11_${animeId}`) ||
           clientCache.get<any>(`client_anime_details_${animeId}`);
         if (cached) {
           setAnime(cached);
           setLoadingAnime(false);
         }
         await clientCache.fetchWithRevalidate(
-          `client_anime_details_v10_${animeId}`,
+          `client_anime_details_v11_${animeId}`,
           `/api/anime/details/${animeId}`,
           (data: any) => {
             setAnime(data);
@@ -332,7 +332,7 @@ export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onA
         {/* Bottom Fixed Comment Form bar */}
         {!loadingAnime && (
           <div
-            className="fixed bottom-0 left-0 right-0 max-w-3xl mx-auto px-4 pt-2 bg-gradient-to-t from-black via-black/95 to-transparent z-40"
+            className="fixed bottom-0 left-0 right-0 max-w-3xl mx-auto px-4 pt-2 bg-gradient-to-t from-neutral-950 via-neutral-950/95 to-transparent z-40"
             style={{ paddingBottom: 'calc(var(--safe-bottom, 0px) + 1rem)' }}
           >
             {user ? (

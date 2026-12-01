@@ -61,6 +61,17 @@ const READING_LISTS: { id: MainListStatus; label: string }[] = [
   { id: 'dropped', label: 'ملغي' },
 ];
 
+function needsMangaArabicTranslation(text?: string | null): boolean {
+  if (!text || typeof text !== 'string') return false;
+  const trimmed = text.trim();
+  if (trimmed.length < 15) return false;
+  const arabicChars = (trimmed.match(/[\u0600-\u06FF]/g) || []).length;
+  const latinWords = trimmed.match(/[A-Za-z]{3,}/g) || [];
+  if (latinWords.length < 4) return false;
+  const latinChars = (trimmed.match(/[A-Za-z]/g) || []).length;
+  return (arabicChars < 20 || latinWords.length >= 12) && arabicChars < latinChars * 0.45;
+}
+
 export default function MangaDetailsView({
   mangaId,
   onBack,
@@ -126,8 +137,53 @@ export default function MangaDetailsView({
     } catch {}
   }, [user, mangaId]);
 
+  const fetchGenRef = React.useRef(0);
+  const translatingDescRef = React.useRef<string | null>(null);
+
+  const translateMangaDescIfNeeded = useCallback(
+    (details: any, gen: number) => {
+      if (!details || !needsMangaArabicTranslation(details.description)) return;
+      const rawDesc = String(details.description || '').trim();
+      const key = `${mangaId}:${rawDesc.slice(0, 60)}`;
+      if (translatingDescRef.current === key) return;
+      translatingDescRef.current = key;
+
+      fetch('/api/anime/translate-synopsis', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: rawDesc }),
+      })
+        .then((r) => r.json())
+        .then((res) => {
+          if (
+            gen === fetchGenRef.current &&
+            res?.success &&
+            res.translated &&
+            /[\u0600-\u06FF]/.test(res.translated)
+          ) {
+            const translatedText = String(res.translated).trim();
+            setManga((prev: any) => {
+              if (!prev) return prev;
+              const next = { ...prev, description: translatedText };
+              clientCache.set(`client_manga_details_v7_${mangaId}`, next, 6 * 60 * 60 * 1000);
+              return next;
+            });
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (translatingDescRef.current === key) {
+            translatingDescRef.current = null;
+          }
+        });
+    },
+    [mangaId],
+  );
+
   const fetchAll = useCallback(
     async (forceBypass = false) => {
+      fetchGenRef.current += 1;
+      const gen = fetchGenRef.current;
       const detailsCacheKey = `client_manga_details_v7_${mangaId}`;
       const chaptersCacheKey = `client_manga_chapters_v7_${mangaId}`;
 
@@ -153,6 +209,7 @@ export default function MangaDetailsView({
           setManga(cachedDetails);
           setChapters(cachedChapters);
           setLoading(false);
+          translateMangaDescIfNeeded(cachedDetails, gen);
           void mangaListService.getMangaAppRating(String(cachedDetails._id || mangaId)).then(setAppRating);
 
           if (!looksIncomplete) {
@@ -171,12 +228,15 @@ export default function MangaDetailsView({
         await cloudCatalogService.getMangaWithCloud(String(mangaId), {
           forceRefresh: forceBypass,
           onDetails: (details) => {
+            if (gen !== fetchGenRef.current) return;
             setManga(details);
             clientCache.set(detailsCacheKey, details, 6 * 60 * 60 * 1000);
             setLoading(false);
+            translateMangaDescIfNeeded(details, gen);
             void mangaListService.getMangaAppRating(String(details._id || mangaId)).then(setAppRating);
           },
           onChapters: (chList, resolvedMdId) => {
+            if (gen !== fetchGenRef.current) return;
             const safeList = Array.isArray(chList) ? chList : [];
             setChapters(safeList);
             if (safeList.length > 0) {
@@ -190,17 +250,19 @@ export default function MangaDetailsView({
             setChaptersLoading(false);
           },
           onError: () => {
-            if (!manga) setLoadError(true);
+            if (!manga && gen === fetchGenRef.current) setLoadError(true);
           },
         });
       } catch {
-        if (!manga) setLoadError(true);
+        if (!manga && gen === fetchGenRef.current) setLoadError(true);
       } finally {
-        setLoading(false);
-        setChaptersLoading(false);
+        if (gen === fetchGenRef.current) {
+          setLoading(false);
+          setChaptersLoading(false);
+        }
       }
     },
-    [mangaId],
+    [mangaId, translateMangaDescIfNeeded],
   );
 
   useEffect(() => {

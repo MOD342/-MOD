@@ -88,11 +88,23 @@ export default function MangaHubView({
   const [layoutMode, cycleLayoutMode] = useGlobalLayoutMode();
   const [origin, setOrigin] = useState<OriginTab>('ALL');
   const [selectedGenre, setSelectedGenre] = useState<string>('الكل');
-  const [trending, setTrending] = useState<any[]>([]);
-  const [latest, setLatest] = useState<any[]>([]);
+  const [trending, setTrending] = useState<any[]>(() => {
+    const cached = clientCache.get<any>('client_manga_hub_v1_ALL');
+    return Array.isArray(cached?.trending) ? cached.trending : [];
+  });
+  const [latest, setLatest] = useState<any[]>(() => {
+    const cached = clientCache.get<any>('client_manga_hub_v1_ALL');
+    return Array.isArray(cached?.latest) ? cached.latest : [];
+  });
   const [page, setPage] = useState(1);
-  const [hasNextPage, setHasNextPage] = useState(true);
-  const [loading, setLoading] = useState(true);
+  const [hasNextPage, setHasNextPage] = useState(() => {
+    const cached = clientCache.get<any>('client_manga_hub_v1_ALL');
+    return cached ? Boolean(cached.hasNextPage) : true;
+  });
+  const [loading, setLoading] = useState(() => {
+    const cached = clientCache.get<any>('client_manga_hub_v1_ALL');
+    return !(cached && (cached.trending?.length || cached.latest?.length));
+  });
   const [loadingMore, setLoadingMore] = useState(false);
   const [fetchError, setFetchError] = useState(false);
 

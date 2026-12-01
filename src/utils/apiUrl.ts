@@ -26,6 +26,12 @@ export function isRunningInAPKOrExternalShell(): boolean {
   return false;
 }
 
+export function isDeprecatedRemoteApiHost(rawUrl: string | null | undefined): boolean {
+  if (!rawUrl) return false;
+  const lower = rawUrl.trim().toLowerCase();
+  return lower.includes('anime-mod-production.up.railway.app');
+}
+
 export function isEphemeralCloudHost(rawUrl: string | null | undefined): boolean {
   if (!rawUrl) return false;
   const lower = rawUrl.trim().toLowerCase();
@@ -35,7 +41,8 @@ export function isEphemeralCloudHost(rawUrl: string | null | undefined): boolean
     lower.includes('your-domain') ||
     lower.includes('ais-dev-') ||
     lower.includes('ais-pre-') ||
-    lower.includes('.run.app')
+    lower.includes('.run.app') ||
+    isDeprecatedRemoteApiHost(lower)
   );
 }
 
@@ -43,8 +50,41 @@ export function isValidRemoteApiHost(rawUrl: string | null | undefined): boolean
   if (!rawUrl) return false;
   const trimmed = rawUrl.trim();
   if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return false;
-  if (isEphemeralCloudHost(trimmed)) return false;
+  if (isEphemeralCloudHost(trimmed) || isDeprecatedRemoteApiHost(trimmed)) return false;
   return true;
+}
+
+export function hasModernWatchServers(servers: unknown): boolean {
+  if (!Array.isArray(servers) || servers.length === 0) return false;
+  return servers.some((s: any) => {
+    if (!s || s.category === 'download' || !s.url) return false;
+    const h = `${s.serverName || ''} ${s.url || ''}`.toLowerCase();
+    return !h.includes('uqload') && !h.includes('sibnet');
+  });
+}
+
+export function rewriteRelativeApiUrlsInPayload(payload: any, baseOrigin: string): any {
+  const cleanOrigin = (baseOrigin || '').trim().replace(/\/+$/, '');
+  if (!cleanOrigin || !payload || typeof payload !== 'object') return payload;
+
+  const rewriteStr = (val: unknown): any =>
+    typeof val === 'string' && val.startsWith('/api/') ? `${cleanOrigin}${val}` : val;
+
+  if (Array.isArray(payload)) {
+    return payload.map((item) => rewriteRelativeApiUrlsInPayload(item, cleanOrigin));
+  }
+
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(payload)) {
+    if (typeof v === 'string') {
+      out[k] = rewriteStr(v);
+    } else if (v && typeof v === 'object') {
+      out[k] = rewriteRelativeApiUrlsInPayload(v, cleanOrigin);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
 }
 
 export function isSameOriginFullStackWeb(): boolean {

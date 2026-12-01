@@ -1740,7 +1740,7 @@ export const AdminPlatformTab: React.FC = () => {
                     disabled={isPurgingAllCaches}
                     className="min-h-[42px] px-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-bold cursor-pointer transition"
                   >
-                    {isPurgingAllCaches ? "جاري التفريغ..." : "تفريغ الكاش القديم بالكامل"}
+                    {isPurgingAllCaches ? "جاري التفريغ الشامل..." : "تفريغ كل الكاشات (محلي + سحابي)"}
                   </button>
                   <button
                     type="button"
@@ -1930,6 +1930,28 @@ export const AdminPlatformTab: React.FC = () => {
                     <div className="text-base font-black text-emerald-400 mt-0.5 tabular-nums">0</div>
                   </div>
                 </div>
+              </div>
+
+              {/* Full Local + Server + Cloud Cache Flush Card */}
+              <div className="bg-[#121215] border border-cyan-500/35 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <h2 className="text-sm font-black text-cyan-400 flex items-center gap-2">
+                    <Trash2 size={16} />
+                    <span>تفريغ جميع الكاشات والتخزين المؤقت بالكامل (محلي + خادم + سحابي)</span>
+                  </h2>
+                  <p className="text-xs text-zinc-400 leading-relaxed">
+                    يمسح جميع الكاشات المخزنة في الجهاز (RAM و IndexedDB و LocalStorage و CacheStorage) وكاش الخادم وجميع كاشات الأنمي والمانجا والسيرفرات السحابية في Firestore فوراً، مع الإبقاء على الحسابات والقوائم والتعليقات والإعدادات سليمة.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handlePurgeAllSystemCaches}
+                  disabled={isPurgingAllCaches}
+                  className="min-h-[46px] px-5 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-black text-xs font-black cursor-pointer transition shrink-0 flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/15"
+                >
+                  <RefreshCw size={15} className={isPurgingAllCaches ? "animate-spin" : ""} />
+                  <span>{isPurgingAllCaches ? "جاري التفريغ الشامل..." : "تفريغ الكاشات والتخزين الآن"}</span>
+                </button>
               </div>
 
               {/* Season Reset & Factory Launch Wipe Side-by-Side on wide/book posture */}

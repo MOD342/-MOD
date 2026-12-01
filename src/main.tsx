@@ -9,10 +9,13 @@ import { GlobalErrorBoundary } from './components/GlobalErrorBoundary';
 import { clientCache } from './utils/clientCache';
 import { initGlobalErrorTelemetry, recordTelemetryError } from './utils/errorTelemetry';
 import {
+  DEFAULT_PRODUCTION_API_URL,
+  hasModernWatchServers,
   isEphemeralCloudHost,
   isRunningInAPKOrExternalShell,
   resolveApiBaseHost,
   resolveApiUrl,
+  rewriteRelativeApiUrlsInPayload,
 } from './utils/apiUrl';
 import { installExternalNavigationBridge } from './utils/externalNavigation';
 import { initViewportAndCutoutTracking } from './utils/viewportMetrics';
@@ -70,6 +73,43 @@ function resolveFetchInput(input: RequestInfo | URL): RequestInfo | URL {
   return input;
 }
 
+function isCorruptedRecentEpisodesPayload(items: unknown): boolean {
+  if (!Array.isArray(items) || items.length === 0) return true;
+  let missingPosters = 0;
+  for (const item of items) {
+    if (!item || typeof item !== 'object') {
+      missingPosters++;
+      continue;
+    }
+    const obj = item as Record<string, any>;
+    const t = String(obj.animeId?.title || obj.title || '').trim();
+    if (/^\d{1,2}:\d{2}\s+/.test(t)) {
+      return true;
+    }
+    const p = String(
+      obj.animeId?.posterUrl || obj.posterUrl || obj.imageUrl || obj.thumbnailUrl || '',
+    ).trim();
+    if (!/^https?:\/\//i.test(p) || p.includes('item.poster')) {
+      missingPosters++;
+    }
+  }
+  return missingPosters >= Math.ceil(items.length * 0.5);
+}
+
+function sanitizeCorruptedDashboardRecent(apiRelativePath: string, parsedJson: any): boolean {
+  if (
+    apiRelativePath.startsWith('/api/dashboard') &&
+    parsedJson?.data &&
+    Array.isArray(parsedJson.data.recentEpisodes) &&
+    parsedJson.data.recentEpisodes.length > 0 &&
+    isCorruptedRecentEpisodesPayload(parsedJson.data.recentEpisodes)
+  ) {
+    parsedJson.data.recentEpisodes = [];
+    return true;
+  }
+  return false;
+}
+
 function isEmptyApiJsonPayload(apiRelativePath: string, parsedJson: any): boolean {
   if (!parsedJson || typeof parsedJson !== 'object') return true;
   if (parsedJson.success === false) return true;
@@ -77,13 +117,16 @@ function isEmptyApiJsonPayload(apiRelativePath: string, parsedJson: any): boolea
     const d = parsedJson.data;
     if (!d || typeof d !== 'object') return true;
     const hasTop = Array.isArray(d.top5) && d.top5.length > 0;
-    const hasRecent = Array.isArray(d.recentEpisodes) && d.recentEpisodes.length > 0;
+    const hasRecent =
+      Array.isArray(d.recentEpisodes) && !isCorruptedRecentEpisodesPayload(d.recentEpisodes);
     const hasPopular = Array.isArray(d.popular) && d.popular.length > 0;
     const hasSeason = Array.isArray(d.currentSeason) && d.currentSeason.length > 0;
     return !(hasTop && (hasRecent || hasPopular || hasSeason));
   }
+  if (apiRelativePath.startsWith('/api/anime/recent')) {
+    return isCorruptedRecentEpisodesPayload(parsedJson.data);
+  }
   if (
-    apiRelativePath.startsWith('/api/anime/recent') ||
     apiRelativePath.startsWith('/api/anime/season') ||
     apiRelativePath.startsWith('/api/anime/movies') ||
     apiRelativePath.startsWith('/api/anime/top') ||
@@ -92,6 +135,18 @@ function isEmptyApiJsonPayload(apiRelativePath: string, parsedJson: any): boolea
     return !Array.isArray(parsedJson.data) || parsedJson.data.length === 0;
   }
   return false;
+}
+
+function isIncompleteAnimeDetailsResponse(apiRelativePath: string, parsedJson: any): boolean {
+  if (!apiRelativePath.startsWith('/api/anime/details/')) return false;
+  const d = parsedJson?.data;
+  if (!d || typeof d !== 'object') return true;
+  if (d.isDubbed || /قادم|upcoming|not_yet_released/i.test(String(d.status || ''))) return false;
+  const noChars = !Array.isArray(d.characters) || d.characters.length === 0;
+  const noRel = !Array.isArray(d.related) || d.related.length === 0;
+  const noRecs = !Array.isArray(d.jikanRecommendations) || d.jikanRecommendations.length === 0;
+  const fewGenres = !Array.isArray(d.genres) || d.genres.length <= 2;
+  return noChars && noRel && noRecs && fewGenres;
 }
 
 // معترض الشبكة الهجين لتطبيق الـ APK: يوجه طلبات /api إلى VITE_API_URL أو المضيف الثابت مع CapacitorHttp وطبقة بديلة تلقائية
@@ -121,7 +176,23 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       rawPathname === '/api/manga/image-proxy';
 
     if (isStreamingOrBinaryEndpoint) {
-      return originalFetch(resolveFetchInput(input), init);
+      const resolvedStreamInput = resolveFetchInput(input);
+      const streamLabel =
+        typeof resolvedStreamInput === 'string'
+          ? resolvedStreamInput
+          : resolvedStreamInput instanceof URL
+          ? resolvedStreamInput.toString()
+          : (resolvedStreamInput as Request).url || '';
+      const streamInit = init ? { ...init } : undefined;
+      if (
+        streamInit &&
+        streamLabel.startsWith('http') &&
+        typeof window !== 'undefined' &&
+        !streamLabel.startsWith(window.location.origin)
+      ) {
+        streamInit.credentials = 'omit';
+      }
+      return originalFetch(resolvedStreamInput, streamInit);
     }
 
     const isNonFallbackResolveEndpoint =
@@ -155,20 +226,24 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
     const isLongCatalogEndpoint =
       isMangaEndpoint || rawPathname.startsWith('/api/anime/details/');
     const timeoutMs = isNonFallbackResolveEndpoint
-      ? 46000
+      ? 9500
       : isMangaEndpoint
-      ? 34000
+      ? 14000
       : isAiChatEndpoint
-      ? 24000
+      ? 20000
       : isLongCatalogEndpoint
-      ? 28000
+      ? 14000
       : isServersEndpoint
-      ? 26000
-      : 11000;
+      ? 11500
+      : 9000;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-    try {
+    let bestLegacyServersResponse: Response | null = null;
+    let primaryBackendRespondedJson = false;
+    let primaryDetailsFallbackResponse: Response | null = null;
+
+    const buildSafeOptions = (signal?: AbortSignal, crossOrigin = false): RequestInit => {
       const fetchOptions: RequestInit = init ? { ...init } : {};
       if (
         fetchOptions.headers &&
@@ -185,14 +260,26 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
         }
         fetchOptions.headers = cleanHeaders;
       }
-      if (!fetchOptions.signal) {
-        fetchOptions.signal = controller.signal;
+      if (signal && !fetchOptions.signal) {
+        fetchOptions.signal = signal;
       }
-      if (!fetchOptions.credentials) {
+      if (crossOrigin) {
+        fetchOptions.credentials = 'omit';
+      } else if (!fetchOptions.credentials) {
         fetchOptions.credentials = 'same-origin';
       }
+      return fetchOptions;
+    };
 
-      const maxAttempts = isMangaEndpoint ? 3 : 1;
+    try {
+      const fetchOptions = buildSafeOptions(
+        controller.signal,
+        resolvedUrlLabel.startsWith('http') &&
+          typeof window !== 'undefined' &&
+          !resolvedUrlLabel.startsWith(window.location.origin),
+      );
+
+      const maxAttempts = isMangaEndpoint ? 2 : 1;
       let res: Response | null = null;
       let contentType = '';
       let lastFetchErr: any = null;
@@ -215,7 +302,7 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
             throw fetchErr;
           }
         }
-        await new Promise((r) => setTimeout(r, attempt === 0 ? 900 : 2000));
+        await new Promise((r) => setTimeout(r, 350));
       }
 
       if (lastFetchErr || !res) {
@@ -236,6 +323,7 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       }
 
       if (contentType.includes('application/json') && res.status >= 200 && res.status < 300) {
+        primaryBackendRespondedJson = true;
         try {
           const cloned = res.clone();
           const parsed = await cloned.json();
@@ -245,6 +333,20 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
             return fbRes || res;
           }
           if (!isEmptyApiJsonPayload(apiRelativePath, parsed)) {
+            if (isServersEndpoint && !hasModernWatchServers(parsed?.data)) {
+              bestLegacyServersResponse = res;
+            } else if (isIncompleteAnimeDetailsResponse(apiRelativePath, parsed)) {
+              primaryDetailsFallbackResponse = res;
+            } else if (sanitizeCorruptedDashboardRecent(apiRelativePath, parsed)) {
+              return new Response(JSON.stringify(parsed), {
+                status: res.status,
+                headers: { 'Content-Type': 'application/json; charset=utf-8' },
+              });
+            } else {
+              return res;
+            }
+          } else if (isServersEndpoint && !isNativeApk) {
+            // Same-origin full-stack backend already ran OkAnime + Anime4up and found 0 servers -> return cleanly instead of hanging 30s on double fallbacks
             return res;
           }
         } catch {
@@ -293,10 +395,15 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
               });
             }
             if (capRes.status >= 200 && capRes.status < 300 && !isEmptyApiJsonPayload(apiRelativePath, payload)) {
-              return new Response(JSON.stringify(payload), {
+              const capResponse = new Response(JSON.stringify(payload), {
                 status: capRes.status,
                 headers: { 'Content-Type': 'application/json; charset=utf-8' },
               });
+              if (isServersEndpoint && !hasModernWatchServers(payload?.data)) {
+                bestLegacyServersResponse = capResponse;
+              } else {
+                return capResponse;
+              }
             }
           }
         } catch {}
@@ -327,10 +434,114 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       );
     }
 
+    // إذا رد الخادم المحلي فعلياً بسيرفرات قديمة على صفحة مشاهدة الويب، نختصر مهلة المصدر السحابي ولا نغرق المستخدم بانتظار مزدوج
+    if (primaryBackendRespondedJson && isServersEndpoint && bestLegacyServersResponse && !isNativeApk) {
+      return bestLegacyServersResponse;
+    }
+
+    // طبقة صمود سحابية: عند تعطل الخادم المحلي أو عدم رده، نجرب Cloudflare Worker بمهلة سريعة
+    let workerAttempted = false;
+    const productionBase = DEFAULT_PRODUCTION_API_URL.replace(/\/+$/, '');
+    const alreadyTargetedProduction =
+      Boolean(productionBase) && resolvedUrlLabel.startsWith(productionBase);
+    if (productionBase && apiRelativePath.startsWith('/api/') && !alreadyTargetedProduction) {
+      workerAttempted = true;
+      const workerUrl = `${productionBase}${apiRelativePath}`;
+      const workerController = new AbortController();
+      const workerTimer = setTimeout(
+        () => workerController.abort(),
+        isNonFallbackResolveEndpoint || isServersEndpoint ? 6500 : 8000,
+      );
+      try {
+        const workerOpts = buildSafeOptions(
+          init?.signal ? undefined : workerController.signal,
+          true,
+        );
+        if (init?.signal) {
+          workerOpts.signal = init.signal;
+        }
+        const workerRes = await originalFetch(workerUrl, workerOpts);
+        const workerCt = workerRes.headers.get('content-type') || '';
+        if (workerRes.ok && workerCt.includes('application/json')) {
+          const parsedWorker = await workerRes.json();
+          const workerDetailsIncomplete = isIncompleteAnimeDetailsResponse(apiRelativePath, parsedWorker);
+          const hasWorkerPayload =
+            parsedWorker &&
+            typeof parsedWorker === 'object' &&
+            !workerDetailsIncomplete &&
+            (isNonFallbackResolveEndpoint
+              ? parsedWorker.success === true || parsedWorker.isDead === true || parsedWorker.data?.isDead === true
+              : !isEmptyApiJsonPayload(apiRelativePath, parsedWorker));
+          if (hasWorkerPayload) {
+            sanitizeCorruptedDashboardRecent(apiRelativePath, parsedWorker);
+            const rewritten = rewriteRelativeApiUrlsInPayload(parsedWorker, productionBase);
+            const wrappedRes = new Response(JSON.stringify(rewritten), {
+              status: workerRes.status,
+              headers: { 'Content-Type': 'application/json; charset=utf-8' },
+            });
+            if (isServersEndpoint) {
+              if (hasModernWatchServers(rewritten?.data)) {
+                return wrappedRes;
+              }
+              if (!bestLegacyServersResponse) {
+                bestLegacyServersResponse = wrappedRes;
+              }
+            } else {
+              return wrappedRes;
+            }
+          }
+        }
+      } catch {
+      } finally {
+        clearTimeout(workerTimer);
+      }
+    }
+
     // في حال تعذر الوصول للخادم الثابت أو عادت بيانات فارغة، يتولى محرك الجلب المباشر المهمة دون تعطل الواجهة
     const { handleFrontendFallback } = await import('./utils/frontendFallback');
-    const fbRes = await handleFrontendFallback(apiRelativePath, init);
-    if (fbRes) return fbRes;
+    const fbInit: RequestInit = workerAttempted
+      ? {
+          ...(init || {}),
+          headers: {
+            ...((init?.headers && !(init.headers instanceof Headers) && !Array.isArray(init.headers))
+              ? (init.headers as Record<string, string>)
+              : {}),
+            'x-skip-worker-fallback': '1',
+          },
+        }
+      : (init || {});
+    const fbRes = await handleFrontendFallback(apiRelativePath, fbInit);
+    if (fbRes) {
+      if (isServersEndpoint && bestLegacyServersResponse) {
+        try {
+          const fbJson = await fbRes.clone().json();
+          if (hasModernWatchServers(fbJson?.data)) {
+            return fbRes;
+          }
+          if (!Array.isArray(fbJson?.data) || fbJson.data.length === 0) {
+            return bestLegacyServersResponse;
+          }
+        } catch {
+          return bestLegacyServersResponse;
+        }
+      }
+      if (primaryDetailsFallbackResponse) {
+        try {
+          const fbJson = await fbRes.clone().json();
+          if (isIncompleteAnimeDetailsResponse(apiRelativePath, fbJson)) {
+            return primaryDetailsFallbackResponse;
+          }
+        } catch {}
+      }
+      return fbRes;
+    }
+
+    if (bestLegacyServersResponse) {
+      return bestLegacyServersResponse;
+    }
+    if (primaryDetailsFallbackResponse) {
+      return primaryDetailsFallbackResponse;
+    }
 
     return originalFetch(resolvedInput, init);
   }

@@ -20,7 +20,11 @@ import {
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { clientCache } from '../utils/clientCache';
-import { cloudCatalogService, recentEpisodesLocal } from '../services/cloudCatalogService';
+import {
+  cloudCatalogService,
+  isCorruptedRecentState,
+  recentEpisodesLocal,
+} from '../services/cloudCatalogService';
 import { db } from '../firebase';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { handleFirestoreError, OperationType } from '../firebaseUtils';
@@ -150,7 +154,7 @@ export default function HomeView({
   });
   const todayKey = WEEK_DAYS[new Date().getDay()].key;
   const ramSeedDashboard = useMemo(
-    () => cloudCatalogService.peekBundleRam<any>('dashboard', `dash_v9_${todayKey}_auto_best_season`),
+    () => cloudCatalogService.peekBundleRam<any>('dashboard', `dash_v10_${todayKey}_auto_best_season`),
     [todayKey],
   );
   const [dashboardError, setDashboardError] = useState(false);
@@ -233,7 +237,7 @@ export default function HomeView({
       const clientDay = daysMap[new Date().getDay()];
       const activeSeason = customSeason || sliderSettings.season || 'auto';
       const activeMode = customSliderMode || sliderSettings.sliderMode || 'best_season';
-      const bundleId = `dash_v9_${clientDay}_${activeSeason}_${activeMode}`;
+      const bundleId = `dash_v10_${clientDay}_${activeSeason}_${activeMode}`;
 
       const applyDashboardData = (data: any) => {
         if (!data) return;
@@ -246,7 +250,11 @@ export default function HomeView({
           data.topAnime?.length > 0 ||
           data.dubbedAnime?.length > 0;
         if (hasAnyContent) {
-          setDashboard(data);
+          const cleanDashboard =
+            Array.isArray(data.recentEpisodes) && isCorruptedRecentState(data.recentEpisodes)
+              ? { ...data, recentEpisodes: [] }
+              : data;
+          setDashboard(cleanDashboard);
           setDashboardError(false);
           if ((!Array.isArray(data.dubbedAnime) || data.dubbedAnime.length === 0) && !fetchedDubbedFallbackRef.current) {
             fetchedDubbedFallbackRef.current = true;
@@ -272,7 +280,10 @@ export default function HomeView({
           (Array.isArray(d?.top5) ? d.top5.length : 0) +
           (Array.isArray(d?.popular) ? d.popular.length : 0) +
           (Array.isArray(d?.currentSeason) ? d.currentSeason.length : 0) +
-          (Array.isArray(d?.schedule) ? d.schedule.length : 0),
+          (Array.isArray(d?.schedule) ? d.schedule.length : 0) +
+          (Array.isArray(d?.movies) ? d.movies.length : 0) +
+          (Array.isArray(d?.topAnime) ? d.topAnime.length : 0) +
+          (Array.isArray(d?.dubbedAnime) ? d.dubbedAnime.length : 0),
         fetchLive: async () => {
           const ts = forceBypass ? `&_t=${Date.now()}` : '';
           const res = await fetch(
@@ -509,7 +520,9 @@ export default function HomeView({
   const rawRecentEpisodes =
     recentDeviceState.items && recentDeviceState.items.length > 0
       ? recentDeviceState.items
-      : dashboard.recentEpisodes && dashboard.recentEpisodes.length > 0
+      : dashboard.recentEpisodes &&
+        dashboard.recentEpisodes.length > 0 &&
+        !isCorruptedRecentState(dashboard.recentEpisodes)
       ? dashboard.recentEpisodes
       : [];
 
@@ -630,7 +643,7 @@ export default function HomeView({
           <div className="h-[260px] sm:h-[340px] md:h-[400px] rounded-[24px] sm:rounded-[28px] bg-neutral-900 animate-pulse border border-white/10 w-full"></div>
         </div>
       ) : (
-        <div className="pt-4 px-4 md:px-8">
+        <div className="pt-[calc(var(--cutout-band-top,calc(var(--safe-top,0px)+3.5rem))+0.5rem)] md:pt-4 px-4 md:px-8">
           <div className="rounded-2xl bg-neutral-900/50 border border-white/10 p-6 text-center space-y-3 max-w-5xl mx-auto">
             <AlertCircle className={`mx-auto ${dashboardError ? 'text-rose-500' : 'text-amber-400'}`} size={32} />
             <div className="space-y-1">
@@ -808,7 +821,28 @@ export default function HomeView({
         </div>
 
         <div className="flex gap-3.5 overflow-x-auto pb-1.5 hide-scrollbar max-w-7xl mx-auto items-stretch snap-x snap-mandatory">
-          {displayRecentEpisodes.map((ep: any, idx: number) => {
+          {refreshingRecent && displayRecentEpisodes.length === 0 ? (
+            Array.from({ length: 6 }).map((_, sIdx) => (
+              <div
+                key={`recent-skel-${sIdx}`}
+                className={`snap-start ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[196px] lg:w-[214px] xl:w-[228px]'} flex-shrink-0 aspect-[3/4] rounded-2xl bg-neutral-900/75 border border-white/10 animate-pulse`}
+              />
+            ))
+          ) : !refreshingRecent && displayRecentEpisodes.length === 0 ? (
+            <div className="w-full rounded-2xl bg-neutral-900/60 border border-white/10 px-4 py-5 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs font-bold text-neutral-300">
+                تعذر تحميل أحدث الحلقات حالياً
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleRefreshRecentOnly(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black transition active:scale-95 cursor-pointer"
+              >
+                <RefreshCw size={13} />
+                <span>إعادة المحاولة</span>
+              </button>
+            </div>
+          ) : displayRecentEpisodes.map((ep: any, idx: number) => {
             const cleanTitle = cleanAnimeTitle(
               ep.animeId?.title || ep.animeId?.titleAr || ep.title || 'Anime'
             );
@@ -873,7 +907,7 @@ export default function HomeView({
       )}
 
       {/* 5. Daily Trending Today — رائج اليوم */}
-      {animeSec.trending && (
+      {animeSec.trending && (initialLoading || displayPopular.length > 0) && (
       <section className="px-4 md:px-8">
         <div className="flex justify-between items-end mb-2 max-w-7xl mx-auto">
           <div className="flex items-center gap-2">
@@ -884,7 +918,14 @@ export default function HomeView({
           </div>
         </div>
         <div className="flex gap-3.5 overflow-x-auto pb-1.5 hide-scrollbar max-w-7xl mx-auto snap-x snap-mandatory">
-          {displayPopular.map((anime: any, idx: number) => {
+          {initialLoading && displayPopular.length === 0 ? (
+            Array.from({ length: 6 }).map((_, sIdx) => (
+              <div
+                key={`popular-skel-${sIdx}`}
+                className={`snap-start ${display.isCoverScreen ? 'w-[130px]' : 'w-[156px] sm:w-[180px] md:w-[202px] lg:w-[220px] xl:w-[235px]'} flex-shrink-0 aspect-[3/4] rounded-2xl bg-neutral-900/75 border border-white/10 animate-pulse`}
+              />
+            ))
+          ) : displayPopular.map((anime: any, idx: number) => {
             const rank = idx + 1;
             const isTop3 = rank <= 3;
             return (
@@ -956,7 +997,7 @@ export default function HomeView({
       )}
 
       {/* 7. Current Season */}
-      {animeSec.currentSeason && (
+      {animeSec.currentSeason && (initialLoading || displayCurrentSeason.length > 0) && (
       <section className="px-4 md:px-8">
         <div className="flex justify-between items-center mb-2 max-w-7xl mx-auto">
           <h3 className="text-white font-black text-lg border-r-4 border-purple-500 pr-2">
@@ -973,7 +1014,14 @@ export default function HomeView({
           </button>
         </div>
         <div className="flex gap-3 overflow-x-auto pb-1.5 hide-scrollbar max-w-7xl mx-auto snap-x snap-mandatory">
-          {displayCurrentSeason.map((anime: any, idx: number) => (
+          {initialLoading && displayCurrentSeason.length === 0 ? (
+            Array.from({ length: 6 }).map((_, sIdx) => (
+              <div
+                key={`season-skel-${sIdx}`}
+                className={`snap-start ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 aspect-[3/4] rounded-2xl bg-neutral-900/75 border border-white/10 animate-pulse`}
+              />
+            ))
+          ) : displayCurrentSeason.map((anime: any, idx: number) => (
             <div
               key={`current-${anime._id}-${idx}`}
               onClick={() => onAnimeClick?.(anime._id)}
@@ -1176,7 +1224,7 @@ export default function HomeView({
       )}
 
       {/* 8. Interactive Broadcast Schedule */}
-      {animeSec.schedule && (
+      {animeSec.schedule && (initialLoading || displaySchedule.length > 0) && (
       <section className="px-4 md:px-8">
         <div className="max-w-7xl mx-auto space-y-3">
           <div className="flex flex-wrap justify-between items-center gap-2 border-b border-white/5 pb-2.5">
@@ -1210,7 +1258,14 @@ export default function HomeView({
           {/* Day Anime Cards */}
           <div className="relative">
             <div className="flex gap-3 overflow-x-auto pb-1.5 hide-scrollbar snap-x snap-mandatory">
-              {displaySchedule.map((anime: any, idx: number) => {
+              {initialLoading && displaySchedule.length === 0 ? (
+                Array.from({ length: 6 }).map((_, sIdx) => (
+                  <div
+                    key={`schedule-skel-${sIdx}`}
+                    className={`snap-start ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 aspect-[3/4] rounded-2xl bg-neutral-900/75 border border-white/10 animate-pulse`}
+                  />
+                ))
+              ) : displaySchedule.map((anime: any, idx: number) => {
                 const targetId = String(anime._id || anime.slug || anime.mal_id || `search-${anime.title}`);
                 return (
                   <div

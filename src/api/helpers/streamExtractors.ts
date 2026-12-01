@@ -298,13 +298,13 @@ export async function extractVideaDirectSources(
       const finalUrl = md5 && exp ? `${srcPath}${sep}md5=${encodeURIComponent(md5)}&expires=${encodeURIComponent(exp)}` : srcPath;
 
       const numRes = parseInt(name.replace(/\D+/g, "") || "360", 10);
-      const mp4Bonus = mimeType.includes("mp4") ? 1000 : 0;
+      const mp4TieBreaker = mimeType.includes("mp4") ? 5 : 0;
       results.push({
         file: finalUrl,
         label: name,
         type: "mp4",
         mimeType,
-        resScore: mp4Bonus + numRes,
+        resScore: numRes * 10 + mp4TieBreaker,
       });
     }
 
@@ -435,45 +435,48 @@ export async function extractDirectStream(
 
               const extractedSources: { file: string; label: string; type: string; rank: number }[] = [];
 
-              // Resolve up to 3 resolution tiers in parallel (e.g. 1080p, 720p, 480p)
-              await Promise.all(
-                streamGroups.slice(0, 4).map(async (grp) => {
-                  const rawLabel = String(grp?.label || "HD");
-                  const resMatch = rawLabel.match(/(1080p|720p|480p|360p)/i);
-                  const cleanLabel = resMatch ? resMatch[1].toLowerCase() : rawLabel.replace(/\s*\(source\)/i, "").trim() || "HD";
-                  const resNum = parseInt(cleanLabel.replace(/\D+/g, "") || "720", 10);
+              // Resolve top 3 resolution tiers in parallel within a 3s ceiling so playback stays snappy
+              await Promise.race([
+                Promise.all(
+                  streamGroups.slice(0, 3).map(async (grp) => {
+                    const rawLabel = String(grp?.label || "HD");
+                    const resMatch = rawLabel.match(/(1080p|720p|480p|360p)/i);
+                    const cleanLabel = resMatch ? resMatch[1].toLowerCase() : rawLabel.replace(/\s*\(source\)/i, "").trim() || "HD";
+                    const resNum = parseInt(cleanLabel.replace(/\D+/g, "") || "720", 10);
 
-                  const mirrors: any[] = Array.isArray(grp?.mirrors) ? grp.mirrors : [];
-                  const sortedMirrors = [...mirrors].sort((a, b) => {
-                    const da = String(a?.driver || "").toLowerCase();
-                    const db = String(b?.driver || "").toLowerCase();
-                    const ia = preferredDrivers.findIndex((p) => da.includes(p));
-                    const ib = preferredDrivers.findIndex((p) => db.includes(p));
-                    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-                  });
+                    const mirrors: any[] = Array.isArray(grp?.mirrors) ? grp.mirrors : [];
+                    const sortedMirrors = [...mirrors].sort((a, b) => {
+                      const da = String(a?.driver || "").toLowerCase();
+                      const db = String(b?.driver || "").toLowerCase();
+                      const ia = preferredDrivers.findIndex((p) => da.includes(p));
+                      const ib = preferredDrivers.findIndex((p) => db.includes(p));
+                      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+                    });
 
-                  for (const m of sortedMirrors.slice(0, 3)) {
-                    let link = String(m?.link || "").trim();
-                    if (!link) continue;
-                    if (link.startsWith("//")) link = `https:${link}`;
-                    if (!link.startsWith("http")) continue;
-                    const dLower = String(m?.driver || link).toLowerCase();
-                    if (!preferredDrivers.some((p) => dLower.includes(p) || link.toLowerCase().includes(p))) {
-                      continue;
+                    for (const m of sortedMirrors.slice(0, 2)) {
+                      let link = String(m?.link || "").trim();
+                      if (!link) continue;
+                      if (link.startsWith("//")) link = `https:${link}`;
+                      if (!link.startsWith("http")) continue;
+                      const dLower = String(m?.driver || link).toLowerCase();
+                      if (!preferredDrivers.some((p) => dLower.includes(p) || link.toLowerCase().includes(p))) {
+                        continue;
+                      }
+                      const sub = await extractDirectStream(link, 1).catch(() => null);
+                      if (sub && (sub.type === "direct" || sub.type === "hls") && sub.directUrl) {
+                        extractedSources.push({
+                          file: sub.directUrl,
+                          label: cleanLabel,
+                          type: sub.type === "hls" ? "hls" : "mp4",
+                          rank: resNum * 10 + (sub.type === "direct" ? 5 : 0),
+                        });
+                        break;
+                      }
                     }
-                    const sub = await extractDirectStream(link, 1).catch(() => null);
-                    if (sub && (sub.type === "direct" || sub.type === "hls") && sub.directUrl) {
-                      extractedSources.push({
-                        file: sub.directUrl,
-                        label: cleanLabel,
-                        type: sub.type === "hls" ? "hls" : "mp4",
-                        rank: resNum + (sub.type === "direct" ? 5 : 0),
-                      });
-                      break;
-                    }
-                  }
-                }),
-              );
+                  }),
+                ),
+                new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+              ]);
 
               if (extractedSources.length > 0) {
                 extractedSources.sort((a, b) => b.rank - a.rank);

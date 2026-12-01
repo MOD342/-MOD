@@ -37,7 +37,7 @@ router.post(
     try {
       const translated = await translateToArabic(text);
       if (animeId && translated && translated !== text) {
-        const cacheKey = `anime-details-v13-${animeId}`;
+        const cacheKey = `anime-details-v14-${animeId}`;
         const cached = await serverCache.get<any>(cacheKey);
         if (cached) {
           cached.description = translated;
@@ -71,6 +71,85 @@ function raceTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
   ]);
 }
 
+async function fetchJikanFullEnrichment(idOrQuery: string): Promise<{
+  anime: any | null;
+  characters: any[];
+  related: any[];
+  recommendations: any[];
+}> {
+  let targetMalId = /^\d+$/.test(idOrQuery.trim()) ? idOrQuery.trim() : "";
+  let baseAnime: any = null;
+
+  if (!targetMalId) {
+    const cleanQ = cleanAnimeTitle(idOrQuery.replace(/^search-/i, "").replace(/-/g, " ")) || idOrQuery;
+    const searchRes = await fetchJikan(
+      `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(cleanQ)}&limit=1&sfw=true`,
+    ).catch(() => null);
+    const first = Array.isArray(searchRes?.data) ? searchRes.data[0] : null;
+    if (first?.mal_id) {
+      targetMalId = String(first.mal_id);
+      baseAnime = first;
+    }
+  }
+
+  if (!targetMalId) {
+    return { anime: null, characters: [], related: [], recommendations: [] };
+  }
+
+  const [fullRes, charsRes, relRes, recsRes] = await Promise.all([
+    baseAnime ? Promise.resolve({ data: baseAnime }) : fetchJikan(`https://api.jikan.moe/v4/anime/${targetMalId}/full`).catch(() => null),
+    fetchJikan(`https://api.jikan.moe/v4/anime/${targetMalId}/characters`).catch(() => null),
+    fetchJikan(`https://api.jikan.moe/v4/anime/${targetMalId}/relations`).catch(() => null),
+    fetchJikan(`https://api.jikan.moe/v4/anime/${targetMalId}/recommendations`).catch(() => null),
+  ]);
+
+  const characters = Array.isArray(charsRes?.data)
+    ? charsRes.data.slice(0, 30).map((c: any) => {
+        const jpVa = c.voice_actors?.find((va: any) => va.language === "Japanese");
+        return {
+          id: c.character?.mal_id,
+          name: c.character?.name || "Character",
+          role: c.role === "Main" ? "رئيسي (Main)" : "مساند (Supporting)",
+          imageUrl: c.character?.images?.jpg?.image_url || "",
+          voiceActor: jpVa
+            ? { name: jpVa.person?.name || "", imageUrl: jpVa.person?.images?.jpg?.image_url || "" }
+            : null,
+        };
+      })
+    : [];
+
+  const related: any[] = [];
+  if (Array.isArray(relRes?.data)) {
+    relRes.data.forEach((r: any) => {
+      (r.entry || []).forEach((entry: any) => {
+        if (entry?.type === "anime" || !entry?.type) {
+          related.push({
+            relation: r.relation || "Related",
+            name: entry.name,
+            mal_id: entry.mal_id,
+            type: entry.type || "TV",
+          });
+        }
+      });
+    });
+  }
+
+  const recommendations = Array.isArray(recsRes?.data)
+    ? recsRes.data.slice(0, 12).map((r: any) => ({
+        id: r.entry?.mal_id,
+        title: r.entry?.title || "Anime",
+        posterUrl: r.entry?.images?.jpg?.large_image_url || r.entry?.images?.jpg?.image_url || "",
+      }))
+    : [];
+
+  return {
+    anime: fullRes?.data || null,
+    characters,
+    related,
+    recommendations,
+  };
+}
+
 router.get(
   "/anime/details/:id",
   handleAsync(async (req: Request, res: Response) => {
@@ -93,8 +172,8 @@ router.get(
         // Harvest any numeric IDs already warmed in RAM cache so random pool grows organically
         const poolSet = new Set<string>(RANDOM_ANIME_POOL);
         for (const k of serverCache.getKeys()) {
-          if (k.startsWith("anime-details-v13-")) {
-            const candidate = k.replace("anime-details-v13-", "");
+          if (k.startsWith("anime-details-v14-")) {
+            const candidate = k.replace("anime-details-v14-", "");
             if (/^\d+$/.test(candidate)) poolSet.add(candidate);
           }
         }
@@ -111,8 +190,8 @@ router.get(
         const cachedCandidates: string[] = [];
         const availableSet = new Set(available);
         for (const k of serverCache.getKeys()) {
-          if (k.startsWith("anime-details-v13-")) {
-            const candidate = k.replace("anime-details-v13-", "");
+          if (k.startsWith("anime-details-v14-")) {
+            const candidate = k.replace("anime-details-v14-", "");
             if (availableSet.has(candidate)) {
               cachedCandidates.push(candidate);
             }
@@ -127,13 +206,23 @@ router.get(
         }
       }
 
-      // Now check cache AFTER resolving random ID (honor bypass=true and reject empty/gapped caches)
-      const cached = !bypassCache ? await serverCache.get<any>(`anime-details-v13-${id}`) : null;
+      // Now check cache AFTER resolving random ID (honor bypass=true and reject empty/gapped/sectionless caches)
+      const cached = !bypassCache ? await serverCache.get<any>(`anime-details-v14-${id}`) : null;
       const cachedMaxEp = Array.isArray(cached?.episodes)
         ? cached.episodes.reduce((m: number, e: any) => Math.max(m, parseInt(e?.num, 10) || 0), 0)
         : 0;
+      const cachedSectionsEmpty =
+        cached &&
+        !cached.isDubbed &&
+        cached.status !== "قادم" &&
+        (!Array.isArray(cached.characters) || cached.characters.length === 0) &&
+        (!Array.isArray(cached.related) || cached.related.length === 0) &&
+        (!Array.isArray(cached.jikanRecommendations) || cached.jikanRecommendations.length === 0) &&
+        (!Array.isArray(cached.genres) || cached.genres.length <= 2);
       const isCachedIncomplete =
         !cached ||
+        Number(cached.catalogSchemaVersion || 0) < 6 ||
+        cachedSectionsEmpty ||
         (cached.status !== "قادم" &&
           (!Array.isArray(cached.episodes) ||
             cached.episodes.length === 0 ||
@@ -152,10 +241,10 @@ router.get(
             .replace(/\[Written by MAL Rewrite\]/gi, "")
             .replace(/\(Source:.*?\)/gi, "")
             .trim();
-          const translated = await raceTimeout(translateToArabic(cleanedDesc), 2500, "");
+          const translated = await raceTimeout(translateToArabic(cleanedDesc), 2200, "");
           if (translated && /[\u0600-\u06FF]/.test(translated)) {
             cached.description = translated;
-            await serverCache.set(`anime-details-v13-${id}`, cached, 12 * 60 * 60 * 1000);
+            await serverCache.set(`anime-details-v14-${id}`, cached, 12 * 60 * 60 * 1000);
           }
         }
         return res.json({ success: true, resolvedId: cached._id || id, data: cached });
@@ -199,7 +288,7 @@ router.get(
       };
 
       if (/^\d+$/.test(id)) {
-        // 1. Fetch rich metadata from AniList (fast ~250ms, no rate limit) with Jikan fallback
+        // 1. Fetch rich metadata from AniList (fast ~250ms, no rate limit) with Jikan full enrichment fallback
         const aniRes = await anilistService.getAnimeFullDetails(id).catch(() => null);
         if (aniRes && aniRes.anime) {
           catalogData = aniRes.anime;
@@ -210,47 +299,14 @@ router.get(
           if (aniRes.sourceManga) {
             catalogData.sourceManga = aniRes.sourceManga;
           }
-        } else {
-          // Fallback to Jikan
-          const [fullRes, charsRes, relRes, recsRes] = await Promise.all([
-            fetchJikan(`https://api.jikan.moe/v4/anime/${id}/full`).catch(() => null),
-            fetchJikan(`https://api.jikan.moe/v4/anime/${id}/characters`).catch(() => null),
-            fetchJikan(`https://api.jikan.moe/v4/anime/${id}/relations`).catch(() => null),
-            fetchJikan(`https://api.jikan.moe/v4/anime/${id}/recommendations`).catch(() => null),
-          ]);
-          if (fullRes?.data) catalogData = fullRes.data;
-          if (charsRes?.data) {
-            characters = charsRes.data.map((c: any) => {
-              const jpVa = c.voice_actors?.find((va: any) => va.language === "Japanese");
-              return {
-                id: c.character.mal_id,
-                name: c.character.name,
-                role: c.role === "Main" ? "رئيسي (Main)" : "مساند (Supporting)",
-                imageUrl: c.character.images?.jpg?.image_url,
-                voiceActor: jpVa
-                  ? { name: jpVa.person.name, imageUrl: jpVa.person.images?.jpg?.image_url }
-                  : null,
-              };
-            });
-          }
-          if (relRes?.data) {
-            relRes.data.forEach((r: any) => {
-              (r.entry || []).forEach((entry: any) => {
-                related.push({
-                  relation: r.relation,
-                  name: entry.name,
-                  mal_id: entry.mal_id,
-                  type: entry.type,
-                });
-              });
-            });
-          }
-          if (recsRes?.data) {
-            jikanRecommendations = recsRes.data.slice(0, 10).map((r: any) => ({
-              id: r.entry.mal_id,
-              title: r.entry.title,
-              posterUrl: r.entry.images?.jpg?.large_image_url || r.entry.images?.jpg?.image_url,
-            }));
+        }
+        if (!catalogData || (characters.length === 0 && related.length === 0 && jikanRecommendations.length === 0)) {
+          const jEnrich = await fetchJikanFullEnrichment(id).catch(() => null);
+          if (jEnrich) {
+            if (!catalogData && jEnrich.anime) catalogData = jEnrich.anime;
+            if (characters.length === 0 && jEnrich.characters.length > 0) characters = jEnrich.characters;
+            if (related.length === 0 && jEnrich.related.length > 0) related = jEnrich.related;
+            if (jikanRecommendations.length === 0 && jEnrich.recommendations.length > 0) jikanRecommendations = jEnrich.recommendations;
           }
         }
 
@@ -268,21 +324,19 @@ router.get(
           for (const syn of synonyms.slice(0, 3)) pushCandidateTitle(syn);
 
           const catalogIsMovie = String(catalogData.type || "").toUpperCase() === "MOVIE";
-          for (const cand of candidateTitles.slice(0, 4)) {
-            const matchedSlug = await raceTimeout(
-              scraper.searchAnime(cand).catch(() => null),
-              scraperSearchTimeout,
-              null
-            );
-            if (matchedSlug) {
-              const slugLooksLikeMovie = /(?:^|-)movie(?:$|-)|(?:^|-)film(?:$|-)/i.test(matchedSlug);
-              if (slugLooksLikeMovie && !catalogIsMovie) {
-                continue;
-              }
-              animelekId = matchedSlug;
-              matchedOkanimeSlug = matchedSlug;
-              break;
-            }
+          const slugResults = await Promise.all(
+            candidateTitles.slice(0, 3).map((cand) =>
+              raceTimeout(scraper.searchAnime(cand).catch(() => null), scraperSearchTimeout, null),
+            ),
+          );
+          const validMatch = slugResults.find((matchedSlug) => {
+            if (!matchedSlug) return false;
+            const slugLooksLikeMovie = /(?:^|-)movie(?:$|-)|(?:^|-)film(?:$|-)/i.test(matchedSlug);
+            return !(slugLooksLikeMovie && !catalogIsMovie);
+          });
+          if (validMatch) {
+            animelekId = validMatch;
+            matchedOkanimeSlug = validMatch;
           }
         }
       } else if (id.startsWith("search-")) {
@@ -308,20 +362,29 @@ router.get(
           if (aniRes.sourceManga) {
             catalogData.sourceManga = aniRes.sourceManga;
           }
+        }
+        if (!catalogData || (characters.length === 0 && related.length === 0 && jikanRecommendations.length === 0)) {
+          const jEnrich = await fetchJikanFullEnrichment(titleQuery).catch(() => null);
+          if (jEnrich) {
+            if (!catalogData && jEnrich.anime) catalogData = jEnrich.anime;
+            if (characters.length === 0 && jEnrich.characters.length > 0) characters = jEnrich.characters;
+            if (related.length === 0 && jEnrich.related.length > 0) related = jEnrich.related;
+            if (jikanRecommendations.length === 0 && jEnrich.recommendations.length > 0) jikanRecommendations = jEnrich.recommendations;
+          }
+        }
+        if (catalogData) {
           pushCandidateTitle(catalogData.title);
           pushCandidateTitle(catalogData.title_english);
           if (!searchedId && candidateTitles.length > 0) {
-            for (const cand of candidateTitles.slice(0, 3)) {
-              const retrySlug = await raceTimeout(
-                scraper.searchAnime(cand).catch(() => null),
-                scraperSearchTimeout,
-                null
-              );
-              if (retrySlug) {
-                animelekId = retrySlug;
-                matchedOkanimeSlug = retrySlug;
-                break;
-              }
+            const retryResults = await Promise.all(
+              candidateTitles.slice(0, 3).map((cand) =>
+                raceTimeout(scraper.searchAnime(cand).catch(() => null), scraperSearchTimeout, null),
+              ),
+            );
+            const retrySlug = retryResults.find(Boolean);
+            if (retrySlug) {
+              animelekId = retrySlug;
+              matchedOkanimeSlug = retrySlug;
             }
           }
         }
@@ -379,7 +442,7 @@ router.get(
         }
       }
 
-      // If we got scraped data (e.g. direct slug or spf__/egy__ dubbed show) without AniList metadata yet, match AniList by clean title
+      // If we got scraped data (e.g. direct slug or spf__/egy__ dubbed show) without AniList metadata yet, match AniList + Jikan fallback by clean title
       if (data && !catalogData && data.title && !isDubbedEmptyOnly) {
         const cleanQueryTitle = cleanAnimeTitle(data.title) || data.title;
         const aniRes = await anilistService.getAnimeFullDetails(cleanQueryTitle).catch(() => null);
@@ -391,6 +454,15 @@ router.get(
           aniPictures = aniRes.pictures || [];
           if (aniRes.sourceManga) {
             catalogData.sourceManga = aniRes.sourceManga;
+          }
+        }
+        if (!catalogData || (characters.length === 0 && related.length === 0 && jikanRecommendations.length === 0)) {
+          const jEnrich = await fetchJikanFullEnrichment(String(catalogData?.mal_id || cleanQueryTitle)).catch(() => null);
+          if (jEnrich) {
+            if (!catalogData && jEnrich.anime) catalogData = jEnrich.anime;
+            if (characters.length === 0 && jEnrich.characters.length > 0) characters = jEnrich.characters;
+            if (related.length === 0 && jEnrich.related.length > 0) related = jEnrich.related;
+            if (jikanRecommendations.length === 0 && jEnrich.recommendations.length > 0) jikanRecommendations = jEnrich.recommendations;
           }
         }
       }
@@ -639,7 +711,7 @@ router.get(
       data.characters = characters;
       data.related = related.sort((a, b) => (a.mal_id || 0) - (b.mal_id || 0));
       data.relatedGraphVersion = 2;
-      data.catalogSchemaVersion = 5;
+      data.catalogSchemaVersion = 6;
       if (isDirectDubbedSource) {
         data.isDubbed = true;
       }
@@ -671,7 +743,7 @@ router.get(
           try {
             const fastTranslate = await Promise.race([
               translateToArabic(data.description),
-              new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+              new Promise<null>((resolve) => setTimeout(() => resolve(null), 2200)),
             ]);
             if (fastTranslate && /[\u0600-\u06FF]/.test(fastTranslate)) {
               data.description = fastTranslate;
@@ -688,7 +760,7 @@ router.get(
         const resolvedKeyId = data._id && data._id !== "random" ? String(data._id) : id;
         if (resolvedKeyId && resolvedKeyId !== "random") {
           await serverCache.set(
-            `anime-details-v13-${resolvedKeyId}`,
+            `anime-details-v14-${resolvedKeyId}`,
             data,
             12 * 60 * 60 * 1000,
           );
@@ -696,14 +768,14 @@ router.get(
         const requestParamId = req.params.id;
         if (requestParamId && requestParamId !== "random" && requestParamId !== resolvedKeyId) {
           await serverCache.set(
-            `anime-details-v13-${requestParamId}`,
+            `anime-details-v14-${requestParamId}`,
             data,
             12 * 60 * 60 * 1000,
           );
         }
         if (data.malId && String(data.malId) !== resolvedKeyId) {
           await serverCache.set(
-            `anime-details-v13-${data.malId}`,
+            `anime-details-v14-${data.malId}`,
             data,
             12 * 60 * 60 * 1000,
           );

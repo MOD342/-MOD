@@ -328,73 +328,77 @@ export function AppLayout({
                 />
               )}
 
-              {/* Physical Right Side (RTL Start): Standalone Floating Profile & Mode Switcher Buttons */}
+              {/* Physical Right Side (RTL Start): Unified Floating Profile + Brand Mode Capsule */}
               <div
                 dir="rtl"
-                style={isFlankCenter ? { width: `${barGeo.rightZoneWidth}px` } : undefined}
-                className="flex items-center justify-start gap-1.5 min-w-0"
+                style={isFlankCenter ? { maxWidth: `${barGeo.rightZoneWidth}px` } : undefined}
+                className="flex items-center justify-start min-w-0"
               >
-                <button
-                  type="button"
-                  onClick={() => onNavigateTo('profile')}
-                  aria-label={user ? 'الملف الشخصي' : 'حسابي وتسجيل الدخول'}
-                  title={user ? 'الملف الشخصي' : 'حسابي وتسجيل الدخول'}
-                  className={`w-11 h-11 min-w-[44px] min-h-[44px] ${floatingBtnSurface} flex items-center justify-center hover:border-white/40`}
-                >
-                  {user ? (
-                    user.photoURL ? (
-                      <img
-                        src={user.photoURL}
-                        alt="Profile"
-                        referrerPolicy="no-referrer"
-                        className="w-8 h-8 rounded-full object-cover border border-purple-400/60 shrink-0"
-                      />
+                <div className="inline-flex items-center rounded-full bg-black/50 backdrop-blur-md border border-white/20 shadow-[0_6px_20px_rgba(0,0,0,0.65)] pointer-events-auto min-h-[44px] p-1 gap-1 max-w-full overflow-hidden hover:border-white/35 transition-colors">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTo('profile')}
+                    aria-label={user ? 'الملف الشخصي' : 'حسابي وتسجيل الدخول'}
+                    title={user ? 'الملف الشخصي' : 'حسابي وتسجيل الدخول'}
+                    className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 hover:bg-white/10 active:scale-95 transition cursor-pointer"
+                  >
+                    {user ? (
+                      user.photoURL ? (
+                        <img
+                          src={user.photoURL}
+                          alt="Profile"
+                          referrerPolicy="no-referrer"
+                          className="w-8 h-8 rounded-full object-cover border border-purple-400/60 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-purple-600 flex items-center justify-center font-black text-xs text-white shrink-0">
+                          {user.displayName ? user.displayName.charAt(0).toUpperCase() : 'U'}
+                        </div>
+                      )
                     ) : (
-                      <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-purple-600 flex items-center justify-center font-black text-xs text-white shrink-0">
-                        {user.displayName ? user.displayName.charAt(0).toUpperCase() : 'U'}
-                      </div>
-                    )
-                  ) : (
-                    <UserCircle size={22} className="text-[#FF1744]" />
-                  )}
-                </button>
+                      <UserCircle size={22} className="text-[#FF1744]" />
+                    )}
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (canToggleHomeMode) onToggleHomeMode?.();
-                  }}
-                  aria-label={
-                    canToggleHomeMode
-                      ? homeMode === 'anime'
-                        ? 'التبديل إلى رئيسية المانجا والمانهوا'
-                        : 'التبديل إلى رئيسية الأنمي'
-                      : 'أوتاكو MOD'
-                  }
-                  title={
-                    canToggleHomeMode
-                      ? homeMode === 'anime'
-                        ? 'اضغط للتبديل إلى المانجا والمانهوا'
-                        : 'اضغط للتبديل إلى الأنمي'
-                      : 'أوتاكو MOD'
-                  }
-                  className={`min-h-[44px] ${
-                    isFlankCenter && barGeo.rightZoneWidth < 135 ? 'px-2.5' : 'px-3.5'
-                  } ${floatingBtnSurface} flex items-center justify-center hover:border-white/40 min-w-0`}
-                >
-                  <span className={`${isFlankCenter && barGeo.rightZoneWidth < 135 ? 'text-[11px]' : 'text-[13px] sm:text-sm'} font-black tracking-tight text-white whitespace-nowrap truncate drop-shadow`}>
-                    أوتاكو{' '}
-                    <span
-                      className={
-                        homeMode === 'manga'
-                          ? 'text-transparent bg-clip-text bg-gradient-to-r from-amber-300 to-orange-500'
-                          : 'text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-500'
-                      }
-                    >
-                      MOD
+                  <span aria-hidden="true" className="w-px h-5 bg-white/15 shrink-0" />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (canToggleHomeMode) onToggleHomeMode?.();
+                    }}
+                    aria-label={
+                      canToggleHomeMode
+                        ? homeMode === 'anime'
+                          ? 'التبديل إلى رئيسية المانجا والمانهوا'
+                          : 'التبديل إلى رئيسية الأنمي'
+                        : 'أوتاكو MOD'
+                    }
+                    title={
+                      canToggleHomeMode
+                        ? homeMode === 'anime'
+                          ? 'اضغط للتبديل إلى المانجا والمانهوا'
+                          : 'اضغط للتبديل إلى الأنمي'
+                        : 'أوتاكو MOD'
+                    }
+                    className={`min-h-[36px] ${
+                      isFlankCenter && barGeo.rightZoneWidth < 138 ? 'px-1.5' : 'px-2.5'
+                    } rounded-full flex items-center justify-center hover:bg-white/10 active:scale-95 transition cursor-pointer min-w-0`}
+                  >
+                    <span className={`${isFlankCenter && barGeo.rightZoneWidth < 138 ? 'text-[11px]' : 'text-[13px] sm:text-sm'} font-black tracking-tight text-white whitespace-nowrap truncate drop-shadow`}>
+                      أوتاكو{' '}
+                      <span
+                        className={
+                          homeMode === 'manga'
+                            ? 'text-transparent bg-clip-text bg-gradient-to-r from-amber-300 to-orange-500'
+                            : 'text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-500'
+                        }
+                      >
+                        MOD
+                      </span>
                     </span>
-                  </span>
-                </button>
+                  </button>
+                </div>
               </div>
             </div>
           </header>

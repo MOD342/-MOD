@@ -46,11 +46,11 @@ async function executeGraphQL(query: string, variables: Record<string, any>, cac
           "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0",
         },
         body: JSON.stringify({ query, variables }),
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(7000),
       });
 
       if (res.status === 429) {
-        await new Promise((r) => setTimeout(r, 1200 * attempt));
+        await new Promise((r) => setTimeout(r, 900 * attempt));
         continue;
       }
 
@@ -69,7 +69,7 @@ async function executeGraphQL(query: string, variables: Record<string, any>, cac
         if (fallback !== null) return fallback;
         throw err;
       }
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, 300));
     }
   }
   return null;
@@ -630,6 +630,59 @@ export const anilistService = {
       data: list,
       hasNextPage: Boolean(resData?.Page?.pageInfo?.hasNextPage),
       currentPage: resData?.Page?.pageInfo?.currentPage || page,
+    };
+  },
+
+  async getAnimeTitlesQuick(idOrQuery: string | number): Promise<{
+    id: number;
+    malId?: number;
+    romaji?: string;
+    english?: string;
+    synonyms: string[];
+  } | null> {
+    const str = String(idOrQuery || "").trim();
+    if (!str) return null;
+    const isNumeric = /^\d+$/.test(str);
+    const titleFields = `id idMal title { romaji english } synonyms`;
+    let media: any = null;
+    if (isNumeric) {
+      const numId = Number(str);
+      try {
+        const dMal = await queryAniList(
+          `query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { ${titleFields} } }`,
+          { idMal: numId },
+          24 * 60 * 60 * 1000,
+        );
+        if (dMal?.Media) media = dMal.Media;
+      } catch {}
+      if (!media) {
+        try {
+          const dId = await queryAniList(
+            `query ($id: Int) { Media(id: $id, type: ANIME) { ${titleFields} } }`,
+            { id: numId },
+            24 * 60 * 60 * 1000,
+          );
+          if (dId?.Media) media = dId.Media;
+        } catch {}
+      }
+    } else {
+      const cleanQ = cleanAnimeTitle(str.replace(/^search-/, ""));
+      try {
+        const dSearch = await queryAniList(
+          `query ($search: String) { Media(search: $search, type: ANIME, isAdult: false) { ${titleFields} } }`,
+          { search: cleanQ || str },
+          24 * 60 * 60 * 1000,
+        );
+        if (dSearch?.Media) media = dSearch.Media;
+      } catch {}
+    }
+    if (!media) return null;
+    return {
+      id: Number(media.id),
+      malId: media.idMal ? Number(media.idMal) : undefined,
+      romaji: media.title?.romaji || undefined,
+      english: media.title?.english || undefined,
+      synonyms: Array.isArray(media.synonyms) ? media.synonyms.filter(Boolean) : [],
     };
   },
 

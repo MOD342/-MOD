@@ -889,7 +889,36 @@ export default function App() {
           />
         );
       case 'anime_details':
-        return <AnimeDetailsView key={currentView.props?.t || currentView.props?.id} id={currentView.props?.id} showComments={currentView.props?.showComments} focusCommentId={currentView.props?.focusCommentId} autoplayEpisode={currentView.props?.autoplayEpisode} onBack={goBack} onHome={() => handleTabChange('home')} onWatch={(ep, anime) => navigateTo('watch_episode', { episode: ep, anime })} onAnimeClick={(id, epNum) => navigateTo('anime_details', id === 'random' ? { id: 'random', t: Date.now() } : { id, autoplayEpisode: epNum }, id === 'random' ? { replaceTop: true } : undefined)} onMangaClick={(id) => navigateTo('manga_details', { id })} onNavigate={navigateTo} />;
+        return (
+          <AnimeDetailsView
+            key={currentView.props?.t || currentView.props?.id}
+            id={currentView.props?.id}
+            showComments={currentView.props?.showComments}
+            focusCommentId={currentView.props?.focusCommentId}
+            autoplayEpisode={currentView.props?.autoplayEpisode}
+            onBack={goBack}
+            onHome={() => handleTabChange('home')}
+            onWatch={(ep, anime) => {
+              setViewStack((prev) => {
+                const updated = prev.map((entry, idx) =>
+                  idx === prev.length - 1 && entry.name === 'anime_details' && entry.props?.autoplayEpisode
+                    ? { ...entry, props: { ...entry.props, autoplayEpisode: undefined } }
+                    : entry
+                );
+                const bounded = updated.length >= 30 ? updated.slice(-29) : updated;
+                return [...bounded, { name: 'watch_episode', props: { episode: ep, anime } }];
+              });
+              if (!Capacitor.isNativePlatform()) {
+                try {
+                  window.history.pushState({ view: 'watch_episode', depth: viewStackRef.current.length }, '');
+                } catch {}
+              }
+            }}
+            onAnimeClick={(id, epNum) => navigateTo('anime_details', id === 'random' ? { id: 'random', t: Date.now() } : { id, autoplayEpisode: epNum }, id === 'random' ? { replaceTop: true } : undefined)}
+            onMangaClick={(id) => navigateTo('manga_details', { id })}
+            onNavigate={navigateTo}
+          />
+        );
       case 'anime_comments':
         return <AnimeCommentsView animeId={currentView.props?.animeId} focusCommentId={currentView.props?.focusCommentId} onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} onUserClick={(userId) => navigateTo('other_profile', { userId })} />;
       case 'watch_episode':
@@ -957,7 +986,7 @@ export default function App() {
       case 'store':
         return <StoreView onBack={goBack} />;
       case 'recent_episodes':
-        return <RecentEpisodesView onBack={goBack} onAnimeClick={(id, epNum) => navigateTo('anime_details', { id, autoplayEpisode: epNum })} />;
+        return <RecentEpisodesView onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} />;
       case 'current_season':
         return <CurrentSeasonView onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} />;
       case 'anime_movies':

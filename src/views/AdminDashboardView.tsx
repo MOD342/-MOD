@@ -1674,31 +1674,37 @@ export default function AdminDashboardView({
       setIsPurgingAllCaches(true);
       await moderationService.authorizeServerModerationAction('manage_cache_queue');
       const headers = await getAdminAuthHeaders();
-      // 1. Purge Server Multi-Tier Cache (node-cache + .cache/*.json + Redis)
+
+      // 1. Purge Server Multi-Tier Cache (node-cache + .cache/*.json + Redis + Queue)
       await fetch('/api/cache/clear', { method: 'POST', headers }).catch(() => {});
 
-      // 2. Purge Client Memory + LocalStorage Caches
-      const { clientCache } = await import('../utils/clientCache');
-      clientCache.clearPrefix('client_');
-      clientCache.clearPrefix('servers_');
-      clientCache.clearPrefix('anime_');
-      clientCache.clearPrefix('recent_');
-      clientCache.clearPrefix('schedule_');
-      clientCache.clearPrefix('season_');
-      clientCache.clearPrefix('explore_');
-
+      // 2. Purge All Cloud Firestore Catalog Caches (without touching users, lists, comments, or settings)
+      let cloudRes = { deletedDocs: 0, collectionsCleared: 0, permissionLimited: false };
       try {
-        sessionStorage.clear();
-      } catch {}
-
-      // 3. Purge Browser CacheStorage & Service Workers
-      if (typeof window !== 'undefined' && 'caches' in window) {
-        const names = await caches.keys();
-        await Promise.all(names.map((name) => caches.delete(name)));
+        cloudRes = await moderationService.purgeAllCloudCaches();
+      } catch (cloudErr) {
+        console.warn('[handlePurgeAllSystemCaches] Cloud purge skipped:', cloudErr);
       }
 
-      writeAudit('settings', 'تخزين المنصة (Cache)', 'تفريغ شامل لجميع طبقات التخزين المؤقت في الخادم والمتصفح');
-      notify('تم تفريغ جميع البيانات القديمة والتخزين المؤقت من الخادم والمتصفح بنجاح!');
+      // 3. Purge ALL Client Memory, LocalStorage Caches, SessionStorage, IndexedDB & CacheStorage
+      const { clientCache } = await import('../utils/clientCache');
+      await clientCache.purgeAllCachesOnly();
+
+      await loadCacheEngineStats().catch(() => {});
+
+      writeAudit(
+        'settings',
+        'تخزين المنصة (Cache)',
+        `تفريغ شامل لجميع الكاشات (محلي + خادم + سحابي: ${cloudRes.deletedDocs} مستند سحابي)`
+      );
+
+      if (cloudRes.permissionLimited && cloudRes.deletedDocs === 0) {
+        notify('تم تفريغ كاش الخادم والجهاز بنجاح (تنظيف الكاش السحابي يتطلب صلاحية Admin/Owner).');
+      } else {
+        notify(
+          `تم تفريغ جميع الكاشات والتخزين المؤقت بالكامل (محلي + الخادم + السحابة: ${cloudRes.deletedDocs} سجل) مع الحفاظ على الحسابات والقوائم!`
+        );
+      }
     } catch (err: any) {
       notify(err?.message || 'حدث خطأ أثناء تفريغ التخزين المؤقت', 'error');
     } finally {

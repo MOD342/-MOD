@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { openExternalUrl } from '../utils/externalNavigation';
 import { ViewportPortal } from '../components/ViewportPortal';
+import { isValidRemoteApiHost } from '../utils/apiUrl';
 
 export type LegalSectionId = 'about' | 'privacy' | 'terms' | 'data_safety';
 
@@ -36,10 +37,10 @@ const PUBLIC_WEB_FALLBACK = 'https://mod.z-mod342.workers.dev';
 
 function resolveWebBaseOrigin(): string {
   const configured = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
-  if (configured) return configured;
+  if (isValidRemoteApiHost(configured)) return configured;
   try {
     const customHost = (localStorage.getItem('custom_api_host') || '').trim().replace(/\/+$/, '');
-    if (customHost) return customHost;
+    if (isValidRemoteApiHost(customHost)) return customHost;
   } catch {}
   if (typeof window !== 'undefined') {
     const { origin, protocol, hostname } = window.location;

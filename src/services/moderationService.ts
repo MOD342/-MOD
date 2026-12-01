@@ -559,6 +559,81 @@ export const moderationService = {
     }
   },
 
+  purgeAllCloudCaches: async (): Promise<{ deletedDocs: number; collectionsCleared: number; permissionLimited: boolean }> => {
+    if (!auth.currentUser) throw new Error('Not authenticated');
+    await moderationService.authorizeServerModerationAction('manage_cache_queue');
+
+    let deletedDocs = 0;
+    let collectionsCleared = 0;
+    let permissionLimited = false;
+
+    const deleteInChunks = async (refs: any[]) => {
+      for (let i = 0; i < refs.length; i += 25) {
+        const chunk = refs.slice(i, i + 25);
+        await Promise.all(
+          chunk.map(async (ref) => {
+            await deleteDoc(ref).catch(() => {});
+            deletedDocs++;
+          })
+        );
+      }
+    };
+
+    // 1. catalog_anime + nested segments subcollection
+    try {
+      const animeSnap = await getDocs(collection(db, 'catalog_anime'));
+      for (let i = 0; i < animeSnap.docs.length; i += 10) {
+        const batchDocs = animeSnap.docs.slice(i, i + 10);
+        await Promise.all(
+          batchDocs.map(async (d) => {
+            try {
+              const segSnap = await getDocs(collection(db, 'catalog_anime', d.id, 'segments'));
+              if (!segSnap.empty) {
+                await deleteInChunks(segSnap.docs.map((sd) => doc(db, 'catalog_anime', d.id, 'segments', sd.id)));
+              }
+            } catch {}
+            await deleteDoc(doc(db, 'catalog_anime', d.id)).catch(() => {});
+            deletedDocs++;
+          })
+        );
+      }
+      collectionsCleared++;
+    } catch (err: any) {
+      if (String(err?.code || err?.message || '').includes('permission')) {
+        permissionLimited = true;
+      } else {
+        console.warn('[purgeAllCloudCaches] catalog_anime warning:', err);
+      }
+    }
+
+    // 2. Top-level cloud catalog & intelligence cache collections
+    const cacheCollections = [
+      'catalog_bundles',
+      'catalog_manga',
+      'catalog_chapter_pages',
+      'server_intelligence',
+      'server_cache',
+    ];
+
+    for (const colName of cacheCollections) {
+      try {
+        const snap = await getDocs(collection(db, colName));
+        if (!snap.empty) {
+          await deleteInChunks(snap.docs.map((d) => doc(db, colName, d.id)));
+        }
+        collectionsCleared++;
+      } catch (err: any) {
+        if (String(err?.code || err?.message || '').includes('permission')) {
+          permissionLimited = true;
+        } else {
+          console.warn(`[purgeAllCloudCaches] ${colName} warning:`, err);
+        }
+      }
+    }
+
+    return { deletedDocs, collectionsCleared, permissionLimited };
+  },
+
   factoryWipeForLaunch: async (): Promise<{ deletedDocs: number; deletedUsers: number }> => {
     if (!auth.currentUser) throw new Error('Not authenticated');
     await moderationService.authorizeServerModerationAction('factory_wipe');

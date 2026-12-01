@@ -155,7 +155,7 @@ router.get(
 router.post(
   "/anime/servers",
   handleAsync(async (req: Request, res: Response) => {
-    const { url, animeId, episodeNum, seasonNumber, animeTitle, englishTitle, romajiTitle, okanimeSlug } = req.body;
+    const { url, animeId, episodeNum, seasonNumber, animeTitle, englishTitle, romajiTitle, okanimeSlug, sourceMode } = req.body;
 
     if (!url || typeof url !== "string") {
       return res.status(400).json({
@@ -165,6 +165,7 @@ router.post(
       });
     }
 
+    const mode = sourceMode === "backup" ? "backup" : "auto";
     const data = await scraper.getEpisodeServers(
       url,
       animeId,
@@ -173,11 +174,13 @@ router.post(
       animeTitle,
       englishTitle,
       romajiTitle,
-      okanimeSlug
+      okanimeSlug,
+      mode
     );
 
     res.json({
       success: data.length > 0,
+      sourceMode: mode,
       message: data.length > 0 ? "تم جلب سيرفرات المشاهدة بنجاح." : "لا تتوفر خيارات مشاهدة لهذه الحلقة حالياً.",
       data,
     });

@@ -34,8 +34,72 @@ import {
   parseSafeEdgePublicUrl,
   type EdgeSourceFetcher,
 } from './arabicSourcesEdge';
+import { DEFAULT_PRODUCTION_API_URL, rewriteRelativeApiUrlsInPayload } from './apiUrl';
 
 const nativeFetch = typeof window !== 'undefined' ? window.fetch.bind(window) : fetch;
+
+async function callProductionWorkerJsonFallback(
+  apiPath: string,
+  bodyObj: Record<string, any> | null,
+  timeoutMs = 14000,
+): Promise<any | null> {
+  const base = DEFAULT_PRODUCTION_API_URL.replace(/\/+$/, '');
+  if (!base) return null;
+  const targetUrl = `${base}${apiPath.startsWith('/') ? apiPath : `/${apiPath}`}`;
+  const method = bodyObj ? 'POST' : 'GET';
+  const payloadStr = bodyObj ? JSON.stringify(bodyObj) : undefined;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await nativeFetch(targetUrl, {
+        method,
+        headers: bodyObj
+          ? { 'Content-Type': 'application/json', Accept: 'application/json' }
+          : { Accept: 'application/json' },
+        body: payloadStr,
+        credentials: 'omit',
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        const json = await safeResponseJson(res);
+        if (json && typeof json === 'object') {
+          return rewriteRelativeApiUrlsInPayload(json, base);
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {}
+
+  try {
+    const nativeHttp = Capacitor.isNativePlatform()
+      ? CapacitorHttp
+      : (typeof window !== 'undefined' && (window as any).Capacitor?.Plugins?.CapacitorHttp) || null;
+    if (nativeHttp && typeof nativeHttp.request === 'function') {
+      const capRes = await nativeHttp.request({
+        method,
+        url: targetUrl,
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        data: bodyObj || undefined,
+        connectTimeout: timeoutMs,
+        readTimeout: timeoutMs,
+      });
+      if (capRes && capRes.status >= 200 && capRes.status < 300 && capRes.data) {
+        const parsed = typeof capRes.data === 'string' ? JSON.parse(capRes.data) : capRes.data;
+        if (parsed && typeof parsed === 'object') {
+          return rewriteRelativeApiUrlsInPayload(parsed, base);
+        }
+      }
+    }
+  } catch {}
+
+  return null;
+}
 
 async function safeResponseJson(res: Response | null | undefined): Promise<any | null> {
   if (!res) return null;
@@ -47,6 +111,23 @@ async function safeResponseJson(res: Response | null | undefined): Promise<any |
     return JSON.parse(trimmed);
   } catch {
     return null;
+  }
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 5000,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await nativeFetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -1342,7 +1423,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 characters: [],
                 related: [],
                 relatedGraphVersion: 2,
-                catalogSchemaVersion: 5,
+                catalogSchemaVersion: 6,
                 isDubbed: true,
                 pictures: [posterUrl, bannerUrl].filter(Boolean),
               },
@@ -1893,11 +1974,112 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               characters,
               related,
               relatedGraphVersion: 2,
-              catalogSchemaVersion: 5,
+              catalogSchemaVersion: 6,
               jikanRecommendations,
               pictures: mediaPictures
             }
           });
+        }
+      } catch {}
+
+      // Fallback #2: Direct Jikan API when AniList failed or rate-limited
+      try {
+        let jMalId = isPureNum && numId > 0 ? String(numId) : '';
+        let jFull: any = null;
+        if (!jMalId) {
+          const cleanQ = cleanIdPart.replace(/^search-/i, '').replace(/-/g, ' ').trim();
+          const sr = await fetchWithTimeout(`https://api.jikan.moe/v4/anime?q=${encodeURIComponent(cleanQ)}&limit=1&sfw=true`, {}, 4500);
+          if (sr.ok) {
+            const sj = await sr.json();
+            jFull = sj?.data?.[0] || null;
+            if (jFull?.mal_id) jMalId = String(jFull.mal_id);
+          }
+        }
+        if (jMalId) {
+          const [fullRes, charsRes, relRes, recsRes] = await Promise.all([
+            jFull ? Promise.resolve({ data: jFull }) : fetchWithTimeout(`https://api.jikan.moe/v4/anime/${jMalId}/full`, {}, 4500).then(r => r.ok ? r.json() : null).catch(() => null),
+            fetchWithTimeout(`https://api.jikan.moe/v4/anime/${jMalId}/characters`, {}, 4500).then(r => r.ok ? r.json() : null).catch(() => null),
+            fetchWithTimeout(`https://api.jikan.moe/v4/anime/${jMalId}/relations`, {}, 4500).then(r => r.ok ? r.json() : null).catch(() => null),
+            fetchWithTimeout(`https://api.jikan.moe/v4/anime/${jMalId}/recommendations`, {}, 4500).then(r => r.ok ? r.json() : null).catch(() => null),
+          ]);
+          const jData = fullRes?.data;
+          if (jData) {
+            const jPoster = jData.images?.jpg?.large_image_url || jData.images?.jpg?.image_url || '';
+            const jChars = Array.isArray(charsRes?.data)
+              ? charsRes.data.slice(0, 25).map((c: any) => {
+                  const jpVa = c.voice_actors?.find((v: any) => v.language === 'Japanese');
+                  return {
+                    id: c.character?.mal_id,
+                    name: c.character?.name || 'شخصية',
+                    role: c.role === 'Main' ? 'رئيسي (Main)' : 'مساند (Supporting)',
+                    imageUrl: c.character?.images?.jpg?.image_url || jPoster,
+                    voiceActor: jpVa ? { name: jpVa.person?.name || '', imageUrl: jpVa.person?.images?.jpg?.image_url || '' } : null,
+                  };
+                })
+              : [];
+            const jRel: any[] = [];
+            for (const grp of Array.isArray(relRes?.data) ? relRes.data : []) {
+              for (const entry of grp?.entry || []) {
+                if (entry?.type && entry.type !== 'anime') continue;
+                jRel.push({
+                  relation: grp.relation || 'Related',
+                  name: entry.name,
+                  mal_id: entry.mal_id,
+                  type: 'TV',
+                  posterUrl: jPoster,
+                });
+              }
+            }
+            const jRecs = Array.isArray(recsRes?.data)
+              ? recsRes.data.slice(0, 12).map((r: any) => ({
+                  id: r.entry?.mal_id,
+                  title: r.entry?.title || 'Anime',
+                  posterUrl: r.entry?.images?.jpg?.large_image_url || r.entry?.images?.jpg?.image_url || jPoster,
+                }))
+              : [];
+            const epTotal = Math.min(Math.max(Number(jData.episodes || 1), 1), 1500);
+            const isUpc = String(jData.status || '').toLowerCase().includes('not yet');
+            const isAir = Boolean(jData.airing) || String(jData.status || '').toLowerCase().includes('currently');
+            const jEps = isUpc
+              ? []
+              : Array.from({ length: isAir ? Math.min(epTotal, 24) : epTotal }, (_, idx) => ({
+                  id: `${jMalId}__ep__${idx + 1}`,
+                  num: String(idx + 1),
+                  title: `الحلقة ${idx + 1}`,
+                  seasonNumber: 1,
+                  link: `/anime/${jMalId}/episode/${idx + 1}`,
+                }));
+            const arabicDesc = await translateTextToArabicClient(jData.synopsis || '');
+            return createSimulatedResponse({
+              success: true,
+              data: {
+                _id: String(jMalId),
+                malId: Number(jMalId),
+                title: jData.title_english || jData.title || 'Anime',
+                englishTitle: jData.title_english || jData.title || 'Anime',
+                romajiTitle: jData.title || undefined,
+                posterUrl: jPoster,
+                bannerUrl: jPoster,
+                description: arabicDesc || jData.synopsis || 'قصة هذا الأنمي متوفرة ومحدثة.',
+                episodes: jEps,
+                seasonsList: jEps.length > 0 ? [{ seasonNumber: 1, title: 'الموسم 1', malId: Number(jMalId), posterUrl: jPoster, episodesCount: jEps.length, episodes: jEps }] : [],
+                activeSeason: 1,
+                genres: (Array.isArray(jData.genres) ? jData.genres.map((g: any) => GENRE_MAP_AR[g.name] || g.name) : ['أكشن', 'فانتازيا']),
+                rating: jData.score || 8.2,
+                status: isUpc ? 'قادم' : isAir ? 'مستمر' : 'مكتمل',
+                type: jData.type || 'TV',
+                episodesCount: String(jEps.length),
+                releaseYear: String(jData.year || 2025),
+                season: `${jData.season || 'WINTER'} ${jData.year || 2025}`,
+                characters: jChars,
+                related: jRel,
+                relatedGraphVersion: 2,
+                catalogSchemaVersion: 6,
+                jikanRecommendations: jRecs,
+                pictures: jPoster ? [jPoster] : [],
+              },
+            });
+          }
         }
       } catch {}
 
@@ -2511,98 +2693,142 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         return { ok: false, seriesExistsMissingEp: false };
       };
 
-      // 1. المحاولة المباشرة على OkAnime
-      for (const sCandidate of slugCandidates.slice(0, 4)) {
-        const res = await tryOkAnimeBySlug(sCandidate);
-        if (res.ok || scrapedServers.length > 0) break;
-        if (res.seriesExistsMissingEp) {
-          okSeriesExistsMissingEp = true;
-          break;
+      const skipWorkerFallback = (() => {
+        const hdrs = options?.headers;
+        if (!hdrs) return false;
+        if (hdrs instanceof Headers) return hdrs.get('x-skip-worker-fallback') === '1';
+        if (!Array.isArray(hdrs) && typeof hdrs === 'object') {
+          return (hdrs as Record<string, string>)['x-skip-worker-fallback'] === '1';
         }
-      }
+        return false;
+      })();
 
-      // 2. جلب Romaji و Synonyms من AniList مباشرةً عند عدم توفر السيرفرات بعد
-      if (scrapedServers.length === 0 && (/^\d+$/.test(animeIdRaw) || candidateTitles.length > 0)) {
-        try {
-          const aniData = /^\d+$/.test(animeIdRaw)
-            ? await queryAniListDirect(
-                `query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { title { romaji english } synonyms } }`,
-                { idMal: Number(animeIdRaw) }
-              ).catch(() => null)
-            : await queryAniListDirect(
-                `query ($s: String) { Media(search: $s, type: ANIME, isAdult: false) { title { romaji english } synonyms } }`,
-                { s: candidateTitles[0] }
-              ).catch(() => null);
-
-          const mTitle = aniData?.Media?.title;
-          const syns: string[] = Array.isArray(aniData?.Media?.synonyms) ? aniData.Media.synonyms.slice(0, 4) : [];
-          for (const extraT of [mTitle?.romaji, mTitle?.english, ...syns]) {
-            pushTitleCandidate(extraT);
+      const runServerDiscovery = async () => {
+        // 1. المحاولة المباشرة على OkAnime
+        for (const sCandidate of slugCandidates.slice(0, 3)) {
+          const res = await tryOkAnimeBySlug(sCandidate);
+          if (res.ok || scrapedServers.length > 0) break;
+          if (res.seriesExistsMissingEp) {
+            okSeriesExistsMissingEp = true;
+            break;
           }
+        }
 
-          if (!okSeriesExistsMissingEp) {
-            for (const extraSlugSource of [mTitle?.romaji, mTitle?.english, ...syns]) {
-              if (!extraSlugSource || scrapedServers.length > 0) break;
-              const norm = normalizeSlug(String(extraSlugSource));
-              if (norm) {
-                const res = await tryOkAnimeBySlug(norm);
+        // 2. جلب Romaji و Synonyms من AniList مباشرةً عند عدم توفر السيرفرات بعد
+        if (scrapedServers.length === 0 && (/^\d+$/.test(animeIdRaw) || candidateTitles.length > 0)) {
+          try {
+            const aniData = /^\d+$/.test(animeIdRaw)
+              ? await queryAniListDirect(
+                  `query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { title { romaji english } synonyms } }`,
+                  { idMal: Number(animeIdRaw) }
+                ).catch(() => null)
+              : await queryAniListDirect(
+                  `query ($s: String) { Media(search: $s, type: ANIME, isAdult: false) { title { romaji english } synonyms } }`,
+                  { s: candidateTitles[0] }
+                ).catch(() => null);
+
+            const mTitle = aniData?.Media?.title;
+            const syns: string[] = Array.isArray(aniData?.Media?.synonyms) ? aniData.Media.synonyms.slice(0, 3) : [];
+            for (const extraT of [mTitle?.romaji, mTitle?.english, ...syns]) {
+              pushTitleCandidate(extraT);
+            }
+
+            if (!okSeriesExistsMissingEp) {
+              for (const extraSlugSource of [mTitle?.romaji, mTitle?.english, ...syns]) {
+                if (!extraSlugSource || scrapedServers.length > 0) break;
+                const norm = normalizeSlug(String(extraSlugSource));
+                if (norm) {
+                  const res = await tryOkAnimeBySlug(norm);
+                  if (res.seriesExistsMissingEp) {
+                    okSeriesExistsMissingEp = true;
+                    break;
+                  }
+                }
+              }
+            }
+          } catch {}
+        }
+
+        const targetSeasonNum = extractTargetSeasonNumberClient(romajiTitleInput || englishTitle || animeTitle);
+
+        // 3. البحث بالاسم (بما فيها Romaji والجزء الأساسي) داخل OkAnime مع حارس التطابق الدقيق
+        if (scrapedServers.length === 0 && !okSeriesExistsMissingEp && candidateTitles.length > 0 && typeof DOMParser !== 'undefined') {
+          for (const searchCand of candidateTitles.slice(0, 3)) {
+            try {
+              const searchHtml = await fetchHtmlDirectInClient(`https://ww3.okanime.xyz/search?q=${encodeURIComponent(searchCand)}`);
+              if (!searchHtml) continue;
+              const sDoc = new DOMParser().parseFromString(searchHtml, 'text/html');
+              const cands: Array<{ slug: string; url: string; title: string }> = [];
+              sDoc.querySelectorAll('.anime-card').forEach((card) => {
+                if (card.closest('aside')) return;
+                const aEl = card.querySelector('a[href*="/anime/"]');
+                const href = aEl?.getAttribute('href') || '';
+                const sl = extractPrimarySlugClient(href);
+                if (!sl) return;
+                const cTitle = (card.querySelector('.anime-title h4, h4, .anime-title')?.textContent || aEl?.getAttribute('title') || '').trim();
+                if (!cands.some((c) => c.slug === sl)) {
+                  cands.push({ slug: sl, url: href, title: cTitle });
+                }
+              });
+              const best = scoreSearchCandidatesClient(cands, candidateTitles, targetSeasonNum);
+              if (best?.slug) {
+                if (!slugCandidates.includes(best.slug)) slugCandidates.unshift(best.slug);
+                const res = await tryOkAnimeBySlug(best.slug);
                 if (res.seriesExistsMissingEp) {
                   okSeriesExistsMissingEp = true;
                   break;
                 }
+                if (scrapedServers.length > 0) break;
               }
-            }
+            } catch {}
           }
-        } catch {}
-      }
-
-      const targetSeasonNum = extractTargetSeasonNumberClient(romajiTitleInput || englishTitle || animeTitle);
-
-      // 3. البحث بالاسم (بما فيها Romaji والجزء الأساسي) داخل OkAnime مع حارس التطابق الدقيق
-      if (scrapedServers.length === 0 && !okSeriesExistsMissingEp && candidateTitles.length > 0 && typeof DOMParser !== 'undefined') {
-        for (const searchCand of candidateTitles.slice(0, 4)) {
-          try {
-            const searchHtml = await fetchHtmlDirectInClient(`https://ww3.okanime.xyz/search?q=${encodeURIComponent(searchCand)}`);
-            if (!searchHtml) continue;
-            const sDoc = new DOMParser().parseFromString(searchHtml, 'text/html');
-            const cands: Array<{ slug: string; url: string; title: string }> = [];
-            sDoc.querySelectorAll('.anime-card').forEach((card) => {
-              if (card.closest('aside')) return;
-              const aEl = card.querySelector('a[href*="/anime/"]');
-              const href = aEl?.getAttribute('href') || '';
-              const sl = extractPrimarySlugClient(href);
-              if (!sl) return;
-              const cTitle = (card.querySelector('.anime-title h4, h4, .anime-title')?.textContent || aEl?.getAttribute('title') || '').trim();
-              if (!cands.some((c) => c.slug === sl)) {
-                cands.push({ slug: sl, url: href, title: cTitle });
-              }
-            });
-            const best = scoreSearchCandidatesClient(cands, candidateTitles, targetSeasonNum);
-            if (best?.slug) {
-              if (!slugCandidates.includes(best.slug)) slugCandidates.unshift(best.slug);
-              const res = await tryOkAnimeBySlug(best.slug);
-              if (res.seriesExistsMissingEp) {
-                okSeriesExistsMissingEp = true;
-                break;
-              }
-              if (scrapedServers.length > 0) break;
-            }
-          } catch {}
         }
+      };
+
+      const isBackupMode = bodyObj?.sourceMode === 'backup';
+      if (isBackupMode) {
+        const [workerBackup, msBackup] = await Promise.all([
+          skipWorkerFallback
+            ? Promise.resolve(null)
+            : callProductionWorkerJsonFallback('/api/anime/servers', { ...(bodyObj || {}), sourceMode: 'backup' }, 6500).catch(() => null),
+          candidateTitles.length > 0
+            ? extractMySeedEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => [])
+            : Promise.resolve([]),
+        ]);
+        const workerBackupList = Array.isArray(workerBackup?.data) ? workerBackup.data : [];
+        const combinedBackup = normalizeArabicServerList([...workerBackupList, ...msBackup]);
+        return createSimulatedResponse({
+          success: combinedBackup.length > 0,
+          sourceMode: 'backup',
+          data: combinedBackup,
+        });
       }
 
-      // 4. الدمج الاحتياطي من المصادر الحديثة (w1.anime4up.rest + m.myseed.tv) عند غياب السيرفرات أو اقتصارها على سيرفرات قديمة
+      await Promise.race([
+        runServerDiscovery(),
+        new Promise<void>((resolve) => setTimeout(resolve, 6500)),
+      ]);
+
+      // 4. الدمج الاحتياطي من Worker السحابي والمصدر المساعد (w1.anime4up.rest) عند غياب السيرفرات أو اقتصارها على سيرفرات قديمة
       const hasReliableModernClientHost = scrapedServers.some(
         (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || '')
       );
-      if ((scrapedServers.filter((s) => s.category !== 'download').length === 0 || !hasReliableModernClientHost) && candidateTitles.length > 0) {
+      if (scrapedServers.filter((s) => s.category !== 'download').length === 0 || !hasReliableModernClientHost) {
         try {
-          const [a4uServers, msServers] = await Promise.all([
-            extractAnime4upEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => []),
-            extractMySeedEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => []),
+          const [workerPayload, a4uServers] = await Promise.race([
+            Promise.all([
+              skipWorkerFallback
+                ? Promise.resolve(null)
+                : callProductionWorkerJsonFallback('/api/anime/servers', bodyObj || {}, 6000).catch(() => null),
+              candidateTitles.length > 0
+                ? extractAnime4upEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => [])
+                : Promise.resolve([]),
+            ]),
+            new Promise<[any, any[]]>((resolve) => setTimeout(() => resolve([null, []]), 6500)),
           ]);
-          for (const srv of [...a4uServers, ...msServers]) {
-            if (!scrapedServers.some((s) => s.url === srv.url && s.category === srv.category)) {
+          const workerServers = Array.isArray(workerPayload?.data) ? workerPayload.data : [];
+          for (const srv of [...workerServers, ...a4uServers]) {
+            if (srv && srv.url && !scrapedServers.some((s) => s.url === srv.url && s.category === srv.category)) {
               scrapedServers.push(srv);
             }
           }
@@ -2663,6 +2889,13 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             sources: [{ file: targetUrl, label: 'HD', type: lowerTarget.includes('.m3u8') ? 'hls' : 'mp4' }],
           },
         });
+      }
+
+      if (targetUrl) {
+        const workerExtract = await callProductionWorkerJsonFallback('/api/anime/extract', bodyObj || { url: targetUrl }, 14000).catch(() => null);
+        if (workerExtract && (workerExtract.success || workerExtract.isDead || workerExtract.data?.isDead)) {
+          return createSimulatedResponse(workerExtract);
+        }
       }
 
       return createSimulatedResponse({

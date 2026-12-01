@@ -371,6 +371,21 @@ export const mangaListService = {
     }
   },
 
+  peekMangaEntries: (id?: string | null): MangaEntry[] | null => {
+    if (!id) return null;
+    if (!isAuthenticatedOwner(id)) {
+      const localEntries = readLocalJson<MangaEntry[]>(`local_manga_entries_${id}`, []);
+      return localEntries.map((e) => normalizeMangaEntry(e.id, e));
+    }
+    const mem = mangaEntriesCache.get(id);
+    if (mem && Date.now() < mem.expireAt) return mem.data;
+    const lsCached = clientCache.get<MangaEntry[]>(`client_manga_entries_${id}`);
+    if (Array.isArray(lsCached)) {
+      return lsCached.map((e) => normalizeMangaEntry(e.id, e));
+    }
+    return null;
+  },
+
   getMangaEntries: async (id: string, forceRefresh = false): Promise<MangaEntry[]> => {
     if (!id) return [];
 

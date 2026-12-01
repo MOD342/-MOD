@@ -30,12 +30,12 @@ function getAiTranslate(): GoogleGenAI | null {
   return aiTranslateInstance;
 }
 
-export async function translateToArabicFree(text: string): Promise<string> {
+async function translateSingleChunkFree(chunk: string): Promise<string> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 3500);
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
     const response = await fetch(
-      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=${encodeURIComponent(text)}`,
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=${encodeURIComponent(chunk)}`,
       { signal: controller.signal }
     );
     clearTimeout(timeoutId);
@@ -46,6 +46,44 @@ export async function translateToArabicFree(text: string): Promise<string> {
         if (translatedText) return translatedText;
       }
     }
+  } finally {
+    clearTimeout(timeoutId);
+  }
+  return chunk;
+}
+
+export async function translateToArabicFree(text: string): Promise<string> {
+  try {
+    if (!text || text.length <= 900) {
+      return await translateSingleChunkFree(text);
+    }
+    // Split long multi-paragraph synopses into ~850 char chunks on sentence/paragraph boundaries
+    const sentences = text.split(/(?<=[.!?\n])\s+/);
+    const chunks: string[] = [];
+    let current = "";
+    for (const s of sentences) {
+      if (current && current.length + s.length + 1 > 850) {
+        chunks.push(current.trim());
+        current = s;
+      } else {
+        current = current ? `${current} ${s}` : s;
+      }
+    }
+    if (current.trim()) chunks.push(current.trim());
+
+    if (chunks.length <= 1) {
+      // Fallback hard split by length if no punctuation boundaries
+      const parts: string[] = [];
+      for (let i = 0; i < text.length; i += 850) {
+        parts.push(text.slice(i, i + 850));
+      }
+      const translatedParts = await Promise.all(parts.map((p) => translateSingleChunkFree(p)));
+      return translatedParts.join(" ").trim();
+    }
+
+    const translatedChunks = await Promise.all(chunks.map((c) => translateSingleChunkFree(c)));
+    const combined = translatedChunks.join(" ").trim();
+    if (combined) return combined;
   } catch (err: any) {
     console.warn("[FreeTranslation] Google Translate backend failed:", err.message);
   }
@@ -317,7 +355,7 @@ export function translateDescriptionInBackground(id: string, description: string
   translateToArabic(description)
     .then(async (translated) => {
       if (translated && translated !== description) {
-        const cacheKey = `anime-details-v10-${id}`;
+        const cacheKey = `anime-details-v13-${id}`;
         const cached = await serverCache.get<any>(cacheKey);
         if (cached) {
           cached.description = translated;

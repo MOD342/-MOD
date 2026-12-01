@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Settings, ChevronLeft, ChevronRight, Lock, ChevronDown,
@@ -52,20 +52,27 @@ export default function ProfileView({
   } = useAuth();
   const display = useDeviceDisplay();
 
-  const [entries, setEntries] = useState<AnimeEntry[]>([]);
-  const [mangaEntries, setMangaEntries] = useState<MangaEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshingProfile, setRefreshingProfile] = useState(false);
-  const [profileError, setProfileError] = useState(false);
-  const [targetUserData, setTargetUserData] = useState<any>(null);
-
   const targetId = userId || user?.id;
   const isCurrentUser = !userId || userId === user?.id;
   const isCloudAccount = Boolean(
     user && !user.id.startsWith('otaku_guest_') && user.providerIds?.[0] !== 'custom'
   );
   const isStaff = isCurrentUser && (isStaffEmail(user?.email) || userRole === 'owner' || userRole === 'admin' || userRole === 'moderator');
+
+  const [entries, setEntries] = useState<AnimeEntry[]>(() => listService.peekAnimeEntries(targetId) || []);
+  const [mangaEntries, setMangaEntries] = useState<MangaEntry[]>(() => mangaListService.peekMangaEntries(targetId) || []);
+  const [loading, setLoading] = useState(() => {
+    if (!targetId) return false;
+    if (isCurrentUser && currentUserData) return false;
+    return !listService.peekAnimeEntries(targetId) && !mangaListService.peekMangaEntries(targetId);
+  });
+  const [refreshingProfile, setRefreshingProfile] = useState(false);
+  const [profileError, setProfileError] = useState(false);
+  const [targetUserData, setTargetUserData] = useState<any>(null);
+
   const userData = isCurrentUser ? currentUserData : targetUserData;
+  const currentUserDataRef = useRef(currentUserData);
+  currentUserDataRef.current = currentUserData;
 
   const [activeTab, setActiveTab] = useState<ProfileSectionTab>('overview');
   const [activeAchievementTab, setActiveAchievementTab] = useState<'all' | 'completed' | 'locked'>('all');
@@ -82,8 +89,24 @@ export default function ProfileView({
   const fetchProfile = useCallback(async (forceBypass = false) => {
     if (!targetId) return;
     setProfileError(false);
-    if (forceBypass) setRefreshingProfile(true);
-    else setLoading(true);
+
+    const peekedAnime = !forceBypass ? listService.peekAnimeEntries(targetId) : null;
+    const peekedManga = !forceBypass ? mangaListService.peekMangaEntries(targetId) : null;
+    if (peekedAnime) setEntries(peekedAnime);
+    if (peekedManga) setMangaEntries(peekedManga);
+
+    const hasInstantView = Boolean(
+      (isCurrentUser && currentUserDataRef.current) || peekedAnime || peekedManga
+    );
+
+    if (forceBypass) {
+      setRefreshingProfile(true);
+    } else if (!hasInstantView) {
+      setLoading(true);
+    } else {
+      setLoading(false);
+    }
+
     try {
       if (forceBypass) {
         listService.invalidateUserCache(targetId);
@@ -101,13 +124,13 @@ export default function ProfileView({
       }
 
       const [uEntries, mEntries] = await Promise.all([
-        listService.getAnimeEntries(targetId),
+        listService.getAnimeEntries(targetId, forceBypass),
         mangaListService.getMangaEntries(targetId, forceBypass).catch(() => []),
       ]);
       setEntries(uEntries);
       setMangaEntries(mEntries);
       if (isCurrentUser && user) {
-        void listService.reconcileUserStats(user.id, uEntries, currentUserData);
+        void listService.reconcileUserStats(user.id, uEntries, currentUserDataRef.current);
       }
     } catch (err) {
       console.error('Failed to load profile logs:', err);
@@ -116,7 +139,7 @@ export default function ProfileView({
       setLoading(false);
       setRefreshingProfile(false);
     }
-  }, [targetId, isCurrentUser, isCloudAccount, user, currentUserData]);
+  }, [targetId, isCurrentUser, isCloudAccount, user]);
 
   useEffect(() => {
     fetchProfile(false);

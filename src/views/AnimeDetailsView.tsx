@@ -240,16 +240,21 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     return () => window.removeEventListener('scroll', handleScroll);
   }, [lastScrollYDetails]);
 
-  // Autoplay episode if specified
+  const consumedAutoplayRef = React.useRef<string | null>(null);
+
+  // Autoplay episode if specified (single-shot per id+episode so synopsis updates/back-navigation never loop)
   useEffect(() => {
     if (anime && autoplayEpisode) {
+      const key = `${id}:${autoplayEpisode}`;
+      if (consumedAutoplayRef.current === key) return;
       const targetEp = anime.episodes?.find((e: any) => e.num === autoplayEpisode || e.title?.includes(autoplayEpisode) || e.num === parseInt(autoplayEpisode).toString());
       if (targetEp) {
+        consumedAutoplayRef.current = key;
         console.log(`[Autoplay] Launching watch player for episode ${autoplayEpisode}`);
         onWatch(targetEp, anime);
       }
     }
-  }, [anime, autoplayEpisode, onWatch]);
+  }, [id, anime, autoplayEpisode, onWatch]);
   
   const display = useDeviceDisplay();
   const [userEntry, setUserEntry] = useState<AnimeEntry | null>(null);
@@ -340,6 +345,56 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   const fetchGenerationRef = React.useRef(0);
   const fetchAbortRef = React.useRef<AbortController | null>(null);
   const fetchedPicturesKeyRef = React.useRef<string | null>(null);
+  const translatingSynopsisRef = React.useRef<string | null>(null);
+
+  const translateSynopsisIfNeeded = useCallback((dataObj: any, generation: number) => {
+    if (!dataObj || !needsSynopsisArabicTranslation(dataObj.description)) return;
+    const rawDesc = String(dataObj.description || '').trim();
+    const targetKey = `${id}:${rawDesc.slice(0, 60)}`;
+    if (translatingSynopsisRef.current === targetKey) return;
+    translatingSynopsisRef.current = targetKey;
+
+    const targetId = String(dataObj._id || (id !== 'random' ? id : '') || dataObj.malId || '');
+    fetch('/api/anime/translate-synopsis', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ animeId: targetId || undefined, text: rawDesc }),
+    })
+      .then((r) => r.json())
+      .then((res) => {
+        if (
+          generation === fetchGenerationRef.current &&
+          res?.success &&
+          res.translated &&
+          /[\u0600-\u06FF]/.test(res.translated)
+        ) {
+          const translatedText = String(res.translated).trim();
+          setAnime((prev: any) => {
+            if (!prev) return prev;
+            const next = { ...prev, description: translatedText };
+            if (id && id !== 'random') {
+              clientCache.set(`client_anime_details_v11_${id}`, next, 12 * 60 * 60 * 1000);
+            }
+            if (next._id && next._id !== 'random') {
+              clientCache.set(`client_anime_details_v11_${next._id}`, next, 12 * 60 * 60 * 1000);
+            }
+            return next;
+          });
+          if (targetId) {
+            void cloudCatalogService.updateCachedAnimeSynopsis(targetId, translatedText);
+          }
+          if (id && id !== 'random' && id !== targetId) {
+            void cloudCatalogService.updateCachedAnimeSynopsis(String(id), translatedText);
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (translatingSynopsisRef.current === targetKey) {
+          translatingSynopsisRef.current = null;
+        }
+      });
+  }, [id]);
 
   const fetchDetails = useCallback(async (forceBypass = false) => {
     if (!id) return;
@@ -378,24 +433,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           if (json?.success && data) {
             recordRandomAnimeSeen(data._id, data.malId);
             if (data._id && data._id !== 'random') {
-              clientCache.set(`client_anime_details_v10_${data._id}`, data, 12 * 60 * 60 * 1000);
+              clientCache.set(`client_anime_details_v11_${data._id}`, data, 12 * 60 * 60 * 1000);
             }
             setAnime(data);
             setLoadError(false);
-            if (needsSynopsisArabicTranslation(data?.description)) {
-              fetch('/api/anime/translate-synopsis', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ animeId: data._id || data.malId, text: data.description }),
-              })
-                .then((r) => r.json())
-                .then((tr) => {
-                  if (generation === fetchGenerationRef.current && tr?.success && tr.translated && /[\u0600-\u06FF]/.test(tr.translated)) {
-                    setAnime((prev: any) => (prev ? { ...prev, description: tr.translated } : prev));
-                  }
-                })
-                .catch(() => {});
-            }
+            translateSynopsisIfNeeded(data, generation);
             import('../services/listService').then(({ listService }) => {
               listService.getAnimeAppRating(data._id || data.malId).then((r) => {
                 if (generation === fetchGenerationRef.current) setAppRating(r);
@@ -422,7 +464,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
     try {
       if (!forceBypass) {
-        const cached = clientCache.get<any>(`client_anime_details_v10_${id}`);
+        const cached = clientCache.get<any>(`client_anime_details_v11_${id}`);
         const isUpcoming = /قادم|upcoming|not_yet_released/i.test(String(cached?.status || ''));
         const cachedEps: any[] = Array.isArray(cached?.episodes) ? cached.episodes : [];
         const cachedMaxEp = cachedEps.reduce((m, e) => {
@@ -430,16 +472,26 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           return Number.isFinite(n) && n > m ? n : m;
         }, 0);
         const hasValidEpisodes = isUpcoming || (cachedEps.length > 0 && cachedMaxEp <= cachedEps.length + 5);
+        const hasSections =
+          !cached ||
+          Boolean(cached.isDubbed) ||
+          isUpcoming ||
+          (Array.isArray(cached.characters) && cached.characters.length > 0) ||
+          (Array.isArray(cached.related) && cached.related.length > 0) ||
+          (Array.isArray(cached.jikanRecommendations) && cached.jikanRecommendations.length > 0) ||
+          (Array.isArray(cached.genres) && cached.genres.length > 2);
         if (
           cached &&
           hasValidEpisodes &&
-          Number(cached.catalogSchemaVersion || 0) >= 4 &&
+          hasSections &&
+          Number(cached.catalogSchemaVersion || 0) >= 6 &&
           cached.description &&
           cached.description !== 'جاري تحديث قصة وتفاصيل هذا الأنمي قريباً.'
         ) {
           setAnime(cached);
           setLoading(false);
           hasCachedData = true;
+          translateSynopsisIfNeeded(cached, generation);
         } else {
           setLoading(true);
         }
@@ -459,27 +511,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         setAnime(data);
         setLoading(false);
         setLoadError(false);
-        clientCache.set(`client_anime_details_v10_${id}`, data, 12 * 60 * 60 * 1000);
-        if (needsSynopsisArabicTranslation(data?.description)) {
-          fetch('/api/anime/translate-synopsis', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ animeId: data._id || id, text: data.description }),
-          })
-            .then((r) => r.json())
-            .then((res) => {
-              if (
-                generation === fetchGenerationRef.current &&
-                res.success &&
-                res.translated &&
-                /[\u0600-\u06FF]/.test(res.translated)
-              ) {
-                setAnime((prev: any) => (prev ? { ...prev, description: res.translated } : prev));
-                void cloudCatalogService.updateCachedAnimeSynopsis(String(id), res.translated);
-              }
-            })
-            .catch(() => {});
-        }
+        clientCache.set(`client_anime_details_v11_${id}`, data, 12 * 60 * 60 * 1000);
+        translateSynopsisIfNeeded(data, generation);
         import('../services/listService').then(({ listService }) => {
           listService.getAnimeAppRating(data._id || id).then((r) => {
             if (generation === fetchGenerationRef.current) setAppRating(r);
@@ -509,7 +542,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         setRefreshingDetails(false);
       }
     }
-  }, [id]);
+  }, [id, translateSynopsisIfNeeded]);
 
   useEffect(() => {
     void fetchDetails(false);

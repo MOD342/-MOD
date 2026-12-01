@@ -251,20 +251,23 @@ export class ScraperService {
       }
     }
 
-    for (const epPath of epPaths) {
-      try {
-        const fetched = await this.fetchOkanimeHtml(epPath, 3500);
-        if (fetched && (fetched.includes('setServer(') || fetched.includes('data-server') || fetched.includes('ep-link'))) {
-          html = fetched;
-          break;
-        }
-      } catch {}
+    const candidatePaths = epPaths.slice(0, 4);
+    if (candidatePaths.length > 0) {
+      const pathAttempts = candidatePaths.map((epPath) =>
+        this.fetchOkanimeHtml(epPath, 2800).then((fetched) => {
+          if (fetched && (fetched.includes('setServer(') || fetched.includes('data-server') || fetched.includes('ep-link'))) {
+            return fetched;
+          }
+          throw new Error('no servers');
+        }),
+      );
+      html = await Promise.any(pathAttempts).catch(() => '');
     }
 
-    // If primary animeSlug exists on OkAnime (e.g. One Piece 821..1180) check its page to confirm if episode simply isn't archived there
+    // If primary animeSlug exists on OkAnime check its page to confirm if episode simply isn't archived there
     if (!html && animeSlug) {
       try {
-        const animePageHtml = await this.fetchOkanimeHtml(`/anime/${animeSlug}`, 3500);
+        const animePageHtml = await this.fetchOkanimeHtml(`/anime/${animeSlug}`, 3000);
         if (animePageHtml && animePageHtml.includes('animepage-main-col')) {
           const $a = cheerio.load(animePageHtml);
           let matchedEpHref = '';
@@ -276,7 +279,7 @@ export class ScraperService {
             }
           });
           if (matchedEpHref) {
-            html = await this.fetchOkanimeHtml(matchedEpHref, 3500).catch(() => '');
+            html = await this.fetchOkanimeHtml(matchedEpHref, 3000).catch(() => '');
           } else {
             seriesExistsMissingEp = true;
           }
@@ -284,39 +287,54 @@ export class ScraperService {
       } catch {}
     }
 
-    // 2. إن لم ينجح المسار المباشر ولم يؤكد غياب الحلقة فقط في السلسلة الصحيحة، نبحث في ww3.okanime.xyz
-    if (!html && !seriesExistsMissingEp) {
+    // 2. إن لم ينجح المسار المباشر ولم يؤكد غياب الحلقة فقط في السلسلة الصحيحة، نبحث في ww3.okanime.xyz بالتوازي
+    if (!html && !seriesExistsMissingEp && candidateTitles.length > 0) {
       const padded = epStr.padStart(2, '0');
-      for (const titleCand of candidateTitles.slice(0, 4)) {
-        const foundSlug = await this.searchOkanimeSlug(titleCand);
-        if (!foundSlug || triedSlugs.has(foundSlug)) continue;
-        triedSlugs.add(foundSlug);
-        for (const candNum of (padded !== epStr ? [epStr, padded] : [epStr])) {
-          try {
-            const fetched = await this.fetchOkanimeHtml(`/episode/${foundSlug}-episode-${candNum}`, 3500);
-            if (fetched && (fetched.includes('setServer(') || fetched.includes('data-server') || fetched.includes('ep-link'))) {
-              html = fetched;
-              break;
-            }
-          } catch {}
+      const foundSlugs = await Promise.all(
+        candidateTitles.slice(0, 3).map((tc) => this.searchOkanimeSlug(tc).catch(() => null)),
+      );
+      const uniqueNewSlugs = Array.from(
+        new Set(foundSlugs.filter((s): s is string => Boolean(s && !triedSlugs.has(s)))),
+      );
+      for (const s of uniqueNewSlugs) triedSlugs.add(s);
+
+      if (uniqueNewSlugs.length > 0) {
+        const retryPaths: string[] = [];
+        for (const foundSlug of uniqueNewSlugs.slice(0, 2)) {
+          retryPaths.push(`/episode/${foundSlug}-episode-${epStr}`);
+          if (padded !== epStr) retryPaths.push(`/episode/${foundSlug}-episode-${padded}`);
         }
-        if (html) break;
-        try {
-          const animePageHtml = await this.fetchOkanimeHtml(`/anime/${foundSlug}`, 3500);
-          const $a = cheerio.load(animePageHtml);
-          let matchedEpHref = '';
-          $a('.animepage-main-col a[href*="/episode/"], a[href*="/episode/"]').each((_, el) => {
-            if (matchedEpHref || $a(el).closest('aside').length > 0) return;
-            const href = ($a(el).attr('href') || '').trim();
-            if (new RegExp(`-episode-0*${epStr}(?:$|\\?|#|/)`, 'i').test(href)) {
-              matchedEpHref = href;
-            }
-          });
-          if (matchedEpHref) {
-            html = await this.fetchOkanimeHtml(matchedEpHref, 3500);
-            if (html) break;
+        html = await Promise.any(
+          retryPaths.map((rp) =>
+            this.fetchOkanimeHtml(rp, 2800).then((fetched) => {
+              if (fetched && (fetched.includes('setServer(') || fetched.includes('data-server') || fetched.includes('ep-link'))) {
+                return fetched;
+              }
+              throw new Error('no servers');
+            }),
+          ),
+        ).catch(() => '');
+
+        if (!html) {
+          for (const foundSlug of uniqueNewSlugs.slice(0, 2)) {
+            try {
+              const animePageHtml = await this.fetchOkanimeHtml(`/anime/${foundSlug}`, 2800);
+              const $a = cheerio.load(animePageHtml);
+              let matchedEpHref = '';
+              $a('.animepage-main-col a[href*="/episode/"], a[href*="/episode/"]').each((_, el) => {
+                if (matchedEpHref || $a(el).closest('aside').length > 0) return;
+                const href = ($a(el).attr('href') || '').trim();
+                if (new RegExp(`-episode-0*${epStr}(?:$|\\?|#|/)`, 'i').test(href)) {
+                  matchedEpHref = href;
+                }
+              });
+              if (matchedEpHref) {
+                html = await this.fetchOkanimeHtml(matchedEpHref, 2800).catch(() => '');
+                if (html) break;
+              }
+            } catch {}
           }
-        } catch {}
+        }
       }
     }
 
@@ -1671,9 +1689,11 @@ export class ScraperService {
     animeTitle?: string,
     englishTitle?: string,
     romajiTitle?: string,
-    okanimeSlug?: string
+    okanimeSlug?: string,
+    sourceMode: 'auto' | 'backup' = 'auto'
   ): Promise<EpisodeServer[]> {
     const rawInput = String(episodeId || '').trim();
+    const isBackupMode = sourceMode === 'backup';
     let jikanId = animeId ? String(animeId) : '';
     let epNum = episodeNum ? String(episodeNum) : '1';
     const explicitSeason = seasonNumber ? Number(seasonNumber) : 1;
@@ -1706,7 +1726,7 @@ export class ScraperService {
       }
     }
 
-    const cacheKey = `servers_v15_multi:${episodeId}:${jikanId}:${okanimeSlug || ''}:${romajiTitle || animeTitle || englishTitle || ''}:${explicitSeason}:${epNum}`;
+    const cacheKey = `servers_v16_multi:${sourceMode}:${episodeId}:${jikanId}:${okanimeSlug || ''}:${romajiTitle || animeTitle || englishTitle || ''}:${explicitSeason}:${epNum}`;
     const cachedServers = await this.getCached<EpisodeServer[]>(cacheKey);
     if (cachedServers && Array.isArray(cachedServers) && cachedServers.length > 0) {
       return cachedServers;
@@ -1747,10 +1767,22 @@ export class ScraperService {
 
       if (rawInput.startsWith('spf_ep__') || rawInput.includes('spacepowerfan.com/')) {
         directSourceServers = (await extractSpacePowerFanEpisodeServersEdge(rawInput).catch(() => [])).map(toEpisodeServer);
+        if (isBackupMode && candidateTitles.length > 0) {
+          const extraMs = (await extractMySeedEpisodeServersEdge('', [...candidateTitles, `${candidateTitles[0]} مدبلج`], epNum, explicitSeason).catch(() => [])).map(toEpisodeServer);
+          directSourceServers = [...directSourceServers, ...extraMs];
+        }
       } else if (rawInput.startsWith('egy_ep__') || rawInput.includes('egydead.live/')) {
         directSourceServers = (await extractEgyDeadEpisodeServersEdge(rawInput).catch(() => [])).map(toEpisodeServer);
+        if (isBackupMode && candidateTitles.length > 0) {
+          const extraMs = (await extractMySeedEpisodeServersEdge('', [...candidateTitles, `${candidateTitles[0]} مدبلج`], epNum, explicitSeason).catch(() => [])).map(toEpisodeServer);
+          directSourceServers = [...directSourceServers, ...extraMs];
+        }
       } else if (rawInput.startsWith('a4u_ep__') || rawInput.includes('anime4up.')) {
         directSourceServers = (await extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, explicitSeason).catch(() => [])).map(toEpisodeServer);
+        if (isBackupMode && candidateTitles.length > 0) {
+          const extraMs = (await extractMySeedEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])).map(toEpisodeServer);
+          directSourceServers = [...directSourceServers, ...extraMs];
+        }
       } else if (rawInput.startsWith('myseed_ep__') || rawInput.includes('myseed.')) {
         directSourceServers = (await extractMySeedEpisodeServersEdge(rawInput, candidateTitles, epNum, explicitSeason).catch(() => [])).map(toEpisodeServer);
       }
@@ -1780,91 +1812,8 @@ export class ScraperService {
       const downloadServers: EpisodeServer[] = [];
       const triedOkanimeSlugs = new Set<string>();
 
-      // 1. الجلب السريع والفوري من ww3.okanime.xyz
-      const okanimeDirectResult = (resolvedPrimarySlug || directEpPath || candidateTitles.length > 0)
-        ? await this.extractOkanimeEpisodeServers(
-            resolvedPrimarySlug,
-            epNum,
-            candidateTitles,
-            directEpPath,
-            triedOkanimeSlugs
-          ).catch(() => ({ watch: [], download: [], seriesExistsMissingEp: false }))
-        : { watch: [] as EpisodeServer[], download: [] as EpisodeServer[], seriesExistsMissingEp: false };
-
-      for (const w of okanimeDirectResult.watch) {
-        if (!watchServers.some(s => s.url === w.url)) watchServers.push(w);
-      }
-      for (const d of okanimeDirectResult.download) {
-        if (!downloadServers.some(s => s.url === d.url && s.quality === d.quality)) downloadServers.push(d);
-      }
-
-      // 2. إن لم نعثر على سيرفرات بعد، نحسم Romaji / Synonyms عبر AniList ثم نبحث في OkAnime
-      if (watchServers.length === 0 && (jikanId || animeTitle || englishTitle)) {
-        try {
-          const { anilistService } = await import('./anilistService');
-          const aniDetails = await Promise.race([
-            jikanId && /^\d+$/.test(jikanId)
-              ? anilistService.getAnimeFullDetails(jikanId).catch(() => null)
-              : (englishTitle || animeTitle)
-              ? anilistService.getAnimeFullDetails(String(englishTitle || animeTitle)).catch(() => null)
-              : Promise.resolve(null),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000))
-          ]);
-
-          if (aniDetails?.anime?.mal_id && (!jikanId || !/^\d+$/.test(jikanId))) {
-            jikanId = String(aniDetails.anime.mal_id);
-          }
-
-          const enTitle = aniDetails?.anime?.title_english || animeTitle || '';
-          const aniRomaji = aniDetails?.anime?.title || '';
-          const syns: string[] = Array.isArray(aniDetails?.anime?.title_synonyms) ? aniDetails.anime.title_synonyms : [];
-          for (const t of [aniRomaji, enTitle, animeTitle || '', ...syns.slice(0, 3)]) {
-            pushCandidateTitle(t);
-          }
-
-          if (!okanimeDirectResult.seriesExistsMissingEp) {
-            if (!resolvedPrimarySlug) {
-              for (const cand of candidateTitles.slice(0, 4)) {
-                const foundSlug = await this.searchOkanimeSlug(cand).catch(() => null);
-                if (foundSlug) {
-                  resolvedPrimarySlug = foundSlug;
-                  break;
-                }
-              }
-            }
-
-            const secondTry = await this.extractOkanimeEpisodeServers(
-              resolvedPrimarySlug,
-              epNum,
-              candidateTitles,
-              directEpPath,
-              triedOkanimeSlugs
-            ).catch(() => ({ watch: [], download: [], seriesExistsMissingEp: false }));
-
-            for (const w of secondTry.watch) {
-              if (!watchServers.some(s => s.url === w.url)) watchServers.push(w);
-            }
-            for (const d of secondTry.download) {
-              if (!downloadServers.some(s => s.url === d.url && s.quality === d.quality)) downloadServers.push(d);
-            }
-          }
-        } catch {}
-      }
-
-      // 3. المصادر الاحتياطية الحديثة: w1.anime4up.rest + m.myseed.tv عند غياب سيرفرات حديثة موثوقة (مثلاً إذا كان السيرفر الوحيد Uqload أو فارغاً)
-      const hasReliableModern = watchServers.some((s) =>
-        isReliableModernWatchHost(s.serverName || '', s.url || '')
-      );
-      if ((watchServers.length === 0 || !hasReliableModern) && candidateTitles.length > 0) {
-        const [a4uServers, mySeedServers] = await Promise.race([
-          Promise.all([
-            extractAnime4upEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => []),
-            extractMySeedEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => []),
-          ]),
-          new Promise<[any[], any[]]>((resolve) => setTimeout(() => resolve([[], []]), 7500)),
-        ]);
-
-        for (const srv of [...a4uServers, ...mySeedServers]) {
+      const mergeEdgeServers = (list: any[]) => {
+        for (const srv of list || []) {
           const mapped: EpisodeServer = {
             serverName: srv.serverName,
             url: srv.url,
@@ -1878,6 +1827,144 @@ export class ScraperService {
             downloadServers.push(mapped);
           }
         }
+      };
+
+      // وضع الاحتياطي اليدوي: يشغل MySeed مباشرة فقط عند ضغط المستخدم على زر الاحتياطي
+      if (isBackupMode) {
+        if (candidateTitles.length === 0 && (jikanId || animeTitle || englishTitle)) {
+          try {
+            const { anilistService } = await import('./anilistService');
+            const quickTitles = await Promise.race([
+              jikanId && /^\d+$/.test(jikanId)
+                ? anilistService.getAnimeTitlesQuick(jikanId).catch(() => null)
+                : Promise.resolve(null),
+              new Promise<null>((resolve) => setTimeout(() => resolve(null), 2200))
+            ]);
+            const enTitle = quickTitles?.english || animeTitle || '';
+            const aniRomaji = quickTitles?.romaji || '';
+            const syns: string[] = Array.isArray(quickTitles?.synonyms) ? quickTitles.synonyms : [];
+            for (const t of [aniRomaji, enTitle, animeTitle || '', ...syns.slice(0, 3)]) {
+              pushCandidateTitle(t);
+            }
+          } catch {}
+        }
+        const mySeedServers = candidateTitles.length > 0
+          ? await Promise.race([
+              extractMySeedEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => []),
+              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 5500)),
+            ])
+          : [];
+        mergeEdgeServers(mySeedServers);
+      } else {
+        // الوضع التلقائي: سباق متوازٍ مع سقف زمني صارم (8.5 ث) لمنع تعليق جاري التحميل إلى الأبد
+        const runAutoScrape = async () => {
+          const okanimePromise = (resolvedPrimarySlug || directEpPath || candidateTitles.length > 0)
+            ? this.extractOkanimeEpisodeServers(
+                resolvedPrimarySlug,
+                epNum,
+                candidateTitles,
+                directEpPath,
+                triedOkanimeSlugs
+              ).catch(() => ({ watch: [] as EpisodeServer[], download: [] as EpisodeServer[], seriesExistsMissingEp: false }))
+            : Promise.resolve({ watch: [] as EpisodeServer[], download: [] as EpisodeServer[], seriesExistsMissingEp: false });
+
+          const anime4upPromise = candidateTitles.length > 0
+            ? extractAnime4upEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
+            : Promise.resolve([]);
+
+          const okanimeDirectResult = await okanimePromise;
+          for (const w of okanimeDirectResult.watch) {
+            if (!watchServers.some(s => s.url === w.url)) watchServers.push(w);
+          }
+          for (const d of okanimeDirectResult.download) {
+            if (!downloadServers.some(s => s.url === d.url && s.quality === d.quality)) downloadServers.push(d);
+          }
+
+          const okHasModern = watchServers.some((s) =>
+            isReliableModernWatchHost(s.serverName || '', s.url || '')
+          );
+          // إذا وجد OkAnime سيرفرات حديثة نمنح Anime4up نافذة سريعة (1ث) للإثراء فقط؛ وإلا ننتظرها حتى 4.5ث
+          const a4uServers = await Promise.race([
+            anime4upPromise,
+            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 1000 : 4500)),
+          ]);
+          mergeEdgeServers(a4uServers);
+
+          // 2. إن لم نعثر على سيرفرات حديثة بعد، نحسم Romaji / Synonyms بسرعة عبر AniList ثم نبحث في المصدرين
+          const hasReliableAfterParallel = watchServers.some((s) =>
+            isReliableModernWatchHost(s.serverName || '', s.url || '')
+          );
+          if ((watchServers.length === 0 || !hasReliableAfterParallel) && (jikanId || animeTitle || englishTitle)) {
+            try {
+              const prevCount = candidateTitles.length;
+              const { anilistService } = await import('./anilistService');
+              const quickTitles = await Promise.race([
+                jikanId && /^\d+$/.test(jikanId)
+                  ? anilistService.getAnimeTitlesQuick(jikanId).catch(() => null)
+                  : (englishTitle || animeTitle)
+                  ? anilistService.getAnimeTitlesQuick(String(englishTitle || animeTitle)).catch(() => null)
+                  : Promise.resolve(null),
+                new Promise<null>((resolve) => setTimeout(() => resolve(null), 2200))
+              ]);
+
+              if (quickTitles?.malId && (!jikanId || !/^\d+$/.test(jikanId))) {
+                jikanId = String(quickTitles.malId);
+              }
+
+              const enTitle = quickTitles?.english || animeTitle || '';
+              const aniRomaji = quickTitles?.romaji || '';
+              const syns: string[] = Array.isArray(quickTitles?.synonyms) ? quickTitles.synonyms : [];
+              for (const t of [aniRomaji, enTitle, animeTitle || '', ...syns.slice(0, 3)]) {
+                pushCandidateTitle(t);
+              }
+
+              const gotNewTitles = candidateTitles.length > prevCount;
+              const retryOkPromise =
+                watchServers.length === 0 && !okanimeDirectResult.seriesExistsMissingEp
+                  ? (async () => {
+                      if (!resolvedPrimarySlug && candidateTitles.length > 0) {
+                        const slugMatches = await Promise.all(
+                          candidateTitles.slice(0, 3).map((cand) => this.searchOkanimeSlug(cand).catch(() => null)),
+                        );
+                        resolvedPrimarySlug = slugMatches.find(Boolean) || '';
+                      }
+                      return this.extractOkanimeEpisodeServers(
+                        resolvedPrimarySlug,
+                        epNum,
+                        candidateTitles,
+                        directEpPath,
+                        triedOkanimeSlugs
+                      ).catch(() => ({ watch: [], download: [], seriesExistsMissingEp: false }));
+                    })()
+                  : Promise.resolve({ watch: [], download: [], seriesExistsMissingEp: false });
+
+              const retryA4uPromise =
+                gotNewTitles || a4uServers.length === 0
+                  ? extractAnime4upEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
+                  : Promise.resolve([]);
+
+              const [secondOk, secondA4u] = await Promise.race([
+                Promise.all([retryOkPromise, retryA4uPromise]),
+                new Promise<[{ watch: any[]; download: any[]; seriesExistsMissingEp: boolean }, any[]]>((resolve) =>
+                  setTimeout(() => resolve([{ watch: [], download: [], seriesExistsMissingEp: false }, []]), 4200)
+                ),
+              ]);
+
+              for (const w of secondOk.watch) {
+                if (!watchServers.some(s => s.url === w.url)) watchServers.push(w);
+              }
+              for (const d of secondOk.download) {
+                if (!downloadServers.some(s => s.url === d.url && s.quality === d.quality)) downloadServers.push(d);
+              }
+              mergeEdgeServers(secondA4u);
+            } catch {}
+          }
+        };
+
+        await Promise.race([
+          runAutoScrape(),
+          new Promise<void>((resolve) => setTimeout(resolve, 8500)),
+        ]);
       }
 
       for (const w of watchServers) {

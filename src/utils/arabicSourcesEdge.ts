@@ -457,6 +457,16 @@ function extractSeasonNumFromTitle(raw: string): number {
   return 1;
 }
 
+function extractPartNumFromTitle(raw: string): number {
+  const m = raw.match(/(?:part|cour|الجزء|القسم)\s*(\d+)/i);
+  if (m?.[1]) return parseInt(m[1], 10) || 1;
+  const ord = raw.match(/\b(\d+)(?:st|nd|rd|th)\s+(?:part|cour)\b/i);
+  if (ord?.[1]) return parseInt(ord[1], 10) || 1;
+  if (/\b(?:2nd|second)\s+(?:part|cour)\b/i.test(raw)) return 2;
+  if (/\b(?:3rd|third)\s+(?:part|cour)\b/i.test(raw)) return 3;
+  return 1;
+}
+
 function scoreTitleCandidate(
   query: string,
   candidateTitle: string,
@@ -488,8 +498,16 @@ function scoreTitleCandidate(
   if (preferredSeasonNum > 1) {
     if (cSeason === preferredSeasonNum) score += 40;
     else if (cSeason === 1) score -= 25;
+    else score -= 35;
   } else if (cSeason > 1) {
-    score -= 20;
+    score -= 30;
+  }
+
+  const qPart = extractPartNumFromTitle(query);
+  const cPart = extractPartNumFromTitle(candidateTitle);
+  if (qPart > 1 || cPart > 1) {
+    if (qPart === cPart) score += 35;
+    else score -= 55;
   }
 
   const isDub = /مدبلج|\bdub(?:bed)?\b/i.test(candidateTitle);
@@ -501,6 +519,48 @@ function scoreTitleCandidate(
   }
 
   return score;
+}
+
+const SOURCE_SERIES_MATCH_TTL_MS = 6 * 60 * 60 * 1000;
+const sourceSeriesMatchCache = new Map<
+  string,
+  { href: string; title: string; slug: string; cachedAt: number }
+>();
+
+function getCachedSeriesMatch(
+  sourceTag: 'a4u' | 'ms',
+  queries: string[],
+  preferredSeasonNum: number,
+  preferDubbed: boolean,
+): { href: string; title: string; slug: string } | null {
+  const now = Date.now();
+  for (const q of queries) {
+    const key = `${sourceTag}:${q.toLowerCase()}:s${preferredSeasonNum}:d${preferDubbed ? 1 : 0}`;
+    const hit = sourceSeriesMatchCache.get(key);
+    if (hit && now - hit.cachedAt < SOURCE_SERIES_MATCH_TTL_MS) {
+      return { href: hit.href, title: hit.title, slug: hit.slug };
+    }
+    if (hit) sourceSeriesMatchCache.delete(key);
+  }
+  return null;
+}
+
+function setCachedSeriesMatch(
+  sourceTag: 'a4u' | 'ms',
+  queries: string[],
+  preferredSeasonNum: number,
+  preferDubbed: boolean,
+  val: { href: string; title: string; slug: string },
+): void {
+  if (sourceSeriesMatchCache.size > 400) {
+    const firstKey = sourceSeriesMatchCache.keys().next().value;
+    if (firstKey) sourceSeriesMatchCache.delete(firstKey);
+  }
+  const now = Date.now();
+  for (const q of queries.slice(0, 3)) {
+    const key = `${sourceTag}:${q.toLowerCase()}:s${preferredSeasonNum}:d${preferDubbed ? 1 : 0}`;
+    sourceSeriesMatchCache.set(key, { ...val, cachedAt: now });
+  }
 }
 
 function mapHostQualityEdge(label: string): EdgeSourceServerQuality {
@@ -720,6 +780,9 @@ async function searchAnime4upMatchedUrlEdge(
   }
   if (!queries.length) return null;
 
+  const cachedHit = getCachedSeriesMatch('a4u', queries, preferredSeasonNum, preferDubbed);
+  if (cachedHit) return cachedHit;
+
   const queryHasMovie = /\b(?:movie|film)\b|فيلم|فلم/i.test(candidateTitles.join(' '));
   const queryHasDub = preferDubbed || /مدبلج|\bdub(?:bed)?\b/i.test(candidateTitles.join(' '));
 
@@ -767,7 +830,12 @@ async function searchAnime4upMatchedUrlEdge(
     } catch {}
   }
 
-  return bestOverall ? { href: bestOverall.href, title: bestOverall.title, slug: bestOverall.slug } : null;
+  if (bestOverall) {
+    const result = { href: bestOverall.href, title: bestOverall.title, slug: bestOverall.slug };
+    setCachedSeriesMatch('a4u', queries, preferredSeasonNum, preferDubbed, result);
+    return result;
+  }
+  return null;
 }
 
 function parseAnime4upEpisodesFromHtmlEdge(html: string): EdgeSourceEpisode[] {
@@ -1114,6 +1182,36 @@ async function resolveMySeedEmbedUrlEdge(
   return parseSafeEdgePublicUrl(candidate) ? candidate : null;
 }
 
+function parseMySeedCardAnchorsEdge(html: string): { href: string; title: string }[] {
+  const results: { href: string; title: string }[] = [];
+  const seen = new Set<string>();
+  const cardRe = /<a\b[^>]*href=["'](https?:\/\/[^"']*myseed\.[^"'/?#]+\/[^"'#]+)["'][^>]*title=["']([^"']+)["'][^>]*>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = cardRe.exec(html)) !== null) {
+    const href = (m[1] || '').trim();
+    const title = decodeHtmlEntitiesEdge(m[2] || '').trim();
+    if (!href || !title || seen.has(href)) continue;
+    if (!parseSafeEdgePublicUrl(href)) continue;
+    if (/\/(?:find|category|genre|actor|release-year|language|quality|country|recently|trend|series|movies|main|wp-)/i.test(href)) {
+      continue;
+    }
+    seen.add(href);
+    results.push({ href, title });
+  }
+  return results;
+}
+
+function matchesMySeedEpisodeNumber(title: string, href: string, targetEpNum: string): boolean {
+  const cleanTarget = String(parseInt(targetEpNum, 10) || targetEpNum || '').trim();
+  if (!cleanTarget) return false;
+  let decodedHref = href;
+  try {
+    decodedHref = decodeURIComponent(href);
+  } catch {}
+  const epRegex = new RegExp(`(?:الحلقة|حلقة|eps?|episode)[-\\s_]*0*${cleanTarget}(?:\\D|$)`, 'i');
+  return epRegex.test(title) || epRegex.test(decodedHref);
+}
+
 async function searchMySeedSeriesUrlEdge(
   candidateTitles: string[],
   preferredSeasonNum = 1,
@@ -1128,31 +1226,34 @@ async function searchMySeedSeriesUrlEdge(
   }
   if (!queries.length) return null;
 
+  const cachedHit = getCachedSeriesMatch('ms', queries, preferredSeasonNum, false);
+  if (cachedHit) return cachedHit;
+
   let best: { href: string; title: string; slug: string; score: number } | null = null;
   for (const q of queries.slice(0, 3)) {
     try {
-      const searchUrl = `${MYSEED_ORIGIN}/?s=${encodeURIComponent(q)}`;
+      const searchUrl = `${MYSEED_ORIGIN}/find/?word=${encodeURIComponent(q)}&type=series`;
       const res = await fetcher(searchUrl, { timeoutMs: 4800 });
       if (!res.ok || !res.text) continue;
 
-      const anchorRe = /<a\b[^>]*href=["'](https?:\/\/[^"']*myseed\.[^"']*\/(?:series|anime|watch)\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-      let m: RegExpExecArray | null;
-      while ((m = anchorRe.exec(res.text)) !== null) {
-        const href = (m[1] || '').trim();
-        if (!parseSafeEdgePublicUrl(href)) continue;
-        const innerTitle = stripHtmlTagsEdge(m[2] || '') || extractSlugFromHrefEdge(href).replace(/[-_]/g, ' ');
-        const attrTitle = decodeHtmlEntitiesEdge(m[0].match(/title=["']([^"']+)["']/i)?.[1] || '');
-        const title = innerTitle.length >= 2 ? innerTitle : attrTitle || extractSlugFromHrefEdge(href);
-        const score = scoreTitleCandidate(q, title, preferredSeasonNum, false);
-        if (score > 0 && (!best || score > best.score)) {
-          best = { href, title, slug: extractSlugFromHrefEdge(href), score };
+      for (const card of parseMySeedCardAnchorsEdge(res.text)) {
+        const score = scoreTitleCandidate(q, card.title, preferredSeasonNum, false);
+        const selaryBoost = card.href.includes('/selary/') ? 8 : 0;
+        const total = score > 0 ? score + selaryBoost : 0;
+        if (total > 0 && (!best || total > best.score)) {
+          best = { href: card.href, title: card.title, slug: extractSlugFromHrefEdge(card.href), score: total };
         }
       }
       if (best && best.score >= 95) break;
     } catch {}
   }
 
-  return best ? { href: best.href, title: best.title, slug: best.slug } : null;
+  if (best) {
+    const result = { href: best.href, title: best.title, slug: best.slug };
+    setCachedSeriesMatch('ms', queries, preferredSeasonNum, false, result);
+    return result;
+  }
+  return null;
 }
 
 export async function fetchMySeedDetailsEdge(
@@ -1170,7 +1271,7 @@ export async function fetchMySeedDetailsEdge(
 
     const episodes: EdgeSourceEpisode[] = [];
     const seenNums = new Set<string>();
-    const watchRe = /<a\b[^>]*href=["'](https?:\/\/[^"']*myseed\.[^"']*\/watch\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    const watchRe = /<a\b[^>]*href=["'](https?:\/\/[^"']*myseed\.[^"']*\/watch\/[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
     let m: RegExpExecArray | null;
     while ((m = watchRe.exec(html)) !== null) {
       const href = (m[1] || '').trim();
@@ -1235,14 +1336,52 @@ export async function extractMySeedEpisodeServersEdge(
     const decoded = decodeBase64Utf8Edge(epIdOrUrl.replace(/^myseed_ep__/, ''));
     if (parseSafeEdgePublicUrl(decoded)) watchUrl = decoded;
   } else if (/^https?:\/\/[^/]*myseed\./i.test(epIdOrUrl) && parseSafeEdgePublicUrl(epIdOrUrl)) {
-    watchUrl = epIdOrUrl;
+    watchUrl = epIdOrUrl.includes('/watch')
+      ? epIdOrUrl
+      : `${epIdOrUrl.replace(/\/+$/, '')}/watch/`;
   }
 
   const cleanEp = String(parseInt(String(epNum), 10) || epNum || '1').trim();
   if (!watchUrl && candidateTitles.length > 0) {
-    const details = await fetchMySeedDetailsEdge(candidateTitles, preferredSeasonNum, fetcher);
-    const ep = details?.episodes.find((e) => e.num === cleanEp);
-    if (ep?.link) watchUrl = ep.link;
+    const queries: string[] = [];
+    for (const t of candidateTitles) {
+      const cleaned = cleanSearchQueryEdge(t);
+      if (cleaned && cleaned.length >= 2 && !queries.includes(cleaned)) {
+        queries.push(cleaned);
+      }
+    }
+
+    let bestEpCard: { href: string; score: number } | null = null;
+    for (const q of queries.slice(0, 2)) {
+      const findUrls = [
+        `${MYSEED_ORIGIN}/find/?word=${encodeURIComponent(q)}&type=episodes`,
+        `${MYSEED_ORIGIN}/find/?word=${encodeURIComponent(`${q} ${cleanEp}`)}&type=episodes`,
+      ];
+      for (const findUrl of findUrls) {
+        try {
+          const findRes = await fetcher(findUrl, { timeoutMs: 4800 });
+          if (!findRes.ok || !findRes.text) continue;
+          const cards = parseMySeedCardAnchorsEdge(findRes.text);
+          for (const card of cards) {
+            if (!matchesMySeedEpisodeNumber(card.title, card.href, cleanEp)) continue;
+            const titleScore = scoreTitleCandidate(q, card.title, preferredSeasonNum, false);
+            if (titleScore > 0 && (!bestEpCard || titleScore > bestEpCard.score)) {
+              bestEpCard = { href: card.href, score: titleScore };
+            }
+          }
+          if (bestEpCard && bestEpCard.score >= 85) break;
+        } catch {}
+      }
+      if (bestEpCard && bestEpCard.score >= 85) break;
+    }
+
+    if (bestEpCard?.href) {
+      watchUrl = `${bestEpCard.href.replace(/\/+$/, '')}/watch/`;
+    } else {
+      const details = await fetchMySeedDetailsEdge(candidateTitles, preferredSeasonNum, fetcher);
+      const ep = details?.episodes.find((e) => e.num === cleanEp);
+      if (ep?.link) watchUrl = ep.link;
+    }
   }
   if (!watchUrl || !parseSafeEdgePublicUrl(watchUrl)) return [];
 
@@ -1258,9 +1397,14 @@ export async function extractMySeedEpisodeServersEdge(
       const attrs = m[1] || '';
       const rawUrl = (m[2] || '').trim();
       if (!rawUrl || rawEntries.some((x) => x.rawUrl === rawUrl)) continue;
+      const rawDataServerName = attrs.match(/\bdata-server-name=["']([^"']+)["']/i)?.[1] || '';
+      const rawDataServer = attrs.match(/\bdata-server=["']([^"']+)["']/i)?.[1] || '';
+      const innerLabel = stripHtmlTagsEdge(m[3] || '');
       const serverHint =
-        attrs.match(/\bdata-server=["']([^"']+)["']/i)?.[1] ||
-        stripHtmlTagsEdge(m[3] || '');
+        rawDataServerName.trim() ||
+        innerLabel ||
+        (/^\d+$/.test(rawDataServer.trim()) ? '' : rawDataServer.trim()) ||
+        'سيرفر احتياطي';
       const qualityHint =
         attrs.match(/\bdata-qu=["']([^"']+)["']/i)?.[1] ||
         stripHtmlTagsEdge(m[3] || '');

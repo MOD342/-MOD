@@ -335,11 +335,11 @@ html[data-resolved-theme="light"] :is(
   .bg-\[\#07070b\]\/95, .bg-\[\#09090b\]\/80, .bg-\[\#09090b\]\/95, .bg-\[\#0a0a0c\]\/85,
   .bg-\[\#0a0a0f\]\/90, .bg-\[\#0a0d14\]\/95, .bg-\[\#0d0d11\]\/95, .bg-\[\#0e121c\]\/95,
   .bg-\[\#111116\]\/95, .bg-\[\#12161E\]\/95,
-  .bg-neutral-950\/90, .bg-neutral-950\/80, .bg-neutral-950\/75, .bg-neutral-950\/60,
-  .bg-zinc-950\/90, .bg-zinc-950\/80, .bg-zinc-950\/70, .bg-zinc-950\/60, .bg-zinc-950\/50, .bg-zinc-950\/40,
-  .bg-neutral-900\/95, .bg-neutral-900\/90, .bg-neutral-900\/80, .bg-neutral-900\/70, .bg-neutral-900\/60,
+  .bg-neutral-950\/95, .bg-neutral-950\/90, .bg-neutral-950\/80, .bg-neutral-950\/75, .bg-neutral-950\/60,
+  .bg-zinc-950\/95, .bg-zinc-950\/90, .bg-zinc-950\/80, .bg-zinc-950\/70, .bg-zinc-950\/60, .bg-zinc-950\/50, .bg-zinc-950\/40,
+  .bg-neutral-900\/95, .bg-neutral-900\/90, .bg-neutral-900\/80, .bg-neutral-900\/75, .bg-neutral-900\/70, .bg-neutral-900\/60,
   .bg-neutral-900\/50, .bg-neutral-900\/40, .bg-neutral-900\/30, .bg-neutral-900\/20,
-  .bg-zinc-900\/95, .bg-zinc-900\/90, .bg-zinc-900\/80, .bg-zinc-900\/70, .bg-zinc-900\/60,
+  .bg-zinc-900\/95, .bg-zinc-900\/90, .bg-zinc-900\/80, .bg-zinc-900\/75, .bg-zinc-900\/70, .bg-zinc-900\/60,
   .bg-zinc-900\/50, .bg-zinc-900\/40
 ):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="from-black"]) {
   background-color: rgba(255, 255, 255, 0.94) !important;
@@ -416,7 +416,7 @@ html[data-resolved-theme="light"] :is(
 
 /* Dark Gradient Cards (Home Banners, Quotes Card, Rewards Hero, Comments Composer Fade) */
 html[data-resolved-theme="light"] :is(
-  .from-neutral-900, .from-zinc-900, .from-\[\#1a1a1e\], .from-\[\#121215\],
+  .from-neutral-950, .from-neutral-900, .from-zinc-950, .from-zinc-900, .from-\[\#1a1a1e\], .from-\[\#121215\],
   .from-\[\#1c1317\], .from-\[\#101018\], .from-black
 ):not(.theme-keep-dark):not(.theme-keep-dark *) {
   --tw-gradient-from: #ffffff !important;
@@ -512,44 +512,46 @@ html[data-resolved-theme="light"] :is(
 }
 
 /* Semantic Accent Color Contrast Tuning on White Surfaces */
-html[data-resolved-theme="light"] :is(.text-emerald-300, .text-emerald-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
+html[data-resolved-theme="light"] :is(.text-emerald-200, .text-emerald-300, .text-emerald-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
   color: #047857 !important;
 }
-html[data-resolved-theme="light"] :is(.text-green-300, .text-green-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
+html[data-resolved-theme="light"] :is(.text-green-200, .text-green-300, .text-green-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
   color: #15803d !important;
 }
-html[data-resolved-theme="light"] :is(.text-sky-300, .text-sky-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
+html[data-resolved-theme="light"] :is(.text-sky-200, .text-sky-300, .text-sky-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
   color: #0369a1 !important;
 }
-html[data-resolved-theme="light"] :is(.text-blue-300, .text-blue-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
+html[data-resolved-theme="light"] :is(.text-blue-200, .text-blue-300, .text-blue-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
   color: #1d4ed8 !important;
 }
-html[data-resolved-theme="light"] :is(.text-cyan-300, .text-cyan-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
+html[data-resolved-theme="light"] :is(.text-cyan-200, .text-cyan-300, .text-cyan-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
   color: #0e7490 !important;
 }
-html[data-resolved-theme="light"] :is(.text-amber-300, .text-amber-400, .text-yellow-300, .text-yellow-400, .text-yellow-500):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
+html[data-resolved-theme="light"] :is(.text-amber-200, .text-amber-300, .text-amber-400, .text-yellow-300, .text-yellow-400, .text-yellow-500):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
   color: #b45309 !important;
 }
-html[data-resolved-theme="light"] :is(.text-orange-300, .text-orange-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
+html[data-resolved-theme="light"] :is(.text-orange-200, .text-orange-300, .text-orange-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
   color: #c2410c !important;
 }
-html[data-resolved-theme="light"] :is(.text-purple-300, .text-purple-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
+html[data-resolved-theme="light"] :is(.text-purple-200, .text-purple-300, .text-purple-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
   color: #6d28d9 !important;
 }
-html[data-resolved-theme="light"] :is(.text-pink-300, .text-pink-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
+html[data-resolved-theme="light"] :is(.text-pink-200, .text-pink-300, .text-pink-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
   color: #be185d !important;
 }
-html[data-resolved-theme="light"] :is(.text-rose-300, .text-rose-400, .text-red-300, .text-red-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
+html[data-resolved-theme="light"] :is(.text-rose-200, .text-rose-300, .text-rose-400, .text-red-200, .text-red-300, .text-red-400):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
   color: #be123c !important;
 }
 
 /* Inputs, Textareas, Select Controls */
 html[data-resolved-theme="light"] :is(input, textarea, select):not(.theme-keep-dark):not(.theme-keep-dark *) {
-  color: #0f172a;
+  color: #0f172a !important;
+  caret-color: #0f172a !important;
 }
 
-html[data-resolved-theme="light"] :is(input, textarea)::placeholder {
-  color: #64748b;
+html[data-resolved-theme="light"] :is(input, textarea):not(.theme-keep-dark):not(.theme-keep-dark *)::placeholder {
+  color: #64748b !important;
+  opacity: 1 !important;
 }
 
 html[data-resolved-theme="light"] .customize-scroll::-webkit-scrollbar-track {

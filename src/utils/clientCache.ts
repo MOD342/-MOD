@@ -102,6 +102,9 @@ class ClientCacheManager {
               k.startsWith('local_custom_lists_') ||
               k.startsWith('local_anime_entries_') ||
               k.startsWith('last_ad_ts_') ||
+              k.startsWith('otaku_recent_episodes_device_') ||
+              k.startsWith('otaku_cloud_') ||
+              k.startsWith('otaku_pref_server_host_') ||
               k.startsWith(SWR_PERSIST_PREFIX))
           ) {
             prefixKeysToRemove.push(k);
@@ -279,7 +282,79 @@ class ClientCacheManager {
     this.hits = 0;
     this.misses = 0;
     this.purgeAllBrowserStorage();
-    void cloudCatalogService.clearLocalDeviceCatalog();
+    void cloudCatalogService.clearAllLocalAndRecentCaches();
+  }
+
+  async purgeAllCachesOnly(): Promise<void> {
+    this.inFlight.clear();
+    this.memoryCache.clear();
+    this.hits = 0;
+    this.misses = 0;
+
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const exactKeysToRemove = [
+          'is_api_unreachable',
+          'animeHistory',
+          'adminSliderSettings',
+          'adminAnimeCuration',
+          'otaku_chat_history',
+          'otaku_widget_chat_v2',
+        ];
+        exactKeysToRemove.forEach((k) => {
+          try {
+            localStorage.removeItem(k);
+          } catch {}
+        });
+
+        const toRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (
+            k &&
+            (k.startsWith('client_') ||
+              k.startsWith('direct_') ||
+              k.startsWith('servers_v') ||
+              k.startsWith('elite_') ||
+              k.startsWith('mod_user_data_') ||
+              k.startsWith('last_ad_ts_') ||
+              k.startsWith('otaku_recent_episodes_device_') ||
+              k.startsWith('otaku_cloud_') ||
+              k.startsWith('otaku_pref_server_host_') ||
+              k.startsWith(SWR_PERSIST_PREFIX))
+          ) {
+            toRemove.push(k);
+          }
+        }
+        toRemove.forEach((k) => {
+          try {
+            localStorage.removeItem(k);
+          } catch {}
+        });
+      }
+
+      try {
+        sessionStorage.clear();
+      } catch {}
+
+      if (typeof window !== 'undefined' && 'caches' in window) {
+        const names = await caches.keys().catch(() => []);
+        await Promise.all(names.map((n) => caches.delete(n).catch(() => {})));
+      }
+
+      await cloudCatalogService.clearAllLocalAndRecentCaches();
+
+      if (typeof indexedDB !== 'undefined' && typeof indexedDB.databases === 'function') {
+        const dbs = await indexedDB.databases().catch(() => []);
+        for (const dbInfo of dbs) {
+          if (dbInfo.name && dbInfo.name.startsWith('firestore/')) {
+            try {
+              indexedDB.deleteDatabase(dbInfo.name);
+            } catch {}
+          }
+        }
+      }
+    } catch {}
   }
 
   private isMeaningfulData(data: any): boolean {

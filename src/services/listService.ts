@@ -419,26 +419,53 @@ export const listService = {
     }
   },
 
-  getAnimeEntries: async (id: string): Promise<AnimeEntry[]> => {
+  peekAnimeEntries: (id?: string | null): AnimeEntry[] | null => {
+    if (!id) return null;
+    if (!isAuthenticatedOwner(id)) {
+      const local = readLocalJson<AnimeEntry[]>(`local_anime_entries_${id}`, []);
+      return local.map((item) => normalizeEntry(item.id, item));
+    }
+    const cached = animeEntriesCache.get(id);
+    if (cached && Date.now() < cached.expireAt) {
+      return cached.data;
+    }
+    const lsCached = clientCache.get<AnimeEntry[]>(`client_mylists_entries_${id}`);
+    if (Array.isArray(lsCached)) {
+      return lsCached.map((item) => normalizeEntry(item.id, item));
+    }
+    return null;
+  },
+
+  getAnimeEntries: async (id: string, forceRefresh = false): Promise<AnimeEntry[]> => {
+    if (!id) return [];
     if (!isAuthenticatedOwner(id)) {
       const local = readLocalJson<AnimeEntry[]>(`local_anime_entries_${id}`, []);
       return local.map((item) => normalizeEntry(item.id, item));
     }
 
     const now = Date.now();
-    const cached = animeEntriesCache.get(id);
-    if (cached && now < cached.expireAt) {
-      return cached.data;
+    if (!forceRefresh) {
+      const cached = animeEntriesCache.get(id);
+      if (cached && now < cached.expireAt) {
+        return cached.data;
+      }
+
+      const lsCached = clientCache.get<AnimeEntry[]>(`client_mylists_entries_${id}`);
+      if (Array.isArray(lsCached)) {
+        const normalized = lsCached.map((item) => normalizeEntry(item.id, item));
+        animeEntriesCache.set(id, { data: normalized, expireAt: now + 3 * 60 * 1000 });
+        return normalized;
+      }
     }
 
-    let activePromise = animeEntriesPromises.get(id);
+    let activePromise = !forceRefresh ? animeEntriesPromises.get(id) : undefined;
     if (!activePromise) {
       activePromise = (async () => {
         try {
           const q = collection(db, 'users', id, 'animeEntries');
           const snapshot = await getDocs(q);
           const data = snapshot.docs.map(d => normalizeEntry(d.id, d.data()));
-          animeEntriesCache.set(id, { data, expireAt: Date.now() + 10 * 1000 });
+          animeEntriesCache.set(id, { data, expireAt: Date.now() + 3 * 60 * 1000 });
           clientCache.set(`client_mylists_entries_${id}`, data, 60 * 60 * 1000);
           return data;
         } catch (e) {
@@ -448,7 +475,7 @@ export const listService = {
           animeEntriesPromises.delete(id);
         }
       })();
-      animeEntriesPromises.set(id, activePromise);
+      if (!forceRefresh) animeEntriesPromises.set(id, activePromise);
     }
     return activePromise;
   },
@@ -738,6 +765,8 @@ export const listService = {
   invalidateUserCache: (id: string, animeId?: string) => {
     animeEntriesCache.delete(id);
     customListsCache.delete(id);
+    clientCache.delete(`client_mylists_entries_${id}`);
+    clientCache.delete(`client_mylists_custom_${id}`);
     if (animeId) {
       appRatingCache.delete(animeId);
     }

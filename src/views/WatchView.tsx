@@ -21,7 +21,8 @@ import {
   RefreshCw,
   Maximize2,
   Minimize2,
-  X
+  X,
+  ChevronRight
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { isStaffEmail } from '../services/moderationService';
@@ -72,6 +73,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const [extractingStream, setExtractingStream] = useState(false);
   const [deadServerError, setDeadServerError] = useState(false);
   const [loadingServers, setLoadingServers] = useState(false);
+  const [loadingBackupServers, setLoadingBackupServers] = useState(false);
+  const [backupLoadedForEpKey, setBackupLoadedForEpKey] = useState<string | null>(null);
   const [copiedDownloadUrl, setCopiedDownloadUrl] = useState<string | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [launchingExternalPlayer, setLaunchingExternalPlayer] = useState(false);
@@ -89,6 +92,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const extractAbortRef = React.useRef<AbortController | null>(null);
   const failedServerUrlsRef = React.useRef<Set<string>>(new Set());
   const serversRef = React.useRef<any[]>([]);
+  const activeEpisodeKeyRef = React.useRef<string>('');
   const playerContainerRef = React.useRef<HTMLDivElement | null>(null);
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const hlsInstanceRef = React.useRef<Hls | null>(null);
@@ -150,13 +154,22 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       }
     }
 
+    let isCancelled = false;
+    let watchdogTimer: number | null = null;
+
     // Fetch Servers with 3-tier cloud server intelligence (RAM/IDB -> Shared Cloud -> Live Scraper)
     if (episode) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       failedServerUrlsRef.current.clear();
       setDeadServerError(false);
+      setLoadingBackupServers(false);
+      setBackupLoadedForEpKey(null);
+      setActionNotice(null);
+
       const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
-      const serversCacheKey = `servers_v18_${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
+      const epScopeKey = `${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
+      activeEpisodeKeyRef.current = epScopeKey;
+      const serversCacheKey = `servers_v19_${epScopeKey}`;
       const cachedServers = clientCache.get<any[]>(serversCacheKey);
       const hasModernWatch = (arr: any[]) =>
         Array.isArray(arr) &&
@@ -190,6 +203,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         setExtractingStream(false);
       }
 
+      // Hard watchdog guaranteeing "جاري تحميل خيارات المشاهدة..." never stays stuck indefinitely
+      watchdogTimer = window.setTimeout(() => {
+        if (!isCancelled && activeEpisodeKeyRef.current === epScopeKey) {
+          setLoadingServers(false);
+        }
+      }, 14500);
+
       const serverLookup = {
         url: episode.id || episode.link || '',
         animeId: anime?._id || anime?.malId,
@@ -202,7 +222,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       };
 
       const applyResolvedServers = (rawList: any[]) => {
-        if (!Array.isArray(rawList) || rawList.length === 0) return;
+        if (isCancelled || !Array.isArray(rawList) || rawList.length === 0) return;
         const normalized = normalizeWatchServersList(rawList);
         const listHasModern = hasModernWatch(normalized);
         serversRef.current = normalized;
@@ -222,10 +242,12 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       void cloudCatalogService
         .getEpisodeServersWithCloud(serverLookup, {
           onData: (list) => {
+            if (isCancelled) return;
             applyResolvedServers(list);
           },
         })
         .then((finalList) => {
+          if (isCancelled) return;
           if (Array.isArray(finalList) && finalList.length > 0) {
             applyResolvedServers(finalList);
           } else if (!initialized) {
@@ -235,9 +257,64 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           }
         })
         .catch(console.error)
-        .finally(() => setLoadingServers(false));
+        .finally(() => {
+          if (watchdogTimer !== null) {
+            window.clearTimeout(watchdogTimer);
+            watchdogTimer = null;
+          }
+          if (!isCancelled) setLoadingServers(false);
+        });
     }
-  }, [anime, episode]);
+
+    return () => {
+      isCancelled = true;
+      if (watchdogTimer !== null) {
+        window.clearTimeout(watchdogTimer);
+      }
+    };
+  }, [anime?._id, anime?.malId, anime?.okanimeSlug, episode?.id, episode?.num, episode?.seasonNumber]);
+
+  // Smart background prefetching for the next episode once current playback is ready
+  useEffect(() => {
+    if (!anime || !episode || loadingServers || !activeServerUrl || deadServerError) return;
+    const episodesList = currentSeasonEpisodes;
+    if (!Array.isArray(episodesList) || episodesList.length <= 1) return;
+
+    const currentIdx = episodesList.findIndex(
+      (ep: any) => ep.id === episode?.id || String(ep.num) === String(episode?.num),
+    );
+    if (currentIdx === -1) return;
+
+    const isDescending =
+      parseInt(episodesList[0]?.num || 0, 10) >
+      parseInt(episodesList[episodesList.length - 1]?.num || 0, 10);
+    const nextEp = isDescending
+      ? currentIdx > 0
+        ? episodesList[currentIdx - 1]
+        : null
+      : currentIdx < episodesList.length - 1
+        ? episodesList[currentIdx + 1]
+        : null;
+
+    if (!nextEp) return;
+
+    const timer = window.setTimeout(() => {
+      void cloudCatalogService.prefetchEpisodeServers({
+        url: nextEp.id || nextEp.link || '',
+        animeId: anime?._id || anime?.malId,
+        animeTitle: anime?.englishTitle || anime?.title,
+        englishTitle: anime?.englishTitle || anime?.title,
+        romajiTitle: anime?.romajiTitle,
+        okanimeSlug: anime?.okanimeSlug,
+        seasonNumber: nextEp?.seasonNumber || watchSeasonNum || 1,
+        episodeNum: nextEp?.num,
+      });
+    }, 3500);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [anime, episode, currentSeasonEpisodes, watchSeasonNum, loadingServers, activeServerUrl, deadServerError]);
 
   // Read comments in real time for specific watch room
   useEffect(() => {
@@ -368,22 +445,37 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     const watches: any[] = [];
     const downloads: any[] = [];
     const seenMegaIds = new Set<string>();
+    const seenUrls = new Set<string>();
 
     for (const s of list || []) {
       if (!s || !s.url) continue;
+      const rawUrl = String(s.url).trim();
+      if (!rawUrl) continue;
+
       if (s.category === 'download') {
+        const dlKey = `d:${rawUrl}`;
+        if (seenUrls.has(dlKey)) continue;
+        seenUrls.add(dlKey);
         downloads.push(s);
         continue;
       }
-      const megaMatch = String(s.url).match(/https?:\/\/[^/]*(?:megamax|share4max)[^/]*\/(?:iframe|e)\/([A-Za-z0-9_-]+)/i);
+
+      const megaMatch = rawUrl.match(/https?:\/\/[^/]*(?:megamax|share4max)[^/]*\/(?:iframe|e)\/([A-Za-z0-9_-]+)/i);
       if (megaMatch) {
         if (seenMegaIds.has(megaMatch[1])) continue;
         seenMegaIds.add(megaMatch[1]);
-        const canonicalUrl = String(s.url).replace(/\/e\/([A-Za-z0-9_-]+)/i, '/iframe/$1');
+        const canonicalUrl = rawUrl.replace(/\/e\/([A-Za-z0-9_-]+)/i, '/iframe/$1');
+        const megaWatchKey = `w:${canonicalUrl}`;
+        if (seenUrls.has(megaWatchKey)) continue;
+        seenUrls.add(megaWatchKey);
         watches.push({ ...s, url: canonicalUrl, quality: 'multi' });
         continue;
       }
-      const isMulti = isMultiQualityServer(s.serverName, s.url, s.quality);
+
+      const watchKey = `w:${rawUrl}`;
+      if (seenUrls.has(watchKey)) continue;
+      seenUrls.add(watchKey);
+      const isMulti = isMultiQualityServer(s.serverName, rawUrl, s.quality);
       watches.push(isMulti ? { ...s, quality: 'multi' } : s);
     }
 
@@ -546,8 +638,10 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (!episode || loadingServers) return;
     failedServerUrlsRef.current.clear();
     setDeadServerError(false);
+    setBackupLoadedForEpKey(null);
     const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
-    const serversCacheKey = `servers_v18_${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
+    const epScopeKey = `${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
+    const serversCacheKey = `servers_v19_${epScopeKey}`;
     clientCache.delete(serversCacheKey);
     const lookupParams = {
       url: episode.id || episode.link || '',
@@ -562,14 +656,27 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     void cloudCatalogService.invalidateEpisodeServersCache(lookupParams);
     setLoadingServers(true);
     setActionNotice(null);
+    const refreshWatchdog = window.setTimeout(() => {
+      if (activeEpisodeKeyRef.current === epScopeKey) {
+        setLoadingServers(false);
+      }
+    }, 14500);
     void cloudCatalogService
       .getEpisodeServersWithCloud(lookupParams, { forceRefresh: true })
       .then((list) => {
+        if (activeEpisodeKeyRef.current !== epScopeKey) return;
         if (Array.isArray(list) && list.length > 0) {
           const normalized = normalizeWatchServersList(list);
           serversRef.current = normalized;
           setServers(normalized);
-          clientCache.set(serversCacheKey, normalized, 2 * 60 * 60 * 1000);
+          const listHasModern = normalized.some((s: any) => {
+            if (!s || s.category === 'download' || !s.url) return false;
+            const h = `${s.serverName || ''} ${s.url || ''}`.toLowerCase();
+            return !h.includes('uqload') && !h.includes('sibnet');
+          });
+          if (listHasModern) {
+            clientCache.set(serversCacheKey, normalized, 2 * 60 * 60 * 1000);
+          }
           const firstWatch = normalized.find((s: any) => s.category !== 'download') || normalized[0];
           if (firstWatch?.url) handleServerSelect(firstWatch.url, false, normalized);
         } else {
@@ -578,7 +685,78 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         }
       })
       .catch(console.error)
-      .finally(() => setLoadingServers(false));
+      .finally(() => {
+        window.clearTimeout(refreshWatchdog);
+        if (activeEpisodeKeyRef.current === epScopeKey) {
+          setLoadingServers(false);
+        }
+      });
+  };
+
+  const handleFetchBackupServers = () => {
+    if (!episode || loadingBackupServers) return;
+    const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
+    const epScopeKey = `${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
+    const serversCacheKey = `servers_v19_${epScopeKey}`;
+    const lookupParams = {
+      url: episode.id || episode.link || '',
+      animeId: anime?._id || anime?.malId,
+      animeTitle: anime?.englishTitle || anime?.title,
+      englishTitle: anime?.englishTitle || anime?.title,
+      romajiTitle: anime?.romajiTitle,
+      okanimeSlug: anime?.okanimeSlug,
+      seasonNumber: activeSeasonNumber,
+      episodeNum: episode?.num,
+    };
+
+    setLoadingBackupServers(true);
+    setActionNotice(null);
+    void cloudCatalogService
+      .fetchBackupEpisodeServers(lookupParams)
+      .then((backupList) => {
+        if (activeEpisodeKeyRef.current !== epScopeKey) return;
+        setBackupLoadedForEpKey(epScopeKey);
+
+        const prevList = serversRef.current || [];
+        const prevWatchUrls = new Set(
+          prevList.filter((s: any) => s && s.category !== 'download' && s.url).map((s: any) => String(s.url).trim()),
+        );
+        const merged = normalizeWatchServersList([...prevList, ...(Array.isArray(backupList) ? backupList : [])]);
+        const newWatchServers = merged.filter(
+          (s: any) => s && s.category !== 'download' && s.url && !prevWatchUrls.has(String(s.url).trim()),
+        );
+
+        serversRef.current = merged;
+        setServers(merged);
+        if (merged.length > 0) {
+          clientCache.set(serversCacheKey, merged, 2 * 60 * 60 * 1000);
+        }
+
+        if (newWatchServers.length > 0) {
+          setActionNotice(`تم إضافة ${newWatchServers.length} سيرفر من المصدر الاحتياطي.`);
+          if (deadServerError || !activeServerUrl) {
+            const candidate =
+              newWatchServers.find((s: any) => !failedServerUrlsRef.current.has(s.url)) ||
+              newWatchServers[0];
+            if (candidate?.url) {
+              setDeadServerError(false);
+              handleServerSelect(candidate.url, false, merged);
+            }
+          }
+        } else {
+          setActionNotice('لم يتم العثور على سيرفرات إضافية في المصدر الاحتياطي لهذه الحلقة.');
+        }
+      })
+      .catch(() => {
+        if (activeEpisodeKeyRef.current === epScopeKey) {
+          setActionNotice('تعذر الاتصال بالمصدر الاحتياطي حالياً، حاول مرة أخرى.');
+        }
+      })
+      .finally(() => {
+        if (activeEpisodeKeyRef.current === epScopeKey) {
+          setLoadingBackupServers(false);
+        }
+      });
   };
 
   const handleServerSelect = (url: string, userInitiated = false, explicitServersList?: any[]) => {
@@ -644,6 +822,19 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (shouldExtract) {
       const ctrl = new AbortController();
       extractAbortRef.current = ctrl;
+      const isInstantCleanIframeHost =
+        lower.includes('megamax') ||
+        lower.includes('share4max') ||
+        lower.includes('videa.hu') ||
+        lower.includes('sendvid') ||
+        lower.includes('mp4upload') ||
+        lower.includes('yourupload');
+      // Tight client timeout so extraction never blocks playback behind an eternal spinner
+      const extractTimeoutMs = isInstantCleanIframeHost ? 3200 : 4500;
+      const extractTimer = window.setTimeout(() => {
+        try { ctrl.abort(); } catch (_) {}
+      }, extractTimeoutMs);
+
       fetch(resolveApiUrl('/api/anime/extract'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -668,9 +859,11 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               );
             }
             const pool = explicitServersList || serversRef.current || servers;
-            const nextWatch = pool.find(
-              (s: any) => s && s.category !== 'download' && s.url && !failedServerUrlsRef.current.has(s.url),
-            );
+            const nextWatch = failedServerUrlsRef.current.size < 3
+              ? pool.find(
+                  (s: any) => s && s.category !== 'download' && s.url && !failedServerUrlsRef.current.has(s.url),
+                )
+              : null;
             if (nextWatch?.url) {
               handleServerSelect(nextWatch.url, false, pool);
             } else {
@@ -721,7 +914,10 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         })
         .catch(() => {})
         .finally(() => {
-          if (!ctrl.signal.aborted) {
+          window.clearTimeout(extractTimer);
+          // Only clear spinner if this request is still the active extraction (guards rapid server switching)
+          if (extractAbortRef.current === ctrl) {
+            extractAbortRef.current = null;
             setExtractingStream(false);
           }
         });
@@ -748,7 +944,12 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       text: 'جاري تجهيز الملف للتحميل...',
     });
 
-    const resp = await fetch(downloadUrl, { credentials: 'include' });
+    const isSameOriginDownload =
+      downloadUrl.startsWith('/') ||
+      (typeof window !== 'undefined' && downloadUrl.startsWith(window.location.origin));
+    const resp = await fetch(downloadUrl, {
+      credentials: isSameOriginDownload ? 'include' : 'omit',
+    });
     const ct = (resp.headers.get('content-type') || '').toLowerCase();
     if (!resp.ok || ct.includes('text/html') || !resp.body) {
       throw new Error('تعذر بدء تحميل الملف، يرجى تجربة خيار آخر.');
@@ -1395,13 +1596,25 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                   <p className="text-neutral-200 font-black text-xs sm:text-sm mb-1.5">
                     تعذر تشغيل هذا السيرفر لأن الملف غير متاح حالياً
                   </p>
-                  <button
-                    type="button"
-                    onClick={handleRefreshServers}
-                    className="mt-2 px-3.5 py-1.5 rounded-xl bg-purple-600/80 hover:bg-purple-500 text-white text-xs font-black transition cursor-pointer"
-                  >
-                    تحديث السيرفرات
-                  </button>
+                  <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleRefreshServers}
+                      disabled={loadingServers}
+                      className="px-3.5 py-1.5 rounded-xl bg-purple-600/80 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-black transition cursor-pointer"
+                    >
+                      تحديث السيرفرات
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleFetchBackupServers}
+                      disabled={loadingBackupServers}
+                      className="px-3.5 py-1.5 rounded-xl bg-amber-600/85 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      {loadingBackupServers && <Loader2 size={13} className="animate-spin" />}
+                      <span>مصدر احتياطي</span>
+                    </button>
+                  </div>
                 </div>
               ) : activeServerUrl ? (
                 (() => {
@@ -1468,22 +1681,34 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         }
       >
         <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-black text-white leading-tight mb-1 tracking-tight">
-              {episode?.title || `الحلقة ${episode?.num}`}
-            </h1>
+          <div className="flex items-start gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={() => {
-                if (onAnimeClick) onAnimeClick();
-                else onBack();
-              }}
-              className="text-xs sm:text-sm text-neutral-400 hover:text-purple-400 font-bold transition inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={onBack}
+              aria-label="رجوع"
+              title="رجوع"
+              className="mt-0.5 min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 hover:text-white inline-flex items-center justify-center gap-1 text-xs font-black transition active:scale-95 shrink-0 cursor-pointer"
             >
-              <Tv size={13} className="text-purple-400" />
-              <span>{anime?.title || 'أنمي'}</span>
-              {anime?.seasonsList?.length > 1 ? ` • الموسم ${watchSeasonNum}` : ''}
+              <ChevronRight size={18} />
+              <span>رجوع</span>
             </button>
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-black text-white leading-tight mb-1 tracking-tight">
+                {episode?.title || `الحلقة ${episode?.num}`}
+              </h1>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onAnimeClick) onAnimeClick();
+                  else onBack();
+                }}
+                className="text-xs sm:text-sm text-neutral-400 hover:text-purple-400 font-bold transition inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Tv size={13} className="text-purple-400 shrink-0" />
+                <span className="truncate">{anime?.title || 'أنمي'}</span>
+                {anime?.seasonsList?.length > 1 ? ` • الموسم ${watchSeasonNum}` : ''}
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -1886,15 +2111,28 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                           ? 'لا تتوفر روابط تحميل حالياً.'
                           : 'لا تتوفر خيارات مشاهدة لهذه الحلقة حالياً.'}
                       </p>
-                      <button
-                        type="button"
-                        onClick={handleRefreshServers}
-                        disabled={loadingServers}
-                        className="min-h-[44px] px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-black flex items-center gap-2 transition cursor-pointer disabled:opacity-50"
-                      >
-                        <RefreshCw size={14} className={loadingServers ? 'animate-spin' : ''} />
-                        <span>إعادة جلب الخيارات</span>
-                      </button>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleRefreshServers}
+                          disabled={loadingServers}
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-black flex items-center gap-2 transition cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCw size={14} className={loadingServers ? 'animate-spin' : ''} />
+                          <span>إعادة جلب الخيارات</span>
+                        </button>
+                        {serverSubTab === 'watch' && (
+                          <button
+                            type="button"
+                            onClick={handleFetchBackupServers}
+                            disabled={loadingBackupServers}
+                            className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-200 text-xs font-black flex items-center gap-2 transition cursor-pointer disabled:opacity-50"
+                          >
+                            {loadingBackupServers ? <Loader2 size={14} className="animate-spin" /> : <Server size={14} />}
+                            <span>مصدر احتياطي</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 }
@@ -2075,6 +2313,33 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                       );
                     })}
                     </div>
+                    {serverSubTab === 'watch' && (
+                      <div className="pt-1 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-neutral-500">
+                          {backupLoadedForEpKey === activeEpisodeKeyRef.current
+                            ? 'تم دمج نتائج المصدر الاحتياطي'
+                            : 'تواجه مشكلة في السيرفرات الحالية؟'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleFetchBackupServers}
+                          disabled={loadingBackupServers}
+                          className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 text-amber-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {loadingBackupServers ? (
+                            <>
+                              <Loader2 size={13} className="animate-spin" />
+                              <span>جاري البحث...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Server size={13} />
+                              <span>مصدر احتياطي</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })()}
