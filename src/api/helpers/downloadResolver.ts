@@ -6,6 +6,10 @@ import { serverCache } from "../../services/cacheService";
 import { fetchWithTimeout } from "./jikanClient";
 import { extractDirectStream, extractVideaDirectSources, STREAM_UA } from "./streamExtractors";
 import { sanitizeHeaderFilename, validateSafePublicHttpUrl } from "./urlSafety";
+import {
+  extractGoogleDriveFileId,
+  resolveGoogleDriveDirectStreamEdge,
+} from "../../utils/arabicSourcesEdge";
 
 export interface ResolvedDownloadTarget {
   streamUrl: string;
@@ -448,29 +452,23 @@ async function resolveSingleCandidateToVideo(
     return {};
   }
 
-  // Google Drive direct binary download (bypasses virus scan HTML page)
-  if (rawUrl.includes("drive.google.com") || rawUrl.includes("gdrive")) {
-    const dMatch =
-      rawUrl.match(/\/d\/([A-Za-z0-9_-]+)/) ||
-      rawUrl.match(/id=([A-Za-z0-9_-]+)/);
-    if (dMatch) {
-      const gUrl = `https://drive.usercontent.google.com/download?id=${dMatch[1]}&export=download&confirm=t`;
-      const check = await verifyBinaryVideoUrl(gUrl, "");
-      if (check.ok) {
-        return {
-          mp4: {
-            streamUrl: gUrl,
-            referer: "",
-            filename,
-            mode: "mp4",
-            sizeBytes: check.sizeBytes,
-            serverName: "Google Drive",
-            resolvedQuality: serverQualityHint || "HD",
-            publicNoReferer: true,
-            mimeType: "video/mp4",
-          },
-        };
-      }
+  // Google Drive direct binary download (resolves virus scan HTML form & get_video_info)
+  if (extractGoogleDriveFileId(rawUrl)) {
+    const driveRes = await resolveGoogleDriveDirectStreamEdge(rawUrl).catch(() => null);
+    if (driveRes?.directUrl) {
+      return {
+        mp4: {
+          streamUrl: driveRes.directUrl,
+          referer: "",
+          filename,
+          mode: "mp4",
+          sizeBytes: driveRes.sizeBytes || undefined,
+          serverName: "Google Drive",
+          resolvedQuality: serverQualityHint || "HD",
+          publicNoReferer: true,
+          mimeType: "video/mp4",
+        },
+      };
     }
   }
 

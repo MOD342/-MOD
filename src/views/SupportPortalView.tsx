@@ -431,7 +431,8 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
 
   return (
     <div
-      className={`pb-24 pt-4 ${display.isCoverScreen ? 'px-3' : 'px-4 md:px-6'} max-w-6xl mx-auto font-sans text-right min-h-screen space-y-5`}
+      style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+      className={`pb-24 pt-2 ${display.isCoverScreen ? 'px-3' : 'px-4 md:px-6'} max-w-6xl mx-auto font-sans text-right min-h-screen space-y-5`}
       dir="rtl"
       id="support_portal_screen"
     >

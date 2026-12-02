@@ -111,7 +111,11 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
   return (
     <div className="h-full min-h-[var(--vv-height,100dvh)] bg-[#07070b] flex flex-col font-sans text-right" dir="rtl">
       {/* Header */}
-      <header className="px-4 py-3.5 shrink-0 flex items-center justify-between sticky top-0 bg-[#07070b]/90 backdrop-blur-xl z-20 border-b border-white/[0.06]">
+      <header
+        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+        className="px-4 pb-3 shrink-0 sticky top-0 bg-[#07070b]/90 backdrop-blur-xl z-20 border-b border-white/[0.06]"
+      >
+        <div className="flex items-center justify-between pt-2">
         <div className="flex items-center gap-3">
           <button
             onClick={onBack}
@@ -138,6 +142,7 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
             <span>المتجر</span>
           </button>
         )}
+        </div>
       </header>
 
       <div className="flex-1 overflow-y-auto px-4 md:px-6 pt-5 pb-24 max-w-5xl w-full mx-auto hide-scrollbar">

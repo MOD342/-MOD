@@ -415,19 +415,30 @@ router.get(
         console.log(`[getAnimeDetails] Scraper fallback for ${animelekId}`);
       }
 
-      // If OkAnime failed, returned 0 episodes, or returned fewer episodes than aired catalog count, pull full episode list from Anime4up / MySeed
-      const scrapedEpsCount = Array.isArray(data?.episodes) ? data.episodes.length : 0;
+      // If OkAnime failed, returned 0 episodes, has episode gaps, or returned fewer episodes than aired catalog count, pull full episode list from Anime4up / MySeed
+      const scrapedEpsArr: any[] = Array.isArray(data?.episodes) ? data.episodes : [];
+      const scrapedEpsCount = scrapedEpsArr.length;
+      const maxScrapedEp = scrapedEpsArr.reduce((m, ep) => {
+        const n = parseInt(String(ep?.num ?? 0), 10);
+        return Number.isFinite(n) && n > m ? n : m;
+      }, 0);
+      const hasEpisodeGaps = maxScrapedEp > scrapedEpsCount + 5;
       const expectedAiredForCheck = Number(catalogData?.episodes || catalogData?.nextAiringEpisode?.episode || 0);
       const isDubbedEmptyOnly = isDirectDubbedSource && scrapedEpsCount === 0;
       const needsMultiSourceBackfill =
         !isDirectDubbedSource &&
         candidateTitles.length > 0 &&
-        (!data || scrapedEpsCount === 0 || (expectedAiredForCheck >= 12 && scrapedEpsCount < Math.floor(expectedAiredForCheck * 0.5)));
+        (
+          !data ||
+          scrapedEpsCount === 0 ||
+          hasEpisodeGaps ||
+          (expectedAiredForCheck >= 12 && scrapedEpsCount < Math.floor(expectedAiredForCheck * 0.55))
+        );
 
       if (needsMultiSourceBackfill) {
         const multiData = await raceTimeout(
           scraper.getFallbackAnimeDetailsFromSources(candidateTitles, requestedSeasonNum).catch(() => null),
-          10_000,
+          12_000,
           null
         );
         if (multiData && Array.isArray(multiData.episodes) && multiData.episodes.length > scrapedEpsCount) {

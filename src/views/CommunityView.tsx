@@ -491,8 +491,11 @@ export default function CommunityView({ onAnimeClick, onNavigate }: CommunityVie
       dir="rtl"
     >
       {/* 1. الشريط العلوي المدمج (بنفس نمط الصفحات الأربع) */}
-      <div className="bg-[#0b0c10] border-b border-white/5 px-4 pt-4 pb-3">
-        <div className="max-w-7xl mx-auto space-y-3">
+      <div
+        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+        className="sticky top-0 z-30 bg-[#0b0c10]/95 backdrop-blur-md border-b border-white/5 px-4 pb-2.5"
+      >
+        <div className="max-w-7xl mx-auto space-y-2.5 pt-1.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-purple-600/25 to-amber-500/20 border border-purple-500/30 flex items-center justify-center text-amber-400 shadow-md">

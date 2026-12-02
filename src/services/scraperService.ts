@@ -1500,7 +1500,9 @@ export class ScraperService {
           studio: 'Studio'
         };
 
-        if (formattedEpisodes.length > 0) {
+        const maxOkEpReal = formattedEpisodes.reduce((m, ep) => Math.max(m, parseInt(String(ep.num || 0), 10) || 0), 0);
+        const okHasEpGaps = maxOkEpReal > formattedEpisodes.length + 5;
+        if (formattedEpisodes.length > 0 && !okHasEpGaps) {
           await this.setCache(cacheKey, okanimeResult, 30 * 60 * 1000);
           return okanimeResult;
         }
@@ -1515,7 +1517,8 @@ export class ScraperService {
 
     if (fallbackCandidates.length > 0) {
       const a4uDetails = await fetchAnime4upDetailsEdge(fallbackCandidates, preferredSeasonNum || 1).catch(() => null);
-      if (a4uDetails && a4uDetails.episodes.length > 0) {
+      const okLen = Array.isArray(okanimeResult?.episodes) ? okanimeResult.episodes.length : 0;
+      if (a4uDetails && a4uDetails.episodes.length > okLen) {
         const resObj = okanimeResult
           ? {
               ...okanimeResult,
@@ -1862,10 +1865,10 @@ export class ScraperService {
           const okHasModern = watchServers.some((s) =>
             isReliableModernWatchHost(s.serverName || '', s.url || '')
           );
-          // إذا وجد OkAnime سيرفرات حديثة نمنح Anime4up نافذة سريعة (1ث) للإثراء فقط؛ وإلا ننتظرها حتى 4.5ث
+          // نمنح Anime4up نافذة متوازية (3.8ث) لجلب السيرفرات المفقودة مثل MegaMax وOk.ru والمشغل المباشر؛ أو 5ث إذا لم يتوفر حديث
           const a4uServers = await Promise.race([
             anime4upPromise,
-            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 1000 : 4500)),
+            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 3800 : 5000)),
           ]);
           mergeEdgeServers(a4uServers);
 

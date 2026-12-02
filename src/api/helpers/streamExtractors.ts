@@ -8,6 +8,8 @@ import { validateSafePublicHttpUrl } from "./urlSafety";
 import {
   decodeBase64Utf8Edge,
   checkUqloadIsDeadOrPromoEdge,
+  extractGoogleDriveFileId,
+  resolveGoogleDriveDirectStreamEdge,
 } from "../../utils/arabicSourcesEdge";
 
 export const STREAM_UA =
@@ -384,7 +386,7 @@ export async function extractDirectStream(
     // Pre-fetch direct HLS + Arabic VTT extraction for VnxPlayer (Anime4up-S1/S2 CDN)
     if (
       /anime4up-s\d+/i.test(targetUrl) ||
-      /(?:o4zpxow|nku67qv|4p\.|4i\.|4u\.)/i.test(targetUrl)
+      /(?:o4zpxow|nku67qv|okvmwyc|4q\.|4p\.|4i\.|4u\.)/i.test(targetUrl)
     ) {
       try {
         const vnxResp = await fetchWithTimeout(
@@ -587,24 +589,35 @@ export async function extractDirectStream(
 
     setDynamicHeaders(targetUrl);
 
-    // Google Drive direct stream extraction
-    if (
-      targetUrl.includes("drive.google.com") ||
-      targetUrl.includes("gdrive")
-    ) {
-      const driveIdMatch =
-        targetUrl.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) ||
-        targetUrl.match(/id=([a-zA-Z0-9_-]+)/);
-      if (driveIdMatch) {
-        const previewDriveUrl = `https://drive.google.com/file/d/${driveIdMatch[1]}/preview`;
-        const directDriveUrl = `https://drive.google.com/uc?export=download&id=${driveIdMatch[1]}`;
+    // Google Drive direct stream extraction (with virus-scan confirm form + get_video_info + /preview fallback)
+    if (extractGoogleDriveFileId(targetUrl)) {
+      const driveRes = await resolveGoogleDriveDirectStreamEdge(targetUrl).catch(() => null);
+      if (driveRes?.isNotFound) {
+        return { directUrl: "", type: "iframe", sources: [], isDead: true };
+      }
+      if (driveRes?.driveId) {
+        const previewDriveUrl = driveRes.previewUrl;
+        const directStreams = (driveRes.streams || [])
+          .filter((s) => s && s.file)
+          .map((s) => ({
+            file: `/api/anime/stream-proxy?url=${encodeURIComponent(s.file)}&referer=${encodeURIComponent("https://drive.google.com/")}`,
+            label: s.label || "HD",
+            type: "mp4",
+          }));
+        if (directStreams.length > 0) {
+          return {
+            directUrl: directStreams[0].file,
+            type: "direct",
+            sources: [
+              ...directStreams,
+              { file: previewDriveUrl, label: "Embed", type: "iframe" },
+            ],
+          };
+        }
         return {
           directUrl: previewDriveUrl,
           type: "iframe",
-          sources: [
-            { file: previewDriveUrl, label: "FHD", type: "iframe" },
-            { file: directDriveUrl, label: "HD", type: "mp4" },
-          ],
+          sources: [{ file: previewDriveUrl, label: "FHD", type: "iframe" }],
         };
       }
     }
@@ -1090,13 +1103,6 @@ export async function extractDirectStream(
         };
       }
 
-      if (
-        /\bWALL\s*=\s*1\b/i.test(combinedCodeToScan) ||
-        /\bsbx2\b/i.test(combinedCodeToScan) ||
-        /uqload\.[a-z]+\/premium/i.test(combinedCodeToScan)
-      ) {
-        return { directUrl: "", type: "iframe", sources: [], isDead: true };
-      }
     }
 
     // Vidmoly Direct HLS Extraction (تجاوز الإعلانات المنبثقة وتشغيل البث على مشغل التطبيق)

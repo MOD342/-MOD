@@ -1054,7 +1054,7 @@ export default function OtakuArenaHubView({
               initial={{ opacity: 0, y: -20 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
-              style={{ top: 'calc(var(--safe-top, 0px) + 0.75rem)' }}
+              style={{ top: 'calc(var(--cutout-header-top, var(--safe-top, 0px)) + 0.35rem)' }}
               className="fixed left-1/2 -translate-x-1/2 z-[9998] bg-[#14141f] border border-[#FF1744]/50 text-white text-xs font-bold px-4 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2 pointer-events-none"
             >
               <Sparkles size={15} className="text-[#FF1744] shrink-0" />
@@ -1066,10 +1066,10 @@ export default function OtakuArenaHubView({
 
       {/* 1. الشريط العلوي الموحد (الرتبة + كأس وشعار الحلبة 3D في المنتصف + الكوينز + التبويبات الـ 4) */}
       <div
-        className="sticky top-0 z-40 bg-[#06060a]/95 backdrop-blur-xl border-b border-white/5 px-3.5 py-2.5"
-        style={{ paddingTop: 'calc(var(--safe-top, 0px) + 0.625rem)' }}
+        className="sticky top-0 z-40 bg-[#06060a]/95 backdrop-blur-xl border-b border-white/5 px-3.5 pb-2 pt-1.5"
+        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
       >
-        <div className="max-w-5xl mx-auto flex flex-col gap-2.5">
+        <div className="max-w-5xl mx-auto flex flex-col gap-2.5 pt-1.5">
           <div className="grid grid-cols-3 items-center gap-2">
             {/* اليمين: زر الرجوع + عنوان الساحة والرتبة */}
             <div className="flex items-center gap-2.5 justify-self-start min-w-0">

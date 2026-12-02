@@ -373,10 +373,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             if (!prev) return prev;
             const next = { ...prev, description: translatedText };
             if (id && id !== 'random') {
-              clientCache.set(`client_anime_details_v11_${id}`, next, 12 * 60 * 60 * 1000);
+              clientCache.set(`client_anime_details_v12_${id}`, next, 12 * 60 * 60 * 1000);
             }
             if (next._id && next._id !== 'random') {
-              clientCache.set(`client_anime_details_v11_${next._id}`, next, 12 * 60 * 60 * 1000);
+              clientCache.set(`client_anime_details_v12_${next._id}`, next, 12 * 60 * 60 * 1000);
             }
             return next;
           });
@@ -433,7 +433,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           if (json?.success && data) {
             recordRandomAnimeSeen(data._id, data.malId);
             if (data._id && data._id !== 'random') {
-              clientCache.set(`client_anime_details_v11_${data._id}`, data, 12 * 60 * 60 * 1000);
+              clientCache.set(`client_anime_details_v12_${data._id}`, data, 12 * 60 * 60 * 1000);
             }
             setAnime(data);
             setLoadError(false);
@@ -464,7 +464,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
     try {
       if (!forceBypass) {
-        const cached = clientCache.get<any>(`client_anime_details_v11_${id}`);
+        const cached = clientCache.get<any>(`client_anime_details_v12_${id}`);
         const isUpcoming = /قادم|upcoming|not_yet_released/i.test(String(cached?.status || ''));
         const cachedEps: any[] = Array.isArray(cached?.episodes) ? cached.episodes : [];
         const cachedMaxEp = cachedEps.reduce((m, e) => {
@@ -484,7 +484,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           cached &&
           hasValidEpisodes &&
           hasSections &&
-          Number(cached.catalogSchemaVersion || 0) >= 6 &&
+          Number(cached.catalogSchemaVersion || 0) >= 7 &&
           cached.description &&
           cached.description !== 'جاري تحديث قصة وتفاصيل هذا الأنمي قريباً.'
         ) {
@@ -511,7 +511,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         setAnime(data);
         setLoading(false);
         setLoadError(false);
-        clientCache.set(`client_anime_details_v11_${id}`, data, 12 * 60 * 60 * 1000);
+        clientCache.set(`client_anime_details_v12_${id}`, data, 12 * 60 * 60 * 1000);
         translateSynopsisIfNeeded(data, generation);
         import('../services/listService').then(({ listService }) => {
           listService.getAnimeAppRating(data._id || id).then((r) => {
@@ -1230,8 +1230,19 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     >
       {/* Camera-Cutout Aware Floating Top Navbar */}
       {(() => {
-        const barGeo = computeCutoutBarGeometry(display);
+        const barGeo = computeCutoutBarGeometry(display, {
+          minLeftZonePx: 94,
+          minRightZonePx: 50,
+          compactMinLeftPx: 78,
+          compactMinRightPx: 40,
+          minTotalRowWidth: 160,
+          rowHeight: 40,
+        });
         const isFlankCenter = !display.isWideOrUnfolded && barGeo.mode === 'flank-center';
+        const isCompact = barGeo.isCompact;
+        const btnCls = isCompact
+          ? 'min-w-[36px] min-h-[36px] w-9 h-9'
+          : 'min-w-[40px] min-h-[40px] w-10 h-10';
         return (
           <div
             dir="ltr"
@@ -1240,14 +1251,14 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               paddingLeft: `${barGeo.paddingLeftPx}px`,
               paddingRight: `${barGeo.paddingRightPx}px`,
             }}
-            className={`theme-keep-dark fixed top-0 right-0 left-0 max-w-7xl mx-auto pb-2 flex items-center justify-between z-[60] top-bar pointer-events-none transition-all duration-300 ${
+            className={`theme-keep-dark fixed top-0 right-0 left-0 max-w-7xl mx-auto flex items-center justify-between z-[60] top-bar pointer-events-none transition-all duration-300 ${
               showDetailsNav ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0'
             }`}
           >
             {/* Physical Left: Random + Favorite */}
             <div
               style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
-              className="flex items-center justify-start gap-1.5 min-w-0"
+              className={`flex items-center justify-start ${isCompact ? 'gap-1' : 'gap-1.5'} min-w-0`}
             >
               <button
                 onClick={() => {
@@ -1268,10 +1279,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 }}
                 title="المفضلة"
                 aria-label="المفضلة"
-                className="min-w-[44px] min-h-[44px] w-11 h-11 bg-black/35 backdrop-blur-md rounded-full flex items-center justify-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] hover:text-[#FF1744] hover:scale-105 active:scale-95 transition-all duration-300 pointer-events-auto cursor-pointer shrink-0"
+                className={`${btnCls} bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] hover:text-[#FF1744] hover:scale-105 active:scale-95 transition-all duration-300 pointer-events-auto cursor-pointer shrink-0`}
               >
                 <Heart
-                  size={21}
+                  size={isCompact ? 18 : 20}
                   fill={userEntry?.isFavorite ? '#FF1744' : 'transparent'}
                   className={userEntry?.isFavorite ? 'text-[#FF1744]' : 'text-white'}
                 />
@@ -1285,14 +1296,14 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 }}
                 title="أنمي عشوائي"
                 aria-label="أنمي عشوائي"
-                className="min-w-[44px] min-h-[44px] w-11 h-11 bg-black/35 backdrop-blur-md rounded-full flex items-center justify-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] hover:text-purple-400 hover:scale-105 active:scale-95 disabled:opacity-50 transition-all duration-300 pointer-events-auto cursor-pointer shrink-0"
+                className={`${btnCls} bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] hover:text-purple-400 hover:scale-105 active:scale-95 disabled:opacity-50 transition-all duration-300 pointer-events-auto cursor-pointer shrink-0`}
               >
                 {randomLoading ? (
-                  <Loader2 size={20} className="animate-spin text-purple-400" />
+                  <Loader2 size={isCompact ? 17 : 19} className="animate-spin text-purple-400" />
                 ) : (
                   <svg
-                    width="20"
-                    height="20"
+                    width={isCompact ? '17' : '19'}
+                    height={isCompact ? '17' : '19'}
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -1322,15 +1333,15 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             <div
               dir="rtl"
               style={isFlankCenter ? { width: `${barGeo.rightZoneWidth}px` } : undefined}
-              className="flex items-center justify-start gap-1.5 min-w-0"
+              className={`flex items-center justify-start ${isCompact ? 'gap-1' : 'gap-1.5'} min-w-0`}
             >
               <button
                 onClick={onBack}
                 title="رجوع"
                 aria-label="رجوع"
-                className="min-w-[44px] min-h-[44px] w-11 h-11 bg-black/35 backdrop-blur-md rounded-full flex items-center justify-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] hover:text-[#FF1744] hover:scale-105 active:scale-95 transition-all duration-300 pointer-events-auto cursor-pointer shrink-0"
+                className={`${btnCls} bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] hover:text-[#FF1744] hover:scale-105 active:scale-95 transition-all duration-300 pointer-events-auto cursor-pointer shrink-0`}
               >
-                <ChevronRight size={24} />
+                <ChevronRight size={isCompact ? 20 : 22} />
               </button>
               <button
                 onClick={() => {
@@ -1340,9 +1351,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 }}
                 title="الصفحة الرئيسية"
                 aria-label="الصفحة الرئيسية"
-                className="min-w-[44px] min-h-[44px] w-11 h-11 bg-black/35 backdrop-blur-md rounded-full flex items-center justify-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] hover:text-[#FF1744] hover:scale-105 active:scale-95 transition-all duration-300 pointer-events-auto cursor-pointer shrink-0"
+                className={`${btnCls} bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] hover:text-[#FF1744] hover:scale-105 active:scale-95 transition-all duration-300 pointer-events-auto cursor-pointer shrink-0`}
               >
-                <Home size={21} />
+                <Home size={isCompact ? 18 : 20} />
               </button>
             </div>
           </div>

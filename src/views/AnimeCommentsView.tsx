@@ -215,7 +215,11 @@ export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onA
     <PullToRefresh onRefresh={loadComments}>
       <div className="min-h-screen bg-black text-white pb-28 font-sans selection:bg-[#FF1744]/50 text-right" dir="rtl" id="anime_comments_screen">
         {/* Top Navigation */}
-        <div className="sticky top-0 bg-black/90 backdrop-blur-md z-40 border-b border-neutral-900 pb-3 pt-4 px-4 flex items-center justify-between gap-2">
+        <div
+          style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+          className="sticky top-0 bg-black/90 backdrop-blur-md z-40 border-b border-neutral-900 pb-2.5 px-4"
+        >
+          <div className="flex items-center justify-between gap-2 pt-1.5">
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={onBack}
@@ -250,6 +254,7 @@ export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onA
           <div className="flex items-center gap-1.5 text-neutral-300 text-xs font-bold shrink-0 tabular-nums">
             <MessageCircle size={14} className="text-[#FF1744]" />
             <span>{comments.length}</span>
+          </div>
           </div>
         </div>
 

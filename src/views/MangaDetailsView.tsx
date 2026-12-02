@@ -28,6 +28,7 @@ import { downloadManagerService, useDownloadQueue } from '../services/downloadMa
 import { clientCache } from '../utils/clientCache';
 import { cloudCatalogService } from '../services/cloudCatalogService';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import ViewportPortal from '../components/ViewportPortal';
 import PullToRefresh from '../components/PullToRefresh';
 import AnimeCommentItem from '../components/AnimeCommentItem';
@@ -573,36 +574,72 @@ export default function MangaDetailsView({
     <PullToRefresh onRefresh={() => fetchAll(true)}>
       <div className="bg-black min-h-[var(--vv-height,100dvh)] pb-24 text-white font-sans" dir="rtl">
         {/* Top Floating Controls */}
-        <div
-          style={{
-            paddingTop: 'calc(var(--safe-top, 0px) + 0.75rem)',
-            paddingLeft: 'calc(var(--safe-left, 0px) + 1rem)',
-            paddingRight: 'calc(var(--safe-right, 0px) + 1rem)',
-          }}
-          className="theme-keep-dark fixed top-0 inset-x-0 max-w-6xl mx-auto flex items-center justify-between z-50 pointer-events-none"
-        >
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="رجوع"
-            className="min-w-[44px] min-h-[44px] rounded-xl bg-black/65 backdrop-blur-md border border-white/15 text-white flex items-center justify-center pointer-events-auto cursor-pointer hover:bg-black/85 transition"
-          >
-            <ChevronRight size={22} />
-          </button>
+        {(() => {
+          const barGeo = computeCutoutBarGeometry(display, {
+            minLeftZonePx: 48,
+            minRightZonePx: 48,
+            compactMinLeftPx: 38,
+            compactMinRightPx: 38,
+            minTotalRowWidth: 120,
+            rowHeight: 40,
+          });
+          const isFlankCenter = !display.isWideOrUnfolded && barGeo.mode === 'flank-center';
+          const btnCls = barGeo.isCompact
+            ? 'min-w-[36px] min-h-[36px] w-9 h-9'
+            : 'min-w-[40px] min-h-[40px] w-10 h-10';
+          return (
+            <div
+              dir="ltr"
+              style={{
+                paddingTop: `${barGeo.headerTopPx}px`,
+                paddingLeft: `${barGeo.paddingLeftPx}px`,
+                paddingRight: `${barGeo.paddingRightPx}px`,
+              }}
+              className="theme-keep-dark fixed top-0 inset-x-0 max-w-6xl mx-auto flex items-center justify-between z-50 pointer-events-none"
+            >
+              <div
+                style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
+                className="flex items-center justify-start min-w-0"
+              >
+                <button
+                  type="button"
+                  onClick={handleToggleFavorite}
+                  aria-label="المفضلة"
+                  className={`${btnCls} rounded-xl bg-black/65 backdrop-blur-md border border-white/15 flex items-center justify-center pointer-events-auto cursor-pointer hover:bg-black/85 transition`}
+                >
+                  <Heart
+                    size={barGeo.isCompact ? 18 : 20}
+                    fill={userEntry?.isFavorite ? '#FF1744' : 'none'}
+                    className={userEntry?.isFavorite ? 'text-[#FF1744]' : 'text-white'}
+                  />
+                </button>
+              </div>
 
-          <button
-            type="button"
-            onClick={handleToggleFavorite}
-            aria-label="المفضلة"
-            className="min-w-[44px] min-h-[44px] rounded-xl bg-black/65 backdrop-blur-md border border-white/15 flex items-center justify-center pointer-events-auto cursor-pointer hover:bg-black/85 transition"
-          >
-            <Heart
-              size={20}
-              fill={userEntry?.isFavorite ? '#FF1744' : 'none'}
-              className={userEntry?.isFavorite ? 'text-[#FF1744]' : 'text-white'}
-            />
-          </button>
-        </div>
+              {isFlankCenter && (
+                <div
+                  aria-hidden="true"
+                  className="shrink-0 pointer-events-none"
+                  style={{ width: `${barGeo.cutoutSpacerWidth}px`, height: '1px' }}
+                />
+              )}
+
+              <div
+                dir="rtl"
+                style={isFlankCenter ? { width: `${barGeo.rightZoneWidth}px` } : undefined}
+                className="flex items-center justify-start min-w-0"
+              >
+                <button
+                  type="button"
+                  onClick={onBack}
+                  aria-label="رجوع"
+                  className={`${btnCls} rounded-xl bg-black/65 backdrop-blur-md border border-white/15 text-white flex items-center justify-center pointer-events-auto cursor-pointer hover:bg-black/85 transition`}
+                >
+                  <ChevronRight size={barGeo.isCompact ? 20 : 22} />
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Full-bleed Hero */}
         <div

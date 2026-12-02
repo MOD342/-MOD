@@ -16,6 +16,10 @@ import {
   parseSafePublicHttpUrl,
   validateSafePublicHttpUrl,
 } from "../helpers/urlSafety";
+import {
+  buildGoogleDriveConfirmedUrlFromHtml,
+  extractGoogleDriveFileId,
+} from "../../utils/arabicSourcesEdge";
 
 const router = Router();
 const recentBypassTimestamps = new Map<number, number>();
@@ -215,59 +219,112 @@ router.get(
     try {
       let currentUrl = safeInitialUrl.toString();
       let upstream: globalThis.Response | null = null;
+      let cookieJar = "";
+      const appendSetCookies = (resp: globalThis.Response) => {
+        try {
+          const getSetCookie = (resp.headers as any).getSetCookie;
+          const rawList: string[] =
+            typeof getSetCookie === "function"
+              ? getSetCookie.call(resp.headers)
+              : resp.headers.get("set-cookie")
+              ? [resp.headers.get("set-cookie")!]
+              : [];
+          if (!rawList.length) return;
+          const map = new Map<string, string>();
+          for (const existing of cookieJar.split(";")) {
+            const p = existing.trim();
+            const eq = p.indexOf("=");
+            if (eq > 0) map.set(p.slice(0, eq).trim(), p.slice(eq + 1).trim());
+          }
+          for (const sc of rawList) {
+            const firstPair = String(sc).split(";")[0].trim();
+            const eq = firstPair.indexOf("=");
+            if (eq > 0) map.set(firstPair.slice(0, eq).trim(), firstPair.slice(eq + 1).trim());
+          }
+          cookieJar = Array.from(map.entries())
+            .map(([k, v]) => `${k}=${v}`)
+            .join("; ");
+        } catch {}
+      };
 
-      for (let hop = 0; hop <= 5; hop += 1) {
-        const hopSafe = await validateSafePublicHttpUrl(currentUrl);
-        if (!hopSafe) {
-          return res.status(400).send("Blocked redirect to unsafe host");
-        }
-        const hopHeaders: Record<string, string> = {
-          "User-Agent": proxyHeaders["User-Agent"],
-          Accept: "*/*",
-        };
-        if (req.headers.range) {
-          hopHeaders["Range"] = req.headers.range as string;
-        }
-        if (safeReferer && !hopSafe.hostname.includes("vidcache.net")) {
-          hopHeaders["Referer"] = safeReferer;
-        }
+      const fetchWithCookies = async (target: string, hopsLimit = 5): Promise<{ resp: globalThis.Response; finalUrl: string } | null> => {
+        let u = target;
+        for (let hop = 0; hop <= hopsLimit; hop += 1) {
+          const hopSafe = await validateSafePublicHttpUrl(u);
+          if (!hopSafe) {
+            throw new Error("Blocked redirect to unsafe host");
+          }
+          const hopHeaders: Record<string, string> = {
+            "User-Agent": proxyHeaders["User-Agent"],
+            Accept: "*/*",
+          };
+          if (req.headers.range) {
+            hopHeaders["Range"] = req.headers.range as string;
+          }
+          if (safeReferer && !hopSafe.hostname.includes("vidcache.net")) {
+            hopHeaders["Referer"] = safeReferer;
+          }
+          if (cookieJar) {
+            hopHeaders["Cookie"] = cookieJar;
+          }
 
-        const resp = await fetch(hopSafe.toString(), {
-          headers: hopHeaders,
-          redirect: "manual",
-          signal: AbortSignal.timeout(25_000),
-        });
+          const resp = await fetch(hopSafe.toString(), {
+            headers: hopHeaders,
+            redirect: "manual",
+            signal: AbortSignal.timeout(25_000),
+          });
+          appendSetCookies(resp);
 
-        if (
-          (resp.status === 301 ||
-            resp.status === 302 ||
-            resp.status === 303 ||
-            resp.status === 307 ||
-            resp.status === 308) &&
-          resp.headers.get("location")
-        ) {
-          try {
-            await resp.body?.cancel();
-          } catch {}
-          currentUrl = new URL(resp.headers.get("location")!, hopSafe.toString()).href;
-          continue;
+          if (
+            (resp.status === 301 ||
+              resp.status === 302 ||
+              resp.status === 303 ||
+              resp.status === 307 ||
+              resp.status === 308) &&
+            resp.headers.get("location")
+          ) {
+            try {
+              await resp.body?.cancel();
+            } catch {}
+            u = new URL(resp.headers.get("location")!, hopSafe.toString()).href;
+            continue;
+          }
+
+          return {
+            resp,
+            finalUrl: resp.url && isSafePublicHttpUrl(resp.url) ? resp.url : hopSafe.toString(),
+          };
         }
+        return null;
+      };
 
-        upstream = resp;
-        if (resp.url && isSafePublicHttpUrl(resp.url)) {
-          currentUrl = resp.url;
-        } else {
-          currentUrl = hopSafe.toString();
-        }
-        break;
-      }
-
-      if (!upstream) {
+      const firstHop = await fetchWithCookies(currentUrl, 5);
+      if (!firstHop) {
         return res.status(502).send("Too many redirects");
+      }
+      upstream = firstHop.resp;
+      currentUrl = firstHop.finalUrl;
+
+      let upstreamCt = (upstream.headers.get("content-type") || "").toLowerCase();
+      if (
+        upstream.ok &&
+        upstreamCt.includes("text/html") &&
+        (currentUrl.includes("drive.usercontent.google") || currentUrl.includes("drive.google.com"))
+      ) {
+        const htmlText = await upstream.text().catch(() => "");
+        const driveId = extractGoogleDriveFileId(currentUrl) || extractGoogleDriveFileId(safeInitialUrl.toString()) || "";
+        const confirmedUrl = driveId ? buildGoogleDriveConfirmedUrlFromHtml(htmlText, currentUrl, driveId) : null;
+        if (confirmedUrl) {
+          const secondHop = await fetchWithCookies(confirmedUrl, 4);
+          if (secondHop) {
+            upstream = secondHop.resp;
+            currentUrl = secondHop.finalUrl;
+            upstreamCt = (upstream.headers.get("content-type") || "").toLowerCase();
+          }
+        }
       }
 
       const finalUpstreamUrl = currentUrl;
-      const upstreamCt = (upstream.headers.get("content-type") || "").toLowerCase();
       const isM3u8 =
         upstream.ok &&
         (upstreamCt.includes("mpegurl") ||

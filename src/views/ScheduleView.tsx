@@ -413,7 +413,11 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
   return (
     <PullToRefresh onRefresh={handleRefreshSchedule}>
     <div className="min-h-screen bg-black flex flex-col font-sans text-white pb-20" dir="rtl">
-      <div className="bg-black border-b border-white/5 px-4 py-3 flex items-center justify-between max-w-7xl w-full mx-auto">
+      <div
+        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+        className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 px-4 pb-2.5 max-w-7xl w-full mx-auto"
+      >
+        <div className="flex items-center justify-between pt-1.5">
         <div className="flex items-center gap-2.5">
           <button
             onClick={onBack}
@@ -451,6 +455,7 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
               الأسبوع
             </button>
           </div>
+        </div>
         </div>
       </div>
 

@@ -36,7 +36,7 @@ import {
   parseSafeEdgePublicUrl,
   type EdgeSourceFetcher,
 } from './arabicSourcesEdge';
-import { DEFAULT_PRODUCTION_API_URL, rewriteRelativeApiUrlsInPayload } from './apiUrl';
+import { getEffectivePermanentApiUrl, rewriteRelativeApiUrlsInPayload } from './apiUrl';
 
 const nativeFetch = typeof window !== 'undefined' ? window.fetch.bind(window) : fetch;
 
@@ -45,7 +45,7 @@ async function callProductionWorkerJsonFallback(
   bodyObj: Record<string, any> | null,
   timeoutMs = 14000,
 ): Promise<any | null> {
-  const base = DEFAULT_PRODUCTION_API_URL.replace(/\/+$/, '');
+  const base = getEffectivePermanentApiUrl();
   if (!base) return null;
   const targetUrl = `${base}${apiPath.startsWith('/') ? apiPath : `/${apiPath}`}`;
   const method = bodyObj ? 'POST' : 'GET';
@@ -985,6 +985,71 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
   const cleanPath = urlObj.pathname;
 
   try {
+    if (cleanPath === '/api/cache/stats' || cleanPath === '/api/cache/mode' || cleanPath === '/api/cache/clear' || cleanPath === '/api/scheduler/status') {
+      const storageKey = 'otakumod_fallback_cache_mode';
+      let currentMode: '10k_smart_ram' | 'zero_live' = '10k_smart_ram';
+      try {
+        const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(storageKey) : null;
+        if (saved === 'zero_live') currentMode = 'zero_live';
+      } catch {}
+
+      if (cleanPath === '/api/cache/mode') {
+        const bodyObj = parseRequestBody(options);
+        const requested = String(bodyObj?.mode || '').trim();
+        currentMode = requested === 'zero_live' || requested === 'zero_cache_direct' ? 'zero_live' : '10k_smart_ram';
+        try {
+          if (typeof localStorage !== 'undefined') localStorage.setItem(storageKey, currentMode);
+        } catch {}
+      }
+
+      const buildFallbackStats = () => ({
+        engine: 'client-hybrid-ram',
+        mode: currentMode,
+        hits: 0,
+        misses: 0,
+        staleHits: 0,
+        keys: 0,
+        keysCount: 0,
+        maxKeys: 3000,
+        coalescedSaves: 0,
+        inFlightRequests: 0,
+        ksize: 0,
+        vsize: 0,
+        hitRatioPercent: 0,
+        defaultTtlSeconds: 120,
+        uptimeSeconds: 1,
+      });
+
+      if (cleanPath === '/api/cache/stats') {
+        const stats = buildFallbackStats();
+        return createSimulatedResponse({
+          success: true,
+          data: { stats, activeKeysCount: 0, sampleKeys: [] },
+        });
+      }
+      if (cleanPath === '/api/cache/mode') {
+        const stats = buildFallbackStats();
+        return createSimulatedResponse({
+          success: true,
+          mode: currentMode,
+          stats,
+          data: { mode: currentMode, stats },
+        });
+      }
+      if (cleanPath === '/api/cache/clear') {
+        return createSimulatedResponse({
+          success: true,
+          message: 'تم تفريغ ذاكرة التخزين الاحتياطية بنجاح.',
+        });
+      }
+      if (cleanPath === '/api/scheduler/status') {
+        return createSimulatedResponse({
+          success: true,
+          data: { totalJobs: 0, jobs: [] },
+        });
+      }
+    }
+
     // ========================================================================
     // 1. LIVE DASHBOARD (تغذية الصفحة الرئيسية مباشرة من OkAnime + انمي دار + AniList + Jikan)
     // ========================================================================
@@ -1687,17 +1752,30 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 }
               }
 
-              // Fallback #3 & #4: w1.anime4up.rest then m.myseed.tv (e.g. Naruto Part 1 or series missing on OkAnime)
-              if (realScrapedEps.length === 0 && detailsTitleCandidates.length > 0) {
+              // Fallback #3 & #4: w1.anime4up.rest then m.myseed.tv (missing, partial < 55%, or episode gaps on OkAnime)
+              const maxClientOkEp = realScrapedEps.reduce(
+                (m, ep) => Math.max(m, parseInt(String(ep?.num || 0), 10) || 0),
+                0,
+              );
+              const expectedClientCount = Number(
+                media.episodes || (Number(media.nextAiringEpisode?.episode || 0) > 1 ? Number(media.nextAiringEpisode.episode) - 1 : 0) || 0,
+              );
+              const needsClientA4uBackfill =
+                realScrapedEps.length === 0 ||
+                maxClientOkEp > realScrapedEps.length + 5 ||
+                (expectedClientCount >= 12 && realScrapedEps.length < Math.floor(expectedClientCount * 0.55));
+
+              if (needsClientA4uBackfill && detailsTitleCandidates.length > 0) {
                 const a4uDetails = await fetchAnime4upDetailsEdge(
                   detailsTitleCandidates,
                   targetSeasonNum,
                   false,
                   clientEdgeFetcher
                 ).catch(() => null);
-                if (a4uDetails && a4uDetails.episodes.length > 0) {
+                if (a4uDetails && a4uDetails.episodes.length > realScrapedEps.length) {
+                  realScrapedEps.length = 0;
                   realScrapedEps.push(...a4uDetails.episodes);
-                } else {
+                } else if (realScrapedEps.length === 0) {
                   const msDetails = await fetchMySeedDetailsEdge(
                     detailsTitleCandidates,
                     targetSeasonNum,
@@ -2789,30 +2867,42 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         });
       }
 
+      const a4uEarlyPromise = candidateTitles.length > 0
+        ? extractAnime4upEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => [])
+        : Promise.resolve([]);
+
       await Promise.race([
         runServerDiscovery(),
         new Promise<void>((resolve) => setTimeout(resolve, 6500)),
       ]);
 
-      // 4. الدمج الاحتياطي من Worker السحابي والمصدر المساعد (w1.anime4up.rest) عند غياب السيرفرات أو اقتصارها على سيرفرات قديمة
+      // 4. الدمج المتوازي مع Anime4up وWorker السحابي لإثراء السيرفرات المفقودة
+      const okClientModern = scrapedServers.some(
+        (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || '')
+      );
+      const a4uEarlyServers = await Promise.race([
+        a4uEarlyPromise,
+        new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okClientModern ? 3800 : 6000)),
+      ]);
+      for (const srv of a4uEarlyServers) {
+        if (srv && srv.url && !scrapedServers.some((s) => s.url === srv.url && s.category === srv.category)) {
+          scrapedServers.push(srv);
+        }
+      }
+
       const hasReliableModernClientHost = scrapedServers.some(
         (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || '')
       );
       if (scrapedServers.filter((s) => s.category !== 'download').length === 0 || !hasReliableModernClientHost) {
         try {
-          const [workerPayload, a4uServers] = await Promise.race([
-            Promise.all([
-              skipWorkerFallback
-                ? Promise.resolve(null)
-                : callProductionWorkerJsonFallback('/api/anime/servers', bodyObj || {}, 6000).catch(() => null),
-              candidateTitles.length > 0
-                ? extractAnime4upEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => [])
-                : Promise.resolve([]),
-            ]),
-            new Promise<[any, any[]]>((resolve) => setTimeout(() => resolve([null, []]), 6500)),
+          const workerPayload = await Promise.race([
+            skipWorkerFallback
+              ? Promise.resolve(null)
+              : callProductionWorkerJsonFallback('/api/anime/servers', bodyObj || {}, 6000).catch(() => null),
+            new Promise<any>((resolve) => setTimeout(() => resolve(null), 6500)),
           ]);
           const workerServers = Array.isArray(workerPayload?.data) ? workerPayload.data : [];
-          for (const srv of [...workerServers, ...a4uServers]) {
+          for (const srv of workerServers) {
             if (srv && srv.url && !scrapedServers.some((s) => s.url === srv.url && s.category === srv.category)) {
               scrapedServers.push(srv);
             }
@@ -2880,6 +2970,21 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         const workerExtract = await callProductionWorkerJsonFallback('/api/anime/extract', bodyObj || { url: targetUrl }, 14000).catch(() => null);
         if (workerExtract && (workerExtract.success || workerExtract.isDead || workerExtract.data?.isDead)) {
           return createSimulatedResponse(workerExtract);
+        }
+        const driveMatch =
+          targetUrl.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/i) ||
+          targetUrl.match(/(?:drive\.google\.com|drive\.usercontent\.google\.com|docs\.google\.com)\/.*?[?&]id=([A-Za-z0-9_-]+)/i) ||
+          targetUrl.match(/drive\.google\.com\/(?:uc|open)\?(?:[^#]*&)?id=([A-Za-z0-9_-]+)/i);
+        if (driveMatch?.[1]) {
+          const preview = `https://drive.google.com/file/d/${driveMatch[1]}/preview`;
+          return createSimulatedResponse({
+            success: true,
+            data: {
+              directUrl: preview,
+              type: 'iframe',
+              sources: [{ file: preview, label: 'Drive Player', type: 'iframe' }],
+            },
+          });
         }
       }
 

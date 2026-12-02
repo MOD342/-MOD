@@ -10,6 +10,7 @@ import { clientCache } from './utils/clientCache';
 import { initGlobalErrorTelemetry, recordTelemetryError } from './utils/errorTelemetry';
 import {
   DEFAULT_PRODUCTION_API_URL,
+  getEffectivePermanentApiUrl,
   hasModernWatchServers,
   isEphemeralCloudHost,
   isRunningInAPKOrExternalShell,
@@ -226,15 +227,15 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
     const isLongCatalogEndpoint =
       isMangaEndpoint || rawPathname.startsWith('/api/anime/details/');
     const timeoutMs = isNonFallbackResolveEndpoint
-      ? 9500
+      ? 11000
       : isMangaEndpoint
-      ? 14000
+      ? 15000
       : isAiChatEndpoint
       ? 20000
       : isLongCatalogEndpoint
-      ? 14000
+      ? 18000
       : isServersEndpoint
-      ? 11500
+      ? 13500
       : 9000;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -375,16 +376,28 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
               parsedBody = init.body;
             }
           }
+          const forwardedCapHeaders: Record<string, string> = {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          };
+          if (init?.headers) {
+            if (init.headers instanceof Headers) {
+              init.headers.forEach((v, k) => { forwardedCapHeaders[k] = v; });
+            } else if (Array.isArray(init.headers)) {
+              for (const [k, v] of init.headers) forwardedCapHeaders[k] = String(v);
+            } else if (typeof init.headers === 'object') {
+              for (const [k, v] of Object.entries(init.headers)) {
+                forwardedCapHeaders[k] = String(v);
+              }
+            }
+          }
           const capRes = await CapacitorHttp.request({
             url: resolvedUrlLabel,
             method,
-            headers: {
-              'Content-Type': 'application/json',
-              Accept: 'application/json',
-            },
+            headers: forwardedCapHeaders,
             data: parsedBody,
-            connectTimeout: isAiChatEndpoint ? 20000 : 9000,
-            readTimeout: isAiChatEndpoint ? 20000 : 9000,
+            connectTimeout: isAiChatEndpoint ? 20000 : 12000,
+            readTimeout: isAiChatEndpoint ? 20000 : 12000,
           });
           if (capRes && capRes.data) {
             const payload = typeof capRes.data === 'string' ? JSON.parse(capRes.data) : capRes.data;
@@ -439,9 +452,9 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       return bestLegacyServersResponse;
     }
 
-    // طبقة صمود سحابية: عند تعطل الخادم المحلي أو عدم رده، نجرب Cloudflare Worker بمهلة سريعة
+    // طبقة صمود سحابية: عند تعطل الخادم المحلي أو عدم رده، نجرب الخادم السحابي الدائم بمهلة سريعة
     let workerAttempted = false;
-    const productionBase = DEFAULT_PRODUCTION_API_URL.replace(/\/+$/, '');
+    const productionBase = getEffectivePermanentApiUrl();
     const alreadyTargetedProduction =
       Boolean(productionBase) && resolvedUrlLabel.startsWith(productionBase);
     if (productionBase && apiRelativePath.startsWith('/api/') && !alreadyTargetedProduction) {
@@ -450,7 +463,7 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       const workerController = new AbortController();
       const workerTimer = setTimeout(
         () => workerController.abort(),
-        isNonFallbackResolveEndpoint || isServersEndpoint ? 6500 : 8000,
+        isNonFallbackResolveEndpoint || isServersEndpoint ? 8000 : 9500,
       );
       try {
         const workerOpts = buildSafeOptions(

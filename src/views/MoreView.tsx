@@ -172,11 +172,14 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
   ];
 
   return (
-    <div className="pb-24 pt-4 px-3.5 md:px-6 space-y-4 max-w-5xl mx-auto font-sans text-right" dir="rtl" id="container_more_view">
+    <div className="pb-24 pt-0 px-3.5 md:px-6 space-y-4 max-w-5xl mx-auto font-sans text-right" dir="rtl" id="container_more_view">
       
       {/* شريط عنوان مدمج وأنيق */}
-      <div className="flex items-center justify-between border-b border-white/5 pb-3">
-        <div className="flex items-center gap-2">
+      <div
+        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+        className="sticky top-0 z-20 bg-black/95 backdrop-blur-md flex items-center justify-between border-b border-white/5 pb-2.5"
+      >
+        <div className="flex items-center gap-2 pt-1.5">
           <LayoutGrid className="text-[#FF1744]" size={20} />
           <h1 className="text-lg font-black text-white">المزيد</h1>
         </div>

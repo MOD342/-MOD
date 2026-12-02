@@ -273,7 +273,7 @@ function deriveHostLabelFromUrl(url: string): string {
     const host = new URL(url).hostname.replace(/^www\./i, '').toLowerCase();
     const parts = host.split('.').filter(Boolean);
     const base = parts.length >= 2 ? parts[parts.length - 2] : parts[0] || '';
-    if (!base || /^\d+$/.test(base) || /(?:anime4up|okanime|myseed|arabseed|o4zpxow|nku67qv|spacepower|egydead)/.test(base)) {
+    if (!base || /^\d+$/.test(base) || /(?:anime4up|okanime|myseed|arabseed|o4zpxow|nku67qv|okvmwyc|spacepower|egydead)/.test(base)) {
       return 'مشغل سحابي';
     }
     return base.charAt(0).toUpperCase() + base.slice(1);
@@ -293,7 +293,7 @@ export function normalizeArabicHostName(raw: string, url: string): string {
   if (h.includes('mega.nz') || (raw || '').trim().toLowerCase() === 'mega' || h.includes('meganz')) return 'Mega';
   if (h.includes('sendvid')) return 'Sendvid';
   if (h.includes('mp4upload')) return 'MP4Upload';
-  if (h.includes('drive.google') || h.includes('gdrive')) return 'Google Drive';
+  if (h.includes('drive.google') || h.includes('drive.usercontent') || h.includes('docs.google.com/file') || h.includes('gdrive')) return 'Google Drive';
   if (h.includes('streamwish') || h.includes('asnwish') || h.includes('hgcloud') || h.includes('dhcplay') || h.includes('wish')) return 'Streamwish';
   if (h.includes('filemoon')) return 'Filemoon';
   if (h.includes('voe.') || h.includes('/voe') || /\bvoe\b/i.test(raw || '')) return 'VOE';
@@ -320,7 +320,7 @@ export function normalizeArabicHostName(raw: string, url: string): string {
   if (sNumMatch?.[1]) {
     return `مشغل مباشر S${sNumMatch[1]}`;
   }
-  if (h.includes('anime4up') || h.includes('nku67qv') || h.includes('o4zpxow') || h.includes('4p.') || h.includes('4i.') || h.includes('4u.')) {
+  if (h.includes('anime4up') || h.includes('nku67qv') || h.includes('o4zpxow') || h.includes('okvmwyc') || h.includes('4q.') || h.includes('4p.') || h.includes('4i.') || h.includes('4u.')) {
     return 'مشغل سحابي HD';
   }
   if (h.includes('myseed') || h.includes('arabseed') || h.includes('ماي سيد') || h.includes('عرب سيد')) {
@@ -716,17 +716,16 @@ export async function checkUqloadIsDeadOrPromoEdge(
     return true;
   }
 
-  if (
-    /\bWALL\s*=\s*1\b/i.test(combinedCode) ||
-    /\bsbx2\b/i.test(combinedCode) ||
-    /uqload\.[a-z]+\/premium/i.test(`${rawHtml} ${combinedCode}`)
-  ) {
+  if (!mediaUrl || /\/(?:premium|promo|teaser)(?:[/?#.]|$)/i.test(mediaUrl)) {
     return true;
   }
 
-  if (!mediaUrl || /premium|promo|teaser/i.test(mediaUrl)) {
+  const durationMatch = combinedCode.match(/\bduration\s*:\s*["']?(\d+(?:\.\d+)?)["']?/i);
+  const declaredDurationSec = durationMatch?.[1] ? parseFloat(durationMatch[1]) : 0;
+  if (Number.isFinite(declaredDurationSec) && declaredDurationSec > 0 && declaredDurationSec < 45) {
     return true;
   }
+  const hasFullDurationConfig = Number.isFinite(declaredDurationSec) && declaredDurationSec >= 60;
 
   const safeMedia = parseSafeEdgePublicUrl(mediaUrl);
   if (!safeMedia) return true;
@@ -738,14 +737,39 @@ export async function checkUqloadIsDeadOrPromoEdge(
         headers: { Referer: uqReferer, Accept: '*/*' },
         timeoutMs: 3500,
       });
-      if (!res.ok) return true;
+      if (res.status === 404 || res.status === 410) return true;
+      if (!res.ok) return !hasFullDurationConfig;
       const body = res.text || '';
-      if (/uqload\.vc\/premium/i.test(body)) return true;
+      if (/uqload\.[a-z]+\/premium/i.test(body)) return true;
+
+      let manifestText = body;
+      if (!/#EXTINF:/i.test(manifestText) && /#EXT-X-STREAM-INF/i.test(manifestText) && !hasFullDurationConfig) {
+        const childLine = manifestText
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .find((l) => l && !l.startsWith('#'));
+        if (childLine) {
+          try {
+            const childUrl = new URL(childLine, safeMedia.toString()).href;
+            if (parseSafeEdgePublicUrl(childUrl)) {
+              const childRes = await fetcher(childUrl, {
+                method: 'GET',
+                headers: { Referer: uqReferer, Accept: '*/*' },
+                timeoutMs: 3000,
+              });
+              if (childRes.ok && childRes.text) {
+                manifestText = childRes.text;
+              }
+            }
+          } catch {}
+        }
+      }
+
       const infRe = /#EXTINF:\s*([0-9.]+)/gi;
       let m: RegExpExecArray | null;
       let totalSec = 0;
       let segCount = 0;
-      while ((m = infRe.exec(body)) !== null) {
+      while ((m = infRe.exec(manifestText)) !== null) {
         const d = parseFloat(m[1]);
         if (Number.isFinite(d) && d > 0) {
           totalSec += d;
@@ -763,6 +787,7 @@ export async function checkUqloadIsDeadOrPromoEdge(
           headers: { Referer: uqReferer, Accept: '*/*' },
           timeoutMs: 3000,
         });
+        if (headRes.status === 404 || headRes.status === 410) return true;
         const cl = parseInt(headRes.headers?.['content-length'] || '0', 10);
         if (Number.isFinite(cl) && cl > 0) totalBytes = cl;
       } catch {}
@@ -773,6 +798,7 @@ export async function checkUqloadIsDeadOrPromoEdge(
           headers: { Referer: uqReferer, Range: 'bytes=0-0', Accept: '*/*' },
           timeoutMs: 3000,
         });
+        if (rangeRes.status === 404 || rangeRes.status === 410) return true;
         const cr = rangeRes.headers?.['content-range'] || '';
         const crMatch = cr.match(/\/(\d+)/);
         if (crMatch?.[1]) {
@@ -790,6 +816,225 @@ export async function checkUqloadIsDeadOrPromoEdge(
   } catch {}
 
   return false;
+}
+
+// ============================================================================
+// Google Drive ID Normalization + Direct Video/Download Confirmation Resolver
+// ============================================================================
+
+export function extractGoogleDriveFileId(rawUrl: string): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  const lower = trimmed.toLowerCase();
+  if (
+    !lower.includes('drive.google') &&
+    !lower.includes('drive.usercontent.google') &&
+    !lower.includes('docs.google.com/file') &&
+    !lower.includes('gdrive')
+  ) {
+    return null;
+  }
+  const match =
+    trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/) ||
+    trimmed.match(/\/d\/([a-zA-Z0-9_-]{10,})/) ||
+    trimmed.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+  return match?.[1] || null;
+}
+
+export function buildGoogleDriveConfirmedUrlFromHtml(html: string, baseUrl: string, fallbackId: string): string | null {
+  if (!html) return null;
+  const formMatch =
+    html.match(/<form\b[^>]*id=["']download-form["'][^>]*action=["']([^"']+)["'][^>]*>([\s\S]*?)<\/form>/i) ||
+    html.match(/<form\b[^>]*action=["'](https?:\/\/drive\.usercontent\.google\.com\/download[^"']*)["'][^>]*>([\s\S]*?)<\/form>/i);
+  const params = new URLSearchParams();
+  let actionUrl = formMatch?.[1] ? decodeHtmlEntitiesEdge(formMatch[1].trim()) : baseUrl;
+
+  if (formMatch?.[2]) {
+    const inputRe = /<input\b[^>]*>/gi;
+    let im: RegExpExecArray | null;
+    while ((im = inputRe.exec(formMatch[2])) !== null) {
+      const tag = im[0];
+      const name = tag.match(/\bname=["']([^"']+)["']/i)?.[1];
+      const val = tag.match(/\bvalue=["']([^"']*)["']/i)?.[1] ?? '';
+      if (name) params.set(name, decodeHtmlEntitiesEdge(val));
+    }
+  } else {
+    const confirmM = html.match(/[?&]confirm=([a-zA-Z0-9_-]+)/i) || html.match(/\bname=["']confirm["'][^>]+value=["']([^"']+)["']/i);
+    const uuidM = html.match(/[?&]uuid=([a-zA-Z0-9_-]+)/i) || html.match(/\bname=["']uuid["'][^>]+value=["']([^"']+)["']/i);
+    const atM = html.match(/\bname=["']at["'][^>]+value=["']([^"']+)["']/i);
+    if (!confirmM && !uuidM) return null;
+    params.set('id', fallbackId);
+    params.set('export', 'download');
+    if (confirmM?.[1]) params.set('confirm', confirmM[1]);
+    if (uuidM?.[1]) params.set('uuid', uuidM[1]);
+    if (atM?.[1]) params.set('at', atM[1]);
+  }
+
+  if (!params.has('id')) params.set('id', fallbackId);
+  if (!params.has('export')) params.set('export', 'download');
+  if (!params.has('confirm')) params.set('confirm', 't');
+
+  try {
+    const u = new URL(actionUrl || 'https://drive.usercontent.google.com/download');
+    params.forEach((v, k) => u.searchParams.set(k, v));
+    return parseSafeEdgePublicUrl(u.toString()) ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveGoogleDriveDirectStreamEdge(
+  rawUrl: string,
+): Promise<{
+  driveId: string;
+  previewUrl: string;
+  directUrl: string | null;
+  sizeBytes?: number | null;
+  streams?: { file: string; label: string; type: 'mp4' }[];
+  isNotFound?: boolean;
+}> {
+  const driveId = extractGoogleDriveFileId(rawUrl);
+  if (!driveId) {
+    return { driveId: '', previewUrl: rawUrl, directUrl: null };
+  }
+  const previewUrl = `https://drive.google.com/file/d/${driveId}/preview`;
+  const initialDownloadUrl = `https://drive.usercontent.google.com/download?id=${driveId}&export=download&confirm=t`;
+  const uaHeaders = {
+    'User-Agent': DEFAULT_BROWSER_UA,
+    Accept: '*/*',
+  };
+
+  const probeCandidate = async (candidateUrl: string, cookieHeader = ''): Promise<{
+    ok: boolean;
+    notFound?: boolean;
+    finalUrl: string;
+    sizeBytes?: number | null;
+    confirmUrl?: string | null;
+    cookieHeader?: string;
+  }> => {
+    try {
+      const safe = parseSafeEdgePublicUrl(candidateUrl);
+      if (!safe) return { ok: false, finalUrl: candidateUrl };
+      const hdrs: Record<string, string> = {
+        ...uaHeaders,
+        Range: 'bytes=0-0',
+      };
+      if (cookieHeader) hdrs.Cookie = cookieHeader;
+      const resp = await fetch(safe.toString(), {
+        method: 'GET',
+        headers: hdrs,
+        redirect: 'follow',
+        signal: AbortSignal.timeout(4500),
+      });
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      const setCookie = resp.headers.get('set-cookie') || '';
+      const nextCookie = setCookie
+        ? [cookieHeader, setCookie.split(/,\s*(?=[^;]+=[^;]+)/).map((c) => c.split(';')[0]).join('; ')].filter(Boolean).join('; ')
+        : cookieHeader;
+      if (resp.status === 404 || resp.status === 410) {
+        try { await resp.body?.cancel(); } catch {}
+        return { ok: false, notFound: true, finalUrl: resp.url || safe.toString() };
+      }
+      if (
+        (resp.ok || resp.status === 206) &&
+        (ct.startsWith('video/') || ct.includes('application/octet-stream'))
+      ) {
+        let sizeBytes: number | null = null;
+        const cr = resp.headers.get('content-range') || '';
+        const cm = cr.match(/\/(\d+)/);
+        if (cm?.[1]) sizeBytes = parseInt(cm[1], 10) || null;
+        else {
+          const cl = parseInt(resp.headers.get('content-length') || '0', 10);
+          if (cl > 1000) sizeBytes = cl;
+        }
+        try { await resp.body?.cancel(); } catch {}
+        return { ok: true, finalUrl: resp.url || safe.toString(), sizeBytes, cookieHeader: nextCookie };
+      }
+      if (ct.includes('text/html')) {
+        const html = await resp.text().catch(() => '');
+        if (/sorry,\s*the file you have requested does not exist|file is in owner'?s trash/i.test(html)) {
+          return { ok: false, notFound: true, finalUrl: resp.url || safe.toString() };
+        }
+        const confirmed = buildGoogleDriveConfirmedUrlFromHtml(html, resp.url || safe.toString(), driveId);
+        return { ok: false, finalUrl: resp.url || safe.toString(), confirmUrl: confirmed, cookieHeader: nextCookie };
+      }
+      try { await resp.body?.cancel(); } catch {}
+      return { ok: false, finalUrl: resp.url || safe.toString() };
+    } catch {
+      return { ok: false, finalUrl: candidateUrl };
+    }
+  };
+
+  const firstProbe = await probeCandidate(initialDownloadUrl);
+  if (firstProbe.ok) {
+    return {
+      driveId,
+      previewUrl,
+      directUrl: firstProbe.finalUrl || initialDownloadUrl,
+      sizeBytes: firstProbe.sizeBytes,
+      streams: [{ file: firstProbe.finalUrl || initialDownloadUrl, label: 'FHD', type: 'mp4' }],
+    };
+  }
+  if (firstProbe.confirmUrl) {
+    const secondProbe = await probeCandidate(firstProbe.confirmUrl, firstProbe.cookieHeader || '');
+    if (secondProbe.ok) {
+      return {
+        driveId,
+        previewUrl,
+        directUrl: secondProbe.finalUrl || firstProbe.confirmUrl,
+        sizeBytes: secondProbe.sizeBytes,
+        streams: [{ file: secondProbe.finalUrl || firstProbe.confirmUrl, label: 'FHD', type: 'mp4' }],
+      };
+    }
+  }
+
+  // Fallback probe via get_video_info for public Drive videos
+  try {
+    const infoResp = await fetch(`https://drive.google.com/get_video_info?docid=${encodeURIComponent(driveId)}`, {
+      headers: uaHeaders,
+      signal: AbortSignal.timeout(3500),
+    });
+    if (infoResp.ok) {
+      const infoRaw = await infoResp.text();
+      const params = new URLSearchParams(infoRaw);
+      const streamMap = params.get('fmt_stream_map') || params.get('url_encoded_fmt_stream_map') || '';
+      if (streamMap && !infoRaw.includes('errorcode=')) {
+        const itagLabel: Record<string, string> = { '37': '1080p', '22': '720p', '59': '480p', '18': '360p' };
+        const parsedStreams: { file: string; label: string; type: 'mp4'; score: number }[] = [];
+        for (const entry of streamMap.split(',')) {
+          const [itag, streamRaw] = entry.split('|');
+          if (streamRaw && parseSafeEdgePublicUrl(streamRaw)) {
+            const label = itagLabel[itag] || 'HD';
+            parsedStreams.push({
+              file: streamRaw,
+              label,
+              type: 'mp4',
+              score: parseInt(label, 10) || 720,
+            });
+          } else {
+            const qs = new URLSearchParams(entry);
+            const u = qs.get('url');
+            if (u && parseSafeEdgePublicUrl(u)) {
+              const label = itagLabel[qs.get('itag') || ''] || 'HD';
+              parsedStreams.push({ file: u, label, type: 'mp4', score: parseInt(label, 10) || 720 });
+            }
+          }
+        }
+        if (parsedStreams.length > 0) {
+          parsedStreams.sort((a, b) => b.score - a.score);
+          const clean = parsedStreams.map(({ file, label, type }) => ({ file, label, type }));
+          return {
+            driveId,
+            previewUrl,
+            directUrl: clean[0].file,
+            streams: clean,
+          };
+        }
+      }
+    }
+  } catch {}
+
+  return { driveId, previewUrl, directUrl: null };
 }
 
 // ============================================================================
@@ -1008,15 +1253,17 @@ export async function fetchAnime4upDetailsEdge(
       const pages: number[] = [];
       for (let p = 2; p <= maxPage; p++) pages.push(p);
 
-      // Fetch pagination pages in parallel batches of 6
-      for (let i = 0; i < pages.length; i += 6) {
-        const batch = pages.slice(i, i + 6);
+      // Fetch pagination pages in parallel batches of 15 for fast full-series coverage (e.g. One Piece ~2.2s)
+      const batchStartedAt = Date.now();
+      for (let i = 0; i < pages.length; i += 15) {
+        if (Date.now() - batchStartedAt > 7800) break;
+        const batch = pages.slice(i, i + 15);
         const batchResults = await Promise.allSettled(
           batch.map(async (pNum) => {
             const pUrl = `${baseClean}/page/${pNum}/`;
             const pRes = await fetcher(pUrl, {
               headers: { Referer: matched.href },
-              timeoutMs: 4500,
+              timeoutMs: 3800,
             });
             if (!pRes.ok || !pRes.text) return [];
             return parseAnime4upEpisodesFromHtmlEdge(pRes.text);
@@ -1096,29 +1343,31 @@ export async function extractAnime4upEpisodeServersEdge(
               const nums1 = eps1.map((e) => parseInt(e.num, 10) || 0).filter((n) => n > 0);
               const maxEp1 = Math.max(...nums1);
               const minEp1 = Math.min(...nums1);
-              const perPage = Math.max(15, maxEp1 - minEp1 + 1);
+              const perPage = Math.max(10, eps1.length);
               const estPage =
                 targetNum < minEp1
                   ? Math.min(maxPage, Math.max(2, Math.floor((maxEp1 - targetNum) / perPage) + 1))
                   : Math.min(maxPage, Math.max(2, Math.ceil(targetNum / perPage)));
               const candidatePages = Array.from(
-                new Set([estPage, estPage - 1, estPage + 1, 2, maxPage].filter((p) => p >= 2 && p <= maxPage)),
+                new Set([estPage, estPage - 1, estPage + 1, estPage - 2, estPage + 2, 2, maxPage].filter((p) => p >= 2 && p <= maxPage)),
               );
               const baseClean = matched.href.replace(/\/+$/, '');
-              for (const pNum of candidatePages.slice(0, 4)) {
-                try {
+              const pageResults = await Promise.allSettled(
+                candidatePages.slice(0, 6).map(async (pNum) => {
                   const pRes = await fetcher(`${baseClean}/page/${pNum}/`, {
                     headers: { Referer: matched.href },
-                    timeoutMs: 4200,
+                    timeoutMs: 3800,
                   });
-                  if (!pRes.ok || !pRes.text) continue;
+                  if (!pRes.ok || !pRes.text) return null;
                   const pEps = parseAnime4upEpisodesFromHtmlEdge(pRes.text);
-                  const foundEp = pEps.find((e) => e.num === cleanEp);
-                  if (foundEp) {
-                    epPageUrl = foundEp.link;
-                    break;
-                  }
-                } catch {}
+                  return pEps.find((e) => e.num === cleanEp) || null;
+                }),
+              );
+              for (const pr of pageResults) {
+                if (pr.status === 'fulfilled' && pr.value) {
+                  epPageUrl = pr.value.link;
+                  break;
+                }
               }
             }
           }

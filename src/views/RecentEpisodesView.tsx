@@ -110,8 +110,12 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
   return (
     <PullToRefresh onRefresh={() => loadEpisodes(page, true)}>
     <div className="min-h-screen bg-black text-white pb-24" dir="rtl">
-      {/* شريط العنوان العلوي - مدمج وغير ثابت */}
-      <div className="bg-black border-b border-white/5 px-4 py-3 flex flex-nowrap items-center justify-between gap-2 max-w-7xl mx-auto">
+      {/* شريط العنوان العلوي - مثبت بأعلى الشاشة مع مراعاة النوتش والكاميرا */}
+      <div
+        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+        className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 px-4 pb-2.5 max-w-7xl mx-auto"
+      >
+        <div className="flex flex-nowrap items-center justify-between gap-2 pt-1.5">
         <div className="flex items-center gap-2 min-w-0">
           <button 
             onClick={onBack} 
@@ -144,6 +148,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
             <RefreshCw size={20} strokeWidth={2.35} className={refreshing ? 'animate-spin text-red-400' : 'text-red-400'} />
           </button>
           <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
+        </div>
         </div>
       </div>
       

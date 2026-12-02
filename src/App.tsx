@@ -414,8 +414,8 @@ export default function App() {
       }
     }
 
-    // Silent background warm-up ping for Render / Hugging Face hybrid backend (never blocks UI)
-    const warmTimer = setTimeout(() => {
+    // Silent background warm-up ping for external backend (never blocks UI)
+    const runHealthWarmup = () => {
       import('./utils/apiUrl')
         .then(({ resolveApiBaseHost }) => {
           const externalHost = resolveApiBaseHost();
@@ -424,11 +424,15 @@ export default function App() {
           }
         })
         .catch(() => {});
-    }, 1400);
+    };
+
+    const warmTimer = setTimeout(runHealthWarmup, 1400);
+    window.addEventListener('otaku:api-url-changed', runHealthWarmup);
 
     return () => {
       if (timer) clearTimeout(timer);
       clearTimeout(warmTimer);
+      window.removeEventListener('otaku:api-url-changed', runHealthWarmup);
       window.removeEventListener('open-ai-chat', handleOpenChat);
       window.removeEventListener('open-permissions-modal', handleOpenPermissions);
       window.removeEventListener('otaku:open-diagnostics', handleOpenDiagnostics);
@@ -449,6 +453,59 @@ export default function App() {
   useEffect(() => {
     homeModeRef.current = homeMode;
   }, [homeMode]);
+
+  // المزامنة الحتمية العالمية للرابط الدائم (Firestore onSnapshot + REST fallback + Resume/Online refresh)
+  // تضمن تحديث الرابط لجميع المستخدمين والزوار فوراً تحت أي ظرف حتى عند تعطل الخادم القديم
+  useEffect(() => {
+    let disposed = false;
+
+    const applyApiConfigPayload = (data: any) => {
+      if (!data || disposed) return;
+      import('./utils/apiUrl')
+        .then(({ parseTimestampMs, syncGlobalPermanentApiUrlFromConfig }) => {
+          if (disposed) return;
+          const tsMs = Number(data.updatedAtMs || 0) || parseTimestampMs(data.updatedAt);
+          syncGlobalPermanentApiUrlFromConfig(data.permanentApiUrl, tsMs);
+        })
+        .catch(() => {});
+    };
+
+    const unsubApiConfig = onSnapshot(
+      doc(db, 'globalSettings', 'apiConfig'),
+      (snap) => {
+        if (!snap.exists()) return;
+        applyApiConfigPayload(snap.data());
+      },
+      () => {},
+    );
+
+    const runRestRefresh = () => {
+      if (disposed) return;
+      import('./utils/apiUrl')
+        .then(({ fetchGlobalApiConfigViaRest }) => fetchGlobalApiConfigViaRest())
+        .catch(() => {});
+    };
+
+    // Immediate REST check on boot so restricted WebViews / offline-first Firestore don't delay sync
+    runRestRefresh();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        runRestRefresh();
+      }
+    };
+    const handleOnline = () => runRestRefresh();
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      disposed = true;
+      unsubApiConfig();
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, []);
 
   // الاستماع اللحظي لإعدادات الإدارة الخاصة بالشاشتين الرئيسيتين (الأنمي والمانجا)
   useEffect(() => {
@@ -1154,7 +1211,7 @@ export default function App() {
         {/* Real-time Swipeable Toast Notifications Overlay pinned inside visible screen below camera cutout */}
         <div
           style={{
-            top: 'calc(var(--safe-top, 0px) + 0.75rem)',
+            top: 'calc(var(--cutout-header-top, var(--safe-top, 0px)) + 0.35rem)',
             paddingLeft: 'var(--safe-left, 0px)',
             paddingRight: 'var(--safe-right, 0px)',
           }}
@@ -1182,9 +1239,9 @@ export default function App() {
           transition={{ duration: 0.12, ease: 'easeOut' }}
           style={{
             paddingTop:
-              currentView.name === 'anime_details' || currentView.name === 'watch_episode' || currentView.name === 'manga_details' || currentView.name === 'manga_reader'
-                ? '0px'
-                : 'var(--safe-top, 0px)',
+              currentView.name === 'diagnostics' || currentView.name === 'ai_chat'
+                ? 'var(--cutout-header-top, var(--safe-top, 0px))'
+                : '0px',
             paddingBottom: 'var(--safe-bottom, 0px)',
             paddingLeft: 'var(--safe-left, 0px)',
             paddingRight: 'var(--safe-right, 0px)',

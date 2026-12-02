@@ -29,9 +29,13 @@ import { isStaffEmail } from '../services/moderationService';
 import { clientCache } from '../utils/clientCache';
 import { rawNativeFetch, isRunningInAPKOrExternalShell } from '../main';
 import {
+  clearCustomApiHostOverride,
   getConfiguredEnvApiUrl,
+  getEffectivePermanentApiUrl,
+  GLOBAL_API_URL_CHANGED_EVENT,
   isEphemeralCloudHost,
   resolveApiUrl,
+  setCustomApiHostOverride,
 } from '../utils/apiUrl';
 import {
   TelemetryEvent,
@@ -187,7 +191,7 @@ export default function DiagnosticsView({
 
   const envInfo = useMemo(() => detectDeploymentEnvironment(), []);
 
-  const validEnvHost = getConfiguredEnvApiUrl();
+  const validEnvHost = getConfiguredEnvApiUrl() || getEffectivePermanentApiUrl();
 
   const isWebOrigin =
     typeof window !== 'undefined' &&
@@ -206,12 +210,20 @@ export default function DiagnosticsView({
     const rawStored = localStorage.getItem('custom_api_host') || '';
     const isLegacyHost = isEphemeralCloudHost(rawStored);
     if (isLegacyHost) {
-      localStorage.removeItem('custom_api_host');
+      clearCustomApiHostOverride();
     }
     const stored = (!isLegacyHost && rawStored) || defaultApiHost;
     setCustomHost(stored);
     setSavedHost(stored);
     void runAllTests();
+
+    const onGlobalUrlChange = () => {
+      const latestDefault = getEffectivePermanentApiUrl();
+      setCustomHost(latestDefault);
+      setSavedHost(latestDefault);
+    };
+    window.addEventListener(GLOBAL_API_URL_CHANGED_EVENT, onGlobalUrlChange);
+    return () => window.removeEventListener(GLOBAL_API_URL_CHANGED_EVENT, onGlobalUrlChange);
   }, [defaultApiHost]);
 
   const updateTestStatus = (id: string, updates: Partial<TestResult>) => {
@@ -221,19 +233,20 @@ export default function DiagnosticsView({
   const saveCustomHostHandler = () => {
     const trimmed = customHost.trim().replace(/\/+$/, '');
     if (!trimmed || trimmed === defaultApiHost) {
-      localStorage.removeItem('custom_api_host');
+      clearCustomApiHostOverride();
       setSavedHost(defaultApiHost);
     } else {
-      localStorage.setItem('custom_api_host', trimmed);
-      setSavedHost(trimmed);
+      const normalized = setCustomApiHostOverride(trimmed);
+      setSavedHost(normalized || trimmed);
     }
     void runAllTests();
   };
 
   const resetHostHandler = () => {
-    localStorage.removeItem('custom_api_host');
-    setCustomHost(defaultApiHost);
-    setSavedHost(defaultApiHost);
+    clearCustomApiHostOverride();
+    const latestDefault = getEffectivePermanentApiUrl();
+    setCustomHost(latestDefault);
+    setSavedHost(latestDefault);
     void runAllTests();
   };
 

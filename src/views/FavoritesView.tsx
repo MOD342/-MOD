@@ -54,9 +54,10 @@ export default function FavoritesView({ onBack, onAnimeClick }: { onBack: () => 
     <PullToRefresh onRefresh={() => fetchFavs(true)}>
       <div className="bg-black min-h-screen pb-24 text-white" dir="rtl">
         <div
-          style={{ paddingTop: 'calc(var(--safe-top, 0px) + 0.75rem)' }}
-          className="sticky top-0 bg-black/90 backdrop-blur-md z-40 px-4 pb-3 border-b border-neutral-800 flex items-center justify-between gap-3"
+          style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+          className="sticky top-0 bg-black/90 backdrop-blur-md z-40 px-4 pb-2.5 border-b border-neutral-800"
         >
+          <div className="flex items-center justify-between gap-3 pt-1.5">
           <div className="flex items-center gap-3">
             <button
               onClick={onBack}
@@ -73,6 +74,7 @@ export default function FavoritesView({ onBack, onAnimeClick }: { onBack: () => 
           {!loading && favorites.length > 0 && (
             <span className="text-xs font-bold text-neutral-400 tabular-nums">{favorites.length} أنمي</span>
           )}
+          </div>
         </div>
 
         <div className="p-4 max-w-6xl mx-auto">

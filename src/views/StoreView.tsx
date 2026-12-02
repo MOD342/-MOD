@@ -864,7 +864,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
         {storeNotice && (
           <div
             className="fixed inset-x-4 max-w-md mx-auto z-[9999] pointer-events-none"
-            style={{ top: 'calc(var(--safe-top, 0px) + 0.75rem)' }}
+            style={{ top: 'calc(var(--cutout-header-top, var(--safe-top, 0px)) + 0.35rem)' }}
           >
             <div
               className={`px-4 py-3 rounded-2xl border shadow-2xl flex items-center gap-2.5 text-xs font-bold backdrop-blur-xl ${
@@ -887,7 +887,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
       {/* Clean Single-Row Sticky Header */}
       <header
         className="sticky top-0 z-40 bg-[#060608]/90 backdrop-blur-md border-b border-white/[0.06]"
-        style={{ paddingTop: 'var(--safe-top, 0px)' }}
+        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
       >
         <div className="max-w-6xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">

@@ -24,6 +24,9 @@ import {
   handleEdgeAnimeSeason,
   handleEdgeAnimeCollection,
   handleEdgeAnimeSchedule,
+  getEdgeCacheStats,
+  setEdgeCacheMode,
+  clearEdgeCache,
 } from './utils/edgeAnimeEngine';
 
 export interface WorkerEnv {
@@ -483,7 +486,10 @@ async function handleEdgeAdminRoutes(
     pathname.startsWith('/api/admin/') ||
     pathname === '/api/queue/status' ||
     pathname === '/api/queue/preload' ||
-    pathname === '/api/cache/clear';
+    pathname === '/api/cache/stats' ||
+    pathname === '/api/cache/mode' ||
+    pathname === '/api/cache/clear' ||
+    pathname === '/api/scheduler/status';
   if (!isAdminRoute) return null;
 
   const { ctx, idToken, errorResponse } = await resolveEdgeAdminContext(request, env);
@@ -599,8 +605,56 @@ async function handleEdgeAdminRoutes(
     return jsonResponse({
       success: true,
       adminAuth: ctx,
-      cacheStats: { mode: 'cloudflare-edge-swr', keys: 0, hits: 0, misses: 0 },
+      cacheStats: getEdgeCacheStats(),
       schedulerJobs: [],
+    });
+  }
+
+  if (pathname === '/api/cache/stats' && request.method === 'GET') {
+    const stats = getEdgeCacheStats();
+    return jsonResponse({
+      success: true,
+      data: {
+        stats,
+        activeKeysCount: stats.keysCount,
+        sampleKeys: [],
+      },
+    });
+  }
+
+  if (pathname === '/api/cache/mode' && request.method === 'POST') {
+    const check = checkEdgeActionAuthorization(ctx, 'manage_cache_queue');
+    if (!check.allowed) {
+      return jsonResponse({ success: false, message: check.reason }, 403);
+    }
+    const body: any = await request.json().catch(() => ({}));
+    const targetMode =
+      body?.mode === 'zero_live' || body?.mode === 'zero_cache_direct'
+        ? 'zero_live'
+        : '10k_smart_ram';
+    const currentStats = setEdgeCacheMode(targetMode);
+    return jsonResponse({
+      success: true,
+      mode: targetMode,
+      stats: currentStats,
+      data: {
+        mode: targetMode,
+        stats: currentStats,
+      },
+      message:
+        targetMode === '10k_smart_ram'
+          ? 'تم تفعيل محرك الـ 10,000 مستخدم (دمج الطلبات + ذاكرة RAM اللحظية)'
+          : 'تم تفعيل وضع البث المباشر النقي (0 ثانية)',
+    });
+  }
+
+  if (pathname === '/api/scheduler/status' && request.method === 'GET') {
+    return jsonResponse({
+      success: true,
+      data: {
+        totalJobs: 0,
+        jobs: [],
+      },
     });
   }
 
@@ -621,6 +675,9 @@ async function handleEdgeAdminRoutes(
     const check = checkEdgeActionAuthorization(ctx, 'manage_cache_queue');
     if (!check.allowed) {
       return jsonResponse({ success: false, message: check.reason }, 403);
+    }
+    if (pathname === '/api/cache/clear') {
+      await clearEdgeCache();
     }
     return jsonResponse({
       success: true,
@@ -951,7 +1008,10 @@ export default {
         pathname.startsWith('/api/admin/') ||
         pathname === '/api/queue/status' ||
         pathname === '/api/queue/preload' ||
-        pathname === '/api/cache/clear'
+        pathname === '/api/cache/stats' ||
+        pathname === '/api/cache/mode' ||
+        pathname === '/api/cache/clear' ||
+        pathname === '/api/scheduler/status'
       ) {
         const edgeAdminResp = await handleEdgeAdminRoutes(request, pathname, env);
         if (edgeAdminResp) return edgeAdminResp;

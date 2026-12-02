@@ -788,7 +788,7 @@ async function fetchLiveAndSyncBundle<T>(
 // ============================================================================
 // Domain 2: Unified Anime Details + Episodes Segmentation (`catalog_anime`)
 // ============================================================================
-const ANIME_CATALOG_SCHEMA_VERSION = 6;
+const ANIME_CATALOG_SCHEMA_VERSION = 7;
 
 function isAnimeDetailsIncomplete(data: any): boolean {
   if (!data) return true;
@@ -841,7 +841,7 @@ export async function getAnimeDetailsWithCloud(
   if (!id || id === 'random' || id === 'unknown') return null;
 
   const docId = toCanonicalKey('anime', id);
-  const localKey = `anime_v6:${docId}`;
+  const localKey = `anime_v7:${docId}`;
   const force = options?.forceRefresh === true;
 
   if (!force) {
@@ -1025,7 +1025,7 @@ async function fetchLiveAnimeAndSync(
 
     // Also store under resolved _id / malId alias locally if different
     if (data._id && String(data._id) !== String(rawId)) {
-      const aliasKey = `anime_v6:${toCanonicalKey('anime', String(data._id))}`;
+      const aliasKey = `anime_v7:${toCanonicalKey('anime', String(data._id))}`;
       void idbSet({
         key: aliasKey,
         data,
@@ -1740,8 +1740,8 @@ export interface ServerLookupParams {
 
 function buildEpisodeServerKeys(params: ServerLookupParams) {
   const rawEpKey = `${params.animeId || 'unknown'}_s${params.seasonNumber || 1}_ep${params.episodeNum || params.url || '1'}`;
-  const epKey = toCanonicalKey('epv9', rawEpKey);
-  const localKey = `servers_v9:${epKey}`;
+  const epKey = toCanonicalKey('epv10', rawEpKey);
+  const localKey = `servers_v10:${epKey}`;
   return { epKey, localKey };
 }
 
@@ -1752,7 +1752,7 @@ function hasReliableModernServerInList(servers: any[]): boolean {
     if (isDeadLegacyHostUrl(String(s.url))) return false;
     const h = `${s.serverName || ''} ${s.url || ''}`.toLowerCase();
     if (!h.trim()) return false;
-    if (h.includes('uqload') || h.includes('sibnet')) return false;
+    if (h.includes('sibnet')) return false;
     return true;
   });
 }

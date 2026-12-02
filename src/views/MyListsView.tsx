@@ -407,8 +407,11 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
     <PullToRefresh onRefresh={() => loadData(true)}>
       <div className="min-h-screen bg-black text-white pb-24" dir="rtl">
         <div className="max-w-7xl mx-auto">
-          <div className="bg-black border-b border-white/5 px-3.5 md:px-5 py-3 space-y-2.5">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div
+            style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+            className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 px-3.5 md:px-5 pb-2.5 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap pt-1.5">
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h1 className="font-black text-base md:text-lg text-white">مكتبتي</h1>
                 {!loading && (

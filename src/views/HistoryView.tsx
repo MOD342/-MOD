@@ -171,7 +171,10 @@ export default function HistoryView({
   return (
     <div className="min-h-screen bg-black text-white pb-24" dir="rtl" id="view_history_root">
       {/* شريط العنوان المدمج */}
-      <header className="sticky top-0 z-20 bg-black/95 backdrop-blur-md border-b border-white/10">
+      <header
+        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+        className="sticky top-0 z-20 bg-black/95 backdrop-blur-md border-b border-white/10"
+      >
         <div className="max-w-5xl mx-auto px-3.5 md:px-6 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <button

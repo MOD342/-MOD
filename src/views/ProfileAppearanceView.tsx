@@ -113,7 +113,10 @@ export default function ProfileAppearanceView({
       dir="rtl"
     >
       {/* Header */}
-      <header className="sticky top-0 z-40 bg-[#07070b]/90 backdrop-blur-xl border-b border-white/[0.06]">
+      <header
+        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+        className="sticky top-0 z-40 bg-[#07070b]/90 backdrop-blur-xl border-b border-white/[0.06]"
+      >
         <div className="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button

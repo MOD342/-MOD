@@ -98,7 +98,11 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
     <PullToRefresh onRefresh={() => loadSeasonData(selectedSeason, selectedYear, true)}>
       <div className="min-h-screen bg-black text-white pb-24" id="current_season_container">
         {/* Header */}
-        <div className="sticky top-0 z-50 bg-black/90 backdrop-blur-md border-b border-white/5 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div
+          style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+          className="sticky top-0 z-50 bg-black/90 backdrop-blur-md border-b border-white/5 px-4 pb-3"
+        >
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-1.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <button id="season_back_btn" onClick={onBack} className="p-2 bg-neutral-900 rounded-full hover:bg-neutral-800 transition cursor-pointer">
@@ -143,6 +147,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
                 </select>
               </div>
             )}
+          </div>
           </div>
         </div>
         

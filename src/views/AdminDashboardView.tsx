@@ -60,6 +60,15 @@ import { AdminPlatformTab } from './admin/AdminPlatformTab';
 import ViewportPortal from '../components/ViewportPortal';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import {
+  DEFAULT_PRODUCTION_API_URL,
+  getEffectivePermanentApiUrl,
+  normalizeRemoteApiUrl,
+  parseTimestampMs,
+  probePermanentApiHealth,
+  syncGlobalPermanentApiUrlFromConfig,
+  type ApiHealthProbeResult,
+} from '../utils/apiUrl';
+import {
   BANNER_STYLE_OPTIONS,
   DEFAULT_DUAL_HOME_CONFIG,
   normalizeDualHomeConfig,
@@ -299,6 +308,15 @@ export default function AdminDashboardView({
   const [confirmFactoryWipeModal, setConfirmFactoryWipeModal] = useState(false);
   const [isFactoryWiping, setIsFactoryWiping] = useState(false);
 
+  // Global Permanent API URL Control States
+  const [activeGlobalApiUrl, setActiveGlobalApiUrl] = useState<string>(() => getEffectivePermanentApiUrl());
+  const [permanentApiUrlInput, setPermanentApiUrlInput] = useState<string>(() => getEffectivePermanentApiUrl());
+  const [apiUrlUpdatedAtIso, setApiUrlUpdatedAtIso] = useState<string>('');
+  const [apiUrlUpdatedBy, setApiUrlUpdatedBy] = useState<string>('');
+  const [isTestingApiUrl, setIsTestingApiUrl] = useState<boolean>(false);
+  const [isSavingApiUrl, setIsSavingApiUrl] = useState<boolean>(false);
+  const [apiUrlTestResult, setApiUrlTestResult] = useState<ApiHealthProbeResult | null>(null);
+
   // Toast Feedback
   const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const notify = (text: string, type: 'success' | 'error' = 'success') => {
@@ -384,15 +402,27 @@ export default function AdminDashboardView({
     let unsubComments: any;
     let unsubArena: any;
     let unsubLeaks: any;
+    let unsubApiConfig: any;
 
     const initRealtimeSync = async () => {
       try {
-        const [sliderCfg, tgCfg, monCfg, curCfg] = await Promise.all([
+        const [sliderCfg, tgCfg, monCfg, curCfg, apiCfg] = await Promise.all([
           moderationService.getGlobalSettings('slider'),
           moderationService.getGlobalSettings('telegramLinks'),
           moderationService.getGlobalSettings('monetization'),
-          moderationService.getGlobalSettings('animeCuration')
+          moderationService.getGlobalSettings('animeCuration'),
+          moderationService.getGlobalSettings('apiConfig')
         ]);
+        if (apiCfg?.permanentApiUrl) {
+          const clean = normalizeRemoteApiUrl(apiCfg.permanentApiUrl);
+          if (clean) {
+            setActiveGlobalApiUrl(clean);
+            setPermanentApiUrlInput(clean);
+            syncGlobalPermanentApiUrlFromConfig(clean, apiCfg.updatedAtMs || parseTimestampMs(apiCfg.updatedAt));
+          }
+          if (apiCfg.updatedAtIso) setApiUrlUpdatedAtIso(String(apiCfg.updatedAtIso));
+          if (apiCfg.updatedByEmail) setApiUrlUpdatedBy(String(apiCfg.updatedByEmail));
+        }
         if (sliderCfg) {
           setSliderLimit(Math.min(10, Math.max(1, Number(sliderCfg.limit) || 5)));
           setSliderSeason(sliderCfg.season || 'auto');
@@ -558,6 +588,18 @@ export default function AdminDashboardView({
         setLiveLeaks(list);
       });
 
+      unsubApiConfig = onSnapshot(doc(db, 'globalSettings', 'apiConfig'), (snap) => {
+        if (!snap.exists()) return;
+        const d = snap.data() as any;
+        const clean = normalizeRemoteApiUrl(d?.permanentApiUrl);
+        if (clean) {
+          setActiveGlobalApiUrl(clean);
+          syncGlobalPermanentApiUrlFromConfig(clean, d?.updatedAtMs || parseTimestampMs(d?.updatedAt));
+        }
+        if (d?.updatedAtIso) setApiUrlUpdatedAtIso(String(d.updatedAtIso));
+        if (d?.updatedByEmail) setApiUrlUpdatedBy(String(d.updatedByEmail));
+      });
+
       if (auth.currentUser?.uid) {
         unsubPerms = onSnapshot(doc(db, 'globalRoles', auth.currentUser.uid), snap => {
           if (snap.exists()) {
@@ -587,6 +629,7 @@ export default function AdminDashboardView({
       if (unsubComments) unsubComments();
       if (unsubArena) unsubArena();
       if (unsubLeaks) unsubLeaks();
+      if (unsubApiConfig) unsubApiConfig();
     };
   }, [authUser, contextRole]);
 
@@ -1544,15 +1587,84 @@ export default function AdminDashboardView({
     }
   };
 
+  const handleTestPermanentApiUrl = async (overrideUrl?: string) => {
+    const candidate = (overrideUrl ?? permanentApiUrlInput).trim();
+    try {
+      setIsTestingApiUrl(true);
+      const res = await probePermanentApiHealth(candidate, 8000);
+      setApiUrlTestResult(res);
+      if (res.ok) {
+        setPermanentApiUrlInput(res.url);
+        notify(res.message);
+      } else {
+        notify(res.message, 'error');
+      }
+    } catch (err: any) {
+      notify(err?.message || 'تعذر فحص الرابط الدائم', 'error');
+    } finally {
+      setIsTestingApiUrl(false);
+    }
+  };
+
+  const handleSavePermanentApiUrl = async (resetToDefault = false) => {
+    try {
+      setIsSavingApiUrl(true);
+      const targetUrl = resetToDefault ? DEFAULT_PRODUCTION_API_URL : permanentApiUrlInput;
+      const saved = await moderationService.updateGlobalApiConfig({
+        permanentApiUrl: targetUrl,
+        previousApiUrl: activeGlobalApiUrl,
+        resetToDefault,
+      });
+
+      setActiveGlobalApiUrl(saved.permanentApiUrl);
+      setPermanentApiUrlInput(saved.permanentApiUrl);
+      setApiUrlUpdatedAtIso(new Date(saved.updatedAtMs).toISOString());
+      setApiUrlUpdatedBy((auth.currentUser?.email || authUser?.email || 'الإدارة').toLowerCase());
+      setApiUrlTestResult(null);
+
+      writeAudit(
+        'settings',
+        'الرابط الدائم للخادم',
+        resetToDefault
+          ? `استعادة الرابط الدائم الافتراضي: ${saved.permanentApiUrl}`
+          : `تغيير وتعميم الرابط الدائم لجميع المستخدمين إلى: ${saved.permanentApiUrl}`,
+      );
+
+      notify(
+        resetToDefault
+          ? `تمت استعادة الرابط الدائم الافتراضي وتعميمه لجميع المستخدمين (${saved.permanentApiUrl})`
+          : `تم حفظ وتعميم الرابط الدائم الجديد لجميع المستخدمين فوراً (${saved.permanentApiUrl})`,
+      );
+
+      // Silent live verification probe in background without blocking save
+      probePermanentApiHealth(saved.permanentApiUrl, 6000)
+        .then((probe) => setApiUrlTestResult(probe))
+        .catch(() => {});
+    } catch (err: any) {
+      notify(err?.message || 'تعذر حفظ الرابط الدائم', 'error');
+    } finally {
+      setIsSavingApiUrl(false);
+    }
+  };
+
   const [cacheStats, setCacheStats] = useState<any>(null);
   const [isUpdatingCacheMode, setIsUpdatingCacheMode] = useState(false);
 
+  const fetchAdminCacheJson = async (url: string, init: RequestInit = {}) => {
+    let headers = await getAdminAuthHeaders();
+    let res = await fetch(url, { ...init, headers: { ...headers, ...(init.headers || {}) } });
+    if (res.status === 401) {
+      headers = await getAdminAuthHeaders(true);
+      res = await fetch(url, { ...init, headers: { ...headers, ...(init.headers || {}) } });
+    }
+    const data = await res.json().catch(() => null);
+    return { res, data };
+  };
+
   const loadCacheEngineStats = async () => {
     try {
-      const headers = await getAdminAuthHeaders();
-      const res = await fetch('/api/cache/stats', { headers });
-      const data = await res.json();
-      if (data.success && data.data) {
+      const { res, data } = await fetchAdminCacheJson('/api/cache/stats');
+      if (res.ok && data?.success && data?.data?.stats) {
         setCacheStats(data.data.stats);
       }
     } catch {}
@@ -1569,14 +1681,11 @@ export default function AdminDashboardView({
   const handleToggleServerCacheMode = async (newMode: '10k_smart_ram' | 'zero_live') => {
     try {
       setIsUpdatingCacheMode(true);
-      const headers = await getAdminAuthHeaders();
-      const res = await fetch('/api/cache/mode', {
+      const { res, data } = await fetchAdminCacheJson('/api/cache/mode', {
         method: 'POST',
-        headers,
         body: JSON.stringify({ mode: newMode })
       });
-      const data = await res.json();
-      if (data.success && data.data?.stats) {
+      if (res.ok && data?.success && data?.data?.stats) {
         setCacheStats(data.data.stats);
         notify(
           newMode === '10k_smart_ram'
@@ -1596,10 +1705,8 @@ export default function AdminDashboardView({
   const handlePurgeRamCacheNow = async () => {
     try {
       setIsUpdatingCacheMode(true);
-      const headers = await getAdminAuthHeaders();
-      const res = await fetch('/api/cache/clear', { method: 'POST', headers });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
+      const { res, data } = await fetchAdminCacheJson('/api/cache/clear', { method: 'POST' });
+      if (!res.ok || data?.success === false) {
         throw new Error(data?.message || 'رفض الخادم تفريغ الذاكرة');
       }
       await loadCacheEngineStats();
@@ -1822,7 +1929,7 @@ export default function AdminDashboardView({
       {/* Top Command Bar */}
       <header
         className="sticky top-0 z-40 bg-[#09090b]/95 backdrop-blur-md border-b border-zinc-800/80"
-        style={{ paddingTop: 'var(--safe-top, 0px)' }}
+        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
       >
         <div className={`max-w-7xl mx-auto ${display.isCoverScreen ? 'px-3' : 'px-4 md:px-6'} min-h-[60px] py-2 flex items-center justify-between gap-2.5`}>
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1926,7 +2033,7 @@ export default function AdminDashboardView({
               initial={{ opacity: 0, y: -12 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -12 }}
-              style={{ top: 'calc(var(--safe-top, 0px) + 1rem)' }}
+              style={{ top: 'calc(var(--cutout-header-top, var(--safe-top, 0px)) + 0.35rem)' }}
               className="fixed left-1/2 -translate-x-1/2 z-[9999] max-w-md w-[92%]"
             >
               <div
@@ -2286,6 +2393,18 @@ export default function AdminDashboardView({
             handlePurgeAllSystemCaches,
             handleResetAllAccounts,
             handleFactoryWipeForLaunch,
+            activeGlobalApiUrl,
+            permanentApiUrlInput,
+            setPermanentApiUrlInput,
+            apiUrlUpdatedAtIso,
+            apiUrlUpdatedBy,
+            isTestingApiUrl,
+            isSavingApiUrl,
+            apiUrlTestResult,
+            setApiUrlTestResult,
+            handleTestPermanentApiUrl,
+            handleSavePermanentApiUrl,
+            defaultProductionApiUrl: DEFAULT_PRODUCTION_API_URL,
             canAccessBroadcast,
             canAccessPlatform,
             suggestedRoleUsers

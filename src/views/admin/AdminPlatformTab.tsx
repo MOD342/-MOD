@@ -22,7 +22,8 @@ import {
   Eye,
   Plus,
   Minus,
-  Check
+  Check,
+  Globe
 } from "lucide-react";
 import { useAdminDashboard } from "./AdminDashboardContext";
 import { useDeviceDisplay } from "../../hooks/useDeviceDisplay";
@@ -227,6 +228,18 @@ export const AdminPlatformTab: React.FC = () => {
     handlePurgeAllSystemCaches,
     handleResetAllAccounts,
     handleFactoryWipeForLaunch,
+    activeGlobalApiUrl,
+    permanentApiUrlInput,
+    setPermanentApiUrlInput,
+    apiUrlUpdatedAtIso,
+    apiUrlUpdatedBy,
+    isTestingApiUrl,
+    isSavingApiUrl,
+    apiUrlTestResult,
+    setApiUrlTestResult,
+    handleTestPermanentApiUrl,
+    handleSavePermanentApiUrl,
+    defaultProductionApiUrl,
     canAccessPlatform
   } = useAdminDashboard();
 
@@ -1720,6 +1733,27 @@ export const AdminPlatformTab: React.FC = () => {
                   {isSavingSettings ? "جاري حفظ ومزامنة الإعدادات..." : "حفظ إعدادات الإعلانات والروابط"}
                 </button>
               </div>
+
+              {(role === "owner" || role === "admin") && (
+                <div className="bg-[#121215] border border-cyan-500/25 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2 text-xs font-black text-cyan-400">
+                      <Globe size={15} />
+                      <span>الرابط الدائم لخادم البيانات (API)</span>
+                    </div>
+                    <p className="text-[11px] text-zinc-400 font-mono truncate" dir="ltr">
+                      {activeGlobalApiUrl}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPlatformSubTab("maintenance")}
+                    className="min-h-[40px] px-4 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-black cursor-pointer transition shrink-0"
+                  >
+                    تعديل وتعميم الرابط الدائم
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -1847,6 +1881,108 @@ export const AdminPlatformTab: React.FC = () => {
              ============================================================ */}
           {platformSubTab === "maintenance" && (
             <div className="space-y-4">
+              {/* Global Permanent API URL Control Card */}
+              <div className="bg-[#121215] border border-cyan-500/35 rounded-2xl p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-800/80 pb-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-cyan-500/15 text-cyan-400 flex items-center justify-center shrink-0">
+                      <Globe size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-black text-white">
+                        الرابط الدائم العام للخادم (تحديث فوري لجميع المستخدمين)
+                      </h2>
+                      <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
+                        أي رابط يتم حفظه هنا يُعمَّم لحظياً على جميع أجهزة المستخدمين والزوار (APK، الويب، PWA) حتى لو تعطل الخادم القديم تماماً.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-left max-w-full">
+                    <span className="block text-[10px] text-zinc-500 font-bold text-right mb-0.5">
+                      الرابط الفعّال حالياً لدى الجميع
+                    </span>
+                    <span className="text-xs font-mono text-cyan-300 font-bold break-all" dir="ltr">
+                      {activeGlobalApiUrl}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <label className="block text-xs text-zinc-300 font-black">
+                    الرابط الدائم الجديد (Worker / Domain)
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="url"
+                      dir="ltr"
+                      value={permanentApiUrlInput}
+                      onChange={e => {
+                        setPermanentApiUrlInput(e.target.value);
+                        if (apiUrlTestResult) setApiUrlTestResult(null);
+                      }}
+                      placeholder={defaultProductionApiUrl}
+                      className="flex-1 min-h-[46px] bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 text-xs sm:text-sm text-white font-mono focus:outline-none focus:border-cyan-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleTestPermanentApiUrl()}
+                      disabled={isTestingApiUrl || isSavingApiUrl || !permanentApiUrlInput.trim()}
+                      className="min-h-[46px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 border border-zinc-700 text-zinc-100 text-xs font-black cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0"
+                    >
+                      <RefreshCw size={14} className={isTestingApiUrl ? "animate-spin text-cyan-400" : "text-cyan-400"} />
+                      <span>{isTestingApiUrl ? "جاري الفحص..." : "فحص الرابط"}</span>
+                    </button>
+                  </div>
+
+                  {apiUrlTestResult && (
+                    <div
+                      className={`px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
+                        apiUrlTestResult.ok
+                          ? "bg-emerald-500/10 border-emerald-500/35 text-emerald-300"
+                          : "bg-rose-500/10 border-rose-500/35 text-rose-300"
+                      }`}
+                    >
+                      <span>{apiUrlTestResult.message}</span>
+                      {apiUrlTestResult.status > 0 && (
+                        <span className="font-mono text-[11px] tabular-nums shrink-0" dir="ltr">
+                          HTTP {apiUrlTestResult.status}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-between gap-2.5 pt-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSavePermanentApiUrl(false)}
+                      disabled={isSavingApiUrl || !permanentApiUrlInput.trim()}
+                      className="min-h-[46px] px-5 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-black text-xs font-black cursor-pointer transition flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/15"
+                    >
+                      <ShieldCheck size={16} />
+                      <span>{isSavingApiUrl ? "جاري التعميم..." : "حفظ وتعميم لجميع المستخدمين"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSavePermanentApiUrl(true)}
+                      disabled={isSavingApiUrl || activeGlobalApiUrl === defaultProductionApiUrl}
+                      className="min-h-[46px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-45 border border-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer transition"
+                    >
+                      استعادة الرابط الافتراضي
+                    </button>
+                  </div>
+
+                  {(apiUrlUpdatedAtIso || apiUrlUpdatedBy) && (
+                    <span className="text-[11px] text-zinc-500 font-semibold">
+                      آخر تحديث:{' '}
+                      {apiUrlUpdatedAtIso ? new Date(apiUrlUpdatedAtIso).toLocaleString('ar-EG') : 'الآن'}
+                      {apiUrlUpdatedBy ? ` · ${apiUrlUpdatedBy}` : ''}
+                    </span>
+                  )}
+                </div>
+              </div>
+
               {/* High-Concurrency Smart RAM Micro-Cache Engine */}
               <div className="bg-[#121215] border border-emerald-500/35 rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">

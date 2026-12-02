@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { openExternalUrl } from '../utils/externalNavigation';
 import { ViewportPortal } from '../components/ViewportPortal';
-import { isValidRemoteApiHost } from '../utils/apiUrl';
+import { getEffectivePermanentApiUrl, isValidRemoteApiHost } from '../utils/apiUrl';
 
 export type LegalSectionId = 'about' | 'privacy' | 'terms' | 'data_safety';
 
@@ -33,7 +33,6 @@ interface LegalAboutViewProps {
 const DEVELOPER_EMAIL = '342.mod@gmail.com';
 const PACKAGE_ID = 'com.zoryx';
 const APP_VERSION = '2.6.0';
-const PUBLIC_WEB_FALLBACK = 'https://mod.z-mod342.workers.dev';
 
 function resolveWebBaseOrigin(): string {
   const configured = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
@@ -53,7 +52,7 @@ function resolveWebBaseOrigin(): string {
       return origin;
     }
   }
-  return PUBLIC_WEB_FALLBACK;
+  return getEffectivePermanentApiUrl();
 }
 
 export default function LegalAboutView({
@@ -144,7 +143,10 @@ export default function LegalAboutView({
       id="legal_about_screen"
     >
       {/* Sticky Header */}
-      <header className="sticky top-0 z-40 bg-[#07070b]/92 backdrop-blur-xl border-b border-white/[0.06]">
+      <header
+        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+        className="sticky top-0 z-40 bg-[#07070b]/92 backdrop-blur-xl border-b border-white/[0.06]"
+      >
         <div className="max-w-4xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button

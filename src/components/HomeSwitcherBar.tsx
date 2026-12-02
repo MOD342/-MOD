@@ -20,7 +20,7 @@ const SWITCH_ITEMS: {
 export default function HomeSwitcherBar({ activeMode, onChange }: HomeSwitcherBarProps) {
   return (
     <div
-      className="w-full px-4 md:px-8 pb-3 pt-[calc(var(--safe-top,0px)+4.15rem)] lg:pt-4"
+      className="w-full px-4 md:px-8 pb-3 pt-[var(--cutout-band-top,2.75rem)] lg:pt-3"
       dir="rtl"
     >
       <div className="max-w-7xl mx-auto flex items-center justify-center sm:justify-start">

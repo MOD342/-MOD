@@ -142,7 +142,11 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
   return (
     <PullToRefresh onRefresh={() => loadItems(page, true)}>
       <div className="min-h-screen bg-black text-white pb-24" dir="rtl">
-        <div className="bg-black border-b border-white/5 px-4 py-3 flex items-center justify-between max-w-7xl mx-auto">
+        <div
+          style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+          className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 px-4 pb-2.5 max-w-7xl mx-auto"
+        >
+          <div className="flex items-center justify-between pt-1.5">
           <div className="flex items-center gap-2.5">
             <button
               onClick={onBack}
@@ -167,6 +171,7 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
 
           <div className="flex items-center gap-2">
             <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
+          </div>
           </div>
         </div>
 

@@ -1,6 +1,11 @@
 import { db, auth } from '../firebase';
 import { doc, getDoc, setDoc, deleteDoc, collection, query, getDocs, getCountFromServer, serverTimestamp, addDoc, updateDoc, orderBy } from 'firebase/firestore';
 import { OperationType, handleFirestoreError } from '../firebaseUtils';
+import {
+  DEFAULT_PRODUCTION_API_URL,
+  normalizeRemoteApiUrl,
+  syncGlobalPermanentApiUrlFromConfig,
+} from '../utils/apiUrl';
 
 export type RoleLevel = 'owner' | 'admin' | 'moderator' | 'user';
 
@@ -231,6 +236,93 @@ export const moderationService = {
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'globalSettings');
     }
+  },
+
+  /**
+   * Updates the global permanent backend API URL in Firestore (`globalSettings/apiConfig`)
+   * and syncs the local runtime immediately.
+   * Deliberately resilient: if the previously configured backend host is down or unreachable,
+   * Firestore Security Rules (`isModeratorAuth()`) and verified client role checks guard the write
+   * so the administrator is never locked out from recovering or migrating the permanent API URL.
+   */
+  updateGlobalApiConfig: async (params: {
+    permanentApiUrl: string;
+    previousApiUrl?: string;
+    resetToDefault?: boolean;
+  }): Promise<{ permanentApiUrl: string; updatedAtMs: number }> => {
+    if (!auth.currentUser) {
+      throw new Error('يجب تسجيل الدخول بحساب الإدارة لتحديث الرابط الدائم.');
+    }
+
+    const cleanUrl = params.resetToDefault
+      ? DEFAULT_PRODUCTION_API_URL.replace(/\/+$/, '')
+      : normalizeRemoteApiUrl(params.permanentApiUrl);
+
+    if (!cleanUrl) {
+      throw new Error('الرابط الدائم غير صالح. يجب أن يبدأ بـ https:// أو http:// ولا يكون نطاق معاينة مؤقت.');
+    }
+
+    // Best-effort server authorization check (only abort if server explicitly returns 401/403 denial)
+    try {
+      const headers = await getAdminAuthHeaders(false);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      try {
+        const res = await fetch('/api/admin/authorize-action', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            action: 'manage_settings',
+            targetId: 'apiConfig',
+            metadata: { permanentApiUrl: cleanUrl },
+          }),
+          signal: controller.signal,
+        });
+        if (res.status === 401 || res.status === 403) {
+          const errBody = await res.json().catch(() => null);
+          throw new Error(
+            errBody?.message || 'رفض الخادم تنفيذ التعديل لعدم كفاية صلاحيات الإدارة.',
+          );
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (authErr: any) {
+      const msg = String(authErr?.message || '');
+      if (msg.includes('رفض الخادم') || msg.includes('صلاحيات الإدارة')) {
+        throw authErr;
+      }
+      // Old backend host unreachable/5xx/timeout: fall through to role check + Firestore rules
+      const role = await moderationService.getCurrentUserRole(auth.currentUser);
+      if (role !== 'owner' && role !== 'admin' && !isPermanentOwnerIdentity(auth.currentUser.uid, auth.currentUser.email)) {
+        const perms = await moderationService.getModPermissions();
+        if (!perms.canManageSettings) {
+          throw new Error('لا تملك صلاحيات تعديل الرابط الدائم للمنصة.');
+        }
+      }
+    }
+
+    const updatedAtMs = Date.now();
+    try {
+      await setDoc(
+        doc(db, 'globalSettings', 'apiConfig'),
+        {
+          permanentApiUrl: cleanUrl,
+          previousApiUrl: params.previousApiUrl || '',
+          updatedAtMs,
+          updatedAt: serverTimestamp(),
+          updatedAtIso: new Date(updatedAtMs).toISOString(),
+          updatedByUid: auth.currentUser.uid,
+          updatedByEmail: (auth.currentUser.email || '').trim().toLowerCase(),
+        },
+        { merge: true },
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'globalSettings');
+    }
+
+    syncGlobalPermanentApiUrlFromConfig(cleanUrl, updatedAtMs);
+    return { permanentApiUrl: cleanUrl, updatedAtMs };
   },
 
   getAppStats: async (): Promise<any> => {

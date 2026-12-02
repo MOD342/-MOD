@@ -561,10 +561,10 @@ export default function MangaReaderView({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -18 }}
             transition={{ duration: 0.16 }}
-            style={{ paddingTop: 'calc(var(--safe-top, 0px) + 0.45rem)' }}
-            className="theme-keep-dark fixed top-0 inset-x-0 z-40 bg-black/90 backdrop-blur-md border-b border-white/10 px-3 sm:px-5 pb-2.5"
+            style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+            className="theme-keep-dark fixed top-0 inset-x-0 z-40 bg-black/90 backdrop-blur-md border-b border-white/10 px-3 sm:px-5 pb-2"
           >
-            <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
+            <div className="max-w-6xl mx-auto flex items-center justify-between gap-2 pt-1.5">
               <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"

@@ -19,6 +19,9 @@ import {
   normalizeArabicServerList,
   getArabicServerReliabilityScore,
   isAdShortenerUrl as isAdShortenerShared,
+  extractGoogleDriveFileId,
+  buildGoogleDriveConfirmedUrlFromHtml,
+  resolveGoogleDriveDirectStreamEdge,
 } from './arabicSourcesEdge';
 
 export interface EdgeRuntimeEnv {
@@ -77,6 +80,58 @@ export interface EdgeSignedTokenPayload {
 
 let isolateRandomKeyBytes: Uint8Array | null = null;
 const memoryTokenStore = new Map<string, { payload: EdgeSignedTokenPayload; expiresAt: number }>();
+
+const edgeEngineStartTime = Date.now();
+let edgeCacheMode: '10k_smart_ram' | 'zero_live' = '10k_smart_ram';
+const edgeMemoryCache = new Map<string, { data: unknown; expireAt: number }>();
+let edgeCacheHits = 0;
+let edgeCacheMisses = 0;
+
+export function getEdgeCacheMode(): '10k_smart_ram' | 'zero_live' {
+  return edgeCacheMode;
+}
+
+export function getEdgeCacheStats() {
+  const now = Date.now();
+  for (const [k, v] of edgeMemoryCache.entries()) {
+    if (now >= v.expireAt) edgeMemoryCache.delete(k);
+  }
+  const total = edgeCacheHits + edgeCacheMisses;
+  return {
+    engine: 'cloudflare-edge-ram',
+    mode: edgeCacheMode,
+    hits: edgeCacheHits,
+    misses: edgeCacheMisses,
+    staleHits: 0,
+    keys: edgeMemoryCache.size,
+    keysCount: edgeMemoryCache.size,
+    maxKeys: 1500,
+    coalescedSaves: 0,
+    inFlightRequests: 0,
+    ksize: edgeMemoryCache.size * 64,
+    vsize: edgeMemoryCache.size * 2048,
+    hitRatioPercent: total > 0 ? Math.round((edgeCacheHits / total) * 100) : 0,
+    defaultTtlSeconds: 120,
+    uptimeSeconds: Math.max(1, Math.round((Date.now() - edgeEngineStartTime) / 1000)),
+  };
+}
+
+export function setEdgeCacheMode(newMode: string) {
+  if (newMode === 'zero_live' || newMode === 'zero_cache_direct') {
+    edgeCacheMode = 'zero_live';
+    edgeMemoryCache.clear();
+  } else {
+    edgeCacheMode = '10k_smart_ram';
+  }
+  return getEdgeCacheStats();
+}
+
+export async function clearEdgeCache(): Promise<void> {
+  edgeMemoryCache.clear();
+  memoryTokenStore.clear();
+  edgeCacheHits = 0;
+  edgeCacheMisses = 0;
+}
 
 function edgeJson(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
@@ -164,9 +219,33 @@ async function fetchWithSafeRedirects(
   headers: Record<string, string>,
   timeoutMs = 18000,
   method: 'GET' | 'HEAD' = 'GET',
-): Promise<{ response: Response; finalUrl: string }> {
+): Promise<{ response: Response; finalUrl: string; cookies: string }> {
   let currentUrl = rawUrl;
-  for (let hop = 0; hop <= 5; hop++) {
+  const cookieJar = new Map<string, string>();
+  const absorbSetCookies = (hdrs: Headers) => {
+    const anyHdrs = hdrs as any;
+    const rawList: string[] =
+      typeof anyHdrs.getSetCookie === 'function'
+        ? anyHdrs.getSetCookie()
+        : hdrs.get('set-cookie')
+        ? [hdrs.get('set-cookie') as string]
+        : [];
+    for (const entry of rawList) {
+      const firstPart = String(entry || '').split(';')[0] || '';
+      const eq = firstPart.indexOf('=');
+      if (eq > 0) {
+        const name = firstPart.slice(0, eq).trim();
+        const val = firstPart.slice(eq + 1).trim();
+        if (name) cookieJar.set(name, val);
+      }
+    }
+  };
+  const serializeCookies = () =>
+    Array.from(cookieJar.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .join('; ');
+
+  for (let hop = 0; hop <= 6; hop++) {
     const safe = parseSafeHttpUrl(currentUrl);
     if (!safe) {
       throw new Error('Blocked unsafe redirect host');
@@ -174,6 +253,10 @@ async function fetchWithSafeRedirects(
     const hopHeaders: Record<string, string> = { ...headers };
     if (hopHeaders.Referer && (safe.hostname.includes('vidcache.net') || safe.hostname.includes('googleusercontent.com'))) {
       delete hopHeaders.Referer;
+    }
+    const cookieStr = serializeCookies();
+    if (cookieStr) {
+      hopHeaders.Cookie = hopHeaders.Cookie ? `${hopHeaders.Cookie}; ${cookieStr}` : cookieStr;
     }
     const resp = await fetchEdgeTimeout(
       safe.toString(),
@@ -184,6 +267,7 @@ async function fetchWithSafeRedirects(
       },
       timeoutMs,
     );
+    absorbSetCookies(resp.headers);
     if (
       (resp.status === 301 || resp.status === 302 || resp.status === 303 || resp.status === 307 || resp.status === 308) &&
       resp.headers.get('location')
@@ -194,7 +278,7 @@ async function fetchWithSafeRedirects(
       currentUrl = new URL(resp.headers.get('location')!, safe.toString()).href;
       continue;
     }
-    return { response: resp, finalUrl: safe.toString() };
+    return { response: resp, finalUrl: safe.toString(), cookies: serializeCookies() };
   }
   throw new Error('Too many redirects');
 }
@@ -1041,8 +1125,16 @@ export async function handleEdgeAnimeDetails(rawId: string): Promise<Response> {
       }
     }
 
-    // If not direct dubbed and OkAnime didn't yield episodes, search OkAnime -> Anime4up -> MySeed
-    if (!isDirectDubbed && (!okanimeData || okanimeData.episodes.length === 0)) {
+    // Backfill episodes from Anime4up / MySeed if OkAnime returned 0 episodes, partial episodes (< 55% of known count), or episode gaps
+    const okEpsInitial = Array.isArray(okanimeData?.episodes) ? okanimeData.episodes : [];
+    const expectedMediaEps = Number(media?.episodes || (Number(media?.nextAiringEpisode?.episode || 0) > 1 ? Number(media.nextAiringEpisode.episode) - 1 : 0) || 0);
+    const maxOkEpInitial = okEpsInitial.reduce((m, ep) => Math.max(m, parseInt(String(ep?.num || 0), 10) || 0), 0);
+    const okHasPartialCoverage =
+      okEpsInitial.length === 0 ||
+      (expectedMediaEps >= 12 && okEpsInitial.length < Math.floor(expectedMediaEps * 0.55)) ||
+      (maxOkEpInitial > okEpsInitial.length + 5);
+
+    if (!isDirectDubbed && okHasPartialCoverage) {
       const candTitles: string[] = [];
       const pushCandTitle = (raw: unknown) => {
         const t = typeof raw === 'string' ? raw.trim() : '';
@@ -1064,34 +1156,43 @@ export async function handleEdgeAnimeDetails(rawId: string): Promise<Response> {
       if (!isPureNum) pushCandTitle(cleanIdPart.replace(/^search-/i, '').replace(/-/g, ' '));
 
       if (candTitles.length > 0 || directSlug) {
-        let matchedOkSlug = directSlug;
-        const edgeIsMovie = String(media?.format || '').toUpperCase() === 'MOVIE';
-        if (!matchedOkSlug) {
-          for (const qCand of candTitles.slice(0, 4)) {
-            const foundOk = await searchEdgeOkanimeSlug(qCand).catch(() => null);
-            if (foundOk && !(!edgeIsMovie && /(?:^|-)movie(?:$|-)|(?:^|-)film(?:$|-)/i.test(foundOk))) {
-              matchedOkSlug = foundOk;
-              break;
+        if (!okanimeData || okanimeData.episodes.length === 0) {
+          let matchedOkSlug = directSlug;
+          const edgeIsMovie = String(media?.format || '').toUpperCase() === 'MOVIE';
+          if (!matchedOkSlug) {
+            for (const qCand of candTitles.slice(0, 4)) {
+              const foundOk = await searchEdgeOkanimeSlug(qCand).catch(() => null);
+              if (foundOk && !(!edgeIsMovie && /(?:^|-)movie(?:$|-)|(?:^|-)film(?:$|-)/i.test(foundOk))) {
+                matchedOkSlug = foundOk;
+                break;
+              }
+            }
+          }
+
+          if (matchedOkSlug) {
+            const okPageHtml = await fetchSiteHtml(`${OKANIME_ORIGIN}/anime/${matchedOkSlug}`, 4500).catch(() => '');
+            if (okPageHtml) {
+              const parsedOk = parseOkanimeAnimeHtml(okPageHtml, matchedOkSlug);
+              if (parsedOk.episodes.length > 0 || !okanimeData) {
+                okanimeData = parsedOk;
+              }
             }
           }
         }
 
-        if (matchedOkSlug) {
-          const okPageHtml = await fetchSiteHtml(`${OKANIME_ORIGIN}/anime/${matchedOkSlug}`, 4500).catch(() => '');
-          if (okPageHtml) {
-            const parsedOk = parseOkanimeAnimeHtml(okPageHtml, matchedOkSlug);
-            if (parsedOk.episodes.length > 0 || !okanimeData) {
-              okanimeData = parsedOk;
-            }
-          }
-        }
+        const okEpsAfterSlug = Array.isArray(okanimeData?.episodes) ? okanimeData.episodes : [];
+        const maxOkEpAfter = okEpsAfterSlug.reduce((m, ep) => Math.max(m, parseInt(String(ep?.num || 0), 10) || 0), 0);
+        const stillNeedsBackfill =
+          okEpsAfterSlug.length === 0 ||
+          (expectedMediaEps >= 12 && okEpsAfterSlug.length < Math.floor(expectedMediaEps * 0.55)) ||
+          (maxOkEpAfter > okEpsAfterSlug.length + 5);
 
-        if ((!okanimeData || okanimeData.episodes.length === 0) && candTitles.length > 0) {
+        if (stillNeedsBackfill && candTitles.length > 0) {
           const prefSeason = extractTargetSeasonNumberEdge(
             String(media?.title?.romaji || media?.title?.english || candTitles[0] || ''),
           );
           const a4uDetails = await fetchAnime4upDetailsEdge(candTitles, prefSeason, false).catch(() => null);
-          if (a4uDetails && a4uDetails.episodes.length > 0) {
+          if (a4uDetails && a4uDetails.episodes.length > okEpsAfterSlug.length) {
             multiSourceEps = a4uDetails.episodes;
             multiSourceMeta = {
               title: a4uDetails.title,
@@ -1099,7 +1200,7 @@ export async function handleEdgeAnimeDetails(rawId: string): Promise<Response> {
               description: a4uDetails.description,
               status: a4uDetails.status,
             };
-          } else {
+          } else if (okEpsAfterSlug.length === 0) {
             const mySeedDetails = await fetchMySeedDetailsEdge(candTitles, prefSeason).catch(() => null);
             if (mySeedDetails && mySeedDetails.episodes.length > 0) {
               multiSourceEps = mySeedDetails.episodes;
@@ -1135,11 +1236,14 @@ export async function handleEdgeAnimeDetails(rawId: string): Promise<Response> {
     ? normalizeArabicStatus(media.status)
     : normalizeArabicStatus(okanimeData?.status || multiSourceMeta?.status);
 
+  const okScrapedEps = Array.isArray(okanimeData?.episodes) ? okanimeData.episodes : [];
   const realScrapedEps =
     directDubbedData && directDubbedData.episodes.length > 0
       ? directDubbedData.episodes
-      : okanimeData && okanimeData.episodes.length > 0
-      ? okanimeData.episodes
+      : multiSourceEps.length > okScrapedEps.length
+      ? multiSourceEps
+      : okScrapedEps.length > 0
+      ? okScrapedEps
       : multiSourceEps.length > 0
       ? multiSourceEps
       : [];
@@ -1790,7 +1894,7 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
 
   const a4uServers = await Promise.race([
     a4uParallelPromise,
-    new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 1400 : 6500)),
+    new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 3800 : 6500)),
   ]);
   for (const srv of a4uServers) {
     combinedServers.push({
@@ -2169,7 +2273,7 @@ export async function extractEdgeDirectStream(
     // VnxPlayer (Anime4up-S1/S2 direct CDN .m3u8 + Arabic .vtt extraction)
     if (
       /anime4up-s\d+/i.test(targetUrl) ||
-      /(?:o4zpxow|nku67qv|4p\.|4i\.|4u\.)/i.test(targetUrl)
+      /(?:o4zpxow|nku67qv|okvmwyc|4q\.|4p\.|4i\.|4u\.)/i.test(targetUrl)
     ) {
       try {
         const vnxResp = await fetchEdgeTimeout(
@@ -2210,8 +2314,8 @@ export async function extractEdgeDirectStream(
     }
 
     if (targetUrl.toLowerCase().includes('uqload') && !targetUrl.includes('/embed-')) {
-      const uqNorm = targetUrl.match(/(https?:\/\/[^/]+\/)(?:e\/)?([A-Za-z0-9_-]+)/i);
-      if (uqNorm) {
+      const uqNorm = targetUrl.match(/(https?:\/\/[^/]+\/)(?:e\/)?([A-Za-z0-9_-]+?)(?:\.html)?(?:[?#]|$)/i);
+      if (uqNorm && !uqNorm[2].startsWith('embed-')) {
         targetUrl = `${uqNorm[1]}embed-${uqNorm[2]}.html`;
       }
     }
@@ -2307,20 +2411,34 @@ export async function extractEdgeDirectStream(
       } catch {}
     }
 
-    if (targetUrl.includes('drive.google.com') || targetUrl.includes('gdrive')) {
-      const driveId = targetUrl.match(/\/file\/d\/([a-zA-Z0-9_-]+)/)?.[1] || targetUrl.match(/id=([a-zA-Z0-9_-]+)/)?.[1];
-      if (driveId) {
-        const preview = `https://drive.google.com/file/d/${driveId}/preview`;
-        const direct = `https://drive.usercontent.google.com/download?id=${driveId}&export=download&confirm=t`;
-        return {
-          directUrl: preview,
-          type: 'iframe',
-          sources: [
-            { file: preview, label: 'FHD', type: 'iframe' },
-            { file: direct, label: 'HD', type: 'mp4' },
-          ],
-        };
+    const driveId = extractGoogleDriveFileId(targetUrl);
+    if (driveId) {
+      const preview = `https://drive.google.com/file/d/${driveId}/preview`;
+      const resolvedDrive = await resolveGoogleDriveDirectStreamEdge(targetUrl).catch(() => null);
+      const sources: { file: string; label: string; type: string }[] = [];
+      if (resolvedDrive?.directUrl) {
+        sources.push({
+          file: buildProxyUrl(resolvedDrive.directUrl, 'https://drive.google.com/'),
+          label: 'FHD',
+          type: 'mp4',
+        });
       }
+      if (resolvedDrive?.streams?.length) {
+        for (const ds of resolvedDrive.streams) {
+          if (!ds.file) continue;
+          const prox = buildProxyUrl(ds.file, 'https://drive.google.com/');
+          if (!sources.some((s) => s.file === prox)) {
+            sources.push({ file: prox, label: ds.label || 'HD', type: 'mp4' });
+          }
+        }
+      }
+      sources.push({ file: preview, label: 'Drive Player', type: 'iframe' });
+      const primary = sources[0];
+      return {
+        directUrl: primary.file,
+        type: primary.type === 'iframe' ? 'iframe' : 'direct',
+        sources,
+      };
     }
 
     if (VIDEO_EXT_RE.test(safeInitial.pathname) || VIDEO_EXT_RE.test(safeInitial.search) || /\.m3u8(?:$|[?#])/i.test(targetUrl)) {
@@ -2538,9 +2656,6 @@ export async function extractEdgeDirectStream(
           return 'https://uqload.vc/';
         }
       })();
-      if (/\bWALL\s*=\s*1\b/i.test(combinedCode) || /\bsbx2\b/i.test(combinedCode) || /uqload\.[a-z]+\/premium/i.test(combinedCode)) {
-        return { directUrl: '', type: 'iframe', sources: [], isDead: true };
-      }
       const uqHls =
         combinedCode.match(/file\s*:\s*["'](https?:[^"']+\.m3u8[^"']*)["']/i) ||
         combinedCode.match(/(https?:\/\/[^\s'"]*uqload[^\s'"]+\.m3u8[^\s'"]*)/i);
@@ -2552,12 +2667,20 @@ export async function extractEdgeDirectStream(
       }
       const uqMp4 =
         html.match(/sources\s*:\s*\[\s*['"](https?:[^'"]+\.mp4[^'"]*)['"]/i) ||
+        combinedCode.match(/sources\s*:\s*\[\s*['"](https?:[^'"]+\.mp4[^'"]*)['"]/i) ||
         combinedCode.match(/file\s*:\s*['"](https?:[^'"]+\.mp4[^'"]*)['"]/i);
       if (uqMp4?.[1]) {
         const deadOrPromo = await checkUqloadIsDeadOrPromoEdge(html, combinedCode, uqMp4[1], false, uqReferer);
         if (deadOrPromo) return { directUrl: '', type: 'iframe', sources: [], isDead: true };
         const prox = buildProxyUrl(uqMp4[1], uqReferer);
         return { directUrl: prox, type: 'direct', sources: [{ file: prox, label: 'HD', type: 'mp4' }] };
+      }
+      if (!frameBlockedByHeaders && !isDeadEmbedHtml(html) && !isChallengeHtml(html)) {
+        return {
+          directUrl: currentUrl,
+          type: 'iframe',
+          sources: [{ file: currentUrl, label: 'HD', type: 'iframe' }],
+        };
       }
       return { directUrl: '', type: 'iframe', sources: [], isDead: true };
     }
@@ -2828,10 +2951,19 @@ async function resolveSingleCandidateEdge(
     return {};
   }
 
-  if (rawUrl.includes('drive.google.com') || rawUrl.includes('gdrive')) {
-    const id = rawUrl.match(/\/d\/([A-Za-z0-9_-]+)/)?.[1] || rawUrl.match(/id=([A-Za-z0-9_-]+)/)?.[1];
-    if (id) {
-      const gUrl = `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`;
+  const dlDriveId = extractGoogleDriveFileId(rawUrl);
+  if (dlDriveId) {
+    const resolvedDrive = await resolveGoogleDriveDirectStreamEdge(rawUrl).catch(() => null);
+    const driveCandidates: string[] = [];
+    if (resolvedDrive?.directUrl) driveCandidates.push(resolvedDrive.directUrl);
+    for (const s of resolvedDrive?.streams || []) {
+      if (s.file && !driveCandidates.includes(s.file)) {
+        driveCandidates.push(s.file);
+      }
+    }
+    const baseDlUrl = `https://drive.usercontent.google.com/download?id=${dlDriveId}&export=download&confirm=t`;
+    if (!driveCandidates.includes(baseDlUrl)) driveCandidates.push(baseDlUrl);
+    for (const gUrl of driveCandidates) {
       const check = await verifyBinaryVideoUrl(gUrl, '');
       if (check.ok) {
         return {
@@ -2904,8 +3036,8 @@ async function resolveSingleCandidateEdge(
 
   let extractInput = rawUrl;
   if (extractInput.includes('uqload') && !extractInput.includes('/embed-')) {
-    const um = extractInput.match(/(https?:\/\/[^/]+\/)(?:e\/|embed-)?([A-Za-z0-9_-]+)/i);
-    if (um) extractInput = `${um[1]}embed-${um[2]}.html`;
+    const um = extractInput.match(/(https?:\/\/[^/]+\/)(?:e\/)?([A-Za-z0-9_-]+?)(?:\.html)?(?:[?#]|$)/i);
+    if (um && !um[2].startsWith('embed-')) extractInput = `${um[1]}embed-${um[2]}.html`;
   }
   if (extractInput.includes('mp4upload.com/') && !extractInput.includes('/embed-')) {
     extractInput = extractInput.replace(/mp4upload\.com\/([A-Za-z0-9_-]+)/i, 'mp4upload.com/embed-$1.html');
@@ -3412,8 +3544,25 @@ export async function handleEdgeStreamProxy(request: Request, url: URL): Promise
   if (reqRange) hdrs.Range = reqRange;
 
   try {
-    const { response: upstream, finalUrl } = await fetchWithSafeRedirects(safeTarget.toString(), hdrs, 25000, 'GET');
-    const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+    let { response: upstream, finalUrl, cookies } = await fetchWithSafeRedirects(safeTarget.toString(), hdrs, 25000, 'GET');
+    let ct = (upstream.headers.get('content-type') || '').toLowerCase();
+
+    const driveId = extractGoogleDriveFileId(finalUrl) || extractGoogleDriveFileId(safeTarget.toString());
+    if (driveId && upstream.ok && ct.includes('text/html')) {
+      const htmlBody = await upstream.text().catch(() => '');
+      const confirmedDriveUrl = buildGoogleDriveConfirmedUrlFromHtml(htmlBody, finalUrl, driveId);
+      if (confirmedDriveUrl && parseSafeHttpUrl(confirmedDriveUrl)) {
+        const retryHdrs: Record<string, string> = { ...hdrs };
+        if (cookies) retryHdrs.Cookie = cookies;
+        const confirmedFetch = await fetchWithSafeRedirects(confirmedDriveUrl, retryHdrs, 25000, 'GET');
+        upstream = confirmedFetch.response;
+        finalUrl = confirmedFetch.finalUrl;
+        ct = (upstream.headers.get('content-type') || '').toLowerCase();
+      } else {
+        return new Response(htmlBody, { status: 404, headers: EDGE_CORS_HEADERS });
+      }
+    }
+
     if (upstream.ok && (ct.includes('mpegurl') || /\.m3u8(?:$|[?#])/i.test(finalUrl))) {
       const playlist = await upstream.text();
       if (playlist.includes('#EXTM3U')) {

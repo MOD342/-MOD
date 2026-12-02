@@ -453,7 +453,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
               initial={{ opacity: 0, y: -25 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
-              style={{ top: 'calc(var(--safe-top, 0px) + 0.75rem)' }}
+              style={{ top: 'calc(var(--cutout-header-top, var(--safe-top, 0px)) + 0.35rem)' }}
               className="fixed left-4 right-4 z-[9999] max-w-md mx-auto bg-zinc-900/95 border border-yellow-500/40 px-4 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 backdrop-blur-md pointer-events-none"
             >
               <div className="w-9 h-9 rounded-xl bg-yellow-500/20 text-yellow-400 flex items-center justify-center shrink-0">
@@ -464,7 +464,11 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
           )}
         </AnimatePresence>
       </ViewportPortal>
-      <div className="sticky top-0 z-50 bg-[#09090b]/80 backdrop-blur-2xl border-b border-white/5 px-4 py-4 flex items-center justify-between shadow-2xl">
+      <div
+        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+        className="sticky top-0 z-50 bg-[#09090b]/85 backdrop-blur-2xl border-b border-white/5 px-4 pb-3 shadow-2xl"
+      >
+        <div className="flex items-center justify-between pt-1.5">
         <div className="flex items-center gap-4">
           <button onClick={onBack} className="p-2.5 bg-white/5 rounded-xl hover:bg-white/10 transition-colors border border-white/5 shadow-sm text-neutral-300">
             <ChevronRight size={22} />
@@ -472,6 +476,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
           <h1 className="font-black text-xl md:text-2xl flex items-center gap-2 tracking-tight">
              مكافآت الأوتوكو <span className="text-yellow-500 line-clamp-1">&amp;</span> العوالم
           </h1>
+        </div>
         </div>
       </div>
 

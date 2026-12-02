@@ -171,7 +171,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
       const epScopeKey = `${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
       activeEpisodeKeyRef.current = epScopeKey;
-      const serversCacheKey = `servers_v20_${epScopeKey}`;
+      const serversCacheKey = `servers_v21_${epScopeKey}`;
       const cachedServers = clientCache.get<any[]>(serversCacheKey);
       const hasModernWatch = (arr: any[]) =>
         Array.isArray(arr) &&
@@ -179,7 +179,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           if (!s || s.category === 'download' || !s.url) return false;
           if (isDeadLegacyHostUrl(String(s.url))) return false;
           const h = `${s.serverName || ''} ${s.url || ''}`.toLowerCase();
-          return !h.includes('uqload') && !h.includes('sibnet');
+          return !h.includes('sibnet');
         });
       let initialized = false;
       let initializedWithModern = false;
@@ -608,7 +608,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     setBackupLoadedForEpKey(null);
     const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
     const epScopeKey = `${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
-    const serversCacheKey = `servers_v20_${epScopeKey}`;
+    const serversCacheKey = `servers_v21_${epScopeKey}`;
     clientCache.delete(serversCacheKey);
     const lookupParams = {
       url: episode.id || episode.link || '',
@@ -640,7 +640,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             if (!s || s.category === 'download' || !s.url) return false;
             if (isDeadLegacyHostUrl(String(s.url))) return false;
             const h = `${s.serverName || ''} ${s.url || ''}`.toLowerCase();
-            return !h.includes('uqload') && !h.includes('sibnet');
+            return !h.includes('sibnet');
           });
           if (listHasModern) {
             clientCache.set(serversCacheKey, normalized, 2 * 60 * 60 * 1000);
@@ -665,7 +665,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (!episode || loadingBackupServers) return;
     const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
     const epScopeKey = `${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
-    const serversCacheKey = `servers_v20_${epScopeKey}`;
+    const serversCacheKey = `servers_v21_${epScopeKey}`;
     const lookupParams = {
       url: episode.id || episode.link || '',
       animeId: anime?._id || anime?.malId,
@@ -766,11 +766,17 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       (lower.includes('ok.ru') ||
         lower.includes('o4zpxow') ||
         lower.includes('nku67qv') ||
+        lower.includes('okvmwyc') ||
+        lower.includes('4q.') ||
         lower.includes('4p.') ||
         lower.includes('4i.') ||
         lower.includes('4u.') ||
         lower.includes('anime4up-s') ||
         lower.includes('player-gateway') ||
+        lower.includes('drive.google') ||
+        lower.includes('drive.usercontent') ||
+        lower.includes('docs.google.com/file') ||
+        lower.includes('gdrive') ||
         lower.includes('megamax') ||
         lower.includes('share4max') ||
         lower.includes('sendvid') ||
@@ -889,6 +895,14 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               })),
               subtitles: rawSubtitles.filter((sub: any) => sub && typeof sub.file === 'string' && sub.file.startsWith('http')),
             });
+          } else if (
+            res?.success &&
+            typeof directUrl === 'string' &&
+            directUrl.startsWith('http') &&
+            streamType === 'iframe' &&
+            directUrl !== url
+          ) {
+            setActiveServerUrl(directUrl);
           }
         })
         .catch(() => {})
@@ -1465,10 +1479,10 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           style={
             isPlayerFullscreen
               ? undefined
-              : {
-                  paddingTop: isSplitWatchLayout ? '0px' : 'var(--safe-top, 0px)',
-                  height: display.isTabletopPosture ? 'var(--fold-top-pane, 46dvh)' : undefined,
-                }
+                : {
+                    paddingTop: isSplitWatchLayout ? '0px' : 'var(--cutout-header-top, var(--safe-top, 0px))',
+                    height: display.isTabletopPosture ? 'var(--fold-top-pane, 46dvh)' : undefined,
+                  }
           }
         >
           <div className={`theme-keep-dark w-full bg-black relative flex flex-col justify-between overflow-hidden group ${
@@ -1619,6 +1633,12 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                       iframeSrc += (iframeSrc.includes('?') ? '&' : '?') + 'nt=1';
                     }
                   }
+                  const gDriveId =
+                    activeServerUrl.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/i)?.[1] ||
+                    activeServerUrl.match(/(?:drive\.google\.com|drive\.usercontent\.google\.com|docs\.google\.com)\/.*?[?&]id=([A-Za-z0-9_-]+)/i)?.[1];
+                  if (gDriveId) {
+                    iframeSrc = `https://drive.google.com/file/d/${gDriveId}/preview`;
+                  }
                   const isCleanTrustedHost =
                     lowerSrv.includes('vk.com') ||
                     lowerSrv.includes('vkvideo') ||
@@ -1626,8 +1646,11 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                     lowerSrv.includes('dailymotion') ||
                     lowerSrv.includes('videa.hu') ||
                     lowerSrv.includes('drive.google') ||
+                    lowerSrv.includes('drive.usercontent') ||
+                    lowerSrv.includes('docs.google.com/file') ||
                     lowerSrv.includes('mega.nz') ||
                     isMegaMax ||
+                    lowerSrv.includes('uqload') ||
                     lowerSrv.includes('sendvid') ||
                     lowerSrv.includes('mp4upload') ||
                     lowerSrv.includes('yourupload');

@@ -359,13 +359,19 @@ export default function MangaHubView({
       >
         {/* Top Bar for standalone Manga Hub navigation */}
         {!isHomeMode && (() => {
-          const barGeo = computeCutoutBarGeometry(display);
+          const barGeo = computeCutoutBarGeometry(display, {
+            minLeftZonePx: 50,
+            minRightZonePx: 110,
+            compactMinLeftPx: 40,
+            compactMinRightPx: 88,
+            rowHeight: 40,
+          });
           const isFlankCenter = !display.isWideOrUnfolded && barGeo.mode === 'flank-center';
           return (
             <header
               style={{
                 paddingTop: `${barGeo.headerTopPx}px`,
-                paddingBottom: '8px',
+                paddingBottom: '6px',
                 paddingLeft: `${barGeo.paddingLeftPx}px`,
                 paddingRight: `${barGeo.paddingRightPx}px`,
               }}
@@ -373,7 +379,9 @@ export default function MangaHubView({
             >
               <div
                 dir="ltr"
-                className="max-w-7xl mx-auto flex items-center justify-between gap-2 min-h-[44px]"
+                className={`max-w-7xl mx-auto flex items-center justify-between gap-2 ${
+                  barGeo.isCompact ? 'min-h-[38px]' : 'min-h-[42px]'
+                }`}
               >
                 <div
                   style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
@@ -400,7 +408,7 @@ export default function MangaHubView({
                       type="button"
                       onClick={onBack}
                       aria-label="رجوع"
-                      className="min-w-[44px] min-h-[44px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 flex items-center justify-center text-neutral-200 transition cursor-pointer shrink-0"
+                      className={`${barGeo.isCompact ? 'min-w-[36px] min-h-[36px]' : 'min-w-[40px] min-h-[40px]'} rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 flex items-center justify-center text-neutral-200 transition cursor-pointer shrink-0`}
                     >
                       <ChevronRight size={20} />
                     </button>
@@ -423,7 +431,7 @@ export default function MangaHubView({
 
         {/* Admin Manga Announcement Banner */}
         {bannerCfg.mangaAnnouncement && (
-          <div className={`px-3.5 md:px-6 ${isHomeMode ? 'pt-[calc(var(--cutout-band-top,calc(var(--safe-top,0px)+3.5rem))+0.35rem)] lg:pt-3' : 'pt-3'} max-w-7xl mx-auto`}>
+          <div className={`px-3.5 md:px-6 ${isHomeMode ? 'pt-[var(--cutout-band-top,2.75rem)] lg:pt-3' : 'pt-3'} max-w-7xl mx-auto`}>
             <div className="p-3 bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center justify-center gap-2 text-xs font-bold text-amber-200 text-center">
               <Sparkles size={14} className="text-amber-400 shrink-0" />
               <span>{bannerCfg.mangaAnnouncement}</span>
@@ -432,7 +440,7 @@ export default function MangaHubView({
         )}
 
         {loading && bannerItems.length === 0 ? (
-          <div className="max-w-7xl mx-auto p-4 space-y-6 pt-[calc(var(--cutout-band-top,calc(var(--safe-top,0px)+3.5rem))+0.5rem)] md:pt-4">
+          <div className="max-w-7xl mx-auto p-4 space-y-6 pt-[var(--cutout-band-top,2.75rem)] md:pt-3">
             <div className="h-[245px] sm:h-[315px] md:h-[365px] rounded-[24px] sm:rounded-[28px] bg-neutral-900 animate-pulse border border-white/10 w-full" />
             <div className="flex gap-2 overflow-hidden">
               {[...Array(4)].map((_, i) => (

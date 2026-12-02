@@ -298,7 +298,10 @@ export default function DownloadsView({
       dir="rtl"
     >
       {/* Top App Bar */}
-      <header className="sticky top-0 z-30 bg-black/90 backdrop-blur-md border-b border-white/10">
+      <header
+        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+        className="sticky top-0 z-30 bg-black/90 backdrop-blur-md border-b border-white/10"
+      >
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button

@@ -16,6 +16,7 @@ import { db } from '../firebase';
 import { DYNAMIC_ACHIEVEMENTS, CATEGORY_LABELS } from '../data/dynamicAchievements';
 import PullToRefresh from '../components/PullToRefresh';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import ImageLightboxModal from '../components/ImageLightboxModal';
 
 interface ProfileViewProps {
@@ -347,28 +348,49 @@ export default function ProfileView({
       <div className="bg-[#000000] min-h-screen text-xs font-sans text-right select-none w-full max-w-6xl mx-auto border-x border-[#1a1a1a]/70 relative pb-12 overflow-x-hidden" dir="rtl">
 
         {/* Top Floating Controls */}
-        {onBack && (
-          <div className="theme-keep-dark absolute top-4 right-4 z-40">
-            <button
-              onClick={onBack}
-              className="w-10 h-10 bg-[#0a0a0c]/85 backdrop-blur-md rounded-xl hover:bg-[#141418] border border-white/10 active:scale-95 transition text-white flex items-center justify-center cursor-pointer"
-            >
-              <ChevronRight size={18} />
-            </button>
-          </div>
-        )}
+        {(onBack || (isCurrentUser && onOpenAccountSettings)) && (() => {
+          const barGeo = computeCutoutBarGeometry(display, {
+            minLeftZonePx: 48,
+            minRightZonePx: 48,
+            compactMinLeftPx: 38,
+            compactMinRightPx: 38,
+            minTotalRowWidth: 120,
+            rowHeight: 40,
+          });
+          const btnCls = barGeo.isCompact ? 'w-9 h-9 min-w-[36px] min-h-[36px]' : 'w-10 h-10 min-w-[40px] min-h-[40px]';
+          return (
+            <>
+              {onBack && (
+                <div
+                  className="theme-keep-dark absolute z-40"
+                  style={{ top: `${barGeo.headerTopPx}px`, right: `${barGeo.paddingRightPx}px` }}
+                >
+                  <button
+                    onClick={onBack}
+                    className={`${btnCls} bg-[#0a0a0c]/85 backdrop-blur-md rounded-xl hover:bg-[#141418] border border-white/10 active:scale-95 transition text-white flex items-center justify-center cursor-pointer`}
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
+              )}
 
-        {isCurrentUser && onOpenAccountSettings && (
-          <div className="theme-keep-dark absolute top-4 left-4 z-40">
-            <button
-              onClick={onOpenAccountSettings}
-              title="إعدادات الحساب"
-              className="w-10 h-10 bg-[#0a0a0c]/85 backdrop-blur-md rounded-xl hover:bg-[#141418] border border-white/10 active:scale-95 transition text-white flex items-center justify-center cursor-pointer"
-            >
-              <Settings size={17} />
-            </button>
-          </div>
-        )}
+              {isCurrentUser && onOpenAccountSettings && (
+                <div
+                  className="theme-keep-dark absolute z-40"
+                  style={{ top: `${barGeo.headerTopPx}px`, left: `${barGeo.paddingLeftPx}px` }}
+                >
+                  <button
+                    onClick={onOpenAccountSettings}
+                    title="إعدادات الحساب"
+                    className={`${btnCls} bg-[#0a0a0c]/85 backdrop-blur-md rounded-xl hover:bg-[#141418] border border-white/10 active:scale-95 transition text-white flex items-center justify-center cursor-pointer`}
+                  >
+                    <Settings size={17} />
+                  </button>
+                </div>
+              )}
+            </>
+          );
+        })()}
 
         {/* Banner */}
         <div

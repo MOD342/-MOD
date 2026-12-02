@@ -8,6 +8,9 @@
 
 :root {
   --safe-top: env(safe-area-inset-top, 0px);
+  --safe-top-exact: env(safe-area-inset-top, 0px);
+  --cutout-header-top: env(safe-area-inset-top, 0px);
+  --cutout-band-top: calc(env(safe-area-inset-top, 0px) + 44px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
