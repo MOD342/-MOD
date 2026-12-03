@@ -1,3 +1,43 @@
+const CONFUSABLE_LATIN_MAP: Record<string, string> = {
+  '\u0430': 'a', // а
+  '\u0410': 'A', // А
+  '\u0435': 'e', // е
+  '\u0415': 'E', // Е
+  '\u0451': 'e', // ё
+  '\u0401': 'E', // Ё
+  '\u043E': 'o', // о
+  '\u041E': 'O', // О
+  '\u0440': 'p', // р
+  '\u0420': 'P', // Р
+  '\u0441': 'c', // с
+  '\u0421': 'C', // С
+  '\u0443': 'y', // у
+  '\u0423': 'Y', // У
+  '\u0445': 'x', // х
+  '\u0425': 'X', // Х
+  '\u0456': 'i', // і
+  '\u0406': 'I', // І
+  '\u0458': 'j', // ј
+  '\u0408': 'J', // Ј
+  '\u043A': 'k', // к
+  '\u041A': 'K', // К
+  '\u043C': 'm', // м
+  '\u041C': 'M', // М
+  '\u0422': 'T', // Т
+  '\u0412': 'B', // В
+  '\u041D': 'H', // Н
+  '\u03B1': 'a', // α
+  '\u03BF': 'o', // ο
+  '\u039F': 'O', // Ο
+  '\u0391': 'A', // Α
+  '\u0395': 'E', // Ε
+};
+
+export function normalizeConfusableLatin(raw: string | null | undefined): string {
+  if (!raw) return '';
+  return String(raw).replace(/[\u0391-\u0458]/g, (ch) => CONFUSABLE_LATIN_MAP[ch] || ch);
+}
+
 /**
  * دالة تنظيف أسماء الأنمي لضمان ظهور اسم الأنمي الصافي فقط
  * إزالة أي نصوص عربية زائدة (مثل: انمي، الحلقة، الموسم، والأخيرة، مترجم، أون لاين)
@@ -5,7 +45,7 @@
  */
 export function cleanAnimeTitle(rawTitle: string | null | undefined): string {
   if (!rawTitle) return 'Anime';
-  let text = String(rawTitle).trim();
+  let text = normalizeConfusableLatin(String(rawTitle).trim());
 
   // تحويل علامات الاقتباس والشرطات الخاصة إلى صيغتها القياسية
   text = text

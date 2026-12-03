@@ -3,6 +3,7 @@ import { db, auth } from '../firebase';
 import { handleFirestoreError, OperationType } from '../firebaseUtils';
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import { isDeadLegacyHostUrl } from '../utils/arabicSourcesEdge';
+import { resolveApiUrl } from '../utils/apiUrl';
 
 // ============================================================================
 // Constants & Quotas
@@ -165,6 +166,81 @@ interface LocalCatalogRecord<T = any> {
 
 const ramCatalog = new Map<string, LocalCatalogRecord>();
 const inFlightRequests = new Map<string, Promise<any>>();
+
+const EXTRACT_STREAM_CACHE_TTL_MS = 15 * 60 * 1000;
+const extractStreamRamCache = new Map<string, { data: any; expiresAt: number }>();
+const extractStreamInFlight = new Map<string, Promise<any>>();
+
+export function isExtractableWatchUrlClient(rawUrl: string): boolean {
+  const lower = String(rawUrl || '').trim().toLowerCase();
+  if (!lower || isDeadLegacyHostUrl(lower)) return false;
+  if (lower.includes('/api/anime/stream-proxy') || /\.(mp4|m3u8|webm)(\?|$)/i.test(lower)) {
+    return false;
+  }
+  if (lower.includes('vk.com') || lower.includes('vkvideo') || lower.includes('dailymotion')) {
+    return false;
+  }
+  return (
+    lower.includes('ok.ru') ||
+    lower.includes('o4zpxow') ||
+    lower.includes('nku67qv') ||
+    lower.includes('okvmwyc') ||
+    lower.includes('4q.') ||
+    lower.includes('4p.') ||
+    lower.includes('4i.') ||
+    lower.includes('4u.') ||
+    lower.includes('anime4up-s') ||
+    lower.includes('player-gateway') ||
+    lower.includes('drive.google') ||
+    lower.includes('drive.usercontent') ||
+    lower.includes('docs.google.com/file') ||
+    lower.includes('gdrive') ||
+    lower.includes('megamax') ||
+    lower.includes('share4max') ||
+    lower.includes('sendvid') ||
+    lower.includes('mp4upload') ||
+    lower.includes('yourupload') ||
+    lower.includes('videa.hu') ||
+    lower.includes('vidmoly') ||
+    lower.includes('mixdrop') ||
+    lower.includes('vidoza') ||
+    lower.includes('filemoon') ||
+    lower.includes('dood') ||
+    lower.includes('d000d') ||
+    lower.includes('playmogo') ||
+    lower.includes('voe.') ||
+    lower.includes('lulustream') ||
+    lower.includes('morencius') ||
+    lower.includes('earnvids') ||
+    lower.includes('asnwish') ||
+    lower.includes('streamwish') ||
+    lower.includes('uqload') ||
+    lower.includes('streamtape')
+  );
+}
+
+function awaitPromiseWithOptionalSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (val) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(val);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
+}
 
 function ramGet<T>(key: string): LocalCatalogRecord<T> | null {
   const hit = ramCatalog.get(key);
@@ -788,11 +864,54 @@ async function fetchLiveAndSyncBundle<T>(
 // ============================================================================
 // Domain 2: Unified Anime Details + Episodes Segmentation (`catalog_anime`)
 // ============================================================================
-const ANIME_CATALOG_SCHEMA_VERSION = 7;
+const ANIME_CATALOG_SCHEMA_VERSION = 8;
+const ANIME_LOCAL_KEY_PREFIX = 'anime_v8:';
+const SLUG_HINTS_STORAGE_KEY = 'otaku_anime_slug_hints_v1';
+const animeSlugHintsMap = new Map<string, { okanimeSlug?: string; title?: string }>();
+
+export function rememberAnimeSlugHint(
+  id: string | number,
+  hint: { okanimeSlug?: string; title?: string },
+): void {
+  const key = String(id || '').trim();
+  if (!key || (!hint?.okanimeSlug && !hint?.title)) return;
+  const merged = {
+    okanimeSlug: hint.okanimeSlug?.trim() || animeSlugHintsMap.get(key)?.okanimeSlug,
+    title: hint.title?.trim() || animeSlugHintsMap.get(key)?.title,
+  };
+  animeSlugHintsMap.set(key, merged);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(SLUG_HINTS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      const entries = Object.entries(parsed && typeof parsed === 'object' ? parsed : {}).slice(-59);
+      const nextObj = Object.fromEntries([...entries, [key, merged]]);
+      localStorage.setItem(SLUG_HINTS_STORAGE_KEY, JSON.stringify(nextObj));
+    }
+  } catch {}
+}
+
+export function getAnimeSlugHint(id: string | number): { okanimeSlug?: string; title?: string } | null {
+  const key = String(id || '').trim();
+  if (!key) return null;
+  const mem = animeSlugHintsMap.get(key);
+  if (mem) return mem;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(SLUG_HINTS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && parsed[key]) {
+        animeSlugHintsMap.set(key, parsed[key]);
+        return parsed[key];
+      }
+    }
+  } catch {}
+  return null;
+}
 
 function isAnimeDetailsIncomplete(data: any): boolean {
   if (!data) return true;
-  if (Number(data.relatedGraphVersion || 0) < 2) return true;
+  if (Number(data.relatedGraphVersion || 0) < 3) return true;
   if (Number(data.catalogSchemaVersion || 0) < ANIME_CATALOG_SCHEMA_VERSION) return true;
   const st = String(data.status || '');
   if (/قادم|upcoming|not_yet_released/i.test(st)) return false;
@@ -801,7 +920,11 @@ function isAnimeDetailsIncomplete(data: any): boolean {
     const noRel = !Array.isArray(data.related) || data.related.length === 0;
     const noRecs = !Array.isArray(data.jikanRecommendations) || data.jikanRecommendations.length === 0;
     const fewGenres = !Array.isArray(data.genres) || data.genres.length <= 2;
-    if (noChars && noRel && noRecs && fewGenres) return true;
+    const looksLikeSequel =
+      /(?:season|s|cour|part)\s*(?:2|3|4|5|6)|\b(?:2nd|3rd|4th|ii|iii|iv|v)\b|الموسم\s*(?:2|3|4|الثاني|الثالث)/i.test(
+        `${data.title || ''} ${data.englishTitle || ''} ${data.romajiTitle || ''}`,
+      ) || Number(data.activeSeason || 1) >= 2;
+    if ((noChars && noRel && noRecs && fewGenres) || (looksLikeSequel && noRel)) return true;
   }
   const eps: any[] = Array.isArray(data.episodes) ? data.episodes : [];
   if (eps.length === 0) return true;
@@ -841,7 +964,7 @@ export async function getAnimeDetailsWithCloud(
   if (!id || id === 'random' || id === 'unknown') return null;
 
   const docId = toCanonicalKey('anime', id);
-  const localKey = `anime_v7:${docId}`;
+  const localKey = `${ANIME_LOCAL_KEY_PREFIX}${docId}`;
   const force = options?.forceRefresh === true;
 
   if (!force) {
@@ -995,7 +1118,16 @@ async function fetchLiveAnimeAndSync(
   onError?: (err: unknown) => void,
 ): Promise<any | null> {
   try {
-    const qs = forceRefresh ? `?bypass=true&_t=${Date.now()}` : '';
+    const slugHint = getAnimeSlugHint(rawId);
+    const params = new URLSearchParams();
+    if (forceRefresh) {
+      params.set('bypass', 'true');
+      params.set('_t', String(Date.now()));
+    }
+    if (slugHint?.okanimeSlug) params.set('slug', slugHint.okanimeSlug);
+    if (slugHint?.title) params.set('title', slugHint.title);
+    const qsStr = params.toString();
+    const qs = qsStr ? `?${qsStr}` : '';
     const res = await fetch(`/api/anime/details/${encodeURIComponent(rawId)}${qs}`, {
       cache: forceRefresh ? 'no-store' : 'default',
     });
@@ -1025,7 +1157,7 @@ async function fetchLiveAnimeAndSync(
 
     // Also store under resolved _id / malId alias locally if different
     if (data._id && String(data._id) !== String(rawId)) {
-      const aliasKey = `anime_v7:${toCanonicalKey('anime', String(data._id))}`;
+      const aliasKey = `${ANIME_LOCAL_KEY_PREFIX}${toCanonicalKey('anime', String(data._id))}`;
       void idbSet({
         key: aliasKey,
         data,
@@ -1132,14 +1264,14 @@ export async function updateCachedAnimeSynopsis(rawId: string, translatedDesc: s
   if (!rawId || !translatedDesc || !/[\u0600-\u06FF]/.test(translatedDesc)) return;
   const idsToUpdate = new Set<string>([String(rawId)]);
   const primaryDocId = toCanonicalKey('anime', rawId);
-  const primaryLocalKey = `anime_v5:${primaryDocId}`;
+  const primaryLocalKey = `${ANIME_LOCAL_KEY_PREFIX}${primaryDocId}`;
   const primaryExisting = ramGet<any>(primaryLocalKey) || (await idbGet<any>(primaryLocalKey));
   if (primaryExisting?.data?._id) idsToUpdate.add(String(primaryExisting.data._id));
   if (primaryExisting?.data?.malId) idsToUpdate.add(String(primaryExisting.data.malId));
 
   for (const idItem of idsToUpdate) {
     const docId = toCanonicalKey('anime', idItem);
-    const localKey = `anime_v5:${docId}`;
+    const localKey = `${ANIME_LOCAL_KEY_PREFIX}${docId}`;
     const existingLocal = ramGet<any>(localKey) || (await idbGet<any>(localKey));
     if (existingLocal?.data) {
       const updated = { ...existingLocal.data, description: translatedDesc };
@@ -1156,10 +1288,24 @@ export async function updateCachedAnimeSynopsis(rawId: string, translatedDesc: s
 // ============================================================================
 // Domain 3: Unified Manga & Chapters (`catalog_manga`)
 // ============================================================================
-const MANGA_CLOUD_SCHEMA_VERSION = 4;
+const MANGA_CLOUD_SCHEMA_VERSION = 5;
+const MANGA_LOCAL_KEY_PREFIX = 'manga_v8:';
 
 function isMangaCacheIncomplete(details: any, chapters: any[], cloudData?: any): boolean {
   if (!Array.isArray(chapters) || chapters.length === 0) return true;
+  if (!details?.description) return true;
+  if (
+    !Array.isArray(details?.authors) &&
+    !Array.isArray(details?.characters) &&
+    !Array.isArray(details?.related)
+  ) {
+    return true;
+  }
+  const allMetaEmpty =
+    (!Array.isArray(details?.authors) || details.authors.length === 0) &&
+    (!Array.isArray(details?.characters) || details.characters.length === 0) &&
+    (!Array.isArray(details?.related) || details.related.length === 0);
+  if (allMetaEmpty) return true;
   if (cloudData && Number(cloudData?.schemaVersion || 0) < MANGA_CLOUD_SCHEMA_VERSION) {
     return true;
   }
@@ -1204,7 +1350,7 @@ export async function getMangaWithCloud(
   },
 ): Promise<{ details: any | null; chapters: any[] }> {
   const docId = toCanonicalKey('mangav3', mangaId);
-  const localKey = `manga_v7:${docId}`;
+  const localKey = `${MANGA_LOCAL_KEY_PREFIX}${docId}`;
   const force = options?.forceRefresh === true;
 
   if (force) {
@@ -1421,7 +1567,7 @@ export async function getMangaChaptersOnlyWithCloud(
   const mangaId = String(manga?._id || manga?.id || '');
   if (!mangaId) return [];
   const docId = toCanonicalKey('mangav3', mangaId);
-  const localKey = `manga_v7:${docId}`;
+  const localKey = `${MANGA_LOCAL_KEY_PREFIX}${docId}`;
 
   const localHit =
     ramGet<{ details: any; chapters: any[] }>(localKey) ||
@@ -1697,11 +1843,12 @@ function getBaseServerPriority(srv: any): number {
   const u = (srv?.url || '').toLowerCase();
   if (isDeadLegacyHostUrl(u)) return -50;
   if (n.includes('vk') || u.includes('vk.com') || u.includes('vkvideo')) return 35;
-  if (n.includes('ok.ru') || u.includes('ok.ru')) return 28;
-  if (n.includes('dailymotion') || u.includes('dailymotion.com')) return 24;
-  if (n.includes('مشغل مباشر') || n.includes('مشغل سحابي') || u.includes('o4zpxow') || u.includes('nku67qv') || u.includes('anime4up-s')) return 23;
-  if (n.includes('videa') || u.includes('videa.hu')) return 22;
-  if (n.includes('megamax') || u.includes('megamax') || u.includes('share4max')) return 20;
+  if (n.includes('مشغل مباشر s1')) return 33;
+  if (n.includes('مشغل مباشر') || n.includes('مشغل سحابي') || u.includes('o4zpxow') || u.includes('nku67qv') || u.includes('anime4up-s')) return 31;
+  if (n.includes('megamax') || u.includes('megamax') || u.includes('share4max')) return 29;
+  if (n.includes('videa') || u.includes('videa.hu')) return 28;
+  if (n.includes('dailymotion') || u.includes('dailymotion.com')) return 26;
+  if (n.includes('ok.ru') || u.includes('ok.ru')) return 22;
   if (n.includes('mega') && !n.includes('megamax')) return 12;
   if (n.includes('sendvid') || u.includes('sendvid')) return 10;
   if (n.includes('mp4upload') || u.includes('mp4upload')) return 8;
@@ -1911,18 +2058,89 @@ export async function fetchBackupEpisodeServers(
   return ranked;
 }
 
+export async function extractStreamWithCache(
+  rawUrl: string,
+  signal?: AbortSignal,
+): Promise<any | null> {
+  const cleanUrl = String(rawUrl || '').trim();
+  if (!cleanUrl) return null;
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+
+  const cached = extractStreamRamCache.get(cleanUrl);
+  if (cached) {
+    if (Date.now() < cached.expiresAt) {
+      extractStreamRamCache.delete(cleanUrl);
+      extractStreamRamCache.set(cleanUrl, cached);
+      return cached.data;
+    }
+    extractStreamRamCache.delete(cleanUrl);
+  }
+
+  let sharedPromise = extractStreamInFlight.get(cleanUrl);
+  if (!sharedPromise) {
+    sharedPromise = (async () => {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 8500) : null;
+      try {
+        const res = await fetch(resolveApiUrl('/api/anime/extract'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: cleanUrl }),
+          ...(controller ? { signal: controller.signal } : {}),
+        });
+        const json = await safeParseJsonResponse(res);
+        if (
+          json?.success &&
+          !json?.isDead &&
+          !json?.data?.isDead &&
+          typeof json?.data?.directUrl === 'string' &&
+          json.data.directUrl.trim().length > 0
+        ) {
+          if (extractStreamRamCache.size >= 150) {
+            const oldestKey = extractStreamRamCache.keys().next().value;
+            if (oldestKey) extractStreamRamCache.delete(oldestKey);
+          }
+          extractStreamRamCache.set(cleanUrl, {
+            data: json,
+            expiresAt: Date.now() + EXTRACT_STREAM_CACHE_TTL_MS,
+          });
+        }
+        return json;
+      } finally {
+        if (timer) clearTimeout(timer);
+        extractStreamInFlight.delete(cleanUrl);
+      }
+    })();
+    extractStreamInFlight.set(cleanUrl, sharedPromise);
+  }
+
+  return awaitPromiseWithOptionalSignal(sharedPromise, signal);
+}
+
 export async function prefetchEpisodeServers(
   params: ServerLookupParams,
 ): Promise<void> {
   if (!params || (!params.url && !params.animeTitle && !params.animeId)) return;
   try {
-    const cached = await tryReadEpisodeServersCacheOrCloud(params);
-    if (cached && cached.length > 0) return;
+    let resolvedServers = await tryReadEpisodeServersCacheOrCloud(params);
+    if (!resolvedServers || resolvedServers.length === 0) {
+      const { epKey } = buildEpisodeServerKeys(params);
+      const list = await fetchLiveServersDeduped(params, 'auto', epKey);
+      if (Array.isArray(list) && list.length > 0) {
+        await cacheResolvedEpisodeServers(params, list);
+        resolvedServers = rankServersByIntelligence(list, {});
+      }
+    }
 
-    const { epKey } = buildEpisodeServerKeys(params);
-    const list = await fetchLiveServersDeduped(params, 'auto', epKey);
-    if (Array.isArray(list) && list.length > 0) {
-      await cacheResolvedEpisodeServers(params, list);
+    if (Array.isArray(resolvedServers) && resolvedServers.length > 0) {
+      const firstExtractableWatch = resolvedServers.find(
+        (s: any) => s && s.category !== 'download' && s.url && isExtractableWatchUrlClient(String(s.url)),
+      );
+      if (firstExtractableWatch?.url) {
+        void extractStreamWithCache(String(firstExtractableWatch.url)).catch(() => {});
+      }
     }
   } catch {
     // Silent background prefetch
@@ -2228,6 +2446,8 @@ export function resolveCanonicalId(type: 'anime' | 'manga', rawId: string | numb
 export const cloudCatalogService = {
   toCanonicalKey,
   resolveCanonicalId,
+  rememberAnimeSlugHint,
+  getAnimeSlugHint,
   peekBundleRam,
   getBundleWithCloud,
   getAnimeDetailsWithCloud,
@@ -2241,6 +2461,7 @@ export const cloudCatalogService = {
   getEpisodeServersWithCloud,
   fetchBackupEpisodeServers,
   prefetchEpisodeServers,
+  extractStreamWithCache,
   tryReadEpisodeServersCacheOrCloud,
   cacheResolvedEpisodeServers,
   invalidateEpisodeServersCache,
@@ -2252,6 +2473,8 @@ export const cloudCatalogService = {
   clearLocalDeviceCatalog: async () => {
     ramCatalog.clear();
     inFlightRequests.clear();
+    extractStreamRamCache.clear();
+    extractStreamInFlight.clear();
     const database = await openCatalogDb();
     if (database) {
       try {

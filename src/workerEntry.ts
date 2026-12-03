@@ -24,6 +24,13 @@ import {
   handleEdgeAnimeSeason,
   handleEdgeAnimeCollection,
   handleEdgeAnimeSchedule,
+  handleEdgeMangaGenres,
+  handleEdgeMangaHub,
+  handleEdgeMangaSearch,
+  handleEdgeMangaDetails,
+  handleEdgeMangaChapters,
+  handleEdgeMangaPages,
+  handleEdgeMangaImageProxy,
   getEdgeCacheStats,
   setEdgeCacheMode,
   clearEdgeCache,
@@ -812,34 +819,6 @@ async function handleEdgeAiChat(request: Request, env: WorkerEnv): Promise<Respo
   }
 }
 
-async function handleImageProxy(requestUrl: URL): Promise<Response> {
-  const rawTarget = requestUrl.searchParams.get('url');
-  const parsedTarget = parseSafeHttpUrl(rawTarget);
-  if (!parsedTarget) {
-    return jsonResponse({ success: false, message: 'Invalid or blocked image URL.' }, 400);
-  }
-
-  try {
-    const upstream = await fetch(parsedTarget.toString(), {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36',
-        Referer: `${parsedTarget.origin}/`,
-        Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-      },
-    });
-    if (!upstream.ok) {
-      return new Response(null, { status: upstream.status, headers: CORS_HEADERS });
-    }
-    const headers = new Headers(CORS_HEADERS);
-    const contentType = upstream.headers.get('content-type');
-    if (contentType) headers.set('Content-Type', contentType);
-    headers.set('Cache-Control', 'public, max-age=86400');
-    return new Response(upstream.body, { status: upstream.status, headers });
-  } catch {
-    return jsonResponse({ success: false, message: 'Image proxy fetch failed.' }, 502);
-  }
-}
-
 async function handleEdgeAnimeRoutes(
   request: Request,
   url: URL,
@@ -877,7 +856,35 @@ async function handleEdgeAnimeRoutes(
   }
   if (pathname.startsWith('/api/anime/details/') && method === 'GET') {
     const rawId = pathname.slice('/api/anime/details/'.length);
-    return handleEdgeAnimeDetails(rawId);
+    return handleEdgeAnimeDetails(rawId, url);
+  }
+  if (pathname === '/api/manga/genres' && method === 'GET') {
+    return handleEdgeMangaGenres();
+  }
+  if (pathname === '/api/manga/hub' && method === 'GET') {
+    return handleEdgeMangaHub(url, 'hub');
+  }
+  if (pathname === '/api/manga/trending' && method === 'GET') {
+    return handleEdgeMangaHub(url, 'trending');
+  }
+  if (pathname === '/api/manga/latest' && method === 'GET') {
+    return handleEdgeMangaHub(url, 'latest');
+  }
+  if (pathname === '/api/manga/search' && method === 'GET') {
+    return handleEdgeMangaSearch(url);
+  }
+  if (pathname.startsWith('/api/manga/details/') && method === 'GET') {
+    const rawId = pathname.slice('/api/manga/details/'.length);
+    return handleEdgeMangaDetails(rawId);
+  }
+  if (pathname === '/api/manga/chapters' && method === 'GET') {
+    return handleEdgeMangaChapters(url);
+  }
+  if (pathname === '/api/manga/pages' && method === 'GET') {
+    return handleEdgeMangaPages(url);
+  }
+  if (pathname === '/api/manga/image-proxy' && method === 'GET') {
+    return handleEdgeMangaImageProxy(url);
   }
   if (pathname === '/api/anime/servers' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
@@ -1027,7 +1034,7 @@ export default {
       }
 
       if (pathname === '/api/manga/image-proxy' && request.method === 'GET') {
-        return handleImageProxy(url);
+        return handleEdgeMangaImageProxy(url);
       }
 
       const edgeAnimeResp = await handleEdgeAnimeRoutes(request, url, env);

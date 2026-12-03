@@ -88,13 +88,13 @@ export default function MangaDetailsView({
   const downloadQueue = useDownloadQueue();
 
   const [manga, setManga] = useState<any>(() =>
-    clientCache.get(`client_manga_details_v7_${mangaId}`),
+    clientCache.get(`client_manga_details_v8_${mangaId}`),
   );
   const [chapters, setChapters] = useState<any[]>(() => {
-    const cached = clientCache.get(`client_manga_chapters_v7_${mangaId}`);
+    const cached = clientCache.get(`client_manga_chapters_v8_${mangaId}`);
     return Array.isArray(cached) && cached.length > 0 ? cached : [];
   });
-  const [loading, setLoading] = useState(() => !clientCache.get(`client_manga_details_v7_${mangaId}`));
+  const [loading, setLoading] = useState(() => !clientCache.get(`client_manga_details_v8_${mangaId}`));
   const [chaptersLoading, setChaptersLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
@@ -166,7 +166,7 @@ export default function MangaDetailsView({
             setManga((prev: any) => {
               if (!prev) return prev;
               const next = { ...prev, description: translatedText };
-              clientCache.set(`client_manga_details_v7_${mangaId}`, next, 6 * 60 * 60 * 1000);
+              clientCache.set(`client_manga_details_v8_${mangaId}`, next, 6 * 60 * 60 * 1000);
               return next;
             });
           }
@@ -185,12 +185,14 @@ export default function MangaDetailsView({
     async (forceBypass = false) => {
       fetchGenRef.current += 1;
       const gen = fetchGenRef.current;
-      const detailsCacheKey = `client_manga_details_v7_${mangaId}`;
-      const chaptersCacheKey = `client_manga_chapters_v7_${mangaId}`;
+      const detailsCacheKey = `client_manga_details_v8_${mangaId}`;
+      const chaptersCacheKey = `client_manga_chapters_v8_${mangaId}`;
 
-      // Clean up legacy v5 client caches for this manga if present
+      // Clean up legacy v5/v7 client caches for this manga if present
       clientCache.delete(`client_manga_details_v5_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v5_${mangaId}`);
+      clientCache.delete(`client_manga_details_v7_${mangaId}`);
+      clientCache.delete(`client_manga_chapters_v7_${mangaId}`);
 
       if (forceBypass) {
         clientCache.delete(detailsCacheKey);

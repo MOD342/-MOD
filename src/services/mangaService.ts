@@ -1,6 +1,6 @@
 import * as cheerio from "cheerio";
 import { serverCache } from "./cacheService";
-import { cleanAnimeTitle } from "../utils/animeTitleCleaner";
+import { cleanAnimeTitle, normalizeConfusableLatin } from "../utils/animeTitleCleaner";
 import { GENRE_TAXONOMY, splitAniListGenresAndTags } from "../utils/genreTaxonomy";
 import {
   needsArabicTranslation,
@@ -843,10 +843,60 @@ export const mangaService = {
           if (d2?.Media) media = d2.Media;
         }
       } else if (!isUuid) {
-        const queryTitle = cleanAnimeTitle(rawId.replace(/^search-/, ""));
-        const qSearch = `query ($search: String) { Media(search: $search, type: MANGA, isAdult: false) { ${detailsFields} } }`;
-        const d3 = await queryAniListManga(qSearch, { search: queryTitle }, 6 * 60 * 60 * 1000).catch(() => null);
-        if (d3?.Media) media = d3.Media;
+        const normalizedRaw = normalizeConfusableLatin(rawId.replace(/^search-/i, "").replace(/-/g, " "));
+        const queryTitle = cleanAnimeTitle(normalizedRaw) || normalizedRaw;
+        const yearMatch = normalizedRaw.match(/\b(19\d{2}|20\d{2})\b/);
+        const yearHint = yearMatch ? Number(yearMatch[1]) : 0;
+        const qPage = `query ($search: String) {
+          Page(page: 1, perPage: 10) {
+            media(search: $search, type: MANGA, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+              id popularity startDate { year }
+              title { english romaji }
+              synonyms
+            }
+          }
+        }`;
+        const dPage = await queryAniListManga(qPage, { search: queryTitle }, 6 * 60 * 60 * 1000).catch(() => null);
+        const list: any[] = Array.isArray(dPage?.Page?.media) ? dPage.Page.media : [];
+        if (list.length > 0) {
+          const normStr = (s: string) =>
+            normalizeConfusableLatin(s).toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+          const nq = normStr(queryTitle);
+          const qTokens = nq.split(" ").filter((t) => t.length >= 2);
+          list.sort((a, b) => {
+            const score = (c: any) => {
+              const titles = [c?.title?.english, c?.title?.romaji, ...(c?.synonyms || []).slice(0, 4)].filter(Boolean) as string[];
+              let best = 0;
+              for (const t of titles) {
+                const nt = normStr(t);
+                if (!nt) continue;
+                if (nt === nq) { best = Math.max(best, 140); continue; }
+                const tt = nt.split(" ").filter((x) => x.length >= 2);
+                const hit = qTokens.filter((q) => tt.includes(q)).length;
+                best = Math.max(best, qTokens.length > 0 ? (hit / Math.max(qTokens.length, tt.length)) * 100 : 0);
+              }
+              const cy = Number(c?.startDate?.year || 0);
+              if (yearHint > 0 && cy > 0) best += cy === yearHint ? 45 : -25;
+              if (Number(c?.popularity || 0) > 10000) best += 6;
+              return best;
+            };
+            return score(b) - score(a);
+          });
+          const bestId = Number(list[0]?.id || 0);
+          if (bestId > 0) {
+            const dById = await queryAniListManga(
+              `query ($id: Int) { Media(id: $id, type: MANGA) { ${detailsFields} } }`,
+              { id: bestId },
+              6 * 60 * 60 * 1000,
+            ).catch(() => null);
+            if (dById?.Media) media = dById.Media;
+          }
+        }
+        if (!media) {
+          const qSearch = `query ($search: String) { Media(search: $search, type: MANGA, isAdult: false) { ${detailsFields} } }`;
+          const d3 = await queryAniListManga(qSearch, { search: queryTitle }, 6 * 60 * 60 * 1000).catch(() => null);
+          if (d3?.Media) media = d3.Media;
+        }
       }
     } catch (err) {
       console.warn("[MangaDetails] AniList query error:", (err as any)?.message || err);
@@ -1239,6 +1289,146 @@ export const mangaService = {
       }
     }
     ingest(enRaw, "en");
+
+    // Fallback to WeebCentral / MangaPill when MangaDex & Arabic providers yield 0 readable chapters (e.g., licensed MangaPlus titles)
+    if (byChapterKey.size === 0 && candidateTitles.length > 0) {
+      const englishPool = candidateTitles
+        .map((t) => cleanAnimeTitle(normalizeConfusableLatin(t)).trim())
+        .filter((t) => t.length >= 3 && /[a-zA-Z]/.test(t));
+      const normTargetsEn = englishPool.map((t) =>
+        t.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim(),
+      );
+      const scoreEnTitle = (cand: string) => {
+        const nc = normalizeConfusableLatin(cand).toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+        if (!nc || nc.length < 3) return 0;
+        let best = 0;
+        for (const nt of normTargetsEn) {
+          if (nc === nt) return 120;
+          const minL = Math.min(nc.length, nt.length);
+          const ratio = minL / Math.max(nc.length, nt.length, 1);
+          if (minL >= 5 && ratio >= 0.45 && (nc.startsWith(nt) || nt.startsWith(nc))) best = Math.max(best, 88);
+        }
+        return best;
+      };
+      const enHeaders = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0" };
+
+      const tryWeebCentral = async (): Promise<MangaChapterItem[]> => {
+        for (const q of englishPool.slice(0, 2)) {
+          try {
+            const sRes = await fetch(
+              `https://weebcentral.com/search/data?text=${encodeURIComponent(q)}&sort=Best%20Match&order=Ascending&official=Any&display_mode=Minimal%20Display`,
+              { headers: enHeaders, signal: AbortSignal.timeout(6000) },
+            );
+            if (!sRes.ok) continue;
+            const $ = cheerio.load(await sRes.text());
+            const cands: { sid: string; score: number }[] = [];
+            $("a[href*='/series/']").each((_, el) => {
+              const href = $(el).attr("href") || "";
+              const m = href.match(/\/series\/([^/?#]+)\//);
+              if (!m) return;
+              const sc = scoreEnTitle($(el).text().replace(/\s+/g, " ").trim());
+              if (sc >= 58) cands.push({ sid: m[1], score: sc });
+            });
+            cands.sort((a, b) => b.score - a.score);
+            const top = cands[0];
+            if (!top) continue;
+            const chRes = await fetch(`https://weebcentral.com/series/${top.sid}/full-chapter-list`, {
+              headers: { ...enHeaders, Referer: `https://weebcentral.com/series/${top.sid}` },
+              signal: AbortSignal.timeout(6500),
+            });
+            if (!chRes.ok) continue;
+            const $c = cheerio.load(await chRes.text());
+            const list: MangaChapterItem[] = [];
+            const seen = new Set<string>();
+            $("a[href*='/chapters/']", $c.root()).each((_, el) => {
+              const href = $c(el).attr("href") || "";
+              const cm = href.match(/\/chapters\/([^/?#]+)/);
+              const txt = $c(el).text().replace(/\s+/g, " ").trim();
+              const nm = txt.match(/(\d+(?:\.\d+)?)/);
+              if (!cm || !nm) return;
+              const numStr = nm[1];
+              const chNum = parseFloat(numStr);
+              if (!Number.isFinite(chNum) || seen.has(numStr)) return;
+              seen.add(numStr);
+              list.push({
+                id: `weebcentral::${cm[1]}`,
+                num: numStr,
+                chapterNumber: chNum,
+                volume: null,
+                title: `الفصل ${numStr}`,
+                language: "en",
+                languageLabel: "إنجليزي",
+                pagesCount: 20,
+                publishAt: new Date().toISOString(),
+              });
+            });
+            if (list.length > 0) return list;
+          } catch {}
+        }
+        return [];
+      };
+
+      const tryMangaPill = async (): Promise<MangaChapterItem[]> => {
+        for (const q of englishPool.slice(0, 2)) {
+          try {
+            const sRes = await fetch(`https://mangapill.com/search?q=${encodeURIComponent(q)}`, {
+              headers: enHeaders,
+              signal: AbortSignal.timeout(6000),
+            });
+            if (!sRes.ok) continue;
+            const $ = cheerio.load(await sRes.text());
+            const cands: { href: string; score: number }[] = [];
+            $("a[href^='/manga/']").each((_, el) => {
+              const href = $(el).attr("href") || "";
+              const sc = scoreEnTitle($(el).text().replace(/\s+/g, " ").trim());
+              if (sc >= 58) cands.push({ href, score: sc });
+            });
+            cands.sort((a, b) => b.score - a.score);
+            const top = cands[0];
+            if (!top) continue;
+            const dRes = await fetch(`https://mangapill.com${top.href}`, {
+              headers: enHeaders,
+              signal: AbortSignal.timeout(6000),
+            });
+            if (!dRes.ok) continue;
+            const $d = cheerio.load(await dRes.text());
+            const list: MangaChapterItem[] = [];
+            const seen = new Set<string>();
+            $d("a[href^='/chapters/']").each((_, el) => {
+              const href = $d(el).attr("href") || "";
+              const cm = href.match(/^\/chapters\/([^/?#]+)\/([^/?#]+)/);
+              const txt = $d(el).text().replace(/\s+/g, " ").trim();
+              const nm = txt.match(/(\d+(?:\.\d+)?)/) || (cm?.[2] || "").match(/(\d+(?:\.\d+)?)/);
+              if (!cm || !nm) return;
+              const numStr = nm[1];
+              const chNum = parseFloat(numStr);
+              if (!Number.isFinite(chNum) || seen.has(numStr)) return;
+              seen.add(numStr);
+              list.push({
+                id: `mangapill::${cm[1]}::${cm[2]}`,
+                num: numStr,
+                chapterNumber: chNum,
+                volume: null,
+                title: `الفصل ${numStr}`,
+                language: "en",
+                languageLabel: "إنجليزي",
+                pagesCount: 20,
+                publishAt: new Date().toISOString(),
+              });
+            });
+            if (list.length > 0) return list;
+          } catch {}
+        }
+        return [];
+      };
+
+      const enFallback = (await tryWeebCentral().catch(() => []));
+      const pickedFallback = enFallback.length > 0 ? enFallback : await tryMangaPill().catch(() => []);
+      for (const ch of pickedFallback) {
+        const dedupKey = toCanonKey(ch.num, ch.chapterNumber, ch.id);
+        if (!byChapterKey.has(dedupKey)) byChapterKey.set(dedupKey, ch);
+      }
+    }
 
     const chapters = Array.from(byChapterKey.values()).sort(
       (a, b) => b.chapterNumber - a.chapterNumber,
@@ -2144,6 +2334,75 @@ export const mangaService = {
           });
         } catch {}
       }
+      if (rawImgs.length === 0) throw new Error("تعذر العثور على صور هذا الفصل حالياً.");
+      const pages = rawImgs.map((directUrl, idx) => ({
+        index: idx + 1,
+        url: buildImageProxyUrl(directUrl),
+        fallbackUrl: directUrl,
+      }));
+      const payload = { chapterId: cleanId, totalPages: pages.length, pages };
+      await serverCache.set(cacheKey, payload, 20 * 60 * 1000);
+      return payload;
+    }
+
+    if (cleanId.startsWith("weebcentral::")) {
+      const [, chId] = cleanId.split("::");
+      if (!chId) throw new Error("معرف الفصل غير صالح.");
+      const res = await fetch(
+        `https://weebcentral.com/chapters/${chId}/images?is_prev=False&current_page=1&reading_style=long_strip`,
+        {
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0",
+            Referer: `https://weebcentral.com/chapters/${chId}`,
+          },
+          signal: AbortSignal.timeout(9000),
+        },
+      );
+      if (!res.ok) throw new Error("تعذر فتح صفحات الفصل حالياً.");
+      const $ = cheerio.load(await res.text());
+      const rawImgs: string[] = [];
+      $("img").each((_, el) => {
+        const s = ($(el).attr("src") || $(el).attr("data-src") || "").trim();
+        if (s && /^https?:\/\//i.test(s) && !/brand|logo|avatar|favicon/i.test(s) && !rawImgs.includes(s)) {
+          rawImgs.push(s);
+        }
+      });
+      if (rawImgs.length === 0) throw new Error("تعذر العثور على صور هذا الفصل حالياً.");
+      const pages = rawImgs.map((directUrl, idx) => ({
+        index: idx + 1,
+        url: buildImageProxyUrl(directUrl),
+        fallbackUrl: directUrl,
+      }));
+      const payload = { chapterId: cleanId, totalPages: pages.length, pages };
+      await serverCache.set(cacheKey, payload, 20 * 60 * 1000);
+      return payload;
+    }
+
+    if (cleanId.startsWith("mangapill::")) {
+      const [, partA, partB] = cleanId.split("::");
+      if (!partA || !partB) throw new Error("معرف الفصل غير صالح.");
+      const res = await fetch(`https://mangapill.com/chapters/${partA}/${partB}`, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0",
+          Referer: "https://mangapill.com/",
+        },
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!res.ok) throw new Error("تعذر فتح صفحات الفصل حالياً.");
+      const $ = cheerio.load(await res.text());
+      const rawImgs: string[] = [];
+      $("img").each((_, el) => {
+        const s = ($(el).attr("data-src") || $(el).attr("src") || "").trim();
+        if (
+          s &&
+          /^https?:\/\//i.test(s) &&
+          /readdetectiveconan|mangapill|cdn/i.test(s) &&
+          !/logo|avatar|favicon/i.test(s) &&
+          !rawImgs.includes(s)
+        ) {
+          rawImgs.push(s);
+        }
+      });
       if (rawImgs.length === 0) throw new Error("تعذر العثور على صور هذا الفصل حالياً.");
       const pages = rawImgs.map((directUrl, idx) => ({
         index: idx + 1,

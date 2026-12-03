@@ -1,7 +1,7 @@
 import { Router, Request, Response } from "express";
 import { serverCache } from "../../services/cacheService";
 import { anilistService } from "../../services/anilistService";
-import { cleanAnimeTitle } from "../../utils/animeTitleCleaner";
+import { cleanAnimeTitle, normalizeConfusableLatin } from "../../utils/animeTitleCleaner";
 import { splitAniListGenresAndTags } from "../../utils/genreTaxonomy";
 import {
   CURATED_ANIME_LIST,
@@ -161,6 +161,8 @@ router.get(
 
       const isRandomRequest = id === "random";
       const bypassCache = String(req.query.bypass || "") === "true";
+      const slugHint = typeof req.query.slug === "string" ? req.query.slug.trim() : "";
+      const titleHint = typeof req.query.title === "string" ? req.query.title.trim() : "";
       if (isRandomRequest) {
         const excludeRaw = String(req.query.exclude || "");
         const excludedIds = excludeRaw
@@ -211,17 +213,25 @@ router.get(
       const cachedMaxEp = Array.isArray(cached?.episodes)
         ? cached.episodes.reduce((m: number, e: any) => Math.max(m, parseInt(e?.num, 10) || 0), 0)
         : 0;
+      const cachedLooksLikeSequel =
+        cached &&
+        (/(?:season|s|cour|part)\s*(?:2|3|4|5|6)|\b(?:2nd|3rd|4th|ii|iii|iv|v)\b|الموسم\s*(?:2|3|4|الثاني|الثالث)/i.test(
+          `${cached.title || ""} ${cached.englishTitle || ""} ${cached.romajiTitle || ""} ${slugHint}`,
+        ) ||
+          Number(cached.activeSeason || 1) >= 2);
       const cachedSectionsEmpty =
         cached &&
         !cached.isDubbed &&
         cached.status !== "قادم" &&
-        (!Array.isArray(cached.characters) || cached.characters.length === 0) &&
-        (!Array.isArray(cached.related) || cached.related.length === 0) &&
-        (!Array.isArray(cached.jikanRecommendations) || cached.jikanRecommendations.length === 0) &&
-        (!Array.isArray(cached.genres) || cached.genres.length <= 2);
+        ((!Array.isArray(cached.characters) || cached.characters.length === 0) &&
+          (!Array.isArray(cached.related) || cached.related.length === 0) &&
+          (!Array.isArray(cached.jikanRecommendations) || cached.jikanRecommendations.length === 0) &&
+          (!Array.isArray(cached.genres) || cached.genres.length <= 2) ||
+          (cachedLooksLikeSequel && (!Array.isArray(cached.related) || cached.related.length === 0)));
       const isCachedIncomplete =
         !cached ||
-        Number(cached.catalogSchemaVersion || 0) < 6 ||
+        Number(cached.catalogSchemaVersion || 0) < 7 ||
+        Number(cached.relatedGraphVersion || 0) < 3 ||
         cachedSectionsEmpty ||
         (cached.status !== "قادم" &&
           (!Array.isArray(cached.episodes) ||
@@ -230,6 +240,7 @@ router.get(
       if (
         cached !== null &&
         !isCachedIncomplete &&
+        (!slugHint || cached.okanimeSlug === slugHint || (Array.isArray(cached.episodes) && cached.episodes.length > 0)) &&
         cached.description &&
         cached.description !== "جاري تحديث قصة وتفاصيل هذا الأنمي قريباً."
       ) {
@@ -275,10 +286,13 @@ router.get(
       const scraperDetailsTimeout = isRandomRequest ? 4500 : 8000;
 
       let matchedOkanimeSlug =
-        !isRandomRequest && !/^\d+$/.test(id) && !id.startsWith("search-") ? id : "";
+        slugHint || (!isRandomRequest && !/^\d+$/.test(id) && !id.startsWith("search-") ? id : "");
+      if (slugHint && !/^\d+$/.test(slugHint)) {
+        animelekId = slugHint;
+      }
       const candidateTitles: string[] = [];
       const pushCandidateTitle = (raw: unknown) => {
-        const cleanT = typeof raw === "string" ? raw.trim() : "";
+        const cleanT = typeof raw === "string" ? normalizeConfusableLatin(raw).trim() : "";
         if (!cleanT) return;
         if (!candidateTitles.includes(cleanT)) candidateTitles.push(cleanT);
         const parts = cleanT.split(/[:\-–]/).map((s) => s.trim()).filter((s) => s.length >= 3);
@@ -286,6 +300,8 @@ router.get(
           if (!candidateTitles.includes(part)) candidateTitles.push(part);
         }
       };
+      if (titleHint) pushCandidateTitle(titleHint);
+      if (slugHint) pushCandidateTitle(slugHint.replace(/-/g, " "));
 
       if (/^\d+$/.test(id)) {
         // 1. Fetch rich metadata from AniList (fast ~250ms, no rate limit) with Jikan full enrichment fallback
@@ -300,7 +316,7 @@ router.get(
             catalogData.sourceManga = aniRes.sourceManga;
           }
         }
-        if (!catalogData || (characters.length === 0 && related.length === 0 && jikanRecommendations.length === 0)) {
+        if (!catalogData || (characters.length === 0 && related.length === 0 && jikanRecommendations.length === 0) || related.length === 0) {
           const jEnrich = await fetchJikanFullEnrichment(id).catch(() => null);
           if (jEnrich) {
             if (!catalogData && jEnrich.anime) catalogData = jEnrich.anime;
@@ -316,27 +332,30 @@ router.get(
           const synonyms: string[] = Array.isArray(catalogData.title_synonyms) ? catalogData.title_synonyms : [];
           requestedSeasonNum =
             extractSeasonNumFromText(romajiCandidate) ||
-            extractSeasonNumFromText(enCandidate);
+            extractSeasonNumFromText(enCandidate) ||
+            extractSeasonNumFromText(slugHint);
 
           // Romaji-first matching aligns much more accurately with Arabic scraping sites (Shingeki no Kyojin, Kimetsu no Yaiba, One Piece, Naruto)
           pushCandidateTitle(romajiCandidate);
           pushCandidateTitle(enCandidate);
           for (const syn of synonyms.slice(0, 3)) pushCandidateTitle(syn);
 
-          const catalogIsMovie = String(catalogData.type || "").toUpperCase() === "MOVIE";
-          const slugResults = await Promise.all(
-            candidateTitles.slice(0, 3).map((cand) =>
-              raceTimeout(scraper.searchAnime(cand).catch(() => null), scraperSearchTimeout, null),
-            ),
-          );
-          const validMatch = slugResults.find((matchedSlug) => {
-            if (!matchedSlug) return false;
-            const slugLooksLikeMovie = /(?:^|-)movie(?:$|-)|(?:^|-)film(?:$|-)/i.test(matchedSlug);
-            return !(slugLooksLikeMovie && !catalogIsMovie);
-          });
-          if (validMatch) {
-            animelekId = validMatch;
-            matchedOkanimeSlug = validMatch;
+          if (!slugHint) {
+            const catalogIsMovie = String(catalogData.type || "").toUpperCase() === "MOVIE";
+            const slugResults = await Promise.all(
+              candidateTitles.slice(0, 3).map((cand) =>
+                raceTimeout(scraper.searchAnime(cand).catch(() => null), scraperSearchTimeout, null),
+              ),
+            );
+            const validMatch = slugResults.find((matchedSlug) => {
+              if (!matchedSlug) return false;
+              const slugLooksLikeMovie = /(?:^|-)movie(?:$|-)|(?:^|-)film(?:$|-)/i.test(matchedSlug);
+              return !(slugLooksLikeMovie && !catalogIsMovie);
+            });
+            if (validMatch) {
+              animelekId = validMatch;
+              matchedOkanimeSlug = validMatch;
+            }
           }
         }
       } else if (id.startsWith("search-")) {
@@ -453,10 +472,25 @@ router.get(
         }
       }
 
-      // If we got scraped data (e.g. direct slug or spf__/egy__ dubbed show) without AniList metadata yet, match AniList + Jikan fallback by clean title
-      if (data && !catalogData && data.title && !isDubbedEmptyOnly) {
-        const cleanQueryTitle = cleanAnimeTitle(data.title) || data.title;
-        const aniRes = await anilistService.getAnimeFullDetails(cleanQueryTitle).catch(() => null);
+      // If we got scraped data (e.g. direct slug or spf__/egy__ dubbed show) without AniList metadata yet, match AniList + Jikan fallback by clean title / candidate titles
+      if (data && !catalogData && (data.title || candidateTitles.length > 0) && !isDubbedEmptyOnly) {
+        const lookupCandidates = Array.from(
+          new Set(
+            [
+              data.title ? cleanAnimeTitle(data.title) : "",
+              data.rawTitle ? cleanAnimeTitle(data.rawTitle) : "",
+              ...candidateTitles.map((c) => cleanAnimeTitle(c) || c),
+            ].filter((c) => c && c.length >= 2 && c.toLowerCase() !== "anime"),
+          ),
+        );
+        const cleanQueryTitle = lookupCandidates[0] || cleanAnimeTitle(data.title) || data.title;
+        let aniRes = await anilistService.getAnimeFullDetails(cleanQueryTitle).catch(() => null);
+        if (!aniRes && lookupCandidates.length > 1) {
+          for (const altQ of lookupCandidates.slice(1, 3)) {
+            aniRes = await anilistService.getAnimeFullDetails(altQ).catch(() => null);
+            if (aniRes?.anime) break;
+          }
+        }
         if (aniRes && aniRes.anime) {
           catalogData = aniRes.anime;
           characters = aniRes.characters || [];
@@ -467,7 +501,7 @@ router.get(
             catalogData.sourceManga = aniRes.sourceManga;
           }
         }
-        if (!catalogData || (characters.length === 0 && related.length === 0 && jikanRecommendations.length === 0)) {
+        if (!catalogData || related.length === 0 || (characters.length === 0 && jikanRecommendations.length === 0)) {
           const jEnrich = await fetchJikanFullEnrichment(String(catalogData?.mal_id || cleanQueryTitle)).catch(() => null);
           if (jEnrich) {
             if (!catalogData && jEnrich.anime) catalogData = jEnrich.anime;
@@ -721,8 +755,8 @@ router.get(
 
       data.characters = characters;
       data.related = related.sort((a, b) => (a.mal_id || 0) - (b.mal_id || 0));
-      data.relatedGraphVersion = 2;
-      data.catalogSchemaVersion = 6;
+      data.relatedGraphVersion = 3;
+      data.catalogSchemaVersion = 7;
       if (isDirectDubbedSource) {
         data.isDubbed = true;
       }

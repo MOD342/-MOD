@@ -328,7 +328,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   const [selectedSeasonNum, setSelectedSeasonNum] = useState<number>(1);
   const [episodeFilterQuery, setEpisodeFilterQuery] = useState<string>('');
   const [episodeSortDesc, setEpisodeSortDesc] = useState<boolean>(false);
+  const [episodePageIdx, setEpisodePageIdx] = useState<number>(0);
   const [showBatchDownloadModal, setShowBatchDownloadModal] = useState<boolean>(false);
+
+  const EPISODES_CHUNK_SIZE = 100;
 
   useEffect(() => {
     if (anime) {
@@ -342,10 +345,44 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     return Array.isArray(anime.episodes) ? anime.episodes : [];
   }, [anime]);
 
+  useEffect(() => {
+    setEpisodePageIdx(0);
+  }, [anime?._id, selectedSeasonNum, episodeSortDesc, episodeFilterQuery]);
+
+  const prefetchedSeasonKeyRef = React.useRef<string>('');
   const fetchGenerationRef = React.useRef(0);
   const fetchAbortRef = React.useRef<AbortController | null>(null);
   const fetchedPicturesKeyRef = React.useRef<string | null>(null);
   const translatingSynopsisRef = React.useRef<string | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== 'episodes' || !anime || activeSeasonEpisodes.length === 0) return;
+    const seasonKey = `${anime._id || anime.malId || 'anime'}_s${selectedSeasonNum}`;
+    if (prefetchedSeasonKeyRef.current === seasonKey) return;
+    prefetchedSeasonKeyRef.current = seasonKey;
+
+    const watchedCount = Array.isArray(userEntry?.watchedEpisodes) ? userEntry.watchedEpisodes.length : 0;
+    const firstEp =
+      activeSeasonEpisodes.find((ep: any, idx: number) => {
+        const epNum = normalizeEpisodeNum(ep?.num, idx + 1, ep?.title);
+        return watchedCount === 0 || !isEpisodeWatched(epNum);
+      }) || activeSeasonEpisodes[0];
+    if (!firstEp) return;
+
+    const timer = window.setTimeout(() => {
+      void cloudCatalogService.prefetchEpisodeServers({
+        url: firstEp.id || firstEp.link || '',
+        animeId: anime?._id || anime?.malId,
+        animeTitle: anime?.englishTitle || anime?.title,
+        englishTitle: anime?.englishTitle || anime?.title,
+        romajiTitle: anime?.romajiTitle,
+        okanimeSlug: anime?.okanimeSlug,
+        seasonNumber: firstEp?.seasonNumber || selectedSeasonNum || 1,
+        episodeNum: firstEp?.num,
+      });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, anime?._id, anime?.malId, selectedSeasonNum, activeSeasonEpisodes.length]);
 
   const translateSynopsisIfNeeded = useCallback((dataObj: any, generation: number) => {
     if (!dataObj || !needsSynopsisArabicTranslation(dataObj.description)) return;
@@ -1638,7 +1675,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 const normalizeTitleForCompare = (t: string): string =>
                   String(t || '')
                     .toLowerCase()
-                    .replace(/(?:الموسم|موسم)\s*\d+/gi, '')
                     .replace(/[^a-z0-9\u0600-\u06FF]/g, '')
                     .trim();
 
@@ -1709,13 +1745,20 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   if (seenIds.has(key) || (altKey && seenIds.has(altKey))) continue;
 
                   const itemNorm = normalizeTitleForCompare(item.name || '');
-                  // استبعاد البطاقة إذا كانت تطابق نفس الأنمي المفتوح ونفس النوع
+                  // استبعاد البطاقة إذا كانت تطابق نفس الأنمي المفتوح ونفس النوع (دون استبعاد مواسم Prequel/Sequel ذات المعرف المختلف)
+                  const relKind = String(item.relation || '').toLowerCase().trim();
+                  const isTimelineRel =
+                    relKind === 'prequel' ||
+                    relKind === 'sequel' ||
+                    relKind === 'parent story' ||
+                    relKind === 'قصة سابقة' ||
+                    relKind === 'تكملة';
                   const sameTitle =
                     (currentNormTitle && itemNorm === currentNormTitle) ||
                     (currentNormEng && itemNorm === currentNormEng);
                   const itemFmt = String(item.format || item.type || 'TV').toUpperCase();
                   const currentFmt = String(anime.type || 'TV').toUpperCase();
-                  if (sameTitle && itemFmt === currentFmt && String(item.relation || '').toLowerCase() !== 'alternative version') {
+                  if (!isTimelineRel && sameTitle && itemFmt === currentFmt && relKind !== 'alternative version') {
                     continue;
                   }
 
@@ -1854,8 +1897,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                         key={`${rel.mal_id || idx}-${idx}`}
                         rel={rel}
                         onClick={() => {
-                          if (onAnimeClick && rel.mal_id) {
-                            onAnimeClick(rel.mal_id.toString());
+                          const targetRelId = rel.mal_id || rel.anilistId;
+                          if (onAnimeClick && targetRelId) {
+                            onAnimeClick(String(targetRelId));
                           }
                         }}
                       />
@@ -2033,70 +2077,119 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                  </div>
                </div>
              )}
-             {activeSeasonEpisodes && activeSeasonEpisodes.length > 0 ? (
-               <div className={`grid gap-3 ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'}`}>
-                 {(() => {
-                   let list = [...activeSeasonEpisodes];
-                   if (episodeFilterQuery.trim()) {
-                     const q = episodeFilterQuery.trim().toLowerCase();
-                     list = list.filter((ep: any) => String(ep.num || '').includes(q) || String(ep.title || '').toLowerCase().includes(q));
-                   }
-                   if (episodeSortDesc) {
-                     list.reverse();
-                   }
-                   return list;
-                 })().map((ep: any, idx: number) => {
-                   const epIdx = normalizeEpisodeNum(ep.num, idx + 1, ep.title);
-                   const isWatched = isEpisodeWatched(epIdx);
-                   return (
-                   <motion.div 
-                     key={`${ep.id}-${idx}`}
-                     onClick={() => handleEnterEpisode(ep, idx + 1)}
-                     whileHover={{ scale: 1.01, y: -2 }}
-                     whileTap={{ scale: 0.99 }}
-                     className={`w-full bg-[#1E1E1E] border ${isWatched ? 'border-green-500/35' : 'border-neutral-800'} rounded-xl ${display.isCoverScreen ? 'p-3' : 'p-4'} flex justify-between items-center gap-2 transition-all duration-300 group shadow-md cursor-pointer relative overflow-hidden gpu-accelerated`}
-                   >
-                     {/* Left Side: Title & Info aligned appropriately */}
-                     <div className="flex flex-col text-right dir-rtl min-w-0 pr-1">
-                       <div className="flex items-center gap-2 flex-wrap">
-                         <h4 className="font-bold text-white text-sm group-hover:text-red-500 transition line-clamp-1">
-                           {ep.title || `الحلقة ${epIdx}`}
-                         </h4>
-                         {isWatched && (
-                           <span className="text-[9px] font-black bg-green-500/15 text-green-400 border border-green-500/30 px-1.5 py-0.5 rounded-md shrink-0">
-                             تمت المشاهدة
-                           </span>
-                         )}
-                       </div>
-                       <span className="text-[10px] text-neutral-400 mt-0.5 truncate">
-                         {anime.seasonsList && anime.seasonsList.length > 1 ? `الموسم ${selectedSeasonNum} • ` : ''}رقم الحلقة {epIdx} مترجمة للعربية
-                       </span>
-                     </div>
-
-                     {/* Right Side: Episode marking toggle (Opposite edge checkbox layout) */}
-                     <button 
-                       onClick={(e) => {
-                         e.stopPropagation();
-                         handleToggleWatchedEpisode(epIdx, e);
-                       }}
-                       className={`min-w-[42px] min-h-[42px] flex items-center justify-center shrink-0 rounded-xl border transition-all cursor-pointer ${
-                         isWatched 
-                           ? 'bg-green-500/20 text-green-500 border-green-500/30' 
-                           : 'bg-neutral-800 text-neutral-400 border-neutral-700 hover:border-neutral-500 hover:text-white'
-                       } z-10 active:scale-95`}
-                       title={isWatched ? "إلغاء تحديد المشاهدة" : "تحديد كمشاهدة"}
-                     >
-                       {isWatched ? (
-                         <CheckSquare size={18} />
-                       ) : (
-                         <div className="w-[18px] h-[18px] border-2 border-neutral-500 rounded transition group-hover:border-neutral-400" />
-                       )}
-                     </button>
-                   </motion.div>
+             {activeSeasonEpisodes && activeSeasonEpisodes.length > 0 ? (() => {
+               const indexed = activeSeasonEpisodes.map((ep: any, origIdx: number) => ({
+                 ep,
+                 origFallback: origIdx + 1,
+               }));
+               let list = indexed;
+               const trimmedQuery = episodeFilterQuery.trim().toLowerCase();
+               if (trimmedQuery) {
+                 list = list.filter(
+                   ({ ep }) =>
+                     String(ep.num || '').toLowerCase().includes(trimmedQuery) ||
+                     String(ep.title || '').toLowerCase().includes(trimmedQuery),
                  );
-                 })}
-               </div>
-             ) : (
+               }
+               if (episodeSortDesc) {
+                 list = [...list].reverse();
+               }
+
+               const useChunks = !trimmedQuery && list.length > EPISODES_CHUNK_SIZE;
+               const totalChunks = useChunks ? Math.ceil(list.length / EPISODES_CHUNK_SIZE) : 1;
+               const safePageIdx = Math.min(episodePageIdx, Math.max(0, totalChunks - 1));
+               const visibleList = useChunks
+                 ? list.slice(safePageIdx * EPISODES_CHUNK_SIZE, (safePageIdx + 1) * EPISODES_CHUNK_SIZE)
+                 : list;
+
+               return (
+                 <>
+                   {useChunks && (
+                     <div className="flex items-center gap-2 overflow-x-auto pb-1.5 no-scrollbar">
+                       {Array.from({ length: totalChunks }).map((_, chunkIdx) => {
+                         const startSlice = chunkIdx * EPISODES_CHUNK_SIZE;
+                         const endSlice = Math.min(list.length - 1, startSlice + EPISODES_CHUNK_SIZE - 1);
+                         const firstNum = normalizeEpisodeNum(
+                           list[startSlice]?.ep?.num,
+                           list[startSlice]?.origFallback || startSlice + 1,
+                           list[startSlice]?.ep?.title,
+                         );
+                         const lastNum = normalizeEpisodeNum(
+                           list[endSlice]?.ep?.num,
+                           list[endSlice]?.origFallback || endSlice + 1,
+                           list[endSlice]?.ep?.title,
+                         );
+                         const isActiveChunk = chunkIdx === safePageIdx;
+                         return (
+                           <button
+                             key={chunkIdx}
+                             type="button"
+                             onClick={() => setEpisodePageIdx(chunkIdx)}
+                             className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-black shrink-0 transition cursor-pointer whitespace-nowrap ${
+                               isActiveChunk
+                                 ? 'bg-[#FF1744] border-[#FF1744] text-white shadow-md shadow-red-600/20'
+                                 : 'bg-[#1E1E1E] border-neutral-800 text-neutral-300 hover:border-neutral-600 hover:text-white'
+                             }`}
+                           >
+                             {firstNum} - {lastNum}
+                           </button>
+                         );
+                       })}
+                     </div>
+                   )}
+                   <div className={`grid gap-3 ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'}`}>
+                     {visibleList.map(({ ep, origFallback }, idx) => {
+                       const epIdx = normalizeEpisodeNum(ep.num, origFallback, ep.title);
+                       const isWatched = isEpisodeWatched(epIdx);
+                       return (
+                         <div
+                           key={`${ep.id}-${origFallback}-${idx}`}
+                           onClick={() => handleEnterEpisode(ep, origFallback)}
+                           className={`w-full bg-[#1E1E1E] border ${isWatched ? 'border-green-500/35' : 'border-neutral-800 hover:border-neutral-700'} rounded-xl ${display.isCoverScreen ? 'p-3' : 'p-4'} flex justify-between items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.99] group shadow-md cursor-pointer relative overflow-hidden`}
+                         >
+                           {/* Left Side: Title & Info aligned appropriately */}
+                           <div className="flex flex-col text-right dir-rtl min-w-0 pr-1">
+                             <div className="flex items-center gap-2 flex-wrap">
+                               <h4 className="font-bold text-white text-sm group-hover:text-red-500 transition line-clamp-1">
+                                 {ep.title || `الحلقة ${epIdx}`}
+                               </h4>
+                               {isWatched && (
+                                 <span className="text-[9px] font-black bg-green-500/15 text-green-400 border border-green-500/30 px-1.5 py-0.5 rounded-md shrink-0">
+                                   تمت المشاهدة
+                                 </span>
+                               )}
+                             </div>
+                             <span className="text-[10px] text-neutral-400 mt-0.5 truncate">
+                               {anime.seasonsList && anime.seasonsList.length > 1 ? `الموسم ${selectedSeasonNum} • ` : ''}رقم الحلقة {epIdx} مترجمة للعربية
+                             </span>
+                           </div>
+
+                           {/* Right Side: Episode marking toggle (Opposite edge checkbox layout) */}
+                           <button
+                             onClick={(e) => {
+                               e.stopPropagation();
+                               handleToggleWatchedEpisode(epIdx, e);
+                             }}
+                             className={`min-w-[42px] min-h-[42px] flex items-center justify-center shrink-0 rounded-xl border transition-all cursor-pointer ${
+                               isWatched
+                                 ? 'bg-green-500/20 text-green-500 border-green-500/30'
+                                 : 'bg-neutral-800 text-neutral-400 border-neutral-700 hover:border-neutral-500 hover:text-white'
+                             } z-10 active:scale-95`}
+                             title={isWatched ? "إلغاء تحديد المشاهدة" : "تحديد كمشاهدة"}
+                           >
+                             {isWatched ? (
+                               <CheckSquare size={18} />
+                             ) : (
+                               <div className="w-[18px] h-[18px] border-2 border-neutral-500 rounded transition group-hover:border-neutral-400" />
+                             )}
+                           </button>
+                         </div>
+                       );
+                     })}
+                   </div>
+                 </>
+               );
+             })() : (
                <div className="text-center py-10 text-sm font-bold text-neutral-400 bg-[#1E1E1E] rounded-2xl border border-neutral-800 space-y-1.5 p-4">
                  <p className="text-white font-black">
                    {anime.status === 'قادم'

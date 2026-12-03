@@ -24,6 +24,7 @@ import {
   cloudCatalogService,
   isCorruptedRecentState,
   recentEpisodesLocal,
+  rememberAnimeSlugHint,
 } from '../services/cloudCatalogService';
 import { db } from '../firebase';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -843,19 +844,30 @@ export default function HomeView({
               </button>
             </div>
           ) : displayRecentEpisodes.map((ep: any, idx: number) => {
+            const rawAnimeObj = typeof ep.animeId === 'object' && ep.animeId !== null ? ep.animeId : null;
             const cleanTitle = cleanAnimeTitle(
-              ep.animeId?.title || ep.animeId?.titleAr || ep.title || 'Anime'
+              rawAnimeObj?.title || rawAnimeObj?.titleAr || ep.title || 'Anime'
             );
-            const animeTargetId =
-              ep.animeId?._id ||
-              ep.animeId?.id ||
-              ep.animeId?.mal_id ||
-              (cleanTitle ? `search-${cleanTitle}` : 'unknown');
+            const rawAnimeStringId = typeof ep.animeId === 'string' ? ep.animeId.trim() : '';
+            const animeTargetId = String(
+              rawAnimeObj?._id ||
+              rawAnimeObj?.id ||
+              rawAnimeObj?.mal_id ||
+              ep.mal_id ||
+              rawAnimeStringId ||
+              ep.okanimeSlug ||
+              (cleanTitle ? `search-${cleanTitle}` : 'unknown')
+            );
+            const rawSlugHint = String(
+              ep.okanimeSlug ||
+              rawAnimeObj?.okanimeSlug ||
+              (rawAnimeStringId && !/^\d+$/.test(rawAnimeStringId) ? rawAnimeStringId : '')
+            ).trim();
             const epPoster =
-              ep.animeId?.posterUrl ||
+              rawAnimeObj?.posterUrl ||
               ep.posterUrl ||
               ep.thumbnailUrl ||
-              ep.animeId?.thumbnailUrl ||
+              rawAnimeObj?.thumbnailUrl ||
               FALLBACK_POSTER_DATA_URL;
             const epNumber =
               ep.episodeNumber || (ep.title && ep.title.match(/الحلقة\s*(\d+)/)?.[1]) || '1';
@@ -863,8 +875,14 @@ export default function HomeView({
             return (
               <div
                 key={`recent-${ep._id}-${idx}`}
-                onClick={() => onAnimeClick?.(String(animeTargetId))}
-                onMouseEnter={() => prefetchDetails(animeTargetId)}
+                onClick={() => {
+                  rememberAnimeSlugHint(animeTargetId, { okanimeSlug: rawSlugHint, title: cleanTitle });
+                  onAnimeClick?.(animeTargetId);
+                }}
+                onMouseEnter={() => {
+                  rememberAnimeSlugHint(animeTargetId, { okanimeSlug: rawSlugHint, title: cleanTitle });
+                  prefetchDetails(animeTargetId);
+                }}
                 className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[196px] lg:w-[214px] xl:w-[228px]'} flex-shrink-0 relative aspect-[3/4] rounded-2xl overflow-hidden border border-neutral-800/80 hover:border-red-500/70 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] bg-neutral-900 shadow-md group`}
               >
                 <img

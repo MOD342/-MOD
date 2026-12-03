@@ -41,7 +41,7 @@ import {
 } from 'firebase/firestore';
 import { STORE_ITEMS_SORTED, getAvatarShapeClass } from '../data/storeItems';
 import { clientCache } from '../utils/clientCache';
-import { cloudCatalogService } from '../services/cloudCatalogService';
+import { cloudCatalogService, isExtractableWatchUrlClient } from '../services/cloudCatalogService';
 import {
   resolveApiUrl,
   resolveAbsoluteApiUrlForExternalIntent,
@@ -95,6 +95,9 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const failedServerUrlsRef = React.useRef<Set<string>>(new Set());
   const serversRef = React.useRef<any[]>([]);
   const activeEpisodeKeyRef = React.useRef<string>('');
+  const autoBackupEpRef = React.useRef<string>('');
+  const backupInFlightEpRef = React.useRef<string>('');
+  const warmTimerRef = React.useRef<number | null>(null);
   const playerContainerRef = React.useRef<HTMLDivElement | null>(null);
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const hlsInstanceRef = React.useRef<Hls | null>(null);
@@ -171,6 +174,12 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
       const epScopeKey = `${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
       activeEpisodeKeyRef.current = epScopeKey;
+      autoBackupEpRef.current = '';
+      backupInFlightEpRef.current = '';
+      if (warmTimerRef.current !== null) {
+        window.clearTimeout(warmTimerRef.current);
+        warmTimerRef.current = null;
+      }
       const serversCacheKey = `servers_v21_${epScopeKey}`;
       const cachedServers = clientCache.get<any[]>(serversCacheKey);
       const hasModernWatch = (arr: any[]) =>
@@ -253,10 +262,22 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           if (isCancelled) return;
           if (Array.isArray(finalList) && finalList.length > 0) {
             applyResolvedServers(finalList);
+            const normalizedFinal = normalizeWatchServersList(finalList);
+            const hasWatchServer = normalizedFinal.some(
+              (s: any) => s && s.category !== 'download' && s.url && !isDeadLegacyHostUrl(String(s.url)),
+            );
+            if (!hasWatchServer && autoBackupEpRef.current !== epScopeKey) {
+              autoBackupEpRef.current = epScopeKey;
+              handleFetchBackupServers(true);
+            }
           } else if (!initialized) {
             serversRef.current = [];
             setServers([]);
             setActiveServerUrl(null);
+            if (autoBackupEpRef.current !== epScopeKey) {
+              autoBackupEpRef.current = epScopeKey;
+              handleFetchBackupServers(true);
+            }
           }
         })
         .catch(console.error)
@@ -273,6 +294,10 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       isCancelled = true;
       if (watchdogTimer !== null) {
         window.clearTimeout(watchdogTimer);
+      }
+      if (warmTimerRef.current !== null) {
+        window.clearTimeout(warmTimerRef.current);
+        warmTimerRef.current = null;
       }
     };
   }, [anime?._id, anime?.malId, anime?.okanimeSlug, episode?.id, episode?.num, episode?.seasonNumber]);
@@ -557,6 +582,47 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     };
   }, [extractedStream?.url, extractedStream?.type]);
 
+  const exitAnyFullscreenAndOrientation = React.useCallback(async () => {
+    const fsEl =
+      document.fullscreenElement ||
+      (document as any).webkitFullscreenElement ||
+      (document as any).mozFullScreenElement;
+    if (fsEl) {
+      try {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if ((document as any).webkitExitFullscreen) (document as any).webkitExitFullscreen();
+      } catch (_) {}
+    }
+    try { (screen.orientation as any)?.unlock?.(); } catch (_) {}
+    setIsPlayerFullscreen(false);
+  }, []);
+
+  const handleSafeBack = React.useCallback(() => {
+    void exitAnyFullscreenAndOrientation();
+    onBack();
+  }, [exitAnyFullscreenAndOrientation, onBack]);
+
+  // Expose fullscreen exit interceptor so hardware/browser Back cleanly exits player fullscreen first instead of trapping the user
+  useEffect(() => {
+    (window as any).__otakuExitWatchFullscreen = () => {
+      const fsEl =
+        document.fullscreenElement ||
+        (document as any).webkitFullscreenElement ||
+        (document as any).mozFullScreenElement;
+      if (fsEl || isPlayerFullscreen) {
+        void exitAnyFullscreenAndOrientation();
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      if ((window as any).__otakuExitWatchFullscreen) {
+        delete (window as any).__otakuExitWatchFullscreen;
+      }
+      void exitAnyFullscreenAndOrientation();
+    };
+  }, [isPlayerFullscreen, exitAnyFullscreenAndOrientation]);
+
   const togglePlayerFullscreen = async () => {
     const container = playerContainerRef.current;
     const videoEl = videoRef.current as any;
@@ -566,14 +632,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       (document as any).mozFullScreenElement;
 
     if (fsEl || isPlayerFullscreen) {
-      if (fsEl) {
-        try {
-          if (document.exitFullscreen) await document.exitFullscreen();
-          else if ((document as any).webkitExitFullscreen) (document as any).webkitExitFullscreen();
-        } catch (_) {}
-      }
-      try { (screen.orientation as any)?.unlock?.(); } catch (_) {}
-      setIsPlayerFullscreen(false);
+      await exitAnyFullscreenAndOrientation();
       return;
     }
 
@@ -661,10 +720,37 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       });
   };
 
-  const handleFetchBackupServers = () => {
+  const scheduleNextServerWarm = (currentUrl: string, pool: any[], epScopeSnapshot: string) => {
+    if (warmTimerRef.current !== null) {
+      window.clearTimeout(warmTimerRef.current);
+      warmTimerRef.current = null;
+    }
+    if (!Array.isArray(pool) || pool.length === 0) return;
+    const candidate = pool.find(
+      (s: any) =>
+        s &&
+        s.category !== 'download' &&
+        s.url &&
+        s.url !== currentUrl &&
+        !failedServerUrlsRef.current.has(s.url) &&
+        isExtractableWatchUrlClient(String(s.url)),
+    );
+    if (!candidate?.url) return;
+    warmTimerRef.current = window.setTimeout(() => {
+      warmTimerRef.current = null;
+      if (activeEpisodeKeyRef.current !== epScopeSnapshot) return;
+      void cloudCatalogService.extractStreamWithCache(String(candidate.url)).catch(() => {});
+    }, 600);
+  };
+
+  const handleFetchBackupServers = (silentAutoOrEvent: boolean | unknown = false) => {
+    const silentAuto = silentAutoOrEvent === true;
     if (!episode || loadingBackupServers) return;
     const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
     const epScopeKey = `${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
+    if (backupInFlightEpRef.current === epScopeKey) return;
+    backupInFlightEpRef.current = epScopeKey;
+
     const serversCacheKey = `servers_v21_${epScopeKey}`;
     const lookupParams = {
       url: episode.id || episode.link || '',
@@ -700,9 +786,16 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           clientCache.set(serversCacheKey, merged, 2 * 60 * 60 * 1000);
         }
 
+        const currentActiveFailed =
+          !activeServerUrl || failedServerUrlsRef.current.has(String(activeServerUrl));
+
         if (newWatchServers.length > 0) {
-          setActionNotice(`تم إضافة ${newWatchServers.length} سيرفر من المصدر الاحتياطي.`);
-          if (deadServerError || !activeServerUrl) {
+          setActionNotice(
+            silentAuto
+              ? `تم جلب ${newWatchServers.length} سيرفر من المصدر الاحتياطي تلقائياً.`
+              : `تم إضافة ${newWatchServers.length} سيرفر من المصدر الاحتياطي.`,
+          );
+          if (deadServerError || currentActiveFailed) {
             const candidate =
               newWatchServers.find((s: any) => !failedServerUrlsRef.current.has(s.url)) ||
               newWatchServers[0];
@@ -712,15 +805,31 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             }
           }
         } else {
-          setActionNotice('لم يتم العثور على سيرفرات إضافية في المصدر الاحتياطي لهذه الحلقة.');
+          if (silentAuto && currentActiveFailed) {
+            setDeadServerError(true);
+            setExtractingStream(false);
+          }
+          if (!silentAuto) {
+            setActionNotice('لم يتم العثور على سيرفرات إضافية في المصدر الاحتياطي لهذه الحلقة.');
+          }
         }
       })
       .catch(() => {
         if (activeEpisodeKeyRef.current === epScopeKey) {
-          setActionNotice('تعذر الاتصال بالمصدر الاحتياطي حالياً، حاول مرة أخرى.');
+          const currentActiveFailed =
+            !activeServerUrl || failedServerUrlsRef.current.has(String(activeServerUrl));
+          if (silentAuto && currentActiveFailed) {
+            setDeadServerError(true);
+            setExtractingStream(false);
+          } else {
+            setActionNotice('تعذر الاتصال بالمصدر الاحتياطي حالياً، حاول مرة أخرى.');
+          }
         }
       })
       .finally(() => {
+        if (backupInFlightEpRef.current === epScopeKey) {
+          backupInFlightEpRef.current = '';
+        }
         if (activeEpisodeKeyRef.current === epScopeKey) {
           setLoadingBackupServers(false);
         }
@@ -728,17 +837,23 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   };
 
   const handleServerSelect = (url: string, userInitiated = false, explicitServersList?: any[]) => {
+    const epScopeSnapshot = activeEpisodeKeyRef.current;
     if (userInitiated && url) {
       cloudCatalogService.setPreferredServerHost(url);
     }
     setActiveServerUrl(url);
     setDeadServerError(false);
     setExtractedStream(null);
+    if (warmTimerRef.current !== null) {
+      window.clearTimeout(warmTimerRef.current);
+      warmTimerRef.current = null;
+    }
     if (extractAbortRef.current) {
       try { extractAbortRef.current.abort(); } catch (_) {}
       extractAbortRef.current = null;
     }
 
+    const activePool = explicitServersList || serversRef.current || servers;
     const lower = (url || '').toLowerCase();
     const isDirectVideoOrProxy =
       lower.includes('/api/anime/stream-proxy') ||
@@ -752,6 +867,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         sources: [{ file: resolvedDirect, label: 'HD', type: isHlsStream ? 'hls' : 'mp4' }],
       });
       setExtractingStream(false);
+      scheduleNextServerWarm(url, activePool, epScopeSnapshot);
       return;
     }
 
@@ -802,6 +918,11 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     const shouldExtract = isExtractableHost && typeof AbortController !== 'undefined';
     setExtractingStream(shouldExtract);
 
+    if (!shouldExtract) {
+      scheduleNextServerWarm(url, activePool, epScopeSnapshot);
+      return;
+    }
+
     if (shouldExtract) {
       const ctrl = new AbortController();
       extractAbortRef.current = ctrl;
@@ -818,13 +939,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         try { ctrl.abort(); } catch (_) {}
       }, extractTimeoutMs);
 
-      fetch(resolveApiUrl('/api/anime/extract'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url }),
-        signal: ctrl.signal
-      })
-        .then(r => r.json())
+      cloudCatalogService
+        .extractStreamWithCache(url, ctrl.signal)
         .then(res => {
           if (ctrl.signal.aborted) return;
           if (res?.isDead || res?.data?.isDead) {
@@ -849,6 +965,15 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               : null;
             if (nextWatch?.url) {
               handleServerSelect(nextWatch.url, false, pool);
+            } else if (
+              activeEpisodeKeyRef.current === epScopeSnapshot &&
+              autoBackupEpRef.current !== epScopeSnapshot &&
+              backupLoadedForEpKey !== epScopeSnapshot &&
+              !loadingBackupServers
+            ) {
+              autoBackupEpRef.current = epScopeSnapshot;
+              setDeadServerError(false);
+              handleFetchBackupServers(true);
             } else {
               setDeadServerError(true);
               setExtractingStream(false);
@@ -895,6 +1020,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               })),
               subtitles: rawSubtitles.filter((sub: any) => sub && typeof sub.file === 'string' && sub.file.startsWith('http')),
             });
+            scheduleNextServerWarm(url, explicitServersList || serversRef.current || servers, epScopeSnapshot);
           } else if (
             res?.success &&
             typeof directUrl === 'string' &&
@@ -903,6 +1029,9 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             directUrl !== url
           ) {
             setActiveServerUrl(directUrl);
+            scheduleNextServerWarm(url, explicitServersList || serversRef.current || servers, epScopeSnapshot);
+          } else {
+            scheduleNextServerWarm(url, explicitServersList || serversRef.current || servers, epScopeSnapshot);
           }
         })
         .catch(() => {})
@@ -1478,7 +1607,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           }
           style={
             isPlayerFullscreen
-              ? undefined
+              ? { paddingTop: 'var(--safe-top, 0px)' }
                 : {
                     paddingTop: isSplitWatchLayout ? '0px' : 'var(--cutout-header-top, var(--safe-top, 0px))',
                     height: display.isTabletopPosture ? 'var(--fold-top-pane, 46dvh)' : undefined,
@@ -1488,6 +1617,21 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           <div className={`theme-keep-dark w-full bg-black relative flex flex-col justify-between overflow-hidden group ${
             isPlayerFullscreen || display.isTabletopPosture ? 'h-full' : 'aspect-video'
           }`}>
+            {/* Always-visible Back button inside player bar so user can NEVER be trapped in watch room or fullscreen */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleSafeBack();
+              }}
+              aria-label="الرجوع والخروج من المشغل"
+              title="رجوع"
+              className="absolute top-3 right-3 h-9 px-3 bg-black/75 hover:bg-red-600/90 backdrop-blur-md rounded-full flex items-center justify-center gap-1 text-white z-40 border border-white/20 transition-all shadow-lg select-none cursor-pointer active:scale-95"
+            >
+              <ChevronRight size={17} />
+              <span className="text-[11px] font-black">رجوع</span>
+            </button>
+
             {/* Compact Fullscreen / Expand button (guarantees working fullscreen on all WebViews & embeds) */}
             {(extractedStream || (activeServerUrl && !deadServerError)) && (
               <button
@@ -1495,7 +1639,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                 onClick={togglePlayerFullscreen}
                 aria-label={isPlayerFullscreen ? 'إغلاق ملء الشاشة' : 'ملء الشاشة'}
                 title={isPlayerFullscreen ? 'إغلاق ملء الشاشة' : 'ملء الشاشة'}
-                className="absolute top-3 left-3 w-10 h-10 bg-black/65 backdrop-blur-md rounded-full flex items-center justify-center text-white z-30 border border-white/15 hover:bg-purple-600/80 transition-all opacity-80 sm:opacity-60 group-hover:opacity-100 shadow-lg select-none cursor-pointer"
+                className="absolute top-3 left-3 w-10 h-10 bg-black/65 backdrop-blur-md rounded-full flex items-center justify-center text-white z-40 border border-white/15 hover:bg-purple-600/80 transition-all opacity-90 sm:opacity-70 group-hover:opacity-100 shadow-lg select-none cursor-pointer"
               >
                 {isPlayerFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
               </button>
@@ -1512,7 +1656,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               ) : extractedStream && (extractedStream.type === 'direct' || extractedStream.type === 'hls') ? (
                 <div className="w-full h-full relative bg-black">
                   {Array.isArray(extractedStream.sources) && extractedStream.sources.length > 1 && (
-                    <div className="absolute top-3 right-3 z-30 flex items-center gap-1 bg-black/70 backdrop-blur-md p-1 rounded-xl border border-white/15">
+                    <div className="absolute top-14 right-3 z-30 flex items-center gap-1 bg-black/70 backdrop-blur-md p-1 rounded-xl border border-white/15">
                       {extractedStream.sources.map((src, idx) => {
                         const isSel = extractedStream.url === src.file;
                         return (
@@ -1699,7 +1843,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           <div className="flex items-start gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={onBack}
+              onClick={handleSafeBack}
               aria-label="رجوع"
               title="رجوع"
               className="mt-0.5 min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 hover:text-white inline-flex items-center justify-center gap-1 text-xs font-black transition active:scale-95 shrink-0 cursor-pointer"
@@ -1714,6 +1858,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               <button
                 type="button"
                 onClick={() => {
+                  void exitAnyFullscreenAndOrientation();
                   if (onAnimeClick) onAnimeClick();
                   else onBack();
                 }}

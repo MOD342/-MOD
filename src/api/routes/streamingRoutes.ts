@@ -131,7 +131,10 @@ router.get(
           ? `${cleaned} S${seasonMatch[1]}`
           : cleaned;
 
-      const slugFromId = item.id && item.id.includes("__ep__") ? item.id.split("__ep__")[0] : "";
+      const slugFromId =
+        item.okanimeSlug ||
+        (item.id && item.id.includes("__ep__") ? item.id.split("__ep__")[0] : "");
+      const canonicalId = item.malId || slugFromId || `search-${rawWithSeason || cleaned}`;
 
       return {
         ...item,
@@ -139,7 +142,14 @@ router.get(
         episodeNumber: item.episode,
         posterUrl: item.imageUrl,
         thumbnailUrl: item.imageUrl,
-        animeId: slugFromId || `search-${rawWithSeason || cleaned}`,
+        animeId: {
+          _id: canonicalId,
+          id: canonicalId,
+          mal_id: item.malId || undefined,
+          okanimeSlug: slugFromId || undefined,
+          title: displayTitle,
+          posterUrl: item.imageUrl,
+        },
       };
     });
 
@@ -666,6 +676,8 @@ router.get(
   }),
 );
 
+const inFlightExtractMap = new Map<string, Promise<Awaited<ReturnType<typeof extractDirectStream>>>>();
+
 router.post(
   "/anime/extract",
   handleAsync(async (req: Request, res: Response) => {
@@ -674,12 +686,23 @@ router.post(
       return res.status(400).json({ success: false, message: "رابط غير صالح أو غير مسموح" });
     }
 
-    const extractKey = `extract_stream_v11:${url}`;
-    const extracted = await serverCache.getOrFetch(
-      extractKey,
-      () => extractDirectStream(url),
-      5 * 60 * 1000
-    );
+    const extractKey = `extract_stream_v12:${url.trim()}`;
+    const cached = await serverCache.get<Awaited<ReturnType<typeof extractDirectStream>>>(extractKey);
+    let extracted = cached;
+
+    if (!extracted) {
+      let pending = inFlightExtractMap.get(extractKey);
+      if (!pending) {
+        pending = extractDirectStream(url).finally(() => {
+          inFlightExtractMap.delete(extractKey);
+        });
+        inFlightExtractMap.set(extractKey, pending);
+      }
+      extracted = await pending;
+      if (extracted && !extracted.isDead && extracted.directUrl) {
+        await serverCache.set(extractKey, extracted, 15 * 60 * 1000);
+      }
+    }
 
     res.json({
       success: !extracted.isDead,

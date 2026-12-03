@@ -1,11 +1,15 @@
-import React from "react";
-import { Search, BellRing, Send } from "lucide-react";
+import React, { useState } from "react";
+import { Search, BellRing, Send, Tv, Loader2 } from "lucide-react";
 
 import { useAdminDashboard } from "./AdminDashboardContext";
 import { useDeviceDisplay } from "../../hooks/useDeviceDisplay";
+import { cleanAnimeTitle } from "../../utils/animeTitleCleaner";
 
 export const AdminBroadcastTab: React.FC = () => {
   const display = useDeviceDisplay();
+  const [recentPickerOpen, setRecentPickerOpen] = useState(false);
+  const [loadingRecentEps, setLoadingRecentEps] = useState(false);
+  const [recentEpisodesList, setRecentEpisodesList] = useState<any[]>([]);
   const {
     workspace,
     notifTitle,
@@ -34,6 +38,62 @@ export const AdminBroadcastTab: React.FC = () => {
     canAccessBroadcast
   } = useAdminDashboard();
 
+  const handleToggleRecentPicker = async () => {
+    const nextOpen = !recentPickerOpen;
+    setRecentPickerOpen(nextOpen);
+    if (!nextOpen || recentEpisodesList.length > 0) return;
+    try {
+      setLoadingRecentEps(true);
+      const res = await fetch('/api/anime/recent?page=1');
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.success && Array.isArray(json.data)) {
+          setRecentEpisodesList(json.data.slice(0, 12));
+        }
+      }
+    } catch {
+    } finally {
+      setLoadingRecentEps(false);
+    }
+  };
+
+  const handleApplyRecentEpisode = (ep: any) => {
+    const animeObj = typeof ep.animeId === 'object' && ep.animeId !== null ? ep.animeId : null;
+    const rawTitle = animeObj?.titleAr || animeObj?.title || ep.title || 'Anime';
+    const title = cleanAnimeTitle(rawTitle) || rawTitle;
+    const epNumber = String(
+      ep.episodeNumber || (ep.title && ep.title.match(/الحلقة\s*(\d+)/)?.[1]) || '1'
+    );
+    const targetId = String(
+      animeObj?._id ||
+        animeObj?.id ||
+        animeObj?.mal_id ||
+        ep.mal_id ||
+        (typeof ep.animeId === 'string' ? ep.animeId : '') ||
+        ep.okanimeSlug ||
+        ''
+    );
+    const posterUrl =
+      animeObj?.posterUrl || ep.posterUrl || ep.thumbnailUrl || animeObj?.thumbnailUrl || '';
+
+    setNotifType('episode');
+    setNotifTitle(`🔥 حلقة جديدة: ${title}`);
+    setNotifBody(`نزلت الحلقة ${epNumber} من "${title}" الآن بجودة عالية — شاهدها قبل الحرق!`);
+    if (posterUrl) setNotifImageUrl(posterUrl);
+    if (targetId) {
+      setInteractiveLinkChoice('anime');
+      setSelectedNotifAnime({
+        _id: targetId,
+        id: targetId,
+        title,
+        posterUrl,
+      });
+      setAnimeSearchQuery(title);
+      setAnimeSuggestions([]);
+    }
+    setRecentPickerOpen(false);
+  };
+
   return (
     <>
         {workspace === 'broadcast' && canAccessBroadcast && (
@@ -43,12 +103,75 @@ export const AdminBroadcastTab: React.FC = () => {
           >
             {/* Composer Form */}
             <div className={`${display.isBookPosture ? '' : 'lg:col-span-2'} bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-4`}>
-              <div className="border-b border-zinc-800/80 pb-3">
-                <h2 className="text-sm font-black text-white">إرسال إشعار تفاعلي</h2>
-                <p className="text-[11px] text-zinc-400 mt-0.5">
-                  بث تنبيه لجميع المستخدمين أو لعضو محدد مع إمكانية ربطه بأنمي أو صفحة داخلية
-                </p>
+              <div className="border-b border-zinc-800/80 pb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-black text-white">إرسال إشعار تفاعلي</h2>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                    بث تنبيه لجميع المستخدمين أو لعضو محدد مع إمكانية ربطه بأنمي أو صفحة داخلية
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleToggleRecentPicker}
+                  className="min-h-[38px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-amber-400 flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Tv size={14} />
+                  <span>تعبئة من أحدث الحلقات</span>
+                </button>
               </div>
+
+              {recentPickerOpen && (
+                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-zinc-300">اختر حلقة لتجهيز إشعار فوري لها:</span>
+                    <button
+                      type="button"
+                      onClick={() => setRecentPickerOpen(false)}
+                      className="text-[11px] text-zinc-500 hover:text-white font-bold cursor-pointer"
+                    >
+                      إغلاق
+                    </button>
+                  </div>
+                  {loadingRecentEps ? (
+                    <div className="py-4 flex items-center justify-center gap-2 text-xs text-zinc-400">
+                      <Loader2 size={14} className="animate-spin text-[#FF1744]" />
+                      <span>جاري جلب أحدث الحلقات...</span>
+                    </div>
+                  ) : recentEpisodesList.length === 0 ? (
+                    <div className="py-3 text-center text-xs text-zinc-500">لا توجد حلقات حديثة متاحة حالياً</div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-52 overflow-y-auto">
+                      {recentEpisodesList.map((ep, idx) => {
+                        const animeObj = typeof ep.animeId === 'object' && ep.animeId !== null ? ep.animeId : null;
+                        const epTitle = cleanAnimeTitle(animeObj?.titleAr || animeObj?.title || ep.title || 'Anime');
+                        const epNum = ep.episodeNumber || (ep.title && ep.title.match(/الحلقة\s*(\d+)/)?.[1]) || '1';
+                        const poster = animeObj?.posterUrl || ep.posterUrl || ep.thumbnailUrl || '';
+                        return (
+                          <button
+                            type="button"
+                            key={`admin-rec-ep-${ep._id || idx}-${idx}`}
+                            onClick={() => handleApplyRecentEpisode(ep)}
+                            className="flex items-center gap-2.5 p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800/80 text-right transition cursor-pointer"
+                          >
+                            {poster && (
+                              <img
+                                src={poster}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                className="w-8 h-11 rounded object-cover shrink-0 bg-zinc-950"
+                              />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-bold text-white truncate">{epTitle}</div>
+                              <div className="text-[10px] font-bold text-[#FF1744]">الحلقة {epNum}</div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Target Audience */}
               <div className={`grid ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-2'} gap-2 bg-zinc-950 p-1.5 rounded-xl border border-zinc-800`}>

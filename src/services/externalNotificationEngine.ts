@@ -1,5 +1,8 @@
 import { Capacitor } from '@capacitor/core';
-import { recentEpisodesLocal } from './cloudCatalogService';
+import { recentEpisodesLocal, rememberAnimeSlugHint } from './cloudCatalogService';
+import { notificationsService } from './notificationsService';
+import { listService } from './listService';
+import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import { getDataSaverEnabled } from '../utils/appPreferences';
 import {
   cancelNativeSystemNotifications,
@@ -11,11 +14,13 @@ const KNOWN_EPISODES_KEY = 'mod_ext_notif_known_episodes_v1';
 const KNOWN_DISCOVERY_KEY = 'mod_ext_notif_known_discovery_v1';
 const LAST_LIVE_DISCOVERY_AT_KEY = 'mod_ext_notif_last_live_at_v1';
 const LAST_WARM_POOL_AT_KEY = 'mod_ext_notif_last_warm_at_v1';
+const LAST_EPISODE_CHECK_AT_KEY = 'mod_ext_notif_last_ep_check_v1';
 
 const SCHEDULED_DISCOVERY_IDS = [900101, 900102];
 const LIVE_DISCOVERY_COOLDOWN_MS = 2 * 60 * 60 * 1000; // Minimum 2 hours between live background OS alerts
-const WARM_POOL_COOLDOWN_MS = 45 * 60 * 1000; // Minimum 45 minutes between foreground discovery pool refreshes
-const LIVE_POLL_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes while hidden
+const WARM_POOL_COOLDOWN_MS = 45 * 60 * 1000; // Minimum 45 minutes between discovery pool refreshes
+const EPISODE_ALERT_CHECK_COOLDOWN_MS = 12 * 60 * 1000; // Check new episodes every 12 minutes in foreground/resume
+const LIVE_POLL_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes poll interval
 
 export interface DiscoveryAlertCandidate {
   key: string;
@@ -24,6 +29,10 @@ export interface DiscoveryAlertCandidate {
   imageUrl?: string;
   linkTo: string;
   kind: 'new_episode' | 'new_anime' | 'new_manga';
+  animeId?: string;
+  animeTitle?: string;
+  okanimeSlug?: string;
+  episodeNumber?: string;
 }
 
 const SELF_ACTIVITY_PATTERNS: RegExp[] = [
@@ -135,39 +144,78 @@ function computeNextFriendlyTimestamp(delayMs: number): Date {
   return target;
 }
 
-function formatEpisodeCandidate(item: any): DiscoveryAlertCandidate | null {
-  const animeId = String(item?.anime?._id || item?.anime?.id || item?.animeId || item?.id || '').trim();
-  const title = String(item?.anime?.titleAr || item?.anime?.title || item?.title || '').trim();
-  if (!animeId || !title) return null;
+function normalizeTitleMatchKey(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
 
-  const rawEp = item?.episode ?? item?.episodeNumber ?? item?.num ?? item?.ep;
-  const epStr = rawEp !== undefined && rawEp !== null && String(rawEp).trim() !== '' ? String(rawEp).trim() : '';
+function formatEpisodeCandidate(item: any): DiscoveryAlertCandidate | null {
+  const animeObj =
+    item?.animeId && typeof item.animeId === 'object'
+      ? item.animeId
+      : item?.anime && typeof item.anime === 'object'
+        ? item.anime
+        : null;
+  const rawAnimeIdString = typeof item?.animeId === 'string' ? item.animeId.trim() : '';
+
+  const animeId = String(
+    animeObj?._id ||
+      animeObj?.id ||
+      animeObj?.mal_id ||
+      item?.mal_id ||
+      rawAnimeIdString ||
+      item?.okanimeSlug ||
+      ''
+  ).trim();
+
+  const rawTitle = String(
+    animeObj?.titleAr || animeObj?.title || item?.title || ''
+  ).trim();
+  const title = cleanAnimeTitle(rawTitle) || rawTitle;
+  if (!animeId || !title || animeId === '[object Object]') return null;
+
+  const okanimeSlug = String(
+    item?.okanimeSlug ||
+      animeObj?.okanimeSlug ||
+      (rawAnimeIdString && !/^\d+$/.test(rawAnimeIdString) ? rawAnimeIdString : '')
+  ).trim();
+  if (okanimeSlug || title) {
+    rememberAnimeSlugHint(animeId, { okanimeSlug: okanimeSlug || undefined, title });
+  }
+
+  const rawEp =
+    item?.episode ??
+    item?.episodeNumber ??
+    item?.num ??
+    item?.ep ??
+    (rawTitle.match(/الحلقة\s*(\d+)/)?.[1] || '');
+  const epStr =
+    rawEp !== undefined && rawEp !== null && String(rawEp).trim() !== ''
+      ? String(rawEp).trim()
+      : '';
   const key = `ep:${animeId}:${epStr || 'latest'}`;
 
   return {
     key,
+    animeId,
+    animeTitle: title,
+    okanimeSlug: okanimeSlug || undefined,
+    episodeNumber: epStr || undefined,
     title: epStr ? `🔥 حلقة جديدة: ${title}` : `🎬 حلقة متاحة الآن: ${title}`,
     body: epStr
       ? `نزلت الحلقة ${epStr} الآن بجودة عالية — لا تفوّت الأحداث وافتح المشاهدة!`
       : `تحديث جديد لحلقات "${title}" متاح الآن على أوتاكو MOD.`,
-    imageUrl: item?.anime?.posterUrl || item?.posterUrl || item?.image || undefined,
+    imageUrl:
+      animeObj?.posterUrl ||
+      item?.posterUrl ||
+      item?.thumbnailUrl ||
+      animeObj?.thumbnailUrl ||
+      item?.image ||
+      undefined,
     linkTo: epStr ? `watch_episode:${animeId}:${epStr}` : `anime_details:${animeId}`,
     kind: 'new_episode',
-  };
-}
-
-function formatAnimeHighlightCandidate(item: any): DiscoveryAlertCandidate | null {
-  const animeId = String(item?._id || item?.id || '').trim();
-  const title = String(item?.titleAr || item?.title || '').trim();
-  if (!animeId || !title) return null;
-
-  return {
-    key: `anime:${animeId}`,
-    title: `✨ أنمي مميز بانتظارك: ${title}`,
-    body: `أحداث مشوقة وتقييمات قوية — اكتشف القصة وشاهد الحلقات الآن!`,
-    imageUrl: item?.posterUrl || item?.imageUrl || item?.image || undefined,
-    linkTo: `anime_details:${animeId}`,
-    kind: 'new_anime',
   };
 }
 
@@ -191,6 +239,39 @@ function formatMangaCandidate(item: any): DiscoveryAlertCandidate | null {
     linkTo: `manga_details:${mangaId}`,
     kind: 'new_manga',
   };
+}
+
+async function fetchRecentEpisodeCandidates(): Promise<DiscoveryAlertCandidate[]> {
+  const episodeCandidates: DiscoveryAlertCandidate[] = [];
+
+  try {
+    const res = await fetch('/api/anime/recent?page=1');
+    if (res.ok) {
+      const json = await res.json();
+      if (json?.success && Array.isArray(json.data)) {
+        for (const ep of json.data.slice(0, 20)) {
+          const c = formatEpisodeCandidate(ep);
+          if (c && !episodeCandidates.some((x) => x.key === c.key)) {
+            episodeCandidates.push(c);
+          }
+        }
+      }
+    }
+  } catch {}
+
+  if (episodeCandidates.length === 0) {
+    const cachedRecent = recentEpisodesLocal.getCached(1);
+    if (cachedRecent?.items?.length) {
+      for (const ep of cachedRecent.items.slice(0, 15)) {
+        const c = formatEpisodeCandidate(ep);
+        if (c && !episodeCandidates.some((x) => x.key === c.key)) {
+          episodeCandidates.push(c);
+        }
+      }
+    }
+  }
+
+  return episodeCandidates;
 }
 
 async function fetchLiveDiscoveryCandidates(preferredMode: 'anime' | 'manga'): Promise<{
@@ -220,7 +301,7 @@ async function fetchLiveDiscoveryCandidates(preferredMode: 'anime' | 'manga'): P
     if (res.ok) {
       const json = await res.json();
       if (json?.success && Array.isArray(json.data)) {
-        for (const ep of json.data.slice(0, 15)) {
+        for (const ep of json.data.slice(0, 18)) {
           const c = formatEpisodeCandidate(ep);
           if (c && !episodeCandidates.some((x) => x.key === c.key)) {
             episodeCandidates.unshift(c);
@@ -255,7 +336,7 @@ function seedKnownEpisodesIfEmpty(episodes: DiscoveryAlertCandidate[]): boolean 
     writeBoundedHistory(
       KNOWN_EPISODES_KEY,
       episodes.map((e) => e.key),
-      120
+      150
     );
     return true;
   }
@@ -264,20 +345,155 @@ function seedKnownEpisodesIfEmpty(episodes: DiscoveryAlertCandidate[]): boolean 
 
 export function initExternalDiscoveryNotifications(options: {
   getHomeMode: () => 'anime' | 'manga';
-  onNavigateLink?: (linkTo: string) => void;
+  getUserId?: () => string | null;
+  onNavigateLink?: (linkTo: string, metadata?: any) => void;
+  onForegroundEpisodeAlert?: (notif: {
+    id: string;
+    title: string;
+    body: string;
+    type: 'episode';
+    imageUrl?: string;
+    linkTo: string;
+    metadata?: any;
+  }) => void;
 }): () => void {
   if (typeof window === 'undefined') return () => {};
 
   let disposed = false;
+  let checkingEpisodes = false;
   let cachedCandidates: {
     episodeCandidates: DiscoveryAlertCandidate[];
     highlightCandidates: DiscoveryAlertCandidate[];
   } = { episodeCandidates: [], highlightCandidates: [] };
 
+  const isAppVisible = () =>
+    typeof document !== 'undefined' && document.visibilityState === 'visible';
+
+  const checkNewEpisodesAndNotify = async (force = false) => {
+    if (disposed || checkingEpisodes) return;
+    if (getDataSaverEnabled() && !force) return;
+
+    const lastCheckAt = Number(localStorage.getItem(LAST_EPISODE_CHECK_AT_KEY) || '0');
+    if (!force && Date.now() - lastCheckAt < EPISODE_ALERT_CHECK_COOLDOWN_MS) return;
+
+    checkingEpisodes = true;
+    try {
+      localStorage.setItem(LAST_EPISODE_CHECK_AT_KEY, String(Date.now()));
+      const episodeCandidates = await fetchRecentEpisodeCandidates();
+      if (disposed || episodeCandidates.length === 0) return;
+
+      cachedCandidates = { ...cachedCandidates, episodeCandidates };
+
+      // First run on device: silently record current releases so we only alert on truly NEW episodes
+      if (seedKnownEpisodesIfEmpty(episodeCandidates)) return;
+
+      const knownEpKeys = readBoundedHistory(KNOWN_EPISODES_KEY);
+      const unseenEpisodes = episodeCandidates.filter((ep) => !knownEpKeys.includes(ep.key));
+      if (unseenEpisodes.length === 0) return;
+
+      const uid = options.getUserId?.() || null;
+      let trackedIds = new Set<string>();
+      let trackedTitles = new Set<string>();
+
+      if (uid) {
+        try {
+          const entries = await listService.getAnimeEntries(uid);
+          for (const entry of entries || []) {
+            if (
+              entry.status === 'watching' ||
+              entry.status === 'plan_to_watch' ||
+              entry.isFavorite
+            ) {
+              if (entry.animeId) trackedIds.add(String(entry.animeId).trim());
+              if (entry.title) {
+                const nt = normalizeTitleMatchKey(cleanAnimeTitle(entry.title));
+                if (nt) trackedTitles.add(nt);
+              }
+            }
+          }
+        } catch {}
+      }
+
+      const trackedMatches = unseenEpisodes.filter((ep) => {
+        if (ep.animeId && trackedIds.has(ep.animeId)) return true;
+        const nt = normalizeTitleMatchKey(ep.animeTitle || '');
+        return Boolean(nt && trackedTitles.has(nt));
+      });
+
+      const alertsToSend = (
+        trackedMatches.length > 0 ? trackedMatches.slice(0, 2) : unseenEpisodes.slice(0, 1)
+      );
+
+      // Mark ALL currently unseen episodes as known so older releases in the same page don't trigger later
+      writeBoundedHistory(
+        KNOWN_EPISODES_KEY,
+        [...knownEpKeys, ...unseenEpisodes.map((e) => e.key)],
+        150
+      );
+
+      for (const ep of alertsToSend) {
+        if (disposed) break;
+        const metadata = {
+          animeId: ep.animeId,
+          okanimeSlug: ep.okanimeSlug,
+          title: ep.animeTitle,
+          episodeNumber: ep.episodeNumber,
+        };
+
+        if (uid) {
+          // Persistent Firestore notification -> populates NotificationsView & triggers App.tsx onSnapshot toast
+          await notificationsService.createUserNotification(uid, {
+            title: ep.title,
+            body: ep.body,
+            type: 'episode',
+            imageUrl: ep.imageUrl,
+            linkTo: ep.linkTo,
+            metadata,
+          });
+        } else {
+          const toastPayload = {
+            id: ep.key,
+            title: ep.title,
+            body: ep.body,
+            type: 'episode' as const,
+            imageUrl: ep.imageUrl,
+            linkTo: ep.linkTo,
+            metadata,
+          };
+
+          if (isAppVisible()) {
+            if (options.onForegroundEpisodeAlert) {
+              options.onForegroundEpisodeAlert(toastPayload);
+            } else {
+              window.dispatchEvent(
+                new CustomEvent('otaku:local-episode-toast', { detail: toastPayload })
+              );
+            }
+          }
+        }
+
+        if (!isAppVisible() && !hasSystemNotificationBeenSent(ep.key)) {
+          markSystemNotificationSent(ep.key);
+          localStorage.setItem(LAST_LIVE_DISCOVERY_AT_KEY, String(Date.now()));
+          await dispatchNativeSystemNotification({
+            id: ep.key,
+            title: ep.title,
+            body: ep.body,
+            imageUrl: ep.imageUrl,
+            tag: ep.key,
+            extra: { linkTo: ep.linkTo, metadata },
+            onClick: () => options.onNavigateLink?.(ep.linkTo, metadata),
+          });
+        }
+      }
+    } finally {
+      checkingEpisodes = false;
+    }
+  };
+
   const warmPool = async () => {
     if (disposed) return;
 
-    // Seed immediately from local device cache if available without hitting the network on every tab return
     const cachedRecent = recentEpisodesLocal.getCached(1);
     if (cachedRecent?.items?.length && cachedCandidates.episodeCandidates.length === 0) {
       const seeded: DiscoveryAlertCandidate[] = [];
@@ -292,19 +508,22 @@ export function initExternalDiscoveryNotifications(options: {
     }
 
     const lastWarmAt = Number(localStorage.getItem(LAST_WARM_POOL_AT_KEY) || '0');
-    if (Date.now() - lastWarmAt < WARM_POOL_COOLDOWN_MS) return;
+    if (Date.now() - lastWarmAt < WARM_POOL_COOLDOWN_MS) {
+      void checkNewEpisodesAndNotify(false);
+      return;
+    }
 
     localStorage.setItem(LAST_WARM_POOL_AT_KEY, String(Date.now()));
     const result = await fetchLiveDiscoveryCandidates(options.getHomeMode());
     if (disposed) return;
     cachedCandidates = result;
-    seedKnownEpisodesIfEmpty(result.episodeCandidates);
+    await checkNewEpisodesAndNotify(false);
   };
 
-  const isAppVisible = () =>
-    typeof document !== 'undefined' && document.visibilityState === 'visible';
-
   const checkForBrandNewReleasesWhileHidden = async () => {
+    if (disposed || isAppVisible()) return;
+
+    await checkNewEpisodesAndNotify(false);
     if (disposed || isAppVisible()) return;
 
     const lastLiveAt = Number(localStorage.getItem(LAST_LIVE_DISCOVERY_AT_KEY) || '0');
@@ -317,32 +536,6 @@ export function initExternalDiscoveryNotifications(options: {
 
     cachedCandidates = { episodeCandidates, highlightCandidates };
 
-    const wasSeededNow = seedKnownEpisodesIfEmpty(episodeCandidates);
-    if (wasSeededNow) return;
-
-    const knownEpKeys = readBoundedHistory(KNOWN_EPISODES_KEY);
-    const brandNewEpisode = episodeCandidates.find(
-      (ep) => !knownEpKeys.includes(ep.key) && !hasSystemNotificationBeenSent(ep.key)
-    );
-
-    if (brandNewEpisode) {
-      writeBoundedHistory(KNOWN_EPISODES_KEY, [...knownEpKeys, brandNewEpisode.key], 120);
-      markSystemNotificationSent(brandNewEpisode.key);
-      localStorage.setItem(LAST_LIVE_DISCOVERY_AT_KEY, String(Date.now()));
-
-      await dispatchNativeSystemNotification({
-        id: brandNewEpisode.key,
-        title: brandNewEpisode.title,
-        body: brandNewEpisode.body,
-        imageUrl: brandNewEpisode.imageUrl,
-        tag: brandNewEpisode.key,
-        extra: { linkTo: brandNewEpisode.linkTo },
-        onClick: () => options.onNavigateLink?.(brandNewEpisode.linkTo),
-      });
-      return;
-    }
-
-    // Otherwise check for an unseen new trending anime or manhwa highlight
     const knownDiscoveryKeys = readBoundedHistory(KNOWN_DISCOVERY_KEY);
     const preferredHighlight =
       options.getHomeMode() === 'manga'
@@ -405,7 +598,15 @@ export function initExternalDiscoveryNotifications(options: {
         body: pickEpisode.body,
         imageUrl: pickEpisode.imageUrl,
         scheduleAt: computeNextFriendlyTimestamp(4 * 60 * 60 * 1000),
-        extra: { linkTo: pickEpisode.linkTo },
+        extra: {
+          linkTo: pickEpisode.linkTo,
+          metadata: {
+            animeId: pickEpisode.animeId,
+            okanimeSlug: pickEpisode.okanimeSlug,
+            title: pickEpisode.animeTitle,
+            episodeNumber: pickEpisode.episodeNumber,
+          },
+        },
       });
     }
 
@@ -426,6 +627,7 @@ export function initExternalDiscoveryNotifications(options: {
     if (document.visibilityState === 'visible') {
       void cancelNativeSystemNotifications(SCHEDULED_DISCOVERY_IDS);
       void warmPool();
+      void checkNewEpisodesAndNotify(false);
     } else {
       void scheduleUpcomingNativeDiscovery();
     }
@@ -441,7 +643,7 @@ export function initExternalDiscoveryNotifications(options: {
     if (document.visibilityState === 'hidden') {
       void checkForBrandNewReleasesWhileHidden();
     } else {
-      void warmPool();
+      void checkNewEpisodesAndNotify(false);
     }
   }, LIVE_POLL_INTERVAL_MS);
 
@@ -454,3 +656,4 @@ export function initExternalDiscoveryNotifications(options: {
     document.removeEventListener('visibilitychange', handleVisibilityChange);
   };
 }
+

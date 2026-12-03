@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronRight, ChevronLeft, RefreshCw, Play, Star, Calendar, Tv, AlertCircle } from 'lucide-react';
 import { clientCache } from '../utils/clientCache';
-import { recentEpisodesLocal } from '../services/cloudCatalogService';
+import { recentEpisodesLocal, rememberAnimeSlugHint } from '../services/cloudCatalogService';
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
@@ -166,11 +166,26 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
             ))
           ) : (
             displayEpisodes.map((ep: any, idx: number) => {
-              const cleanTitle = cleanAnimeTitle(ep.animeId?.title || ep.animeId?.titleAr || ep.title || 'Anime');
-              const epPoster = ep.animeId?.posterUrl || ep.thumbnailUrl || ep.posterUrl || ep.animeId?.thumbnailUrl || FALLBACK_POSTER_DATA_URL;
+              const rawAnimeObj = typeof ep.animeId === 'object' && ep.animeId !== null ? ep.animeId : null;
+              const cleanTitle = cleanAnimeTitle(rawAnimeObj?.title || rawAnimeObj?.titleAr || ep.title || 'Anime');
+              const epPoster = rawAnimeObj?.posterUrl || ep.thumbnailUrl || ep.posterUrl || rawAnimeObj?.thumbnailUrl || FALLBACK_POSTER_DATA_URL;
               const epNumber = ep.episodeNumber || (ep.title && ep.title.match(/الحلقة\s*(\d+)/)?.[1]) || '1';
-              const animeTargetId = ep.animeId?._id || ep.animeId?.id || ep.animeId?.mal_id || (cleanTitle ? `search-${cleanTitle}` : 'unknown');
-              const shortType = getShortTypeCode(ep.type || ep.animeId?.type || 'TV');
+              const rawAnimeStringId = typeof ep.animeId === 'string' ? ep.animeId.trim() : '';
+              const animeTargetId = String(
+                rawAnimeObj?._id ||
+                rawAnimeObj?.id ||
+                rawAnimeObj?.mal_id ||
+                ep.mal_id ||
+                rawAnimeStringId ||
+                ep.okanimeSlug ||
+                (cleanTitle ? `search-${cleanTitle}` : 'unknown')
+              );
+              const rawSlugHint = String(
+                ep.okanimeSlug ||
+                rawAnimeObj?.okanimeSlug ||
+                (rawAnimeStringId && !/^\d+$/.test(rawAnimeStringId) ? rawAnimeStringId : '')
+              ).trim();
+              const shortType = getShortTypeCode(ep.type || rawAnimeObj?.type || 'TV');
               const ratingVal = ep.rating && ep.rating !== 'N/A' && Number(ep.rating) > 0 ? Number(ep.rating).toFixed(1) : null;
               const seasonLabel = getArabicSeasonLabel(ep.season, ep.year);
               const statusInfo = normalizeAnimeStatusAr(ep.status || 'يعرض حالياً');
@@ -179,8 +194,14 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                 return (
                   <div
                     key={`recent-p${page}-${ep._id || idx}-${idx}`}
-                    onClick={() => onAnimeClick(String(animeTargetId))}
-                    onMouseEnter={() => clientCache.prefetchDetails(animeTargetId)}
+                    onClick={() => {
+                      rememberAnimeSlugHint(animeTargetId, { okanimeSlug: rawSlugHint, title: cleanTitle });
+                      onAnimeClick(animeTargetId);
+                    }}
+                    onMouseEnter={() => {
+                      rememberAnimeSlugHint(animeTargetId, { okanimeSlug: rawSlugHint, title: cleanTitle });
+                      clientCache.prefetchDetails(animeTargetId);
+                    }}
                     className="cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-red-500/60 rounded-xl transition-all overflow-hidden shadow-md min-h-[124px] sm:min-h-[132px]"
                   >
                     <div className="w-24 sm:w-28 shrink-0 bg-neutral-950 border-l border-white/10 relative overflow-hidden">
@@ -259,8 +280,14 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
               return (
                 <div 
                   key={`recent-p${page}-${ep._id || idx}-${idx}`} 
-                  onClick={() => onAnimeClick(String(animeTargetId))}
-                  onMouseEnter={() => clientCache.prefetchDetails(animeTargetId)}
+                  onClick={() => {
+                    rememberAnimeSlugHint(animeTargetId, { okanimeSlug: rawSlugHint, title: cleanTitle });
+                    onAnimeClick(animeTargetId);
+                  }}
+                  onMouseEnter={() => {
+                    rememberAnimeSlugHint(animeTargetId, { okanimeSlug: rawSlugHint, title: cleanTitle });
+                    clientCache.prefetchDetails(animeTargetId);
+                  }}
                   className="theme-keep-dark cursor-pointer group relative aspect-[3/4] overflow-hidden bg-neutral-950 border-b border-l border-white/10"
                 >
                   <img 

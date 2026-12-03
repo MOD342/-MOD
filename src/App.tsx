@@ -26,6 +26,7 @@ import { ViewportPortal } from './components/ViewportPortal';
 import { SwipeableToastItem } from './components/SwipeableToastItem';
 import { applyViewportAndCutoutMetrics } from './utils/viewportMetrics';
 import { ViewErrorBoundary } from './components/GlobalErrorBoundary';
+import { rememberAnimeSlugHint } from './services/cloudCatalogService';
 import {
   getDefaultHomeMode,
   isOnboardingCompleted,
@@ -346,6 +347,9 @@ export default function App() {
       const parts = linkTo.split(':');
       const animeId = parts[1] || metadata?.animeId;
       if (animeId) {
+        if (metadata?.okanimeSlug || metadata?.title) {
+          rememberAnimeSlugHint(animeId, { okanimeSlug: metadata?.okanimeSlug, title: metadata?.title });
+        }
         navigateTo('anime_details', { id: animeId });
       }
     } else if (linkTo.startsWith('watch_episode')) {
@@ -353,6 +357,9 @@ export default function App() {
       const animeId = parts[1] || metadata?.animeId;
       const epNum = parts[2] || '1';
       if (animeId) {
+        if (metadata?.okanimeSlug || metadata?.title) {
+          rememberAnimeSlugHint(animeId, { okanimeSlug: metadata?.okanimeSlug, title: metadata?.title });
+        }
         navigateTo('anime_details', { id: animeId, autoplayEpisode: Number(epNum) });
       }
     } else {
@@ -544,11 +551,19 @@ export default function App() {
     askPermissionsRef.current = askPermissions;
   }, [askPermissions]);
 
-  // تشغيل محرك إشعارات الاكتشاف والحلقات/الأعمال الجديدة خارج التطبيق بشكل مؤجل بعد استقرار الإقلاع
+  // تشغيل محرك إشعارات الاكتشاف والحلقات/الأعمال الجديدة داخل وخارج التطبيق بشكل مؤجل بعد استقرار الإقلاع
   useEffect(() => {
     let disposed = false;
     let cleanupDiscovery: (() => void) | null = null;
     let cleanupNativeTap: (() => void) | null = null;
+
+    const handleLocalEpisodeToast = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail;
+      if (detail && detail.id) {
+        triggerToast(detail);
+      }
+    };
+    window.addEventListener('otaku:local-episode-toast', handleLocalEpisodeToast);
 
     const timer = setTimeout(() => {
       if (disposed) return;
@@ -557,7 +572,9 @@ export default function App() {
           if (disposed) return;
           cleanupDiscovery = initExternalDiscoveryNotifications({
             getHomeMode: () => homeModeRef.current,
-            onNavigateLink: (linkTo) => navigateByLinkTo(linkTo),
+            getUserId: () => auth.currentUser?.uid || null,
+            onNavigateLink: (linkTo, metadata) => navigateByLinkTo(linkTo, metadata),
+            onForegroundEpisodeAlert: (notif) => triggerToast(notif),
           });
         })
         .catch(() => {});
@@ -579,6 +596,7 @@ export default function App() {
     return () => {
       disposed = true;
       clearTimeout(timer);
+      window.removeEventListener('otaku:local-episode-toast', handleLocalEpisodeToast);
       cleanupDiscovery?.();
       cleanupNativeTap?.();
     };
@@ -637,6 +655,17 @@ export default function App() {
     const handleHardwareBackAction = (): boolean => {
       if (askPermissionsRef.current) {
         setAskPermissions(false);
+        return true;
+      }
+
+      // 0. الخروج أولاً من وضع ملء الشاشة لمشغل الفيديو أو قارئ المانجا قبل إغلاق الصفحة
+      const exitWatchFullscreen = (window as any).__otakuExitWatchFullscreen;
+      if (typeof exitWatchFullscreen === 'function' && exitWatchFullscreen()) {
+        if (!isNative) {
+          try {
+            window.history.pushState({ view: 'watch_episode', depth: viewStackRef.current.length }, '');
+          } catch {}
+        }
         return true;
       }
 

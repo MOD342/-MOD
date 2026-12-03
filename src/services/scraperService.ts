@@ -10,6 +10,8 @@ import {
   fetchAnime4upRecentEpisodesEdge,
   fetchAnime4upDetailsEdge,
   extractAnime4upEpisodeServersEdge,
+  fetchShahiidAnimeDetailsEdge,
+  extractShahiidAnimeEpisodeServersEdge,
   fetchMySeedDetailsEdge,
   extractMySeedEpisodeServersEdge,
   fetchSpacePowerFanDetailsBySlugEdge,
@@ -26,7 +28,7 @@ import {
   isAdShortenerUrl as isEdgeAdShortenerUrl,
 } from '../utils/arabicSourcesEdge';
 
-export const IS_EXTERNAL_FETCH_DISABLED = false; // محرك الجلب المتعدد: OkAnime + Anime4up + MySeed + SpacePowerFan + EgyDead
+export const IS_EXTERNAL_FETCH_DISABLED = false; // محرك الجلب المتعدد: OkAnime + Anime4up + Shahiid + MySeed + SpacePowerFan + EgyDead
 
 const activeScraperJikanLocks = new Map<string, Promise<any>>();
 
@@ -37,6 +39,8 @@ export interface AnimeItem {
   link: string;
   imageUrl: string;
   rating?: number;
+  malId?: string;
+  okanimeSlug?: string;
 }
 
 export interface EpisodeServer {
@@ -806,6 +810,8 @@ export class ScraperService {
             ? href
             : `${this.primaryOrigin}/episode/${slug}-episode-${epNum}`;
 
+          const rawMalAttr = ($ok(el).attr('data-umami-event-mal_id') || '').trim();
+          const malId = /^\d+$/.test(rawMalAttr) ? rawMalAttr : undefined;
           seenSlugs.add(slug);
           validItems.push({
             id: `${slug}__ep__${epNum}`,
@@ -813,7 +819,9 @@ export class ScraperService {
             episode: epNum,
             link: fullLink,
             imageUrl: img,
-            rating: 8.6
+            rating: 8.6,
+            malId,
+            okanimeSlug: slug,
           });
         });
       }
@@ -1509,47 +1517,57 @@ export class ScraperService {
       }
     } catch {}
 
-    // 2. الاحتياطي #2: w1.anime4up.rest (بجلب كامل الصفحات المرقمة) ثم m.myseed.tv
+    // 2. الاحتياطي #2: w1.anime4up.rest + shahiid-anime.net بالتوازي ثم m.myseed.tv
     const fallbackCandidates = [
       okanimeResult?.title || '',
       cleanSlug.replace(/-/g, ' '),
     ].filter(Boolean);
 
     if (fallbackCandidates.length > 0) {
-      const a4uDetails = await fetchAnime4upDetailsEdge(fallbackCandidates, preferredSeasonNum || 1).catch(() => null);
+      const [a4uRes, shahiidRes] = await Promise.allSettled([
+        fetchAnime4upDetailsEdge(fallbackCandidates, preferredSeasonNum || 1),
+        fetchShahiidAnimeDetailsEdge(fallbackCandidates, preferredSeasonNum || 1),
+      ]);
+      const a4uDetails = a4uRes.status === 'fulfilled' ? a4uRes.value : null;
+      const shahiidDetails = shahiidRes.status === 'fulfilled' ? shahiidRes.value : null;
+      const bestExtra =
+        a4uDetails && shahiidDetails
+          ? (shahiidDetails.episodes.length > a4uDetails.episodes.length ? shahiidDetails : a4uDetails)
+          : a4uDetails || shahiidDetails;
+
       const okLen = Array.isArray(okanimeResult?.episodes) ? okanimeResult.episodes.length : 0;
-      if (a4uDetails && a4uDetails.episodes.length > okLen) {
+      if (bestExtra && bestExtra.episodes.length > okLen) {
         const resObj = okanimeResult
           ? {
               ...okanimeResult,
-              episodes: a4uDetails.episodes,
-              episodesCount: String(a4uDetails.episodes.length),
+              episodes: bestExtra.episodes,
+              episodesCount: String(bestExtra.episodes.length),
               seasonsList: [{
                 seasonId: cleanSlug,
                 seasonTitle: `الموسم ${preferredSeasonNum || 1}`,
                 title: `الموسم ${preferredSeasonNum || 1}`,
                 seasonNumber: preferredSeasonNum || 1,
-                episodes: a4uDetails.episodes,
+                episodes: bestExtra.episodes,
               }],
             }
           : {
-              _id: a4uDetails.slug,
-              title: a4uDetails.title,
-              posterUrl: a4uDetails.posterUrl,
-              description: a4uDetails.description,
-              episodes: a4uDetails.episodes,
+              _id: bestExtra.slug,
+              title: bestExtra.title,
+              posterUrl: bestExtra.posterUrl,
+              description: bestExtra.description,
+              episodes: bestExtra.episodes,
               seasonsList: [{
-                seasonId: a4uDetails.slug,
+                seasonId: bestExtra.slug,
                 seasonTitle: `الموسم ${preferredSeasonNum || 1}`,
                 title: `الموسم ${preferredSeasonNum || 1}`,
                 seasonNumber: preferredSeasonNum || 1,
-                episodes: a4uDetails.episodes,
+                episodes: bestExtra.episodes,
               }],
               genres: ['أكشن', 'فانتازيا'],
               rating: 8.5,
-              status: a4uDetails.status,
+              status: bestExtra.status,
               type: 'TV',
-              episodesCount: String(a4uDetails.episodes.length),
+              episodesCount: String(bestExtra.episodes.length),
               releaseYear: '2025',
               season: '2025',
               studio: 'Studio'
@@ -1610,26 +1628,35 @@ export class ScraperService {
   ): Promise<any | null> {
     if (IS_EXTERNAL_FETCH_DISABLED || !candidateTitles.length) return null;
     const seasonNum = Math.max(1, Number(preferredSeasonNum) || 1);
-    const a4u = await fetchAnime4upDetailsEdge(candidateTitles, seasonNum).catch(() => null);
-    if (a4u && a4u.episodes.length > 0) {
+    const [a4uRes, shahiidRes] = await Promise.allSettled([
+      fetchAnime4upDetailsEdge(candidateTitles, seasonNum),
+      fetchShahiidAnimeDetailsEdge(candidateTitles, seasonNum),
+    ]);
+    const a4u = a4uRes.status === 'fulfilled' ? a4uRes.value : null;
+    const shahiid = shahiidRes.status === 'fulfilled' ? shahiidRes.value : null;
+    const bestExtra =
+      a4u && shahiid
+        ? (shahiid.episodes.length > a4u.episodes.length ? shahiid : a4u)
+        : a4u || shahiid;
+    if (bestExtra && bestExtra.episodes.length > 0) {
       return {
-        _id: a4u.slug,
-        title: a4u.title,
-        posterUrl: a4u.posterUrl,
-        description: a4u.description,
-        episodes: a4u.episodes,
+        _id: bestExtra.slug,
+        title: bestExtra.title,
+        posterUrl: bestExtra.posterUrl,
+        description: bestExtra.description,
+        episodes: bestExtra.episodes,
         seasonsList: [{
-          seasonId: a4u.slug,
+          seasonId: bestExtra.slug,
           seasonTitle: `الموسم ${seasonNum}`,
           title: `الموسم ${seasonNum}`,
           seasonNumber: seasonNum,
-          episodes: a4u.episodes,
+          episodes: bestExtra.episodes,
         }],
         genres: ['أكشن', 'مغامرات'],
         rating: 8.5,
-        status: a4u.status || 'مكتمل',
+        status: bestExtra.status || 'مكتمل',
         type: 'TV',
-        episodesCount: String(a4u.episodes.length),
+        episodesCount: String(bestExtra.episodes.length),
       };
     }
 
@@ -1681,7 +1708,7 @@ export class ScraperService {
     const explicitSeason = seasonNumber ? Number(seasonNumber) : 1;
     let directEpPath = '';
 
-    if (rawInput.includes('/episode/') && !rawInput.startsWith('a4u_ep__') && !rawInput.startsWith('egy_ep__')) {
+    if (rawInput.includes('/episode/') && !rawInput.startsWith('a4u_ep__') && !rawInput.startsWith('egy_ep__') && !rawInput.startsWith('shahiid_ep__')) {
       try {
         const u = rawInput.startsWith('http') ? new URL(rawInput) : new URL(rawInput, this.primaryOrigin);
         directEpPath = u.pathname;
@@ -1708,7 +1735,7 @@ export class ScraperService {
       }
     }
 
-    const cacheKey = `servers_v17_multi:${sourceMode}:${episodeId}:${jikanId}:${okanimeSlug || ''}:${romajiTitle || animeTitle || englishTitle || ''}:${explicitSeason}:${epNum}`;
+    const cacheKey = `servers_v18_multi:${sourceMode}:${episodeId}:${jikanId}:${okanimeSlug || ''}:${romajiTitle || animeTitle || englishTitle || ''}:${explicitSeason}:${epNum}`;
     const cachedServers = await this.getCached<EpisodeServer[]>(cacheKey);
     if (cachedServers && Array.isArray(cachedServers) && cachedServers.length > 0) {
       return cachedServers;
@@ -1762,8 +1789,24 @@ export class ScraperService {
       } else if (rawInput.startsWith('a4u_ep__') || rawInput.includes('anime4up.')) {
         directSourceServers = (await extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, explicitSeason).catch(() => [])).map(toEpisodeServer);
         if (isBackupMode && candidateTitles.length > 0) {
-          const extraMs = (await extractMySeedEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])).map(toEpisodeServer);
-          directSourceServers = [...directSourceServers, ...extraMs];
+          const [shRes, msRes] = await Promise.allSettled([
+            extractShahiidAnimeEpisodeServersEdge('', candidateTitles, epNum, explicitSeason),
+            extractMySeedEpisodeServersEdge('', candidateTitles, epNum, explicitSeason),
+          ]);
+          const extraSh = shRes.status === 'fulfilled' ? shRes.value.map(toEpisodeServer) : [];
+          const extraMs = msRes.status === 'fulfilled' ? msRes.value.map(toEpisodeServer) : [];
+          directSourceServers = [...directSourceServers, ...extraSh, ...extraMs];
+        }
+      } else if (rawInput.startsWith('shahiid_ep__') || rawInput.includes('shahiid-anime.')) {
+        directSourceServers = (await extractShahiidAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, explicitSeason).catch(() => [])).map(toEpisodeServer);
+        if (isBackupMode && candidateTitles.length > 0) {
+          const [a4uRes, msRes] = await Promise.allSettled([
+            extractAnime4upEpisodeServersEdge('', candidateTitles, epNum, explicitSeason),
+            extractMySeedEpisodeServersEdge('', candidateTitles, epNum, explicitSeason),
+          ]);
+          const extraA4u = a4uRes.status === 'fulfilled' ? a4uRes.value.map(toEpisodeServer) : [];
+          const extraMs = msRes.status === 'fulfilled' ? msRes.value.map(toEpisodeServer) : [];
+          directSourceServers = [...directSourceServers, ...extraA4u, ...extraMs];
         }
       } else if (rawInput.startsWith('myseed_ep__') || rawInput.includes('myseed.')) {
         directSourceServers = (await extractMySeedEpisodeServersEdge(rawInput, candidateTitles, epNum, explicitSeason).catch(() => [])).map(toEpisodeServer);
@@ -1811,7 +1854,7 @@ export class ScraperService {
         }
       };
 
-      // وضع الاحتياطي اليدوي: يشغل MySeed مباشرة فقط عند ضغط المستخدم على زر الاحتياطي
+      // وضع الاحتياطي المعزز: يجمع shahiid-anime + anime4up + myseed بالتوازي لتوفير سيرفرات مضمونة وسريعة
       if (isBackupMode) {
         if (candidateTitles.length === 0 && (jikanId || animeTitle || englishTitle)) {
           try {
@@ -1820,7 +1863,7 @@ export class ScraperService {
               jikanId && /^\d+$/.test(jikanId)
                 ? anilistService.getAnimeTitlesQuick(jikanId).catch(() => null)
                 : Promise.resolve(null),
-              new Promise<null>((resolve) => setTimeout(() => resolve(null), 2200))
+              new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000))
             ]);
             const enTitle = quickTitles?.english || animeTitle || '';
             const aniRomaji = quickTitles?.romaji || '';
@@ -1830,13 +1873,31 @@ export class ScraperService {
             }
           } catch {}
         }
-        const mySeedServers = candidateTitles.length > 0
+        const backupSettled = candidateTitles.length > 0
           ? await Promise.race([
-              extractMySeedEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => []),
-              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 5500)),
+              Promise.allSettled([
+                extractShahiidAnimeEpisodeServersEdge('', candidateTitles, epNum, explicitSeason),
+                extractAnime4upEpisodeServersEdge('', candidateTitles, epNum, explicitSeason),
+                extractMySeedEpisodeServersEdge('', candidateTitles, epNum, explicitSeason),
+              ]),
+              new Promise<PromiseSettledResult<any[]>[]>((resolve) =>
+                setTimeout(
+                  () =>
+                    resolve([
+                      { status: 'fulfilled', value: [] },
+                      { status: 'fulfilled', value: [] },
+                      { status: 'fulfilled', value: [] },
+                    ]),
+                  6000,
+                ),
+              ),
             ])
           : [];
-        mergeEdgeServers(mySeedServers);
+        for (const r of backupSettled) {
+          if (r.status === 'fulfilled' && Array.isArray(r.value)) {
+            mergeEdgeServers(r.value);
+          }
+        }
       } else {
         // الوضع التلقائي: سباق متوازٍ مع سقف زمني صارم (8.5 ث) لمنع تعليق جاري التحميل إلى الأبد
         const runAutoScrape = async () => {
@@ -1854,6 +1915,10 @@ export class ScraperService {
             ? extractAnime4upEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
             : Promise.resolve([]);
 
+          const shahiidPromise = candidateTitles.length > 0
+            ? extractShahiidAnimeEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
+            : Promise.resolve([]);
+
           const okanimeDirectResult = await okanimePromise;
           for (const w of okanimeDirectResult.watch) {
             if (!watchServers.some(s => s.url === w.url)) watchServers.push(w);
@@ -1865,14 +1930,25 @@ export class ScraperService {
           const okHasModern = watchServers.some((s) =>
             isReliableModernWatchHost(s.serverName || '', s.url || '')
           );
-          // نمنح Anime4up نافذة متوازية (3.8ث) لجلب السيرفرات المفقودة مثل MegaMax وOk.ru والمشغل المباشر؛ أو 5ث إذا لم يتوفر حديث
           const a4uServers = await Promise.race([
             anime4upPromise,
-            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 3800 : 5000)),
+            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 3200 : 4800)),
           ]);
           mergeEdgeServers(a4uServers);
 
-          // 2. إن لم نعثر على سيرفرات حديثة بعد، نحسم Romaji / Synonyms بسرعة عبر AniList ثم نبحث في المصدرين
+          const modernCountAfterParallel = watchServers.filter((s) =>
+            isReliableModernWatchHost(s.serverName || '', s.url || '')
+          ).length;
+
+          if (modernCountAfterParallel < 2) {
+            const shahiidServers = await Promise.race([
+              shahiidPromise,
+              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernCountAfterParallel === 0 ? 4500 : 1800)),
+            ]);
+            mergeEdgeServers(shahiidServers);
+          }
+
+          // 2. إن لم نعثر على سيرفرات حديثة بعد، نحسم Romaji / Synonyms بسرعة عبر AniList ثم نبحث في المصادر
           const hasReliableAfterParallel = watchServers.some((s) =>
             isReliableModernWatchHost(s.serverName || '', s.url || '')
           );
@@ -1925,10 +2001,15 @@ export class ScraperService {
                   ? extractAnime4upEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
                   : Promise.resolve([]);
 
-              const [secondOk, secondA4u] = await Promise.race([
-                Promise.all([retryOkPromise, retryA4uPromise]),
-                new Promise<[{ watch: any[]; download: any[]; seriesExistsMissingEp: boolean }, any[]]>((resolve) =>
-                  setTimeout(() => resolve([{ watch: [], download: [], seriesExistsMissingEp: false }, []]), 4200)
+              const retryShahiidPromise =
+                gotNewTitles
+                  ? extractShahiidAnimeEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
+                  : Promise.resolve([]);
+
+              const [secondOk, secondA4u, secondShahiid] = await Promise.race([
+                Promise.all([retryOkPromise, retryA4uPromise, retryShahiidPromise]),
+                new Promise<[{ watch: any[]; download: any[]; seriesExistsMissingEp: boolean }, any[], any[]]>((resolve) =>
+                  setTimeout(() => resolve([{ watch: [], download: [], seriesExistsMissingEp: false }, [], []]), 4200)
                 ),
               ]);
 
@@ -1939,6 +2020,7 @@ export class ScraperService {
                 if (!downloadServers.some(s => s.url === d.url && s.quality === d.quality)) downloadServers.push(d);
               }
               mergeEdgeServers(secondA4u);
+              mergeEdgeServers(secondShahiid);
             } catch {}
           }
         };

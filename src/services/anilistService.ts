@@ -1,5 +1,5 @@
 import { serverCache } from "./cacheService";
-import { cleanAnimeTitle } from "../utils/animeTitleCleaner";
+import { cleanAnimeTitle, normalizeConfusableLatin } from "../utils/animeTitleCleaner";
 import { splitAniListGenresAndTags } from "../utils/genreTaxonomy";
 
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
@@ -817,12 +817,134 @@ export const anilistService = {
         } catch {}
       }
     } else {
-      const cleanQ = cleanAnimeTitle(str.replace(/^search-/, ""));
-      try {
-        const qSearch = `query ($search: String) { Media(search: $search, type: ANIME, isAdult: false) { ${fullFields} } }`;
-        const dSearch = await queryAniList(qSearch, { search: cleanQ || str }, 12 * 60 * 60 * 1000);
-        if (dSearch?.Media) media = dSearch.Media;
-      } catch {}
+      const normalizedRaw = normalizeConfusableLatin(str.replace(/^search-/i, "").replace(/-/g, " "));
+      const cleanQ = cleanAnimeTitle(normalizedRaw) || normalizedRaw;
+      const yearHintMatch = normalizedRaw.match(/\b(19\d{2}|20\d{2})\b/);
+      const yearHint = yearHintMatch ? Number(yearHintMatch[1]) : 0;
+      const seasonHintMatch =
+        normalizedRaw.match(/(?:season|s|cour)\s*(\d+)/i) ||
+        normalizedRaw.match(/(\d+)(?:nd|rd|th)\s*season/i);
+      const seasonHint = seasonHintMatch ? Number(seasonHintMatch[1]) : 0;
+      const wantsMovie = /\b(movie|film)\b/i.test(normalizedRaw);
+
+      const normForScore = (s: string) =>
+        normalizeConfusableLatin(s || "")
+          .toLowerCase()
+          .replace(/[^a-z0-9\s]/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+
+      const queryTokens = normForScore(cleanQ).split(" ").filter((t) => t.length >= 2);
+
+      const scoreCandidate = (cand: any): number => {
+        const titles = [
+          cand?.title?.english,
+          cand?.title?.romaji,
+          ...(Array.isArray(cand?.synonyms) ? cand.synonyms.slice(0, 5) : []),
+        ].filter(Boolean) as string[];
+
+        const normQueryFull = normForScore(cleanQ);
+        let bestTitleScore = 0;
+
+        for (const t of titles) {
+          const nt = normForScore(t);
+          if (!nt) continue;
+          if (nt === normQueryFull) {
+            bestTitleScore = Math.max(bestTitleScore, 140);
+            continue;
+          }
+          const tTokens = nt.split(" ").filter((x) => x.length >= 2);
+          const matchedTokens = queryTokens.filter((qt) => tTokens.includes(qt)).length;
+          const overlap = queryTokens.length > 0 ? matchedTokens / Math.max(queryTokens.length, tTokens.length) : 0;
+          let pts = overlap * 100;
+          if (nt.includes(normQueryFull) || normQueryFull.includes(nt)) pts += 18;
+          bestTitleScore = Math.max(bestTitleScore, pts);
+        }
+
+        const candYear = Number(cand?.seasonYear || cand?.startDate?.year || 0);
+        if (yearHint > 0 && candYear > 0) {
+          if (candYear === yearHint) bestTitleScore += 55;
+          else if (Math.abs(candYear - yearHint) === 1) bestTitleScore += 15;
+          else bestTitleScore -= 45;
+        }
+
+        const candCombined = normForScore(`${cand?.title?.english || ""} ${cand?.title?.romaji || ""}`);
+        if (seasonHint > 1) {
+          const candSeasonMatch =
+            candCombined.match(/(?:season|s|cour)\s*(\d+)/i) ||
+            candCombined.match(/(\d+)(?:nd|rd|th)\s*season/i);
+          if (candSeasonMatch && Number(candSeasonMatch[1]) === seasonHint) bestTitleScore += 35;
+          else if (!candSeasonMatch) bestTitleScore -= 15;
+        }
+
+        if (wantsMovie) {
+          bestTitleScore += cand?.format === "MOVIE" ? 25 : -15;
+        } else if (cand?.format === "TV" || cand?.format === "ONA") {
+          bestTitleScore += 6;
+        }
+
+        return bestTitleScore;
+      };
+
+      const candidateQueries = Array.from(
+        new Set(
+          [
+            cleanQ,
+            yearHint ? cleanQ.replace(new RegExp(`\\b${yearHint}\\b`, "g"), "").replace(/\s+/g, " ").trim() : "",
+          ].filter((q) => q.length >= 2),
+        ),
+      );
+
+      let chosenId: number | null = null;
+      const allCandidates: any[] = [];
+      for (const qCandidate of candidateQueries) {
+        try {
+          const qPage = `
+            query ($search: String) {
+              Page(page: 1, perPage: 10) {
+                media(search: $search, type: ANIME, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+                  id
+                  idMal
+                  format
+                  seasonYear
+                  startDate { year }
+                  title { english romaji }
+                  synonyms
+                }
+              }
+            }
+          `;
+          const dPage = await queryAniList(qPage, { search: qCandidate }, 6 * 60 * 60 * 1000);
+          const list = dPage?.Page?.media;
+          if (Array.isArray(list)) {
+            for (const item of list) {
+              if (item?.id && !allCandidates.some((c) => c.id === item.id)) {
+                allCandidates.push(item);
+              }
+            }
+          }
+          if (allCandidates.length >= 3) break;
+        } catch {}
+      }
+
+      if (allCandidates.length > 0) {
+        allCandidates.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
+        chosenId = Number(allCandidates[0]?.id || 0) || null;
+      }
+
+      if (chosenId) {
+        try {
+          const qId = `query ($id: Int) { Media(id: $id, type: ANIME) { ${fullFields} } }`;
+          const dId = await queryAniList(qId, { id: chosenId }, 12 * 60 * 60 * 1000);
+          if (dId?.Media) media = dId.Media;
+        } catch {}
+      } else {
+        try {
+          const qSearch = `query ($search: String) { Media(search: $search, type: ANIME, isAdult: false) { ${fullFields} } }`;
+          const dSearch = await queryAniList(qSearch, { search: cleanQ || str }, 12 * 60 * 60 * 1000);
+          if (dSearch?.Media) media = dSearch.Media;
+        } catch {}
+      }
     }
 
     if (!media) return null;
