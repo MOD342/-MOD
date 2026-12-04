@@ -17,6 +17,7 @@ import {
   Loader2,
   Tv,
   BookOpen,
+  Search,
 } from 'lucide-react';
 import {
   downloadManagerService,
@@ -71,6 +72,7 @@ export default function DownloadsView({
   const items = useDownloadQueue();
   const [filter, setFilter] = useState<FilterKey>('all');
   const [mediaScope, setMediaScope] = useState<MediaScope>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [playingOffline, setPlayingOffline] = useState<{
     title: string;
@@ -101,9 +103,14 @@ export default function DownloadsView({
   }, [items]);
 
   const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
       if (mediaScope === 'anime' && item.itemType === 'chapter') return false;
       if (mediaScope === 'manga' && item.itemType !== 'chapter') return false;
+      if (q) {
+        const hay = `${item.animeTitle || ''} ${item.episodeTitle || ''} ${item.chapterTitle || ''} ${item.episodeNum || ''} ${item.chapterNum || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       if (filter === 'all') return true;
       if (filter === 'active') {
         return item.status === 'queued' || item.status === 'resolving' || item.status === 'downloading';
@@ -111,7 +118,7 @@ export default function DownloadsView({
       if (filter === 'completed') return item.status === 'completed';
       return item.status === 'paused' || item.status === 'failed';
     });
-  }, [items, filter, mediaScope]);
+  }, [items, filter, mediaScope, searchQuery]);
 
   const groupedWorks = useMemo<WorkGroup[]>(() => {
     const map = new Map<string, WorkGroup>();
@@ -190,6 +197,7 @@ export default function DownloadsView({
   }, [filteredItems]);
 
   const isGroupExpanded = (group: WorkGroup, index: number): boolean => {
+    if (searchQuery.trim().length > 0) return true;
     if (Object.prototype.hasOwnProperty.call(expandedGroups, group.groupKey)) {
       return expandedGroups[group.groupKey];
     }
@@ -220,6 +228,24 @@ export default function DownloadsView({
     });
   };
 
+  const handleOpenCompletedItem = (item: DownloadQueueItem) => {
+    if (item.status !== 'completed') return;
+    if (item.itemType === 'chapter') {
+      if (item.hasOfflineFile) {
+        onOpenOfflineChapter?.(item);
+      } else {
+        setFeedback('ملف الفصل غير متاح أوفلاين حالياً.');
+        setTimeout(() => setFeedback(null), 3000);
+      }
+      return;
+    }
+    if (item.hasOfflineFile) {
+      void handlePlayOffline(item);
+    } else if (item.externalDirectUrl || item.downloadUrl) {
+      void handleExternalHandoff(item);
+    }
+  };
+
   const closeOfflinePlayer = () => {
     if (playingOffline?.url) {
       try {
@@ -248,12 +274,16 @@ export default function DownloadsView({
   const renderRowSubtitle = (item: DownloadQueueItem): string => {
     const isChapter = item.itemType === 'chapter';
     const qualityOrLang = isChapter
-      ? item.resolvedQuality || 'عربي'
+      ? item.chapterQuality === 'saver'
+        ? 'جودة موفرة'
+        : item.resolvedQuality || 'عالية'
       : formatQualityLabel(item.resolvedQuality || item.requestedQuality);
+    const knownBytes = item.totalBytes > 0 ? item.totalBytes : item.downloadedBytes || 0;
+    const sizeText = knownBytes > 0 ? formatBytes(knownBytes) : '';
 
     switch (item.status) {
       case 'queued':
-        return `${qualityOrLang} · في الانتظار`;
+        return [qualityOrLang, sizeText, 'في الانتظار'].filter(Boolean).join(' · ');
       case 'resolving':
         return isChapter ? 'جاري تجهيز الصفحات...' : 'جاري تجهيز الرابط...';
       case 'downloading': {
@@ -264,6 +294,7 @@ export default function DownloadsView({
         ];
         if (isChapter) {
           parts.push(`${item.downloadedPages || 0}/${item.totalPages || '?'} صفحة`);
+          if (item.downloadedBytes > 0) parts.push(formatBytes(item.downloadedBytes));
         } else if (item.downloadedBytes > 0) {
           parts.push(
             item.totalBytes > 0
@@ -276,17 +307,28 @@ export default function DownloadsView({
         return parts.join(' · ');
       }
       case 'paused':
-        return `${qualityOrLang} · متوقف مؤقتاً`;
+        return [qualityOrLang, sizeText, 'متوقف مؤقتاً'].filter(Boolean).join(' · ');
       case 'completed':
         if (isChapter) {
-          return item.totalPages
-            ? `${qualityOrLang} · ${item.totalPages} صفحة`
-            : `${qualityOrLang} · مكتمل`;
+          return [
+            qualityOrLang,
+            item.totalPages ? `${item.totalPages} صفحة` : 'مكتمل',
+            sizeText,
+            item.hasOfflineFile ? 'اضغط للقراءة' : '',
+          ]
+            .filter(Boolean)
+            .join(' · ');
         }
-        if (item.targetMode === 'external') return `${qualityOrLang} · عبر تنزيل خارجي`;
-        return item.totalBytes > 0
-          ? `${qualityOrLang} · ${formatBytes(item.totalBytes)}`
-          : `${qualityOrLang} · مكتمل`;
+        if (item.targetMode === 'external') {
+          return [qualityOrLang, sizeText, 'عبر تنزيل خارجي'].filter(Boolean).join(' · ');
+        }
+        return [
+          qualityOrLang,
+          sizeText || 'مكتمل',
+          item.hasOfflineFile ? 'اضغط للمشاهدة' : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
       case 'failed':
         return item.errorMessage || 'تعذر التنزيل';
     }
@@ -302,7 +344,7 @@ export default function DownloadsView({
         style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
         className="sticky top-0 z-30 bg-black/90 backdrop-blur-md border-b border-white/10"
       >
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -380,6 +422,33 @@ export default function DownloadsView({
           </div>
         )}
 
+        {/* Search Input Inside Downloads Manager */}
+        <div className="relative">
+          <Search
+            size={16}
+            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none"
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="ابحث داخل التنزيلات (اسم الأنمي، المانجا، رقم الحلقة أو الفصل)..."
+            autoComplete="off"
+            spellCheck={false}
+            className="w-full min-h-[44px] bg-neutral-900/90 border border-neutral-800/90 rounded-xl pr-10 pl-10 text-xs sm:text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[#FF1744] transition"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="مسح البحث"
+              className="absolute left-2 top-1/2 -translate-y-1/2 min-w-[34px] min-h-[34px] rounded-lg text-neutral-400 hover:text-white flex items-center justify-center cursor-pointer"
+            >
+              <X size={15} />
+            </button>
+          )}
+        </div>
+
         {/* Filter Controls */}
         <div className="flex flex-col sm:flex-row gap-2.5">
           <div className="flex-1 grid grid-cols-4 bg-neutral-900/90 border border-neutral-800/80 rounded-xl p-1 gap-1">
@@ -441,11 +510,13 @@ export default function DownloadsView({
             <div className="w-14 h-14 rounded-2xl bg-neutral-900 border border-neutral-800 flex items-center justify-center text-neutral-400">
               <Download size={26} />
             </div>
-            <h2 className="text-base font-black text-white">لا توجد تنزيلات في هذه القائمة</h2>
+            <h2 className="text-base font-black text-white">
+              {searchQuery.trim() ? 'لا توجد تنزيلات مطابقة للبحث' : 'لا توجد تنزيلات في هذه القائمة'}
+            </h2>
             <p className="text-xs text-neutral-400 max-w-md leading-relaxed">
               عند تنزيل حلقات أنمي أو فصول مانجا ومانهوا ستتجمع هنا مرتبة تحت عنوان كل عمل لسهولة الوصول والتشغيل أوفلاين.
             </p>
-            {onExplore && (
+            {onExplore && !searchQuery.trim() && (
               <button
                 type="button"
                 onClick={onExplore}
@@ -485,9 +556,9 @@ export default function DownloadsView({
               if (group.activeCount > 0) {
                 metaParts.push(`جاري التنزيل ${group.avgProgress}%`);
               }
-              if (group.totalBytes > 0) {
-                metaParts.push(formatBytes(group.totalBytes));
-              }
+
+              const totalGroupBytes =
+                group.totalBytes > 0 ? group.totalBytes : group.downloadedBytes;
 
               return (
                 <section
@@ -528,12 +599,21 @@ export default function DownloadsView({
                       aria-expanded={expanded}
                       className="flex-1 min-w-0 text-right cursor-pointer py-1"
                     >
-                      <h2 className="text-sm sm:text-base font-black text-white truncate">
-                        {group.title}
-                      </h2>
-                      <p className="text-xs text-neutral-400 mt-1 tabular-nums truncate">
-                        {metaParts.join(' · ')}
-                      </p>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <h2 className="text-sm sm:text-base font-black text-white truncate">
+                          {group.title}
+                        </h2>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        <p className="text-xs text-neutral-400 tabular-nums truncate">
+                          {metaParts.join(' · ')}
+                        </p>
+                        {totalGroupBytes > 0 && (
+                          <span className="text-[10px] sm:text-[11px] font-black text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-2 py-0.5 rounded-lg tabular-nums shrink-0">
+                            الإجمالي: {formatBytes(totalGroupBytes)}
+                          </span>
+                        )}
+                      </div>
                       {group.activeCount > 0 && (
                         <div className="w-full h-1 bg-neutral-800 rounded-full overflow-hidden mt-2">
                           <div
@@ -570,7 +650,7 @@ export default function DownloadsView({
                     </div>
                   </div>
 
-                  {/* Clean Expandable Simple List of Episodes / Chapters */}
+                  {/* Clean Expandable Direct-Tap List of Episodes / Chapters */}
                   {expanded && (
                     <div className="border-t border-white/[0.06] bg-black/35 divide-y divide-white/[0.06]">
                       {group.items.map((item) => {
@@ -581,6 +661,12 @@ export default function DownloadsView({
                         const isCompleted = item.status === 'completed';
                         const isFailed = item.status === 'failed';
                         const isChapter = item.itemType === 'chapter';
+                        const canOpenDirectly =
+                          isCompleted &&
+                          (item.hasOfflineFile || (!isChapter && Boolean(item.externalDirectUrl || item.downloadUrl)));
+
+                        const itemBytes =
+                          item.totalBytes > 0 ? item.totalBytes : item.downloadedBytes || 0;
 
                         const rowTitle = isChapter
                           ? item.chapterTitle || `الفصل ${item.chapterNum || item.episodeNum}`
@@ -591,7 +677,28 @@ export default function DownloadsView({
                         return (
                           <div
                             key={item.id}
-                            className="px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-3"
+                            role={canOpenDirectly ? 'button' : undefined}
+                            tabIndex={canOpenDirectly ? 0 : undefined}
+                            onClick={
+                              canOpenDirectly
+                                ? () => handleOpenCompletedItem(item)
+                                : undefined
+                            }
+                            onKeyDown={
+                              canOpenDirectly
+                                ? (e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      handleOpenCompletedItem(item);
+                                    }
+                                  }
+                                : undefined
+                            }
+                            className={`px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-3 transition ${
+                              canOpenDirectly
+                                ? 'cursor-pointer hover:bg-white/[0.04] active:bg-white/[0.08]'
+                                : ''
+                            }`}
                           >
                             {/* Row Label & Status */}
                             <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -608,8 +715,15 @@ export default function DownloadsView({
                               </span>
 
                               <div className="min-w-0 flex-1">
-                                <div className="text-xs sm:text-sm font-bold text-neutral-100 truncate tabular-nums">
-                                  {rowTitle}
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="text-xs sm:text-sm font-bold text-neutral-100 truncate tabular-nums">
+                                    {rowTitle}
+                                  </span>
+                                  {itemBytes > 0 && (
+                                    <span className="text-[10px] font-bold text-neutral-300 bg-neutral-900 border border-neutral-800 px-1.5 py-0.5 rounded-md tabular-nums shrink-0">
+                                      {formatBytes(itemBytes)}
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-[11px] text-neutral-400 truncate tabular-nums mt-0.5">
                                   {renderRowSubtitle(item)}
@@ -637,8 +751,11 @@ export default function DownloadsView({
                               </div>
                             </div>
 
-                            {/* Simple Inline Actions */}
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            {/* Inline Actions (Read & Watch buttons removed; tapping row opens item) */}
+                            <div
+                              className="flex items-center gap-1.5 shrink-0"
+                              onClick={(e) => e.stopPropagation()}
+                            >
                               {isBusy && (
                                 <button
                                   type="button"
@@ -673,28 +790,6 @@ export default function DownloadsView({
                                 >
                                   <RotateCcw size={14} />
                                   <span className="hidden sm:inline">إعادة</span>
-                                </button>
-                              )}
-
-                              {isCompleted && item.hasOfflineFile && isChapter && (
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenOfflineChapter?.(item)}
-                                  className="min-h-[38px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-black text-white flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
-                                >
-                                  <BookOpen size={14} />
-                                  <span>قراءة</span>
-                                </button>
-                              )}
-
-                              {isCompleted && item.hasOfflineFile && !isChapter && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handlePlayOffline(item)}
-                                  className="min-h-[38px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-black text-white flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
-                                >
-                                  <Play size={14} fill="currentColor" />
-                                  <span>تشغيل</span>
                                 </button>
                               )}
 

@@ -6,12 +6,15 @@ import {
   CheckSquare,
   Square,
   BookOpen,
+  HardDrive,
 } from 'lucide-react';
 import ViewportPortal from './ViewportPortal';
 import {
   downloadManagerService,
+  formatBytes,
   type BatchMangaInput,
   type BatchChapterInput,
+  type MangaChapterQuality,
 } from '../services/downloadManagerService';
 
 interface BatchChapterDownloadModalProps {
@@ -22,6 +25,12 @@ interface BatchChapterDownloadModalProps {
   isChapterRead?: (chapterNum: string | number) => boolean;
   onStartDownloads: () => void;
 }
+
+const AVG_BYTES_PER_PAGE: Record<MangaChapterQuality, number> = {
+  high: 385 * 1024,  // ~385 KB/page (full quality)
+  saver: 145 * 1024, // ~145 KB/page (data-saver compressed)
+};
+const FALLBACK_PAGES_PER_CHAPTER = 24;
 
 export default function BatchChapterDownloadModal({
   isOpen,
@@ -43,6 +52,7 @@ export default function BatchChapterDownloadModal({
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     orderedChapters.slice(0, Math.min(5, orderedChapters.length)).map((c) => c.id),
   );
+  const [chapterQuality, setChapterQuality] = useState<MangaChapterQuality>('high');
   const [rangeStart, setRangeStart] = useState<string>(() =>
     orderedChapters[0] ? String(orderedChapters[0].num) : '1',
   );
@@ -77,6 +87,31 @@ export default function BatchChapterDownloadModal({
   }, [isOpen, contextKey, orderedChapters]);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+
+  const estimation = useMemo(() => {
+    const selected = orderedChapters.filter((c) => selectedSet.has(c.id));
+    let knownPages = 0;
+    let unknownChapters = 0;
+    for (const ch of selected) {
+      const p = Number(ch.pagesCount || 0);
+      if (p > 0) knownPages += p;
+      else unknownChapters += 1;
+    }
+    const avgPerKnown =
+      selected.length - unknownChapters > 0
+        ? Math.max(12, Math.round(knownPages / (selected.length - unknownChapters)))
+        : FALLBACK_PAGES_PER_CHAPTER;
+    const totalEstimatedPages = knownPages + unknownChapters * avgPerKnown;
+    const highBytes = totalEstimatedPages * AVG_BYTES_PER_PAGE.high;
+    const saverBytes = totalEstimatedPages * AVG_BYTES_PER_PAGE.saver;
+    return {
+      totalEstimatedPages,
+      highBytes,
+      saverBytes,
+      activeBytes: chapterQuality === 'saver' ? saverBytes : highBytes,
+      hasFallbackEstimate: unknownChapters > 0,
+    };
+  }, [orderedChapters, selectedSet, chapterQuality]);
 
   const toggleChapter = (id: string) => {
     setSelectedIds((prev) =>
@@ -122,10 +157,16 @@ export default function BatchChapterDownloadModal({
     const chosen = orderedChapters.filter((c) => selectedSet.has(c.id));
     if (chosen.length === 0) return;
 
-    downloadManagerService.enqueueMangaBatch(manga, chosen);
+    downloadManagerService.enqueueMangaBatch(manga, chosen, chapterQuality);
     onClose();
     onStartDownloads();
   };
+
+  const normalizeNumText = (val: string) =>
+    val
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[^0-9.]/g, '')
+      .replace(/(\..*)\./g, '$1');
 
   return (
     <ViewportPortal>
@@ -182,6 +223,69 @@ export default function BatchChapterDownloadModal({
                   </p>
                 </div>
 
+                {/* Quality Selector & Live Size Estimation */}
+                <section className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs sm:text-sm font-black text-white">
+                      اختر جودة الصفحات
+                    </h3>
+                    {selectedIds.length > 0 && (
+                      <span className="text-[11px] font-bold text-amber-300 flex items-center gap-1 tabular-nums">
+                        <HardDrive size={12} />
+                        <span>
+                          الحجم المتوقع: ~{formatBytes(estimation.activeBytes)}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setChapterQuality('high')}
+                      className={`min-h-[60px] px-3.5 py-2.5 rounded-xl border text-right transition flex flex-col justify-center cursor-pointer ${
+                        chapterQuality === 'high'
+                          ? 'bg-[#FF1744]/15 border-[#FF1744] text-white'
+                          : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:bg-neutral-800/80'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs sm:text-sm font-black">جودة أصلية (عالية)</span>
+                        {selectedIds.length > 0 && (
+                          <span className="text-[11px] font-black text-neutral-200 tabular-nums" dir="ltr">
+                            ~{formatBytes(estimation.highBytes)}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[10px] text-neutral-400 mt-0.5">
+                        أعلى دقة ووضوح للنصوص والرسوم
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setChapterQuality('saver')}
+                      className={`min-h-[60px] px-3.5 py-2.5 rounded-xl border text-right transition flex flex-col justify-center cursor-pointer ${
+                        chapterQuality === 'saver'
+                          ? 'bg-[#FF1744]/15 border-[#FF1744] text-white'
+                          : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:bg-neutral-800/80'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs sm:text-sm font-black">جودة موفرة (مضغوطة)</span>
+                        {selectedIds.length > 0 && (
+                          <span className="text-[11px] font-black text-emerald-300 tabular-nums" dir="ltr">
+                            ~{formatBytes(estimation.saverBytes)}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[10px] text-neutral-400 mt-0.5">
+                        توفر نحو 60% من المساحة والبيانات
+                      </span>
+                    </button>
+                  </div>
+                </section>
+
                 {/* Quick Controls */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs sm:text-sm font-black text-white tabular-nums">
@@ -219,21 +323,23 @@ export default function BatchChapterDownloadModal({
                   <div className="flex flex-wrap items-center gap-2 bg-neutral-900/50 border border-neutral-800/80 rounded-xl p-2.5">
                     <span className="text-xs font-bold text-neutral-400">نطاق سريع:</span>
                     <input
-                      type="number"
-                      min={0}
-                      step="any"
+                      type="text"
+                      inputMode="decimal"
+                      dir="ltr"
+                      autoComplete="off"
                       value={rangeStart}
-                      onChange={(e) => setRangeStart(e.target.value)}
+                      onChange={(e) => setRangeStart(normalizeNumText(e.target.value))}
                       aria-label="من فصل"
                       className="w-20 min-h-[38px] bg-black/50 border border-neutral-800 rounded-lg px-2.5 text-xs font-bold text-white text-center tabular-nums focus:outline-none focus:border-[#FF1744]"
                     />
                     <span className="text-xs text-neutral-500">إلى</span>
                     <input
-                      type="number"
-                      min={0}
-                      step="any"
+                      type="text"
+                      inputMode="decimal"
+                      dir="ltr"
+                      autoComplete="off"
                       value={rangeEnd}
-                      onChange={(e) => setRangeEnd(e.target.value)}
+                      onChange={(e) => setRangeEnd(normalizeNumText(e.target.value))}
                       aria-label="إلى فصل"
                       className="w-20 min-h-[38px] bg-black/50 border border-neutral-800 rounded-lg px-2.5 text-xs font-bold text-white text-center tabular-nums focus:outline-none focus:border-[#FF1744]"
                     />
@@ -252,6 +358,8 @@ export default function BatchChapterDownloadModal({
                   {orderedChapters.map((ch) => {
                     const isSelected = selectedSet.has(ch.id);
                     const read = isChapterRead ? isChapterRead(ch.num) : false;
+                    const estPages = Number(ch.pagesCount || 0) || FALLBACK_PAGES_PER_CHAPTER;
+                    const estChBytes = estPages * AVG_BYTES_PER_PAGE[chapterQuality];
                     return (
                       <button
                         key={ch.id}
@@ -269,7 +377,8 @@ export default function BatchChapterDownloadModal({
                           </div>
                           <div className="text-[10px] text-neutral-400 tabular-nums truncate">
                             {ch.language === 'en' ? 'إنجليزي' : 'عربي'}
-                            {ch.pagesCount ? ` · ${ch.pagesCount} صفحة` : ''}
+                            {ch.pagesCount ? ` · ${ch.pagesCount} ص` : ''}
+                            {` · ~${formatBytes(estChBytes)}`}
                             {read ? ' · مقروء' : ''}
                           </div>
                         </div>
@@ -289,8 +398,18 @@ export default function BatchChapterDownloadModal({
                 className="px-5 py-4 border-t border-neutral-800 bg-[#0c0c10] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shrink-0"
                 style={{ paddingBottom: 'calc(var(--safe-bottom, 0px) + 1rem)' }}
               >
-                <div className="text-xs text-neutral-300 font-bold tabular-nums">
-                  {selectedIds.length} فصول محددة للحفظ دون اتصال
+                <div className="space-y-0.5 text-xs text-neutral-300 font-bold tabular-nums">
+                  <div>
+                    {selectedIds.length} فصول محددة ·{' '}
+                    <span className="text-amber-300">
+                      {chapterQuality === 'saver' ? 'جودة موفرة' : 'جودة أصلية'}
+                    </span>
+                  </div>
+                  {selectedIds.length > 0 && (
+                    <div className="text-[11px] text-neutral-400">
+                      الحجم التقديري: ~{formatBytes(estimation.activeBytes)} ({estimation.totalEstimatedPages} صفحة تقريباً)
+                    </div>
+                  )}
                 </div>
                 <button
                   type="button"

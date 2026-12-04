@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   ChevronRight,
   Shield,
@@ -310,7 +310,12 @@ export default function AdminDashboardView({
 
   // Global Permanent API URL Control States
   const [activeGlobalApiUrl, setActiveGlobalApiUrl] = useState<string>(() => getEffectivePermanentApiUrl());
-  const [permanentApiUrlInput, setPermanentApiUrlInput] = useState<string>(() => getEffectivePermanentApiUrl());
+  const [permanentApiUrlInput, _setPermanentApiUrlInput] = useState<string>(() => getEffectivePermanentApiUrl());
+  const apiUrlDirtyRef = useRef<boolean>(false);
+  const setPermanentApiUrlInput = (val: string) => {
+    apiUrlDirtyRef.current = true;
+    _setPermanentApiUrlInput(val);
+  };
   const [apiUrlUpdatedAtIso, setApiUrlUpdatedAtIso] = useState<string>('');
   const [apiUrlUpdatedBy, setApiUrlUpdatedBy] = useState<string>('');
   const [isTestingApiUrl, setIsTestingApiUrl] = useState<boolean>(false);
@@ -413,17 +418,25 @@ export default function AdminDashboardView({
           moderationService.getGlobalSettings('animeCuration'),
           moderationService.getGlobalSettings('apiConfig')
         ]);
+        const activeTag = typeof document !== 'undefined' ? document.activeElement?.tagName : undefined;
+        const isTypingInForm = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+        const isEditingApiUrl =
+          typeof document !== 'undefined' &&
+          document.activeElement?.getAttribute('data-admin-api-url') === 'true';
+
         if (apiCfg?.permanentApiUrl) {
           const clean = normalizeRemoteApiUrl(apiCfg.permanentApiUrl);
           if (clean) {
             setActiveGlobalApiUrl(clean);
-            setPermanentApiUrlInput(clean);
+            if (!apiUrlDirtyRef.current && !isEditingApiUrl) {
+              _setPermanentApiUrlInput(clean);
+            }
             syncGlobalPermanentApiUrlFromConfig(clean, apiCfg.updatedAtMs || parseTimestampMs(apiCfg.updatedAt));
           }
           if (apiCfg.updatedAtIso) setApiUrlUpdatedAtIso(String(apiCfg.updatedAtIso));
           if (apiCfg.updatedByEmail) setApiUrlUpdatedBy(String(apiCfg.updatedByEmail));
         }
-        if (sliderCfg) {
+        if (sliderCfg && !isTypingInForm) {
           setSliderLimit(Math.min(10, Math.max(1, Number(sliderCfg.limit) || 5)));
           setSliderSeason(sliderCfg.season || 'auto');
           setSliderMode(sliderCfg.sliderMode || 'best_season');
@@ -444,12 +457,12 @@ export default function AdminDashboardView({
           if (Array.isArray(curCfg.pinnedAnime)) setPinnedAnimeList(curCfg.pinnedAnime);
           if (Array.isArray(curCfg.hiddenAnime)) setHiddenAnimeList(curCfg.hiddenAnime);
         }
-        if (tgCfg) {
+        if (tgCfg && !isTypingInForm) {
           if (tgCfg.helpTelegramUrl) setHelpTelegramUrl(tgCfg.helpTelegramUrl);
           if (tgCfg.groupTelegramUrl) setGroupTelegramUrl(tgCfg.groupTelegramUrl);
           if (tgCfg.donateTelegramUrl) setDonateTelegramUrl(tgCfg.donateTelegramUrl);
         }
-        if (monCfg) {
+        if (monCfg && !isTypingInForm) {
           if (monCfg.mode) setMonetizationMode(monCfg.mode);
           if (monCfg.directLinkUrl && !monCfg.directLinkUrl.includes('effectivecpmnetwork.com')) {
             setDirectLinkUrl(monCfg.directLinkUrl);
@@ -1617,7 +1630,8 @@ export default function AdminDashboardView({
       });
 
       setActiveGlobalApiUrl(saved.permanentApiUrl);
-      setPermanentApiUrlInput(saved.permanentApiUrl);
+      apiUrlDirtyRef.current = false;
+      _setPermanentApiUrlInput(saved.permanentApiUrl);
       setApiUrlUpdatedAtIso(new Date(saved.updatedAtMs).toISOString());
       setApiUrlUpdatedBy((auth.currentUser?.email || authUser?.email || 'الإدارة').toLowerCase());
       setApiUrlTestResult(null);

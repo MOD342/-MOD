@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { ChevronRight, Star, Tv, Calendar, RefreshCw, AlertCircle } from 'lucide-react';
 import { clientCache } from '../utils/clientCache';
-import { cloudCatalogService } from '../services/cloudCatalogService';
+import { cloudCatalogService, rememberAnimeSlugHint } from '../services/cloudCatalogService';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { getCuratedSeasonAnime } from '../data/curatedAnimeDatabase';
 import PullToRefresh from '../components/PullToRefresh';
@@ -161,8 +161,22 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
             animeList.map((anime: any, idx: number) => (
               <div 
                 key={`seasonal-${anime._id}-${idx}`} 
-                onClick={() => onAnimeClick(anime._id)}
-                onMouseEnter={() => clientCache.prefetchDetails(anime._id)}
+                onClick={() => {
+                  rememberAnimeSlugHint(String(anime._id), {
+                    title: anime.title,
+                    okanimeSlug: anime.okanimeSlug || anime.slug,
+                    anilistId: anime.anilistId,
+                  });
+                  onAnimeClick(anime._id);
+                }}
+                onMouseEnter={() => {
+                  rememberAnimeSlugHint(String(anime._id), {
+                    title: anime.title,
+                    okanimeSlug: anime.okanimeSlug || anime.slug,
+                    anilistId: anime.anilistId,
+                  });
+                  clientCache.prefetchDetails(anime._id);
+                }}
                 className="theme-keep-dark cursor-pointer relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-purple-500/50 transition-all duration-300 aspect-[3/4] bg-neutral-900 hover:shadow-lg hover:shadow-purple-500/10"
               >
                 <img src={anime.posterUrl || FALLBACK_POSTER_DATA_URL} loading="lazy" className="w-full h-full object-cover group-hover:scale-[1.03] transition-all duration-500" alt="poster" />

@@ -14,6 +14,8 @@ import {
   getArabicSeasonLabel,
   normalizeAnimeStatusAr,
 } from '../utils/useViewLayoutMode';
+import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 
 export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: () => void, onAnimeClick: (id: string, epNum?: string) => void }) {
   const [page, setPage] = useState<number>(1);
@@ -24,6 +26,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
   const [refreshing, setRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState(false);
   const [layoutMode, cycleLayoutMode] = useGlobalLayoutMode();
+  const display = useDeviceDisplay();
 
   const loadEpisodes = async (targetPage = 1, forceBypass = false) => {
     const safePage = Math.max(1, targetPage);
@@ -88,9 +91,13 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
     }
   };
 
+  const prevPageRef = React.useRef<number>(page);
   useEffect(() => {
     void loadEpisodes(page, false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (prevPageRef.current !== page) {
+      prevPageRef.current = page;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }, [page]);
 
   const handleNextPage = () => {
@@ -111,46 +118,77 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
     <PullToRefresh onRefresh={() => loadEpisodes(page, true)}>
     <div className="min-h-screen bg-black text-white pb-24" dir="rtl">
       {/* شريط العنوان العلوي - مثبت بأعلى الشاشة مع مراعاة النوتش والكاميرا */}
-      <div
-        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-        className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 px-4 pb-2.5 max-w-7xl mx-auto"
-      >
-        <div className="flex flex-nowrap items-center justify-between gap-2 pt-1.5">
-        <div className="flex items-center gap-2 min-w-0">
-          <button 
-            onClick={onBack} 
-            className="w-10 h-10 flex items-center justify-center bg-neutral-900 rounded-xl hover:bg-neutral-800 transition text-neutral-300 hover:text-white cursor-pointer shrink-0"
-            aria-label="الرجوع"
+      {(() => {
+        const barGeo = computeCutoutBarGeometry(display, {
+          minLeftZonePx: 76,
+          minRightZonePx: 110,
+          compactMinLeftPx: 64,
+          compactMinRightPx: 92,
+          rowHeight: 40,
+        });
+        const isFlankCenter = !display.isWideOrUnfolded && barGeo.mode === 'flank-center';
+        return (
+          <div
+            style={{
+              paddingTop: `${barGeo.headerTopPx}px`,
+              paddingLeft: `${barGeo.paddingLeftPx}px`,
+              paddingRight: `${barGeo.paddingRightPx}px`,
+            }}
+            className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 pb-2 max-w-7xl mx-auto"
           >
-            <ChevronRight size={18} />
-          </button>
-          <div className="flex items-center gap-2 min-w-0">
-            <h1 className="font-black text-base md:text-lg text-white whitespace-nowrap">
-              أحدث الحلقات
-            </h1>
-            {lastFetchedAt > 0 && (
-              <span className="text-[11px] font-bold text-neutral-400 whitespace-nowrap truncate">
-                {recentEpisodesLocal.formatRelativeTimeAr(lastFetchedAt)}
-              </span>
-            )}
-          </div>
-        </div>
+            <div dir="ltr" className="flex flex-nowrap items-center justify-between gap-2 pt-0.5">
+              <div
+                style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
+                className="flex items-center justify-start gap-1.5 shrink-0"
+              >
+                <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
+                <button
+                  type="button"
+                  onClick={() => void loadEpisodes(page, true)}
+                  disabled={refreshing || loading}
+                  title="تحديث الحلقات"
+                  aria-label="تحديث الحلقات"
+                  className="p-2 rounded-full bg-transparent border-0 hover:bg-white/5 text-red-400 hover:text-red-300 flex items-center justify-center transition active:scale-90 disabled:opacity-50 cursor-pointer"
+                >
+                  <RefreshCw size={19} strokeWidth={2.35} className={refreshing ? 'animate-spin text-red-400' : 'text-red-400'} />
+                </button>
+              </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => void loadEpisodes(page, true)}
-            disabled={refreshing || loading}
-            title="تحديث الحلقات"
-            aria-label="تحديث الحلقات"
-            className="p-2 rounded-full bg-transparent border-0 hover:bg-white/5 text-red-400 hover:text-red-300 flex items-center justify-center transition active:scale-90 disabled:opacity-50 cursor-pointer"
-          >
-            <RefreshCw size={20} strokeWidth={2.35} className={refreshing ? 'animate-spin text-red-400' : 'text-red-400'} />
-          </button>
-          <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
-        </div>
-        </div>
-      </div>
+              {isFlankCenter && (
+                <div
+                  aria-hidden="true"
+                  className="shrink-0 pointer-events-none"
+                  style={{ width: `${barGeo.cutoutSpacerWidth}px`, height: '1px' }}
+                />
+              )}
+
+              <div
+                dir="rtl"
+                style={isFlankCenter ? { width: `${barGeo.rightZoneWidth}px` } : undefined}
+                className="flex items-center justify-start gap-2 min-w-0"
+              >
+                <button
+                  onClick={onBack}
+                  className="w-9 h-9 flex items-center justify-center bg-neutral-900 rounded-xl hover:bg-neutral-800 transition text-neutral-300 hover:text-white cursor-pointer shrink-0"
+                  aria-label="الرجوع"
+                >
+                  <ChevronRight size={18} />
+                </button>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h1 className="font-black text-sm sm:text-base md:text-lg text-white whitespace-nowrap truncate">
+                    أحدث الحلقات
+                  </h1>
+                  {!isFlankCenter && lastFetchedAt > 0 && (
+                    <span className="text-[11px] font-bold text-neutral-400 whitespace-nowrap truncate">
+                      {recentEpisodesLocal.formatRelativeTimeAr(lastFetchedAt)}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       
       {/* عرض الحلقات حسب الوضع المختار */}
       <div className={`${isListMode ? 'p-2 md:p-4' : 'p-0 md:p-4'} max-w-7xl mx-auto`}>
@@ -195,11 +233,19 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                   <div
                     key={`recent-p${page}-${ep._id || idx}-${idx}`}
                     onClick={() => {
-                      rememberAnimeSlugHint(animeTargetId, { okanimeSlug: rawSlugHint, title: cleanTitle });
+                      rememberAnimeSlugHint(animeTargetId, {
+                        okanimeSlug: rawSlugHint,
+                        title: cleanTitle,
+                        anilistId: rawAnimeObj?.anilistId || ep.anilistId,
+                      });
                       onAnimeClick(animeTargetId);
                     }}
                     onMouseEnter={() => {
-                      rememberAnimeSlugHint(animeTargetId, { okanimeSlug: rawSlugHint, title: cleanTitle });
+                      rememberAnimeSlugHint(animeTargetId, {
+                        okanimeSlug: rawSlugHint,
+                        title: cleanTitle,
+                        anilistId: rawAnimeObj?.anilistId || ep.anilistId,
+                      });
                       clientCache.prefetchDetails(animeTargetId);
                     }}
                     className="cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-red-500/60 rounded-xl transition-all overflow-hidden shadow-md min-h-[124px] sm:min-h-[132px]"
@@ -281,11 +327,19 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                 <div 
                   key={`recent-p${page}-${ep._id || idx}-${idx}`} 
                   onClick={() => {
-                    rememberAnimeSlugHint(animeTargetId, { okanimeSlug: rawSlugHint, title: cleanTitle });
+                    rememberAnimeSlugHint(animeTargetId, {
+                      okanimeSlug: rawSlugHint,
+                      title: cleanTitle,
+                      anilistId: rawAnimeObj?.anilistId || ep.anilistId,
+                    });
                     onAnimeClick(animeTargetId);
                   }}
                   onMouseEnter={() => {
-                    rememberAnimeSlugHint(animeTargetId, { okanimeSlug: rawSlugHint, title: cleanTitle });
+                    rememberAnimeSlugHint(animeTargetId, {
+                      okanimeSlug: rawSlugHint,
+                      title: cleanTitle,
+                      anilistId: rawAnimeObj?.anilistId || ep.anilistId,
+                    });
                     clientCache.prefetchDetails(animeTargetId);
                   }}
                   className="theme-keep-dark cursor-pointer group relative aspect-[3/4] overflow-hidden bg-neutral-950 border-b border-l border-white/10"

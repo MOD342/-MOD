@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronRight, ChevronLeft, RefreshCw, Play, Star, Tv, Film, Crown, AlertCircle, Mic } from 'lucide-react';
 import { clientCache } from '../utils/clientCache';
-import { cloudCatalogService } from '../services/cloudCatalogService';
+import { cloudCatalogService, rememberAnimeSlugHint } from '../services/cloudCatalogService';
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
@@ -121,9 +121,13 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
     }
   };
 
+  const prevPageRef = React.useRef<number>(page);
   useEffect(() => {
     loadItems(page, false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (prevPageRef.current !== page) {
+      prevPageRef.current = page;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }, [page, mode]);
 
   const handleNextPage = () => {
@@ -205,8 +209,22 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
                   return (
                     <div
                       key={`${mode}-p${page}-${anime._id}-${idx}`}
-                      onClick={() => onAnimeClick(String(anime._id))}
-                      onMouseEnter={() => clientCache.prefetchDetails(anime._id)}
+                      onClick={() => {
+                        rememberAnimeSlugHint(String(anime._id), {
+                          title: anime.title,
+                          okanimeSlug: anime.okanimeSlug || anime.slug,
+                          anilistId: anime.anilistId,
+                        });
+                        onAnimeClick(String(anime._id));
+                      }}
+                      onMouseEnter={() => {
+                        rememberAnimeSlugHint(String(anime._id), {
+                          title: anime.title,
+                          okanimeSlug: anime.okanimeSlug || anime.slug,
+                          anilistId: anime.anilistId,
+                        });
+                        clientCache.prefetchDetails(anime._id);
+                      }}
                       className="cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-amber-500/60 rounded-xl transition-all overflow-hidden shadow-md min-h-[124px] sm:min-h-[132px]"
                     >
                       <div className="w-24 sm:w-28 shrink-0 bg-neutral-950 border-l border-white/10 relative overflow-hidden">
@@ -279,8 +297,22 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
                 return (
                   <div
                     key={`${mode}-p${page}-${anime._id}-${idx}`}
-                    onClick={() => onAnimeClick(String(anime._id))}
-                    onMouseEnter={() => clientCache.prefetchDetails(anime._id)}
+                    onClick={() => {
+                      rememberAnimeSlugHint(String(anime._id), {
+                        title: anime.title,
+                        okanimeSlug: anime.okanimeSlug || anime.slug,
+                        anilistId: anime.anilistId,
+                      });
+                      onAnimeClick(String(anime._id));
+                    }}
+                    onMouseEnter={() => {
+                      rememberAnimeSlugHint(String(anime._id), {
+                        title: anime.title,
+                        okanimeSlug: anime.okanimeSlug || anime.slug,
+                        anilistId: anime.anilistId,
+                      });
+                      clientCache.prefetchDetails(anime._id);
+                    }}
                     className="theme-keep-dark cursor-pointer group relative aspect-[3/4] overflow-hidden bg-neutral-950 border-b border-l border-white/10"
                   >
                     <img

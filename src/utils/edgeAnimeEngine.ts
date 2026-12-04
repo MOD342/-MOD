@@ -1247,7 +1247,7 @@ async function expandEdgeRelatedAnime(media: any, posterUrl: string, resolvedMal
     if (!e?.node || isNoiseEdge(e.node, rt)) return;
     const aniId = Number(e.node.id || 0);
     const malId = Number(e.node.idMal || 0);
-    const relId = malId || aniId;
+    const relId: number | string = malId || (aniId ? `al-${aniId}` : '');
     if (!relId || (malId && seenRel.has(malId)) || (aniId && seenRel.has(aniId))) return;
     if (malId) seenRel.add(malId);
     if (aniId) seenRel.add(aniId);
@@ -1398,14 +1398,41 @@ async function expandEdgeRelatedAnime(media: any, posterUrl: string, resolvedMal
   return related;
 }
 
+function titlesShareRootEdge(hint: string, mediaObj: any): boolean {
+  const h = normalizeConfusableLatin(hint || '').toLowerCase();
+  if (!h || h.length < 2) return true;
+  const stop = new Set(['the', 'and', 'of', 'in', 'to', 'a', 'an', 'no', 'wa', 'ga', 'season', 'part', 'movie', 'tv', 'ova', 'ona', 'special', 'anime']);
+  const tok = (s: string) =>
+    normalizeConfusableLatin(s || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2 && !stop.has(w));
+  const hintTokens = tok(h);
+  if (hintTokens.length === 0) return true;
+  const candPool = [
+    mediaObj?.title?.english,
+    mediaObj?.title?.romaji,
+    mediaObj?.title?.native,
+    ...(Array.isArray(mediaObj?.synonyms) ? mediaObj.synonyms : []),
+  ]
+    .filter(Boolean)
+    .map((t: string) => tok(String(t)));
+  if (candPool.length === 0) return true;
+  return candPool.some((cTokens) => hintTokens.some((ht) => cTokens.includes(ht)));
+}
+
 export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promise<Response> {
   const decodedId = decodeURIComponent(String(rawId || '')).trim();
   const cleanIdPart = decodedId.split('__ep__')[0].replace(/^\/+|\/+$/g, '');
-  const isPureNum = /^\d+$/.test(cleanIdPart);
+  const alPrefixedMatch = cleanIdPart.match(/^al-(\d+)$/i);
+  const alPrefixedId = alPrefixedMatch ? Number(alPrefixedMatch[1]) : 0;
+  const isPureNum = !alPrefixedId && /^\d+$/.test(cleanIdPart);
   const numId = isPureNum ? Number(cleanIdPart) : 0;
   const isDirectDubbed = cleanIdPart.startsWith('spf__') || cleanIdPart.startsWith('egy__');
   const slugHint = (reqUrl?.searchParams.get('slug') || '').trim();
   const titleHint = normalizeConfusableLatin((reqUrl?.searchParams.get('title') || '').trim());
+  const alIdHint = Number(reqUrl?.searchParams.get('alId') || 0) || alPrefixedId;
 
   let media: any = null;
   let okanimeData: ReturnType<typeof parseOkanimeAnimeHtml> | null = null;
@@ -1414,7 +1441,7 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
   let multiSourceMeta: { title?: string; posterUrl?: string; description?: string; status?: string } | null = null;
 
   try {
-    const okSlugToFetch = slugHint || (!isPureNum && !isDirectDubbed && !cleanIdPart.startsWith('search-') ? cleanIdPart : '');
+    const okSlugToFetch = slugHint || (!isPureNum && !alPrefixedId && !isDirectDubbed && !cleanIdPart.startsWith('search-') ? cleanIdPart : '');
     if (isDirectDubbed) {
       directDubbedData = cleanIdPart.startsWith('spf__')
         ? await fetchSpacePowerFanDetailsBySlugEdge(cleanIdPart).catch(() => null)
@@ -1438,18 +1465,54 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
       if (list.length > 0) {
         media = list[Math.floor(Math.random() * list.length)];
       }
+    } else if (alPrefixedId > 0) {
+      const [aniRes, okRes] = await Promise.allSettled([
+        queryAniListEdge(
+          `query ($id: Int) { Media(id: $id, type: ANIME) { ${EDGE_MEDIA_DETAILS_FRAGMENT} } }`,
+          { id: alPrefixedId },
+        ).then((d) => d?.Media || null).catch(() => null),
+        okSlugToFetch ? fetchSiteHtml(`${OKANIME_ORIGIN}/anime/${okSlugToFetch}`, 5000) : Promise.resolve(''),
+      ]);
+      if (aniRes.status === 'fulfilled') media = aniRes.value;
+      if (okRes.status === 'fulfilled' && okRes.value && okSlugToFetch) {
+        okanimeData = parseOkanimeAnimeHtml(okRes.value, okSlugToFetch);
+      }
+      if (!media && (titleHint || okanimeData?.title)) {
+        media = await searchEdgeAniListMediaByQuery(titleHint || okanimeData?.title || '', EDGE_MEDIA_DETAILS_FRAGMENT, 'ANIME').catch(() => null);
+      }
     } else if (isPureNum && numId > 0) {
       const [aniRes, okRes] = await Promise.allSettled([
         (async () => {
+          if (alIdHint > 0) {
+            const byAlHint = await queryAniListEdge(
+              `query ($id: Int) { Media(id: $id, type: ANIME) { ${EDGE_MEDIA_DETAILS_FRAGMENT} } }`,
+              { id: alIdHint },
+            ).catch(() => null);
+            if (byAlHint?.Media && (!titleHint || titlesShareRootEdge(titleHint, byAlHint.Media))) {
+              return byAlHint.Media;
+            }
+          }
           const d = await queryAniListEdge(
             `query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { ${EDGE_MEDIA_DETAILS_FRAGMENT} } }`,
             { idMal: numId },
           ).catch(() => null);
-          if (d?.Media) return d.Media;
+          if (d?.Media) {
+            if (!titleHint || titlesShareRootEdge(titleHint, d.Media)) {
+              return d.Media;
+            }
+          }
           const dByAni = await queryAniListEdge(
             `query ($id: Int) { Media(id: $id, type: ANIME) { ${EDGE_MEDIA_DETAILS_FRAGMENT} } }`,
             { id: numId },
           ).catch(() => null);
+          if (dByAni?.Media && (!titleHint || titlesShareRootEdge(titleHint, dByAni.Media))) {
+            return dByAni.Media;
+          }
+          if (titleHint) {
+            const byTitle = await searchEdgeAniListMediaByQuery(titleHint, EDGE_MEDIA_DETAILS_FRAGMENT, 'ANIME').catch(() => null);
+            if (byTitle) return byTitle;
+          }
+          if (d?.Media) return d.Media;
           if (dByAni?.Media) return dByAni.Media;
           return await fetchFallbackAnimeMetadataEdge(cleanIdPart).catch(() => null);
         })(),
@@ -1459,13 +1522,25 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
       if (okRes.status === 'fulfilled' && okRes.value && okSlugToFetch) {
         okanimeData = parseOkanimeAnimeHtml(okRes.value, okSlugToFetch);
       }
+      const effectiveHint = titleHint || okanimeData?.title || '';
+      if (media && effectiveHint && /[a-zA-Z]{2,}/.test(effectiveHint) && !titlesShareRootEdge(effectiveHint, media)) {
+        const reResolved = await searchEdgeAniListMediaByQuery(effectiveHint, EDGE_MEDIA_DETAILS_FRAGMENT, 'ANIME').catch(() => null);
+        if (reResolved && titlesShareRootEdge(effectiveHint, reResolved)) {
+          media = reResolved;
+        }
+      }
     } else {
       const cleanSearchTitle = normalizeConfusableLatin(cleanIdPart.replace(/^search-/i, '').replace(/-/g, ' ')).trim() || titleHint;
       const [okHtmlRes, aniSearchRes] = await Promise.allSettled([
         okSlugToFetch
           ? fetchSiteHtml(`${OKANIME_ORIGIN}/anime/${okSlugToFetch}`, 5000)
           : Promise.reject(new Error('no slug')),
-        searchEdgeAniListMediaByQuery(titleHint || cleanSearchTitle, EDGE_MEDIA_DETAILS_FRAGMENT, 'ANIME'),
+        alIdHint > 0
+          ? queryAniListEdge(
+              `query ($id: Int) { Media(id: $id, type: ANIME) { ${EDGE_MEDIA_DETAILS_FRAGMENT} } }`,
+              { id: alIdHint },
+            ).then((d) => d?.Media || null)
+          : searchEdgeAniListMediaByQuery(titleHint || cleanSearchTitle, EDGE_MEDIA_DETAILS_FRAGMENT, 'ANIME'),
       ]);
       if (okHtmlRes.status === 'fulfilled') {
         okanimeData = parseOkanimeAnimeHtml(okHtmlRes.value, okSlugToFetch);
@@ -1595,7 +1670,14 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
     }, 200, { 'X-Hybrid-Fallback': '1' });
   }
 
-  const resolvedMalId = media?.idMal || media?.id || (numId > 0 ? numId : undefined);
+  const resolvedMalId = media?.idMal ? String(media.idMal) : (numId > 0 ? String(numId) : undefined);
+  const resolvedCanonicalId = media?.idMal
+    ? String(media.idMal)
+    : media?.id
+    ? `al-${media.id}`
+    : numId > 0
+    ? String(numId)
+    : undefined;
   const title = directDubbedData?.title || media?.title?.english || media?.title?.romaji || okanimeData?.title || multiSourceMeta?.title || cleanIdPart;
   const englishTitle = media?.title?.english || media?.title?.romaji || okanimeData?.title || title;
   const posterUrl = directDubbedData?.posterUrl || media?.coverImage?.extraLarge || media?.coverImage?.large || okanimeData?.posterUrl || multiSourceMeta?.posterUrl || '';
@@ -1621,7 +1703,7 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
   const preferredSlug =
     directDubbedData?.slug ||
     okanimeData?.slug ||
-    (!isPureNum && !cleanIdPart.startsWith('search-') ? cleanIdPart : String(resolvedMalId || cleanIdPart));
+    (!isPureNum && !alPrefixedId && !cleanIdPart.startsWith('search-') ? cleanIdPart : String(resolvedCanonicalId || cleanIdPart));
 
   let finalEpisodes: any[] = [];
   if (statusAr === 'قادم') {
@@ -1713,7 +1795,8 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
     .map((n: any) => n?.mediaRecommendation)
     .filter(Boolean)
     .map((rec: any) => ({
-      id: rec.idMal || rec.id,
+      id: rec.idMal ? String(rec.idMal) : `al-${rec.id}`,
+      anilistId: rec.id || undefined,
       title: rec.title?.english || rec.title?.romaji || 'Anime',
       posterUrl: rec.coverImage?.extraLarge || rec.coverImage?.large || posterUrl,
     }));
@@ -1735,12 +1818,12 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
     : ['Action', 'Fantasy'];
   const genres = genresRaw.map((g) => (/[\u0600-\u06FF]/.test(g) ? g : translateGenreToArabic(g)));
 
-  const payloadId = isDirectDubbed ? cleanIdPart : String(resolvedMalId || preferredSlug);
+  const payloadId = isDirectDubbed ? cleanIdPart : String(resolvedCanonicalId || preferredSlug);
   const payload: any = {
     _id: payloadId,
-    malId: resolvedMalId ? String(resolvedMalId) : undefined,
+    malId: resolvedMalId,
     anilistId: media?.id,
-    okanimeSlug: isDirectDubbed ? undefined : (okanimeData?.slug || slugHint || (!isPureNum ? preferredSlug : undefined)),
+    okanimeSlug: isDirectDubbed ? undefined : (okanimeData?.slug || slugHint || (!isPureNum && !alPrefixedId ? preferredSlug : undefined)),
     title,
     englishTitle,
     romajiTitle: media?.title?.romaji || undefined,
@@ -2182,9 +2265,15 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
   }
 
   if (isBackupMode) {
-    if (candidateTitles.length === 0 && (/^\d+$/.test(animeId) || animeTitle || englishTitle)) {
+    const alEpMatch = animeId.match(/^al-(\d+)$/i);
+    if (candidateTitles.length === 0 && (alEpMatch || /^\d+$/.test(animeId) || animeTitle || englishTitle)) {
       try {
-        const aniData = /^\d+$/.test(animeId)
+        const aniData = alEpMatch
+          ? await queryAniListEdge(
+              `query ($id: Int) { Media(id: $id, type: ANIME) { title { romaji english } synonyms } }`,
+              { id: Number(alEpMatch[1]) },
+            ).catch(() => null)
+          : /^\d+$/.test(animeId)
           ? await queryAniListEdge(
               `query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { title { romaji english } synonyms } }`,
               { idMal: Number(animeId) },
@@ -2329,10 +2418,16 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
     (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || ''),
   );
 
-  if ((combinedServers.filter((s) => s.category !== 'download').length === 0 || !hasReliableAfterParallel) && (/^\d+$/.test(animeId) || candidateTitles.length > 0)) {
+  const alLookupMatch = animeId.match(/^al-(\d+)$/i);
+  if ((combinedServers.filter((s) => s.category !== 'download').length === 0 || !hasReliableAfterParallel) && (alLookupMatch || /^\d+$/.test(animeId) || candidateTitles.length > 0)) {
     try {
       const prevCount = candidateTitles.length;
-      const aniData = /^\d+$/.test(animeId)
+      const aniData = alLookupMatch
+        ? await queryAniListEdge(
+            `query ($id: Int) { Media(id: $id, type: ANIME) { title { romaji english } synonyms } }`,
+            { id: Number(alLookupMatch[1]) },
+          ).catch(() => null)
+        : /^\d+$/.test(animeId)
         ? await queryAniListEdge(
             `query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { title { romaji english } synonyms } }`,
             { idMal: Number(animeId) },
@@ -4117,7 +4212,7 @@ const EDGE_CARD_FRAGMENT = `
 `;
 
 function mapAniListCardEdge(m: any) {
-  const id = String(m.idMal || m.id || '');
+  const id = m.idMal ? String(m.idMal) : m.id ? `al-${m.id}` : '';
   const rawTitle = m.title?.english || m.title?.romaji || 'Anime';
   const title = cleanAnimeTitle(rawTitle) || rawTitle;
   const posterUrl = m.coverImage?.extraLarge || m.coverImage?.large || '';
@@ -4137,7 +4232,8 @@ function mapAniListCardEdge(m: any) {
   return {
     _id: id,
     id,
-    mal_id: Number(id) || undefined,
+    mal_id: m.idMal ? Number(m.idMal) : undefined,
+    anilistId: Number(m.id) || undefined,
     title,
     title_english: rawTitle,
     posterUrl,
@@ -4920,6 +5016,25 @@ export async function handleEdgeMangaHub(url: URL, mode: 'hub' | 'trending' | 'l
   const countryVar = originParam === 'JP' || originParam === 'KR' || originParam === 'CN' ? originParam : undefined;
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
 
+  const originShelvesGql = !countryVar
+    ? `
+    manhwaKr: Page(page: 1, perPage: 14) {
+      media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: KR, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
+        ${EDGE_MANGA_CARD_FIELDS}
+      }
+    }
+    mangaJp: Page(page: 1, perPage: 14) {
+      media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: JP, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
+        ${EDGE_MANGA_CARD_FIELDS}
+      }
+    }
+    manhuaCn: Page(page: 1, perPage: 14) {
+      media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: CN, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
+        ${EDGE_MANGA_CARD_FIELDS}
+      }
+    }`
+    : '';
+
   const gql = `query ($page: Int, $country: CountryCode) {
     trending: Page(page: 1, perPage: 16) {
       media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: $country, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
@@ -4932,12 +5047,39 @@ export async function handleEdgeMangaHub(url: URL, mode: 'hub' | 'trending' | 'l
         ${EDGE_MANGA_CARD_FIELDS}
       }
     }
+    topRated: Page(page: 1, perPage: 16) {
+      media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: $country, sort: [SCORE_DESC, POPULARITY_DESC], isAdult: false) {
+        ${EDGE_MANGA_CARD_FIELDS}
+      }
+    }
+    completed: Page(page: 1, perPage: 14) {
+      media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: $country, status: FINISHED, sort: [POPULARITY_DESC, SCORE_DESC], isAdult: false) {
+        ${EDGE_MANGA_CARD_FIELDS}
+      }
+    }
+    actionFantasy: Page(page: 1, perPage: 14) {
+      media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: $country, genre_in: ["Action", "Fantasy"], sort: [POPULARITY_DESC, TRENDING_DESC], isAdult: false) {
+        ${EDGE_MANGA_CARD_FIELDS}
+      }
+    }
+    romanceDrama: Page(page: 1, perPage: 14) {
+      media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: $country, genre_in: ["Romance", "Drama"], sort: [POPULARITY_DESC, SCORE_DESC], isAdult: false) {
+        ${EDGE_MANGA_CARD_FIELDS}
+      }
+    }${originShelvesGql}
   }`;
 
   try {
     const aniData = await queryAniListEdge(gql, { page, country: countryVar });
     const trending = (aniData?.trending?.media || []).map(mapEdgeMangaNode).filter(Boolean);
     const latest = (aniData?.latest?.media || []).map(mapEdgeMangaNode).filter(Boolean);
+    const topRated = (aniData?.topRated?.media || []).map(mapEdgeMangaNode).filter(Boolean);
+    const completed = (aniData?.completed?.media || []).map(mapEdgeMangaNode).filter(Boolean);
+    const actionFantasy = (aniData?.actionFantasy?.media || []).map(mapEdgeMangaNode).filter(Boolean);
+    const romanceDrama = (aniData?.romanceDrama?.media || []).map(mapEdgeMangaNode).filter(Boolean);
+    const manhwaKr = (aniData?.manhwaKr?.media || []).map(mapEdgeMangaNode).filter(Boolean);
+    const mangaJp = (aniData?.mangaJp?.media || []).map(mapEdgeMangaNode).filter(Boolean);
+    const manhuaCn = (aniData?.manhuaCn?.media || []).map(mapEdgeMangaNode).filter(Boolean);
     const hasNext = Boolean(aniData?.latest?.pageInfo?.hasNextPage);
 
     if (mode === 'trending') return edgeJson({ success: true, data: trending });
@@ -4953,7 +5095,13 @@ export async function handleEdgeMangaHub(url: URL, mode: 'hub' | 'trending' | 'l
       data: {
         trending,
         latest,
-        topRated: trending,
+        topRated: topRated.length > 0 ? topRated : trending,
+        completed,
+        actionFantasy,
+        romanceDrama,
+        manhwaKr,
+        mangaJp,
+        manhuaCn,
         hasNextPage: hasNext,
         currentPage: page,
       },
@@ -5180,7 +5328,7 @@ export async function handleEdgeMangaDetails(rawId: string): Promise<Response> {
     const relType = String(edge?.relationType || '').toUpperCase();
     if (node.type === 'ANIME' && !adaptedAnime && (relType === 'ADAPTATION' || relType === 'SOURCE')) {
       adaptedAnime = {
-        id: String(node.idMal || node.id),
+        id: node.idMal ? String(node.idMal) : `al-${node.id}`,
         title: node.title?.english || node.title?.romaji || 'Anime',
         posterUrl: node.coverImage?.extraLarge || node.coverImage?.large || '',
         format: node.format || 'TV',

@@ -427,13 +427,32 @@ function normalizeTitleKey(str: string): string {
 
 export const mangaService = {
   async getHub(origin: MangaOriginFilter = "ALL", page = 1) {
-    const cacheKey = `manga_hub_v2_${origin}_p${page}`;
+    const cacheKey = `manga_hub_v3_${origin}_p${page}`;
     const cached = await serverCache.get<any>(cacheKey, false);
     if (cached) return cached;
 
     return coalesceManga(cacheKey, async () => {
     try {
       const countryVar = origin !== "ALL" ? origin : undefined;
+      const originShelvesGql = !countryVar
+        ? `
+          manhwaKr: Page(page: 1, perPage: 14) {
+            media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: KR, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
+              ${MANGA_MEDIA_FRAGMENT}
+            }
+          }
+          mangaJp: Page(page: 1, perPage: 14) {
+            media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: JP, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
+              ${MANGA_MEDIA_FRAGMENT}
+            }
+          }
+          manhuaCn: Page(page: 1, perPage: 14) {
+            media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: CN, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
+              ${MANGA_MEDIA_FRAGMENT}
+            }
+          }
+        `
+        : "";
       const gql = `
         query ($page: Int, $country: CountryCode) {
           trending: Page(page: 1, perPage: 16) {
@@ -475,6 +494,42 @@ export const mangaService = {
               ${MANGA_MEDIA_FRAGMENT}
             }
           }
+          completed: Page(page: 1, perPage: 14) {
+            media(
+              type: MANGA,
+              format_in: [MANGA, ONE_SHOT],
+              countryOfOrigin: $country,
+              status: FINISHED,
+              sort: [POPULARITY_DESC, SCORE_DESC],
+              isAdult: false
+            ) {
+              ${MANGA_MEDIA_FRAGMENT}
+            }
+          }
+          actionFantasy: Page(page: 1, perPage: 14) {
+            media(
+              type: MANGA,
+              format_in: [MANGA, ONE_SHOT],
+              countryOfOrigin: $country,
+              genre_in: ["Action", "Fantasy"],
+              sort: [POPULARITY_DESC, TRENDING_DESC],
+              isAdult: false
+            ) {
+              ${MANGA_MEDIA_FRAGMENT}
+            }
+          }
+          romanceDrama: Page(page: 1, perPage: 14) {
+            media(
+              type: MANGA,
+              format_in: [MANGA, ONE_SHOT],
+              countryOfOrigin: $country,
+              genre_in: ["Romance", "Drama"],
+              sort: [POPULARITY_DESC, SCORE_DESC],
+              isAdult: false
+            ) {
+              ${MANGA_MEDIA_FRAGMENT}
+            }
+          }${originShelvesGql}
         }
       `;
 
@@ -482,11 +537,23 @@ export const mangaService = {
       const trending = (data?.trending?.media || []).map(mapAniListMangaItem).filter(Boolean);
       const latest = (data?.latest?.media || []).map(mapAniListMangaItem).filter(Boolean);
       const topRated = (data?.topRated?.media || []).map(mapAniListMangaItem).filter(Boolean);
+      const completed = (data?.completed?.media || []).map(mapAniListMangaItem).filter(Boolean);
+      const actionFantasy = (data?.actionFantasy?.media || []).map(mapAniListMangaItem).filter(Boolean);
+      const romanceDrama = (data?.romanceDrama?.media || []).map(mapAniListMangaItem).filter(Boolean);
+      const manhwaKr = (data?.manhwaKr?.media || []).map(mapAniListMangaItem).filter(Boolean);
+      const mangaJp = (data?.mangaJp?.media || []).map(mapAniListMangaItem).filter(Boolean);
+      const manhuaCn = (data?.manhuaCn?.media || []).map(mapAniListMangaItem).filter(Boolean);
 
       const payload = {
         trending,
         latest,
-        topRated,
+        topRated: topRated.length > 0 ? topRated : trending,
+        completed,
+        actionFantasy,
+        romanceDrama,
+        manhwaKr,
+        mangaJp,
+        manhuaCn,
         hasNextPage: Boolean(data?.latest?.pageInfo?.hasNextPage),
         currentPage: Number(data?.latest?.pageInfo?.currentPage || page),
       };
@@ -508,6 +575,12 @@ export const mangaService = {
       trending: filteredFallback,
       latest: filteredFallback,
       topRated: filteredFallback,
+      completed: filteredFallback.filter((m) => m.status === "مكتمل"),
+      actionFantasy: filteredFallback,
+      romanceDrama: [],
+      manhwaKr: CURATED_FALLBACK_MANGA.filter((m) => m.countryOfOrigin === "KR"),
+      mangaJp: CURATED_FALLBACK_MANGA.filter((m) => m.countryOfOrigin === "JP"),
+      manhuaCn: CURATED_FALLBACK_MANGA.filter((m) => m.countryOfOrigin === "CN"),
       hasNextPage: false,
       currentPage: 1,
     };

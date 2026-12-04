@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   ChevronRight,
   ChevronLeft,
+  ChevronDown,
   SlidersHorizontal,
   MessageCircle,
   Send,
@@ -13,6 +14,10 @@ import {
   ZoomIn,
   ZoomOut,
   Columns2,
+  BookOpen,
+  Check,
+  ArrowUpDown,
+  Search,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { mangaListService } from '../services/mangaListService';
@@ -100,7 +105,15 @@ export default function MangaReaderView({
   const [hudVisible, setHudVisible] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
   const [showComments, setShowComments] = useState(false);
-  const [zoomed, setZoomed] = useState(false);
+  const [showChapterPicker, setShowChapterPicker] = useState(false);
+  const [chapterSearch, setChapterSearch] = useState('');
+  const [chapterSortDesc, setChapterSortDesc] = useState(true);
+
+  const [zoomScale, setZoomScale] = useState<number>(1);
+  const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [dragOffsetX, setDragOffsetX] = useState<number>(0);
+  const [isDraggingTrack, setIsDraggingTrack] = useState(false);
+  const [snapAnimating, setSnapAnimating] = useState(false);
 
   const [usedFallbackSet, setUsedFallbackSet] = useState<Record<number, boolean>>({});
   const [brokenPageSet, setBrokenPageSet] = useState<Record<number, boolean>>({});
@@ -114,11 +127,73 @@ export default function MangaReaderView({
   const [submittingComment, setSubmittingComment] = useState(false);
 
   const mainScrollRef = useRef<HTMLElement | null>(null);
+  const pagedViewportRef = useRef<HTMLDivElement | null>(null);
+  const activeChapterBtnRef = useRef<HTMLButtonElement | null>(null);
   const webtoonRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const recordedRef = useRef<string | null>(null);
   const blobUrlsRef = useRef<string[]>([]);
+  const snapTimerRef = useRef<number | null>(null);
+  const lastTouchHandledAtRef = useRef<number>(0);
+  const lastTapRef = useRef<{ time: number; x: number; y: number }>({ time: 0, x: 0, y: 0 });
+  const gestureRef = useRef<{
+    mode: 'none' | 'swipe' | 'pan' | 'pinch' | 'webtoon-pan';
+    startX: number;
+    startY: number;
+    startTime: number;
+    startPanX: number;
+    startPanY: number;
+    startScale: number;
+    startPinchDist: number;
+    moved: boolean;
+    wasMultiTouch: boolean;
+  }>({
+    mode: 'none',
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    startPanX: 0,
+    startPanY: 0,
+    startScale: 1,
+    startPinchDist: 0,
+    moved: false,
+    wasMultiTouch: false,
+  });
 
   const isDoublePageActive = Boolean(prefs.doublePage && prefs.mode !== 'webtoon' && isWideScreen);
+
+  const clampPan = useCallback(
+    (x: number, y: number, scale: number) => {
+      if (scale <= 1.01) return { x: 0, y: 0 };
+      const rect = (pagedViewportRef.current || mainScrollRef.current)?.getBoundingClientRect();
+      const maxX = Math.max(80, ((rect?.width || 360) * (scale - 1)) / 2 + 40);
+      const maxY = Math.max(80, ((rect?.height || 640) * (scale - 1)) / 2 + 40);
+      return {
+        x: Math.max(-maxX, Math.min(maxX, x)),
+        y: Math.max(-maxY, Math.min(maxY, y)),
+      };
+    },
+    [],
+  );
+
+  const resetZoom = useCallback(() => {
+    setZoomScale(1);
+    setPanOffset({ x: 0, y: 0 });
+  }, []);
+
+  const stepZoom = useCallback(
+    (delta: number) => {
+      setZoomScale((prev) => {
+        const next = Math.max(1, Math.min(3.5, Number((prev + delta).toFixed(2))));
+        if (next <= 1.02) {
+          setPanOffset({ x: 0, y: 0 });
+          return 1;
+        }
+        setPanOffset((p) => clampPan(p.x, p.y, next));
+        return next;
+      });
+    },
+    [clampPan],
+  );
 
   const updatePrefs = (patch: Partial<ReaderPrefs>) => {
     setPrefs((prev) => {
@@ -333,40 +408,368 @@ export default function MangaReaderView({
 
   const pageStep = isDoublePageActive ? 2 : 1;
 
+  const prevPageIndex = currentPage > 1 ? Math.max(1, currentPage - pageStep) : null;
+  const lastVisiblePage = isDoublePageActive
+    ? Math.min(pages.length, currentPage + 1)
+    : currentPage;
+  const nextPageIndex =
+    pages.length > 0 && lastVisiblePage < pages.length
+      ? Math.min(pages.length, currentPage + pageStep)
+      : null;
+
   const goNextPage = useCallback(() => {
-    const lastVisiblePage = isDoublePageActive ? Math.min(pages.length, currentPage + 1) : currentPage;
-    if (lastVisiblePage < pages.length) {
-      setCurrentPage((p) => Math.min(pages.length, p + pageStep));
-      setZoomed(false);
+    if (nextPageIndex !== null) {
+      setCurrentPage(nextPageIndex);
+      resetZoom();
     } else if (nextChapter) {
+      resetZoom();
       onSelectChapter(nextChapter);
     }
-  }, [currentPage, isDoublePageActive, nextChapter, onSelectChapter, pageStep, pages.length]);
+  }, [nextPageIndex, nextChapter, onSelectChapter, resetZoom]);
 
   const goPrevPage = useCallback(() => {
-    if (currentPage > 1) {
-      setCurrentPage((p) => Math.max(1, p - pageStep));
-      setZoomed(false);
+    if (prevPageIndex !== null) {
+      setCurrentPage(prevPageIndex);
+      resetZoom();
     } else if (prevChapter) {
+      resetZoom();
       onSelectChapter(prevChapter);
     }
-  }, [currentPage, onSelectChapter, pageStep, prevChapter]);
+  }, [prevPageIndex, prevChapter, onSelectChapter, resetZoom]);
+
+  // Reset zoom & snap timers when chapter changes
+  useEffect(() => {
+    resetZoom();
+    setDragOffsetX(0);
+    setSnapAnimating(false);
+    setIsDraggingTrack(false);
+    return () => {
+      if (snapTimerRef.current) {
+        window.clearTimeout(snapTimerRef.current);
+        snapTimerRef.current = null;
+      }
+    };
+  }, [chapter?.id, resetZoom]);
+
+  // Auto-scroll active chapter into view when chapter picker opens
+  useEffect(() => {
+    if (!showChapterPicker) return;
+    const t = window.setTimeout(() => {
+      activeChapterBtnRef.current?.scrollIntoView({ block: 'center', behavior: 'instant' as any });
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [showChapterPicker]);
+
+  const displayedChapters = useMemo(() => {
+    const q = chapterSearch.trim().toLowerCase();
+    const base = chapterSortDesc ? [...sortedChapters].reverse() : sortedChapters;
+    if (!q) return base;
+    return base.filter((c) => {
+      const numStr = String(c.num || c.chapterNumber || '').toLowerCase();
+      const titleStr = String(c.title || '').toLowerCase();
+      return numStr.includes(q) || titleStr.includes(q);
+    });
+  }, [sortedChapters, chapterSearch, chapterSortDesc]);
 
   // Keyboard navigation in paged modes
   useEffect(() => {
     if (prefs.mode === 'webtoon') return;
     const onKey = (e: KeyboardEvent) => {
-      if (showComments || showSettings) return;
+      if (showComments || showSettings || showChapterPicker) return;
       const isRtl = prefs.mode === 'paged-rtl';
       if (e.key === 'ArrowLeft') {
         isRtl ? goNextPage() : goPrevPage();
       } else if (e.key === 'ArrowRight') {
         isRtl ? goPrevPage() : goNextPage();
+      } else if (e.key === '+' || e.key === '=') {
+        stepZoom(0.4);
+      } else if (e.key === '-') {
+        stepZoom(-0.4);
+      } else if (e.key === '0') {
+        resetZoom();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [prefs.mode, showComments, showSettings, goNextPage, goPrevPage]);
+  }, [prefs.mode, showComments, showSettings, showChapterPicker, goNextPage, goPrevPage, stepZoom, resetZoom]);
+
+  const handleViewportDoubleTap = useCallback(
+    (clientX: number, clientY: number) => {
+      if (zoomScale > 1.05) {
+        resetZoom();
+        return;
+      }
+      const nextScale = 2.2;
+      const rect = (pagedViewportRef.current || mainScrollRef.current)?.getBoundingClientRect();
+      if (rect && prefs.mode !== 'webtoon') {
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const dx = (cx - clientX) * 0.85;
+        const dy = (cy - clientY) * 0.85;
+        setZoomScale(nextScale);
+        setPanOffset(clampPan(dx, dy, nextScale));
+      } else {
+        setZoomScale(nextScale);
+      }
+    },
+    [zoomScale, resetZoom, prefs.mode, clampPan],
+  );
+
+  const handleTapZoneAction = useCallback(
+    (clientX: number) => {
+      const now = Date.now();
+      const dxTap = Math.abs(clientX - lastTapRef.current.x);
+      if (now - lastTapRef.current.time < 270 && dxTap < 36) {
+        lastTapRef.current = { time: 0, x: 0, y: 0 };
+        handleViewportDoubleTap(clientX, window.innerHeight / 2);
+        return;
+      }
+      lastTapRef.current = { time: now, x: clientX, y: 0 };
+
+      if (prefs.mode !== 'webtoon' && zoomScale <= 1.02 && pagedViewportRef.current) {
+        const rect = pagedViewportRef.current.getBoundingClientRect();
+        const relX = (clientX - rect.left) / Math.max(1, rect.width);
+        const isRtl = prefs.mode === 'paged-rtl';
+        if (relX <= 0.24) {
+          isRtl ? goNextPage() : goPrevPage();
+          return;
+        }
+        if (relX >= 0.76) {
+          isRtl ? goPrevPage() : goNextPage();
+          return;
+        }
+      }
+      setHudVisible((v) => !v);
+    },
+    [prefs.mode, zoomScale, handleViewportDoubleTap, goNextPage, goPrevPage],
+  );
+
+  const getTouchDistance = (t1: React.Touch, t2: React.Touch) =>
+    Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+
+  const commitSwipeResult = useCallback(
+    (finalDx: number, elapsedMs: number) => {
+      const vpWidth = pagedViewportRef.current?.clientWidth || window.innerWidth || 360;
+      const isRtl = prefs.mode === 'paged-rtl';
+      const velocity = finalDx / Math.max(1, elapsedMs);
+      const triggerThreshold = Math.min(92, vpWidth * 0.22);
+
+      const canGoLeftSlot = isRtl
+        ? Boolean(nextPageIndex !== null || nextChapter)
+        : Boolean(prevPageIndex !== null || prevChapter);
+      const canGoRightSlot = isRtl
+        ? Boolean(prevPageIndex !== null || prevChapter)
+        : Boolean(nextPageIndex !== null || nextChapter);
+
+      const pullLeftSlot = finalDx > triggerThreshold || (velocity > 0.38 && finalDx > 24);
+      const pullRightSlot = finalDx < -triggerThreshold || (velocity < -0.38 && finalDx < -24);
+
+      if (snapTimerRef.current) {
+        window.clearTimeout(snapTimerRef.current);
+        snapTimerRef.current = null;
+      }
+
+      if (pullLeftSlot && canGoLeftSlot) {
+        setSnapAnimating(true);
+        setDragOffsetX(vpWidth);
+        snapTimerRef.current = window.setTimeout(() => {
+          setSnapAnimating(false);
+          setDragOffsetX(0);
+          isRtl ? goNextPage() : goPrevPage();
+        }, 190);
+      } else if (pullRightSlot && canGoRightSlot) {
+        setSnapAnimating(true);
+        setDragOffsetX(-vpWidth);
+        snapTimerRef.current = window.setTimeout(() => {
+          setSnapAnimating(false);
+          setDragOffsetX(0);
+          isRtl ? goPrevPage() : goNextPage();
+        }, 190);
+      } else {
+        setSnapAnimating(true);
+        setDragOffsetX(0);
+        snapTimerRef.current = window.setTimeout(() => {
+          setSnapAnimating(false);
+        }, 180);
+      }
+    },
+    [prefs.mode, nextPageIndex, nextChapter, prevPageIndex, prevChapter, goNextPage, goPrevPage],
+  );
+
+  const handleReaderTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (snapAnimating) return;
+    if (e.touches.length === 2) {
+      const dist = getTouchDistance(e.touches[0], e.touches[1]);
+      gestureRef.current = {
+        ...gestureRef.current,
+        mode: 'pinch',
+        startScale: zoomScale,
+        startPinchDist: Math.max(1, dist),
+        moved: true,
+        wasMultiTouch: true,
+      };
+      setIsDraggingTrack(false);
+      setDragOffsetX(0);
+      return;
+    }
+
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      const zoomedIn = zoomScale > 1.02;
+      gestureRef.current = {
+        mode: prefs.mode === 'webtoon' ? (zoomedIn ? 'webtoon-pan' : 'none') : zoomedIn ? 'pan' : 'swipe',
+        startX: t.clientX,
+        startY: t.clientY,
+        startTime: Date.now(),
+        startPanX: panOffset.x,
+        startPanY: panOffset.y,
+        startScale: zoomScale,
+        startPinchDist: 0,
+        moved: false,
+        wasMultiTouch: false,
+      };
+    }
+  };
+
+  const handleReaderTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const g = gestureRef.current;
+    if (e.touches.length === 2) {
+      if (g.mode !== 'pinch') {
+        g.mode = 'pinch';
+        g.startScale = zoomScale;
+        g.startPinchDist = Math.max(1, getTouchDistance(e.touches[0], e.touches[1]));
+      }
+      const dist = getTouchDistance(e.touches[0], e.touches[1]);
+      const nextScale = Math.max(1, Math.min(3.5, g.startScale * (dist / g.startPinchDist)));
+      setZoomScale(nextScale);
+      if (nextScale <= 1.02) {
+        setPanOffset({ x: 0, y: 0 });
+      } else {
+        setPanOffset((p) => clampPan(p.x, p.y, nextScale));
+      }
+      g.moved = true;
+      g.wasMultiTouch = true;
+      return;
+    }
+
+    if (e.touches.length !== 1 || g.wasMultiTouch) return;
+    const t = e.touches[0];
+    const dx = t.clientX - g.startX;
+    const dy = t.clientY - g.startY;
+    if (Math.hypot(dx, dy) > 8) g.moved = true;
+
+    if (g.mode === 'pan') {
+      setPanOffset(clampPan(g.startPanX + dx, g.startPanY + dy, zoomScale));
+      return;
+    }
+
+    if (g.mode === 'swipe' && prefs.mode !== 'webtoon') {
+      if (!isDraggingTrack && Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy) * 0.8) {
+        setIsDraggingTrack(true);
+      }
+      if (isDraggingTrack || Math.abs(dx) > 6) {
+        const isRtl = prefs.mode === 'paged-rtl';
+        const hasLeftDest = isRtl
+          ? Boolean(nextPageIndex !== null || nextChapter)
+          : Boolean(prevPageIndex !== null || prevChapter);
+        const hasRightDest = isRtl
+          ? Boolean(prevPageIndex !== null || prevChapter)
+          : Boolean(nextPageIndex !== null || nextChapter);
+
+        const dampedDx =
+          (dx > 0 && !hasLeftDest) || (dx < 0 && !hasRightDest) ? dx * 0.28 : dx;
+        setDragOffsetX(dampedDx);
+      }
+    }
+  };
+
+  const handleReaderTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const g = gestureRef.current;
+    lastTouchHandledAtRef.current = Date.now();
+
+    if (g.mode === 'pinch') {
+      if (zoomScale <= 1.05) resetZoom();
+      if (e.touches.length === 0) {
+        g.mode = 'none';
+        g.wasMultiTouch = false;
+      }
+      return;
+    }
+
+    if (g.mode === 'swipe' && isDraggingTrack) {
+      setIsDraggingTrack(false);
+      commitSwipeResult(dragOffsetX, Date.now() - g.startTime);
+      g.mode = 'none';
+      return;
+    }
+
+    setIsDraggingTrack(false);
+    if (!g.moved && !g.wasMultiTouch && e.changedTouches.length > 0) {
+      handleTapZoneAction(e.changedTouches[0].clientX);
+    }
+    g.mode = 'none';
+  };
+
+  const handleReaderMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || snapAnimating) return;
+    if (Date.now() - lastTouchHandledAtRef.current < 450) return;
+    if (prefs.mode === 'webtoon' && zoomScale <= 1.02) return;
+    const zoomedIn = zoomScale > 1.02;
+    gestureRef.current = {
+      mode: zoomedIn ? 'pan' : 'swipe',
+      startX: e.clientX,
+      startY: e.clientY,
+      startTime: Date.now(),
+      startPanX: panOffset.x,
+      startPanY: panOffset.y,
+      startScale: zoomScale,
+      startPinchDist: 0,
+      moved: false,
+      wasMultiTouch: false,
+    };
+  };
+
+  const handleReaderMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const g = gestureRef.current;
+    if (g.mode !== 'pan' && g.mode !== 'swipe') return;
+    const dx = e.clientX - g.startX;
+    const dy = e.clientY - g.startY;
+    if (Math.hypot(dx, dy) > 6) g.moved = true;
+    if (g.mode === 'pan') {
+      setPanOffset(clampPan(g.startPanX + dx, g.startPanY + dy, zoomScale));
+    } else if (g.mode === 'swipe' && prefs.mode !== 'webtoon') {
+      if (!isDraggingTrack && Math.abs(dx) > 6) setIsDraggingTrack(true);
+      if (Math.abs(dx) > 6) {
+        const isRtl = prefs.mode === 'paged-rtl';
+        const hasLeftDest = isRtl
+          ? Boolean(nextPageIndex !== null || nextChapter)
+          : Boolean(prevPageIndex !== null || prevChapter);
+        const hasRightDest = isRtl
+          ? Boolean(prevPageIndex !== null || prevChapter)
+          : Boolean(nextPageIndex !== null || nextChapter);
+        const dampedDx =
+          (dx > 0 && !hasLeftDest) || (dx < 0 && !hasRightDest) ? dx * 0.28 : dx;
+        setDragOffsetX(dampedDx);
+      }
+    }
+  };
+
+  const handleReaderMouseUp = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (Date.now() - lastTouchHandledAtRef.current < 450) return;
+    const g = gestureRef.current;
+    if (g.mode === 'swipe' && isDraggingTrack) {
+      setIsDraggingTrack(false);
+      commitSwipeResult(dragOffsetX, Date.now() - g.startTime);
+      g.mode = 'none';
+      return;
+    }
+    const wasMoved = g.moved;
+    g.mode = 'none';
+    setIsDraggingTrack(false);
+    if (!wasMoved) {
+      handleTapZoneAction(e.clientX);
+    }
+  };
 
   const handleToggleDoublePage = () => {
     if (isDoublePageActive) {
@@ -510,11 +913,15 @@ export default function MangaReaderView({
       ? `${currentPage}-${currentPage + 1}`
       : `${currentPage}`;
 
-  const renderPagedSlot = (pageObj: { index: number; url: string; fallbackUrl?: string }) => {
+  const renderPagedImage = (
+    pageObj: { index: number; url: string; fallbackUrl?: string },
+    allowZoomTransform: boolean,
+  ) => {
     if (brokenPageSet[pageObj.index]) {
       return (
         <div
           onClick={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
           className="flex flex-col items-center justify-center gap-3 p-6 w-full h-full"
         >
           <p className="text-xs font-bold opacity-80 tabular-nums">
@@ -536,14 +943,76 @@ export default function MangaReaderView({
       <img
         src={getPageSrc(pageObj)}
         alt={`صفحة ${pageObj.index}`}
+        draggable={false}
         referrerPolicy="no-referrer"
         onError={() => handlePageError(pageObj)}
-        className={
-          zoomed
-            ? 'max-w-4xl w-full h-auto object-contain select-none'
-            : 'max-w-full max-h-full w-auto h-auto object-contain select-none'
+        style={
+          allowZoomTransform && zoomScale > 1.01
+            ? {
+                transform: `translate3d(${panOffset.x}px, ${panOffset.y}px, 0) scale(${zoomScale})`,
+                transformOrigin: 'center center',
+                transition: gestureRef.current.mode === 'pan' || gestureRef.current.mode === 'pinch' ? 'none' : 'transform 120ms ease-out',
+              }
+            : undefined
         }
+        className="max-w-full max-h-full w-auto h-auto object-contain select-none will-change-transform"
       />
+    );
+  };
+
+  const renderSpreadAt = (startIdx: number | null, boundaryChapter: any, boundaryLabel: string, allowZoom: boolean) => {
+    if (startIdx === null) {
+      if (!boundaryChapter) {
+        return <div className="w-full h-full" />;
+      }
+      return (
+        <div className="w-full h-full flex flex-col items-center justify-center gap-2 px-6 text-center opacity-80">
+          <div className="w-12 h-12 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center text-amber-300">
+            <BookOpen size={22} />
+          </div>
+          <p className="text-sm font-black">{boundaryLabel}</p>
+          <p className="text-xs font-bold opacity-75 tabular-nums">
+            الفصل {boundaryChapter.num}
+            {boundaryChapter.title && !String(boundaryChapter.title).includes(String(boundaryChapter.num))
+              ? ` · ${boundaryChapter.title}`
+              : ''}
+          </p>
+        </div>
+      );
+    }
+
+    const first = pages[startIdx - 1];
+    const second = isDoublePageActive ? pages[startIdx] : undefined;
+    if (!first) return <div className="w-full h-full" />;
+
+    if (isDoublePageActive && second) {
+      return (
+        <div
+          dir={prefs.mode === 'paged-rtl' ? 'rtl' : 'ltr'}
+          style={
+            allowZoom && zoomScale > 1.01
+              ? {
+                  transform: `translate3d(${panOffset.x}px, ${panOffset.y}px, 0) scale(${zoomScale})`,
+                  transformOrigin: 'center center',
+                }
+              : undefined
+          }
+          className="w-full max-w-6xl h-full min-h-0 grid grid-cols-2 gap-1.5 md:gap-3 items-center justify-items-center"
+        >
+          <div className="w-full h-full min-h-0 flex items-center justify-center overflow-hidden">
+            {renderPagedImage(first, false)}
+          </div>
+          <div className="w-full h-full min-h-0 flex items-center justify-center overflow-hidden">
+            {renderPagedImage(second, false)}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="w-full h-full min-h-0 flex items-center justify-center overflow-hidden">
+        {renderPagedImage(first, allowZoom)}
+      </div>
     );
   };
 
@@ -562,15 +1031,15 @@ export default function MangaReaderView({
             exit={{ opacity: 0, y: -18 }}
             transition={{ duration: 0.16 }}
             style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-            className="theme-keep-dark fixed top-0 inset-x-0 z-40 bg-black/90 backdrop-blur-md border-b border-white/10 px-3 sm:px-5 pb-2"
+            className="theme-keep-dark fixed top-0 inset-x-0 z-40 bg-black/90 backdrop-blur-md border-b border-white/10 px-2.5 sm:px-5 pb-2"
           >
-            <div className="max-w-6xl mx-auto flex items-center justify-between gap-2 pt-1.5">
+            <div className="max-w-6xl mx-auto flex items-center justify-between gap-2 pt-1">
               <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
                   onClick={onBack}
                   aria-label="رجوع"
-                  className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                  className="min-w-[40px] min-h-[40px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center shrink-0 cursor-pointer"
                 >
                   <ChevronRight size={20} />
                 </button>
@@ -578,14 +1047,26 @@ export default function MangaReaderView({
                   <h1 className="text-xs sm:text-sm font-black text-white truncate">
                     {manga?.title}
                   </h1>
-                  <p className="text-[11px] text-neutral-400 font-bold tabular-nums truncate">
-                    الفصل {chapter?.num}
-                    {pages.length > 0 ? ` · صفحة ${pageRangeText} من ${pages.length}` : ''}
-                  </p>
+                  <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowChapterPicker(true)}
+                      aria-label="عرض قائمة الفصول للانتقال السريع"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[11px] font-black text-amber-300 transition cursor-pointer shrink-0 tabular-nums"
+                    >
+                      <span>الفصل {chapter?.num}</span>
+                      <ChevronDown size={13} />
+                    </button>
+                    {pages.length > 0 && (
+                      <span className="text-[11px] text-neutral-400 font-bold tabular-nums truncate">
+                        صفحة {pageRangeText} / {pages.length}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                 {isWideScreen && (
                   <button
                     type="button"
@@ -593,42 +1074,62 @@ export default function MangaReaderView({
                     title="العرض المزدوج (صفحتان معاً)"
                     aria-label="العرض المزدوج للشاشة الكبيرة"
                     aria-pressed={isDoublePageActive}
-                    className={`min-h-[42px] px-2.5 sm:px-3 rounded-xl border text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
+                    className={`min-h-[40px] px-2.5 sm:px-3 rounded-xl border text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
                       isDoublePageActive
                         ? 'bg-[#FF1744] border-[#FF1744] text-white shadow-md shadow-rose-950/40'
                         : 'bg-neutral-900 hover:bg-neutral-800 border-white/10 text-neutral-200 hover:text-white'
                     }`}
                   >
-                    <Columns2 size={17} strokeWidth={2.2} />
+                    <Columns2 size={16} strokeWidth={2.2} />
                     <span className="hidden md:inline">عرض مزدوج</span>
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => setZoomed((z) => !z)}
-                  aria-label="تكبير أو تصغير"
-                  className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center cursor-pointer"
-                >
-                  {zoomed ? <ZoomOut size={18} /> : <ZoomIn size={18} />}
-                </button>
+                <div className="flex items-center rounded-xl bg-neutral-900 border border-white/10 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => stepZoom(-0.4)}
+                    disabled={zoomScale <= 1.01}
+                    aria-label="تصغير الصفحة"
+                    className="w-9 min-h-[40px] hover:bg-neutral-800 disabled:opacity-35 text-white flex items-center justify-center cursor-pointer transition"
+                  >
+                    <ZoomOut size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => (zoomScale > 1.02 ? resetZoom() : stepZoom(1.0))}
+                    aria-label="نسبة التكبير الحالية"
+                    className="min-h-[40px] px-1.5 text-[10px] font-black text-amber-300 hover:bg-neutral-800 tabular-nums cursor-pointer transition min-w-[38px]"
+                  >
+                    {Math.round(zoomScale * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepZoom(0.4)}
+                    disabled={zoomScale >= 3.45}
+                    aria-label="تكبير الصفحة"
+                    className="w-9 min-h-[40px] hover:bg-neutral-800 disabled:opacity-35 text-white flex items-center justify-center cursor-pointer transition"
+                  >
+                    <ZoomIn size={16} />
+                  </button>
+                </div>
 
                 <button
                   type="button"
                   onClick={() => setShowComments(true)}
                   aria-label="تعليقات الفصل"
-                  className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center cursor-pointer"
+                  className="min-w-[40px] min-h-[40px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center cursor-pointer"
                 >
-                  <MessageCircle size={18} />
+                  <MessageCircle size={17} />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setShowSettings(true)}
                   aria-label="إعدادات القراءة"
-                  className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center cursor-pointer"
+                  className="min-w-[40px] min-h-[40px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center cursor-pointer"
                 >
-                  <SlidersHorizontal size={18} />
+                  <SlidersHorizontal size={17} />
                 </button>
               </div>
             </div>
@@ -636,16 +1137,17 @@ export default function MangaReaderView({
         )}
       </AnimatePresence>
 
-      {/* Main Reader Canvas — Tap anywhere to toggle Top/Bottom HUD */}
+      {/* Main Reader Canvas */}
       <main
         ref={mainScrollRef}
-        onClick={() => setHudVisible((v) => !v)}
+        onClick={() => {
+          if (Date.now() - lastTouchHandledAtRef.current < 450) return;
+          if (prefs.mode === 'webtoon') setHudVisible((v) => !v);
+        }}
         className={`w-full h-full relative flex flex-col ${
           prefs.mode === 'webtoon'
-            ? 'overflow-y-auto overflow-x-hidden overscroll-contain'
-            : zoomed
-              ? 'overflow-auto'
-              : 'overflow-hidden'
+            ? 'overflow-y-auto overflow-x-auto overscroll-contain'
+            : 'overflow-hidden'
         }`}
       >
         {loading ? (
@@ -671,7 +1173,16 @@ export default function MangaReaderView({
           </div>
         ) : prefs.mode === 'webtoon' ? (
           <div
-            className={`w-full ${zoomed ? 'max-w-5xl' : 'max-w-3xl'} mx-auto pt-14 pb-20 transition-all`}
+            onTouchStart={handleReaderTouchStart}
+            onTouchMove={handleReaderTouchMove}
+            onTouchEnd={handleReaderTouchEnd}
+            onDoubleClick={(e) => handleViewportDoubleTap(e.clientX, e.clientY)}
+            style={
+              zoomScale > 1.01
+                ? { width: `${Math.round(zoomScale * 100)}%`, maxWidth: `${Math.round(768 * zoomScale)}px` }
+                : undefined
+            }
+            className="w-full max-w-3xl mx-auto pt-14 pb-20 transition-[width] duration-150"
           >
             {pages.map((p) => (
               <div
@@ -703,6 +1214,7 @@ export default function MangaReaderView({
                   <img
                     src={getPageSrc(p)}
                     alt={`صفحة ${p.index}`}
+                    draggable={false}
                     referrerPolicy="no-referrer"
                     onError={() => handlePageError(p)}
                     className="w-full h-auto block select-none"
@@ -737,45 +1249,65 @@ export default function MangaReaderView({
             </div>
           </div>
         ) : (
-          /* Paged RTL or LTR View (Single or Dual-Page Spread on Large Screens) */
-          <div className="relative w-full h-full flex-1 min-h-0 flex items-center justify-center px-2 py-2 sm:px-3">
-            {isDoublePageActive && activePagedObj && secondPagedObj ? (
-              <div
-                dir={prefs.mode === 'paged-rtl' ? 'rtl' : 'ltr'}
-                className="w-full max-w-6xl h-full min-h-0 grid grid-cols-2 gap-1.5 md:gap-3 items-center justify-items-center"
-              >
-                <div className="w-full h-full min-h-0 flex items-center justify-center overflow-hidden">
-                  {renderPagedSlot(activePagedObj)}
-                </div>
-                <div className="w-full h-full min-h-0 flex items-center justify-center overflow-hidden">
-                  {renderPagedSlot(secondPagedObj)}
-                </div>
-              </div>
-            ) : activePagedObj ? (
-              <div className="w-full h-full min-h-0 flex items-center justify-center">
-                {renderPagedSlot(activePagedObj)}
-              </div>
-            ) : null}
+          /* Paged RTL or LTR Finger-Tracking Carousel + Pinch/Double-Tap Zoom */
+          <div
+            ref={pagedViewportRef}
+            onTouchStart={handleReaderTouchStart}
+            onTouchMove={handleReaderTouchMove}
+            onTouchEnd={handleReaderTouchEnd}
+            onTouchCancel={() => {
+              setIsDraggingTrack(false);
+              setDragOffsetX(0);
+              gestureRef.current.mode = 'none';
+            }}
+            onMouseDown={handleReaderMouseDown}
+            onMouseMove={handleReaderMouseMove}
+            onMouseUp={handleReaderMouseUp}
+            onMouseLeave={() => {
+              if (gestureRef.current.mode !== 'none') {
+                setIsDraggingTrack(false);
+                setDragOffsetX(0);
+                gestureRef.current.mode = 'none';
+              }
+            }}
+            style={{ touchAction: 'none' }}
+            className="relative w-full h-full flex-1 min-h-0 overflow-hidden"
+          >
+            {(() => {
+              const isRtl = prefs.mode === 'paged-rtl';
+              const leftStart = isRtl ? nextPageIndex : prevPageIndex;
+              const rightStart = isRtl ? prevPageIndex : nextPageIndex;
+              const leftChapter = isRtl ? nextChapter : prevChapter;
+              const rightChapter = isRtl ? prevChapter : nextChapter;
+              const leftBoundaryLabel = isRtl ? 'الفصل التالي' : 'الفصل السابق';
+              const rightBoundaryLabel = isRtl ? 'الفصل السابق' : 'الفصل التالي';
 
-            {/* Left & Right Tap Zones for Paged Turning */}
-            <button
-              type="button"
-              aria-label="تنقل يمين"
-              onClick={(e) => {
-                e.stopPropagation();
-                prefs.mode === 'paged-rtl' ? goPrevPage() : goNextPage();
-              }}
-              className="absolute inset-y-16 right-0 w-1/4 cursor-pointer opacity-0"
-            />
-            <button
-              type="button"
-              aria-label="تنقل يسار"
-              onClick={(e) => {
-                e.stopPropagation();
-                prefs.mode === 'paged-rtl' ? goNextPage() : goPrevPage();
-              }}
-              className="absolute inset-y-16 left-0 w-1/4 cursor-pointer opacity-0"
-            />
+              return (
+                <div
+                  dir="ltr"
+                  style={{
+                    transform: `translate3d(calc(-100% + ${dragOffsetX}px), 0, 0)`,
+                    transition: snapAnimating && !isDraggingTrack ? 'transform 190ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
+                  }}
+                  className="flex w-full h-full will-change-transform"
+                >
+                  {/* Visual Left Slot */}
+                  <div className="w-full h-full shrink-0 flex items-center justify-center px-2 py-2 sm:px-3">
+                    {renderSpreadAt(leftStart, leftChapter, leftBoundaryLabel, false)}
+                  </div>
+
+                  {/* Visual Center Slot (Active Page) */}
+                  <div className="w-full h-full shrink-0 flex items-center justify-center px-2 py-2 sm:px-3">
+                    {renderSpreadAt(currentPage, null, '', true)}
+                  </div>
+
+                  {/* Visual Right Slot */}
+                  <div className="w-full h-full shrink-0 flex items-center justify-center px-2 py-2 sm:px-3">
+                    {renderSpreadAt(rightStart, rightChapter, rightBoundaryLabel, false)}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
       </main>
@@ -1086,6 +1618,134 @@ export default function MangaReaderView({
                     <span>حرق أحداث</span>
                   </label>
                 </form>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+      </ViewportPortal>
+
+      {/* Chapter Switcher Modal */}
+      <ViewportPortal>
+        <AnimatePresence>
+          {showChapterPicker && (
+            <div
+              className="fixed inset-0 z-[135] flex items-end sm:items-center justify-center sm:p-4 font-sans"
+              style={{ height: 'var(--vv-height, 100dvh)' }}
+              dir="rtl"
+            >
+              <div
+                onClick={() => setShowChapterPicker(false)}
+                className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+              />
+              <motion.div
+                initial={{ opacity: 0, y: 24 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 24 }}
+                className="relative w-full sm:max-w-md max-h-[82dvh] bg-[#0f0f13] border border-neutral-800 rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden z-10 shadow-2xl"
+              >
+                <div className="px-4 py-3.5 border-b border-neutral-800 flex items-center justify-between gap-2 shrink-0">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-black text-white flex items-center gap-2">
+                      <BookOpen size={16} className="text-amber-400 shrink-0" />
+                      <span>قائمة الفصول</span>
+                      <span className="text-[11px] text-amber-300 bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 rounded-full tabular-nums">
+                        {sortedChapters.length}
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-neutral-400 truncate mt-0.5">{manga?.title}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setChapterSortDesc((d) => !d)}
+                      aria-label="تبديل ترتيب الفصول"
+                      className="min-h-[38px] px-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <ArrowUpDown size={13} />
+                      <span>{chapterSortDesc ? 'الأحدث' : 'الأقدم'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowChapterPicker(false)}
+                      aria-label="إغلاق"
+                      className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 flex items-center justify-center cursor-pointer"
+                    >
+                      <X size={17} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="px-4 py-2.5 border-b border-neutral-800/70 shrink-0">
+                  <div className="relative">
+                    <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-500 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={chapterSearch}
+                      onChange={(e) => setChapterSearch(e.target.value)}
+                      placeholder="ابحث برقم الفصل أو العنوان..."
+                      className="w-full min-h-[40px] bg-black/50 border border-neutral-800 focus:border-amber-400/60 rounded-xl pr-9 pl-3 text-xs text-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-3 space-y-1.5 overscroll-contain">
+                  {displayedChapters.length === 0 ? (
+                    <p className="text-center text-xs text-neutral-400 font-bold py-10">
+                      لا توجد فصول مطابقة.
+                    </p>
+                  ) : (
+                    displayedChapters.map((ch) => {
+                      const isActive =
+                        ch.id === chapter?.id || String(ch.num) === String(chapter?.num);
+                      return (
+                        <button
+                          key={`${ch.id}-${ch.num}`}
+                          ref={isActive ? activeChapterBtnRef : undefined}
+                          type="button"
+                          onClick={() => {
+                            setShowChapterPicker(false);
+                            if (!isActive) {
+                              onSelectChapter(ch);
+                            }
+                          }}
+                          className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-right transition cursor-pointer ${
+                            isActive
+                              ? 'bg-amber-500/15 border-amber-400/60 text-white'
+                              : 'bg-neutral-900/70 hover:bg-neutral-800/80 border-neutral-800/80 text-neutral-200'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`text-xs font-black tabular-nums ${
+                                  isActive ? 'text-amber-300' : 'text-white'
+                                }`}
+                              >
+                                الفصل {ch.num}
+                              </span>
+                              {ch.languageLabel && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/50 border border-white/10 text-neutral-300">
+                                  {ch.languageLabel}
+                                </span>
+                              )}
+                            </div>
+                            {ch.title && !String(ch.title).includes(String(ch.num)) && (
+                              <p className="text-[11px] text-neutral-400 truncate mt-0.5">
+                                {ch.title}
+                              </p>
+                            )}
+                          </div>
+                          {isActive && (
+                            <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-black text-amber-300 bg-amber-500/20 px-2 py-1 rounded-lg">
+                              <Check size={12} />
+                              <span>الحالي</span>
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
               </motion.div>
             </div>
           )}

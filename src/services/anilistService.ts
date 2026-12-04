@@ -117,7 +117,8 @@ const MEDIA_FRAGMENT = `
 
 export function mapAniListToJikan(media: any): any {
   if (!media) return null;
-  const malId = media.idMal || media.id;
+  const canonicalId = media.idMal ? String(media.idMal) : `al-${media.id}`;
+  const malId = media.idMal || canonicalId;
   const score = media.averageScore ? Number((media.averageScore / 10).toFixed(2)) : media.meanScore ? Number((media.meanScore / 10).toFixed(2)) : 8.2;
   const statusMap: Record<string, string> = {
     FINISHED: "Finished Airing",
@@ -155,6 +156,7 @@ export function mapAniListToJikan(media: any): any {
     .trim();
 
   return {
+    canonicalId,
     mal_id: malId,
     anilist_id: media.id,
     title: cleanRomaji,
@@ -642,10 +644,20 @@ export const anilistService = {
   } | null> {
     const str = String(idOrQuery || "").trim();
     if (!str) return null;
-    const isNumeric = /^\d+$/.test(str);
+    const alMatch = str.match(/^al-(\d+)$/i);
+    const isNumeric = !alMatch && /^\d+$/.test(str);
     const titleFields = `id idMal title { romaji english } synonyms`;
     let media: any = null;
-    if (isNumeric) {
+    if (alMatch) {
+      try {
+        const dId = await queryAniList(
+          `query ($id: Int) { Media(id: $id, type: ANIME) { ${titleFields} } }`,
+          { id: Number(alMatch[1]) },
+          24 * 60 * 60 * 1000,
+        );
+        if (dId?.Media) media = dId.Media;
+      } catch {}
+    } else if (isNumeric) {
       const numId = Number(str);
       try {
         const dMal = await queryAniList(
@@ -695,7 +707,8 @@ export const anilistService = {
     sourceManga?: any;
   } | null> {
     const str = String(idOrQuery).trim();
-    const isNumeric = /^\d+$/.test(str);
+    const alMatch = str.match(/^al-(\d+)$/i);
+    const isNumeric = !alMatch && /^\d+$/.test(str);
 
     const characterEdgeFields = `
       edges {
@@ -799,7 +812,13 @@ export const anilistService = {
 
     let media: any = null;
 
-    if (isNumeric) {
+    if (alMatch) {
+      try {
+        const qId = `query ($id: Int) { Media(id: $id, type: ANIME) { ${fullFields} } }`;
+        const dId = await queryAniList(qId, { id: Number(alMatch[1]) }, 12 * 60 * 60 * 1000);
+        if (dId?.Media) media = dId.Media;
+      } catch {}
+    } else if (isNumeric) {
       const numId = Number(str);
       // Try by idMal first (since our platform uses MAL IDs as canonical numeric IDs)
       try {
@@ -1053,7 +1072,7 @@ export const anilistService = {
 
       const aniId = Number(edge.node.id || 0);
       const malId = Number(edge.node.idMal || 0);
-      const relId = malId || aniId;
+      const relId: number | string = malId || (aniId ? `al-${aniId}` : "");
       if (!relId) return false;
       if ((malId && seenRelIds.has(malId)) || (aniId && seenRelIds.has(aniId))) {
         return false;
@@ -1242,7 +1261,8 @@ export const anilistService = {
       .map((n: any) => n.mediaRecommendation)
       .filter(Boolean)
       .map((rec: any) => ({
-        id: rec.idMal || rec.id,
+        id: rec.idMal ? String(rec.idMal) : `al-${rec.id}`,
+        anilistId: rec.id || undefined,
         title: rec.title?.english || rec.title?.romaji || "Anime",
         posterUrl: rec.coverImage?.extraLarge || rec.coverImage?.large || "",
         rating: rec.averageScore ? Number((rec.averageScore / 10).toFixed(1)) : 8.0,

@@ -28,6 +28,7 @@ import {
 import { useAdminDashboard } from "./AdminDashboardContext";
 import { useDeviceDisplay } from "../../hooks/useDeviceDisplay";
 import RewardedVideoAdModal from "../../components/RewardedVideoAdModal";
+import { EditableNumberInput } from "../../components/EditableNumberInput";
 import type { BannerStyle, DualHomeConfig } from "../../types/platformConfig";
 
 const BannerShapePreview: React.FC<{ styleId: BannerStyle; accent: "anime" | "manga" }> = ({ styleId, accent }) => {
@@ -441,12 +442,11 @@ export const AdminPlatformTab: React.FC = () => {
 
                   <div>
                     <label className="block text-xs text-zinc-400 font-bold mb-1.5">سرعة التبديل (ثواني)</label>
-                    <input
-                      type="number"
+                    <EditableNumberInput
                       min={2}
                       max={15}
                       value={sliderSpeed}
-                      onChange={e => setSliderSpeed(Number(e.target.value))}
+                      onValueChange={setSliderSpeed}
                       className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold tabular-nums focus:outline-none focus:border-[#FF1744]"
                     />
                   </div>
@@ -694,12 +694,11 @@ export const AdminPlatformTab: React.FC = () => {
 
                   <div>
                     <label className="block text-xs text-zinc-400 font-bold mb-1.5">سرعة تبديل بانر المانجا (ث)</label>
-                    <input
-                      type="number"
+                    <EditableNumberInput
                       min={2}
                       max={15}
                       value={mangaBannerSpeed}
-                      onChange={e => setMangaBannerSpeed(Number(e.target.value))}
+                      onValueChange={setMangaBannerSpeed}
                       className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold tabular-nums focus:outline-none focus:border-purple-500"
                     />
                   </div>
@@ -1371,48 +1370,44 @@ export const AdminPlatformTab: React.FC = () => {
 
                   <div>
                     <label className="block text-xs text-zinc-400 font-bold mb-1.5">مدة الإعلان (ث)</label>
-                    <input
-                      type="number"
+                    <EditableNumberInput
                       min={30}
                       max={90}
                       value={stayTime}
-                      onChange={e => setStayTime(Number(e.target.value))}
+                      onValueChange={setStayTime}
                       className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold text-center tabular-nums focus:outline-none focus:border-[#FF1744]"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs text-amber-400 font-bold mb-1.5">مكافأة الكوينز</label>
-                    <input
-                      type="number"
+                    <EditableNumberInput
                       min={5}
                       max={500}
                       value={adRewardCoins}
-                      onChange={e => setAdRewardCoins(Number(e.target.value))}
+                      onValueChange={setAdRewardCoins}
                       className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-amber-400 font-bold text-center tabular-nums focus:outline-none focus:border-amber-400"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs text-sky-400 font-bold mb-1.5">مكافأة XP</label>
-                    <input
-                      type="number"
+                    <EditableNumberInput
                       min={10}
                       max={1000}
                       value={adRewardXp}
-                      onChange={e => setAdRewardXp(Number(e.target.value))}
+                      onValueChange={setAdRewardXp}
                       className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-sky-400 font-bold text-center tabular-nums focus:outline-none focus:border-sky-400"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs text-emerald-400 font-bold mb-1.5">الحد اليومي</label>
-                    <input
-                      type="number"
+                    <EditableNumberInput
                       min={1}
                       max={100}
                       value={adDailyLimit}
-                      onChange={e => setAdDailyLimit(Number(e.target.value))}
+                      onValueChange={setAdDailyLimit}
                       className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-emerald-400 font-bold text-center tabular-nums focus:outline-none focus:border-emerald-400"
                     />
                   </div>
@@ -1427,12 +1422,11 @@ export const AdminPlatformTab: React.FC = () => {
                         يمنع النقرات الآلية المتكررة لحماية حسابك في الشبكة الإعلانية
                       </span>
                     </div>
-                    <input
-                      type="number"
+                    <EditableNumberInput
                       min={5}
                       max={120}
                       value={adCooldownSeconds}
-                      onChange={e => setAdCooldownSeconds(Number(e.target.value))}
+                      onValueChange={setAdCooldownSeconds}
                       className="w-20 min-h-[42px] bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 text-xs text-amber-400 font-bold text-center tabular-nums focus:outline-none"
                     />
                   </div>
@@ -1913,7 +1907,11 @@ export const AdminPlatformTab: React.FC = () => {
                   </label>
                   <div className="flex flex-col sm:flex-row gap-2">
                     <input
-                      type="url"
+                      type="text"
+                      inputMode="url"
+                      data-admin-api-url="true"
+                      autoComplete="off"
+                      spellCheck={false}
                       dir="ltr"
                       value={permanentApiUrlInput}
                       onChange={e => {

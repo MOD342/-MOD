@@ -162,7 +162,26 @@ router.get(
       const isRandomRequest = id === "random";
       const bypassCache = String(req.query.bypass || "") === "true";
       const slugHint = typeof req.query.slug === "string" ? req.query.slug.trim() : "";
-      const titleHint = typeof req.query.title === "string" ? req.query.title.trim() : "";
+      const titleHint = typeof req.query.title === "string" ? normalizeConfusableLatin(req.query.title).trim() : "";
+      const alIdHint = Number(req.query.alId || 0) || 0;
+      const hintsShareRoot = (hint: string, candidateObj: any): boolean => {
+        const cleanH = normalizeConfusableLatin(hint || "").toLowerCase();
+        if (!cleanH || cleanH.length < 2) return true;
+        const stop = new Set(["the", "and", "of", "in", "to", "a", "an", "no", "wa", "ga", "season", "part", "movie", "tv", "ova", "ona", "special", "anime"]);
+        const tok = (s: string) =>
+          normalizeConfusableLatin(s || "")
+            .toLowerCase()
+            .replace(/[^a-z0-9\s]/g, " ")
+            .split(/\s+/)
+            .filter((w) => w.length >= 2 && !stop.has(w));
+        const ht = tok(cleanH);
+        if (ht.length === 0) return true;
+        const pool = [candidateObj?.title, candidateObj?.englishTitle, candidateObj?.title_english, candidateObj?.romajiTitle]
+          .filter(Boolean)
+          .map((x: string) => tok(String(x)));
+        if (pool.length === 0) return true;
+        return pool.some((ct) => ht.some((t) => ct.includes(t)));
+      };
       if (isRandomRequest) {
         const excludeRaw = String(req.query.exclude || "");
         const excludedIds = excludeRaw
@@ -208,7 +227,7 @@ router.get(
         }
       }
 
-      // Now check cache AFTER resolving random ID (honor bypass=true and reject empty/gapped/sectionless caches)
+      // Now check cache AFTER resolving random ID (honor bypass=true and reject empty/gapped/sectionless/mismatched caches)
       const cached = !bypassCache ? await serverCache.get<any>(`anime-details-v14-${id}`) : null;
       const cachedMaxEp = Array.isArray(cached?.episodes)
         ? cached.episodes.reduce((m: number, e: any) => Math.max(m, parseInt(e?.num, 10) || 0), 0)
@@ -228,9 +247,11 @@ router.get(
           (!Array.isArray(cached.jikanRecommendations) || cached.jikanRecommendations.length === 0) &&
           (!Array.isArray(cached.genres) || cached.genres.length <= 2) ||
           (cachedLooksLikeSequel && (!Array.isArray(cached.related) || cached.related.length === 0)));
+      const cachedTitleMismatch = Boolean(cached && titleHint && !hintsShareRoot(titleHint, cached));
       const isCachedIncomplete =
         !cached ||
-        Number(cached.catalogSchemaVersion || 0) < 7 ||
+        cachedTitleMismatch ||
+        Number(cached.catalogSchemaVersion || 0) < 8 ||
         Number(cached.relatedGraphVersion || 0) < 3 ||
         cachedSectionsEmpty ||
         (cached.status !== "قادم" &&
@@ -285,9 +306,10 @@ router.get(
       const scraperSearchTimeout = isRandomRequest ? 3500 : 6000;
       const scraperDetailsTimeout = isRandomRequest ? 4500 : 8000;
 
+      const isAlPrefixed = /^al-(\d+)$/i.test(id);
       let matchedOkanimeSlug =
-        slugHint || (!isRandomRequest && !/^\d+$/.test(id) && !id.startsWith("search-") ? id : "");
-      if (slugHint && !/^\d+$/.test(slugHint)) {
+        slugHint || (!isRandomRequest && !isAlPrefixed && !/^\d+$/.test(id) && !id.startsWith("search-") ? id : "");
+      if (slugHint && !/^\d+$/.test(slugHint) && !/^al-\d+$/i.test(slugHint)) {
         animelekId = slugHint;
       }
       const candidateTitles: string[] = [];
@@ -303,9 +325,17 @@ router.get(
       if (titleHint) pushCandidateTitle(titleHint);
       if (slugHint) pushCandidateTitle(slugHint.replace(/-/g, " "));
 
-      if (/^\d+$/.test(id)) {
+      if (isAlPrefixed || /^\d+$/.test(id)) {
         // 1. Fetch rich metadata from AniList (fast ~250ms, no rate limit) with Jikan full enrichment fallback
-        const aniRes = await anilistService.getAnimeFullDetails(id).catch(() => null);
+        let aniRes = alIdHint > 0 && !isAlPrefixed
+          ? await anilistService.getAnimeFullDetails(`al-${alIdHint}`).catch(() => null)
+          : await anilistService.getAnimeFullDetails(id).catch(() => null);
+        if (aniRes?.anime && titleHint && !hintsShareRoot(titleHint, aniRes.anime)) {
+          const titleResolved = await anilistService.getAnimeFullDetails(titleHint).catch(() => null);
+          if (titleResolved?.anime && hintsShareRoot(titleHint, titleResolved.anime)) {
+            aniRes = titleResolved;
+          }
+        }
         if (aniRes && aniRes.anime) {
           catalogData = aniRes.anime;
           characters = aniRes.characters || [];
@@ -316,10 +346,13 @@ router.get(
             catalogData.sourceManga = aniRes.sourceManga;
           }
         }
-        if (!catalogData || (characters.length === 0 && related.length === 0 && jikanRecommendations.length === 0) || related.length === 0) {
-          const jEnrich = await fetchJikanFullEnrichment(id).catch(() => null);
+        const effectiveMalLookup = !isAlPrefixed ? id : (catalogData?.mal_id && /^\d+$/.test(String(catalogData.mal_id)) ? String(catalogData.mal_id) : "");
+        if (effectiveMalLookup && (!catalogData || (characters.length === 0 && related.length === 0 && jikanRecommendations.length === 0) || related.length === 0)) {
+          const jEnrich = await fetchJikanFullEnrichment(effectiveMalLookup).catch(() => null);
           if (jEnrich) {
-            if (!catalogData && jEnrich.anime) catalogData = jEnrich.anime;
+            if (!catalogData && jEnrich.anime && (!titleHint || hintsShareRoot(titleHint, jEnrich.anime))) {
+              catalogData = jEnrich.anime;
+            }
             if (characters.length === 0 && jEnrich.characters.length > 0) characters = jEnrich.characters;
             if (related.length === 0 && jEnrich.related.length > 0) related = jEnrich.related;
             if (jikanRecommendations.length === 0 && jEnrich.recommendations.length > 0) jikanRecommendations = jEnrich.recommendations;
@@ -417,7 +450,7 @@ router.get(
       let data: any = null;
       const isDirectDubbedSource = animelekId.startsWith("spf__") || animelekId.startsWith("egy__");
       try {
-        if (animelekId && animelekId !== "random" && !/^\d+$/.test(animelekId)) {
+        if (animelekId && animelekId !== "random" && !/^\d+$/.test(animelekId) && !/^al-\d+$/i.test(animelekId)) {
           const detailKey = `route_scrape_v2:${animelekId}:s${requestedSeasonNum || "auto"}`;
           let p = inFlightAnimeDetails.get(detailKey);
           if (!p) {
@@ -599,24 +632,30 @@ router.get(
       }
 
       if (data && catalogData) {
-        if (catalogData.mal_id) {
+        const canonicalCatalogId =
+          catalogData.canonicalId ||
+          (/^\d+$/.test(String(catalogData.mal_id || "")) ? String(catalogData.mal_id) : catalogData.anilist_id ? `al-${catalogData.anilist_id}` : String(id));
+        if (/^\d+$/.test(String(catalogData.mal_id || ""))) {
           data.malId = catalogData.mal_id.toString();
         }
-        if (/^\d+$/.test(id)) {
-          data._id = String(catalogData.mal_id || id);
-        } else if (catalogData.mal_id) {
-          data._id = String(catalogData.mal_id);
+        if (catalogData.anilist_id) {
+          data.anilistId = catalogData.anilist_id;
+        }
+        if (/^\d+$/.test(id) || isAlPrefixed) {
+          data._id = canonicalCatalogId;
+        } else if (canonicalCatalogId) {
+          data._id = canonicalCatalogId;
         }
         const catalogIsMovie = String(catalogData.type || "").toUpperCase() === "MOVIE";
         const resolvedOkSlug =
           matchedOkanimeSlug ||
-          (!/^\d+$/.test(animelekId) && !animelekId.startsWith("search-") ? animelekId : undefined);
+          (!/^\d+$/.test(animelekId) && !/^al-\d+$/i.test(animelekId) && !animelekId.startsWith("search-") ? animelekId : undefined);
         data.okanimeSlug =
           resolvedOkSlug && !(!catalogIsMovie && /(?:^|-)movie(?:$|-)|(?:^|-)film(?:$|-)/i.test(resolvedOkSlug))
             ? resolvedOkSlug
             : undefined;
         data.romajiTitle = catalogData.title || data.romajiTitle || undefined;
-        if (/^\d+$/.test(id) || !data.title || data.title === "Anime") {
+        if (/^\d+$/.test(id) || isAlPrefixed || !data.title || data.title === "Anime") {
           data.title = catalogData.title_english || catalogData.title || data.title || "Anime";
         }
         data.englishTitle = catalogData.title_english || catalogData.title || data.title || "";
@@ -754,9 +793,9 @@ router.get(
       }
 
       data.characters = characters;
-      data.related = related.sort((a, b) => (a.mal_id || 0) - (b.mal_id || 0));
+      data.related = related.sort((a, b) => (Number(a.mal_id) || 0) - (Number(b.mal_id) || 0));
       data.relatedGraphVersion = 3;
-      data.catalogSchemaVersion = 7;
+      data.catalogSchemaVersion = 8;
       if (isDirectDubbedSource) {
         data.isDubbed = true;
       }
@@ -942,7 +981,8 @@ router.get(
 
         if (aniSearch && aniSearch.data && aniSearch.data.length > 0) {
           const results = aniSearch.data.map((anime: any) => ({
-            _id: anime.mal_id.toString(),
+            _id: anime.canonicalId || anime.mal_id.toString(),
+            anilistId: anime.anilist_id || undefined,
             title: anime.title_english || anime.title,
             posterUrl:
               anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url,
@@ -1084,7 +1124,8 @@ router.get(
       }
 
       const results = rawList.map((anime: any) => ({
-        _id: anime.mal_id.toString(),
+        _id: anime.canonicalId || anime.mal_id.toString(),
+        anilistId: anime.anilist_id || undefined,
         title: anime.title_english || anime.title,
         posterUrl:
           anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url,
@@ -1303,7 +1344,7 @@ router.get(
                     : null,
                   anime: primaryAnime
                     ? {
-                        id: String(primaryAnime.idMal || primaryAnime.id),
+                        id: primaryAnime.idMal ? String(primaryAnime.idMal) : `al-${primaryAnime.id}`,
                         title: primaryAnime.title?.english || primaryAnime.title?.romaji || "",
                         posterUrl: primaryAnime.coverImage?.extraLarge || primaryAnime.coverImage?.large || "",
                         rating: primaryAnime.averageScore ? Number((primaryAnime.averageScore / 10).toFixed(1)) : 0,

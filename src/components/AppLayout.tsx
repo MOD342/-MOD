@@ -253,17 +253,17 @@ export function AppLayout({
       {/* Camera-Cutout Aligned Floating Buttons for Phones & Cover Screens on Home (Flush Top / Exact Below Wide Notch) */}
       {!useSideRail && activeTab === 'home' && (() => {
         const barGeo = computeCutoutBarGeometry(display, {
-          minLeftZonePx: 124,
-          minRightZonePx: 130,
-          compactMinLeftPx: 106,
-          compactMinRightPx: 110,
-          minTotalRowWidth: 230,
-          rowHeight: 40,
+          minLeftZonePx: 108,
+          minRightZonePx: 112,
+          compactMinLeftPx: 88,
+          compactMinRightPx: 92,
+          minTotalRowWidth: 196,
+          rowHeight: 38,
         });
         const isFlankCenter = barGeo.mode === 'flank-center';
-        const isCompact = barGeo.isCompact || (isFlankCenter && barGeo.leftZoneWidth > 0 && barGeo.leftZoneWidth < 138);
+        const isCompact = barGeo.isCompact || (isFlankCenter && barGeo.leftZoneWidth > 0 && barGeo.leftZoneWidth < 132);
         const btnSizeClass = isCompact
-          ? 'w-9 h-9 min-w-[36px] min-h-[36px]'
+          ? 'w-8 h-8 min-w-[32px] min-h-[32px]'
           : 'w-10 h-10 min-w-[40px] min-h-[40px]';
         const floatingBtnSurface =
           'rounded-full bg-black/55 backdrop-blur-md border border-white/20 shadow-[0_4px_16px_rgba(0,0,0,0.65)] pointer-events-auto transition-all duration-200 active:scale-95 cursor-pointer shrink-0';

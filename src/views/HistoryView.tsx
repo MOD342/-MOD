@@ -188,9 +188,9 @@ export default function HistoryView({
             <div className="min-w-0">
               <h1 className="text-base font-black text-white flex items-center gap-2 truncate">
                 <History size={18} className="text-[#FF1744] shrink-0" />
-                <span>السجل</span>
+                <span>سجل المشاهدة والقراءة</span>
               </h1>
-              <p className="text-[11px] text-neutral-400 truncate">استكمال المشاهدة والقراءة</p>
+              <p className="text-[11px] text-neutral-400 truncate">تاريخ الحلقات والفصول التي شاهدتها</p>
             </div>
           </div>
 

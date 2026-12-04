@@ -284,7 +284,19 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
       return (
         <div
           key={`${keyPrefix}-${anime._id || anime.mal_id || idx}-${idx}`}
-          onClick={() => onAnimeClick(String(anime._id || anime.slug || anime.mal_id))}
+          onClick={() => {
+            const targetId = String(anime._id || anime.slug || anime.mal_id);
+            import('../services/cloudCatalogService')
+              .then(({ rememberAnimeSlugHint }) =>
+                rememberAnimeSlugHint(targetId, {
+                  title: cleanTitle,
+                  okanimeSlug: anime.okanimeSlug || anime.slug,
+                  anilistId: anime.anilistId,
+                }),
+              )
+              .catch(() => {});
+            onAnimeClick(targetId);
+          }}
           className="cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-blue-500/60 rounded-xl transition-all overflow-hidden shadow-md min-h-[124px] sm:min-h-[132px]"
         >
           <div className="w-24 sm:w-28 shrink-0 bg-neutral-950 relative border-l border-white/10 overflow-hidden">
@@ -361,7 +373,19 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
     return (
       <div
         key={`${keyPrefix}-${anime._id || anime.mal_id || idx}-${idx}`}
-        onClick={() => onAnimeClick(String(anime._id || anime.slug || anime.mal_id))}
+        onClick={() => {
+          const targetId = String(anime._id || anime.slug || anime.mal_id);
+          import('../services/cloudCatalogService')
+            .then(({ rememberAnimeSlugHint }) =>
+              rememberAnimeSlugHint(targetId, {
+                title: cleanTitle,
+                okanimeSlug: anime.okanimeSlug || anime.slug,
+                anilistId: anime.anilistId,
+              }),
+            )
+            .catch(() => {});
+          onAnimeClick(targetId);
+        }}
         className="theme-keep-dark cursor-pointer group relative aspect-[3/4] overflow-hidden bg-neutral-950 border-b border-l border-white/10"
       >
         <img

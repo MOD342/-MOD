@@ -3479,9 +3479,20 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
 
       if (cleanPath === '/api/manga/hub' || cleanPath === '/api/manga/trending' || cleanPath === '/api/manga/latest') {
         const page = Number(urlObj.searchParams.get('page') || 1);
+        const originShelvesGql = !countryVar
+          ? `
+            manhwaKr: Page(page: 1, perPage: 14) { media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: KR, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) { ${gqlFragments} } }
+            mangaJp: Page(page: 1, perPage: 14) { media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: JP, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) { ${gqlFragments} } }
+            manhuaCn: Page(page: 1, perPage: 14) { media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: CN, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) { ${gqlFragments} } }
+          `
+          : '';
         const gql = `query ($page: Int, $country: CountryCode) {
           trending: Page(page: 1, perPage: 16) { media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: $country, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) { ${gqlFragments} } }
           latest: Page(page: $page, perPage: 24) { pageInfo { hasNextPage currentPage } media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: $country, status_in: [RELEASING, FINISHED], popularity_greater: 5000, sort: [UPDATED_AT_DESC, POPULARITY_DESC], isAdult: false) { ${gqlFragments} } }
+          topRated: Page(page: 1, perPage: 16) { media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: $country, sort: [SCORE_DESC, POPULARITY_DESC], isAdult: false) { ${gqlFragments} } }
+          completed: Page(page: 1, perPage: 14) { media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: $country, status: FINISHED, sort: [POPULARITY_DESC, SCORE_DESC], isAdult: false) { ${gqlFragments} } }
+          actionFantasy: Page(page: 1, perPage: 14) { media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: $country, genre_in: ["Action", "Fantasy"], sort: [POPULARITY_DESC, TRENDING_DESC], isAdult: false) { ${gqlFragments} } }
+          romanceDrama: Page(page: 1, perPage: 14) { media(type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: $country, genre_in: ["Romance", "Drama"], sort: [POPULARITY_DESC, SCORE_DESC], isAdult: false) { ${gqlFragments} } }${originShelvesGql}
         }`;
         const res = await nativeFetch('https://graphql.anilist.co', {
           method: 'POST',
@@ -3491,6 +3502,13 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         const j = res.ok ? await safeResponseJson(res) : null;
         const trending = (j?.data?.trending?.media || []).map(mapMangaNode);
         const latest = (j?.data?.latest?.media || []).map(mapMangaNode);
+        const topRated = (j?.data?.topRated?.media || []).map(mapMangaNode);
+        const completed = (j?.data?.completed?.media || []).map(mapMangaNode);
+        const actionFantasy = (j?.data?.actionFantasy?.media || []).map(mapMangaNode);
+        const romanceDrama = (j?.data?.romanceDrama?.media || []).map(mapMangaNode);
+        const manhwaKr = (j?.data?.manhwaKr?.media || []).map(mapMangaNode);
+        const mangaJp = (j?.data?.mangaJp?.media || []).map(mapMangaNode);
+        const manhuaCn = (j?.data?.manhuaCn?.media || []).map(mapMangaNode);
         if (cleanPath === '/api/manga/trending') return createSimulatedResponse({ success: true, data: trending });
         if (cleanPath === '/api/manga/latest') {
           return createSimulatedResponse({
@@ -3507,7 +3525,13 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           data: {
             trending,
             latest,
-            topRated: trending,
+            topRated: topRated.length > 0 ? topRated : trending,
+            completed,
+            actionFantasy,
+            romanceDrama,
+            manhwaKr,
+            mangaJp,
+            manhuaCn,
             hasNextPage: Boolean(j?.data?.latest?.pageInfo?.hasNextPage),
             currentPage: page,
           },

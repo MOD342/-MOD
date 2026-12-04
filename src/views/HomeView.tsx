@@ -636,7 +636,14 @@ export default function HomeView({
                 ? 'الأنميات التاريخية'
                 : 'الأفضل هذا الموسم'
             }
-            onItemClick={(item) => onAnimeClick?.(String(item._id))}
+            onItemClick={(item) => {
+              rememberAnimeSlugHint(String(item._id), {
+                title: item.title,
+                okanimeSlug: item.okanimeSlug || item.slug,
+                anilistId: item.anilistId,
+              });
+              onAnimeClick?.(String(item._id));
+            }}
           />
         </div>
       ) : initialLoading ? (
@@ -723,8 +730,14 @@ export default function HomeView({
                 return (
                   <div
                     key={`history-${item.id}-${idx}`}
-                    onClick={() => onAnimeClick?.(item.id, item.lastEpisode)}
-                    onMouseEnter={() => prefetchDetails(item.id)}
+                    onClick={() => {
+                      rememberAnimeSlugHint(item.id, { title: item.title, anilistId: item.anilistId });
+                      onAnimeClick?.(item.id, item.lastEpisode);
+                    }}
+                    onMouseEnter={() => {
+                      rememberAnimeSlugHint(item.id, { title: item.title, anilistId: item.anilistId });
+                      prefetchDetails(item.id);
+                    }}
                     className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[172px]' : 'w-[205px] sm:w-[232px] md:w-[258px] lg:w-[280px] xl:w-[295px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-blue-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[16/9] bg-neutral-900 shadow-lg`}
                   >
                     <img
@@ -876,11 +889,19 @@ export default function HomeView({
               <div
                 key={`recent-${ep._id}-${idx}`}
                 onClick={() => {
-                  rememberAnimeSlugHint(animeTargetId, { okanimeSlug: rawSlugHint, title: cleanTitle });
+                  rememberAnimeSlugHint(animeTargetId, {
+                    okanimeSlug: rawSlugHint,
+                    title: cleanTitle,
+                    anilistId: rawAnimeObj?.anilistId || ep.anilistId,
+                  });
                   onAnimeClick?.(animeTargetId);
                 }}
                 onMouseEnter={() => {
-                  rememberAnimeSlugHint(animeTargetId, { okanimeSlug: rawSlugHint, title: cleanTitle });
+                  rememberAnimeSlugHint(animeTargetId, {
+                    okanimeSlug: rawSlugHint,
+                    title: cleanTitle,
+                    anilistId: rawAnimeObj?.anilistId || ep.anilistId,
+                  });
                   prefetchDetails(animeTargetId);
                 }}
                 className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[196px] lg:w-[214px] xl:w-[228px]'} flex-shrink-0 relative aspect-[3/4] rounded-2xl overflow-hidden border border-neutral-800/80 hover:border-red-500/70 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] bg-neutral-900 shadow-md group`}
@@ -949,8 +970,22 @@ export default function HomeView({
             return (
               <div
                 key={`trending-today-${anime._id}-${idx}`}
-                onClick={() => onAnimeClick?.(anime._id)}
-                onMouseEnter={() => prefetchDetails(anime._id)}
+                onClick={() => {
+                  rememberAnimeSlugHint(String(anime._id), {
+                    title: anime.title,
+                    okanimeSlug: anime.okanimeSlug || anime.slug,
+                    anilistId: anime.anilistId,
+                  });
+                  onAnimeClick?.(anime._id);
+                }}
+                onMouseEnter={() => {
+                  rememberAnimeSlugHint(String(anime._id), {
+                    title: anime.title,
+                    okanimeSlug: anime.okanimeSlug || anime.slug,
+                    anilistId: anime.anilistId,
+                  });
+                  prefetchDetails(anime._id);
+                }}
                 className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[130px]' : 'w-[156px] sm:w-[180px] md:w-[202px] lg:w-[220px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-orange-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900 shadow-lg`}
               >
                 <img
@@ -1042,8 +1077,22 @@ export default function HomeView({
           ) : displayCurrentSeason.map((anime: any, idx: number) => (
             <div
               key={`current-${anime._id}-${idx}`}
-              onClick={() => onAnimeClick?.(anime._id)}
-              onMouseEnter={() => prefetchDetails(anime._id)}
+              onClick={() => {
+                rememberAnimeSlugHint(String(anime._id), {
+                  title: anime.title,
+                  okanimeSlug: anime.okanimeSlug || anime.slug,
+                  anilistId: anime.anilistId,
+                });
+                onAnimeClick?.(anime._id);
+              }}
+              onMouseEnter={() => {
+                rememberAnimeSlugHint(String(anime._id), {
+                  title: anime.title,
+                  okanimeSlug: anime.okanimeSlug || anime.slug,
+                  anilistId: anime.anilistId,
+                });
+                prefetchDetails(anime._id);
+              }}
               className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-purple-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
             >
               <img
@@ -1098,8 +1147,22 @@ export default function HomeView({
               return (
                 <div
                   key={`top-anime-${targetId}-${idx}`}
-                  onClick={() => onAnimeClick?.(targetId)}
-                  onMouseEnter={() => prefetchDetails(targetId)}
+                  onClick={() => {
+                    rememberAnimeSlugHint(targetId, {
+                      title: anime.title,
+                      okanimeSlug: anime.okanimeSlug || anime.slug,
+                      anilistId: anime.anilistId,
+                    });
+                    onAnimeClick?.(targetId);
+                  }}
+                  onMouseEnter={() => {
+                    rememberAnimeSlugHint(targetId, {
+                      title: anime.title,
+                      okanimeSlug: anime.okanimeSlug || anime.slug,
+                      anilistId: anime.anilistId,
+                    });
+                    prefetchDetails(targetId);
+                  }}
                   className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-amber-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
                 >
                   <img
@@ -1157,8 +1220,22 @@ export default function HomeView({
               return (
                 <div
                   key={`movie-anime-${targetId}-${idx}`}
-                  onClick={() => onAnimeClick?.(targetId)}
-                  onMouseEnter={() => prefetchDetails(targetId)}
+                  onClick={() => {
+                    rememberAnimeSlugHint(targetId, {
+                      title: anime.title,
+                      okanimeSlug: anime.okanimeSlug || anime.slug,
+                      anilistId: anime.anilistId,
+                    });
+                    onAnimeClick?.(targetId);
+                  }}
+                  onMouseEnter={() => {
+                    rememberAnimeSlugHint(targetId, {
+                      title: anime.title,
+                      okanimeSlug: anime.okanimeSlug || anime.slug,
+                      anilistId: anime.anilistId,
+                    });
+                    prefetchDetails(targetId);
+                  }}
                   className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-rose-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
                 >
                   <img
@@ -1211,8 +1288,22 @@ export default function HomeView({
               return (
                 <div
                   key={`dubbed-anime-${targetId}-${idx}`}
-                  onClick={() => onAnimeClick?.(targetId)}
-                  onMouseEnter={() => prefetchDetails(targetId)}
+                  onClick={() => {
+                    rememberAnimeSlugHint(targetId, {
+                      title: anime.title,
+                      okanimeSlug: anime.okanimeSlug || anime.slug,
+                      anilistId: anime.anilistId,
+                    });
+                    onAnimeClick?.(targetId);
+                  }}
+                  onMouseEnter={() => {
+                    rememberAnimeSlugHint(targetId, {
+                      title: anime.title,
+                      okanimeSlug: anime.okanimeSlug || anime.slug,
+                      anilistId: anime.anilistId,
+                    });
+                    prefetchDetails(targetId);
+                  }}
                   className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-emerald-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
                 >
                   <img
@@ -1288,8 +1379,22 @@ export default function HomeView({
                 return (
                   <div
                     key={`schedule-${selectedScheduleDay}-${targetId}-${idx}`}
-                    onClick={() => onAnimeClick?.(targetId)}
-                    onMouseEnter={() => prefetchDetails(targetId)}
+                    onClick={() => {
+                      rememberAnimeSlugHint(targetId, {
+                        title: anime.title,
+                        okanimeSlug: anime.okanimeSlug || anime.slug,
+                        anilistId: anime.anilistId,
+                      });
+                      onAnimeClick?.(targetId);
+                    }}
+                    onMouseEnter={() => {
+                      rememberAnimeSlugHint(targetId, {
+                        title: anime.title,
+                        okanimeSlug: anime.okanimeSlug || anime.slug,
+                        anilistId: anime.anilistId,
+                      });
+                      prefetchDetails(targetId);
+                    }}
                     className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-blue-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
                   >
                     <img
@@ -1383,7 +1488,10 @@ export default function HomeView({
                 </p>
                 <div className="flex flex-wrap justify-between items-center gap-3 pt-1">
                   <div
-                    onClick={() => onAnimeClick?.(currentQuote.animeId)}
+                    onClick={() => {
+                      rememberAnimeSlugHint(currentQuote.animeId, { title: currentQuote.animeTitle });
+                      onAnimeClick?.(currentQuote.animeId);
+                    }}
                     className="cursor-pointer group flex items-center gap-2"
                   >
                     <span

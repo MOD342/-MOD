@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ChevronRight,
+  ChevronLeft,
   Star,
   Flame,
   BookOpen,
@@ -14,6 +15,11 @@ import {
   Layers,
   Clock,
   Search,
+  Crown,
+  Swords,
+  Heart,
+  CheckCircle2,
+  Compass,
 } from 'lucide-react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -89,20 +95,48 @@ export default function MangaHubView({
   const [origin, setOrigin] = useState<OriginTab>('ALL');
   const [selectedGenre, setSelectedGenre] = useState<string>('الكل');
   const [trending, setTrending] = useState<any[]>(() => {
-    const cached = clientCache.get<any>('client_manga_hub_v1_ALL');
+    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
     return Array.isArray(cached?.trending) ? cached.trending : [];
   });
   const [latest, setLatest] = useState<any[]>(() => {
-    const cached = clientCache.get<any>('client_manga_hub_v1_ALL');
+    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
     return Array.isArray(cached?.latest) ? cached.latest : [];
+  });
+  const [topRated, setTopRated] = useState<any[]>(() => {
+    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    return Array.isArray(cached?.topRated) ? cached.topRated : [];
+  });
+  const [completed, setCompleted] = useState<any[]>(() => {
+    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    return Array.isArray(cached?.completed) ? cached.completed : [];
+  });
+  const [actionFantasy, setActionFantasy] = useState<any[]>(() => {
+    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    return Array.isArray(cached?.actionFantasy) ? cached.actionFantasy : [];
+  });
+  const [romanceDrama, setRomanceDrama] = useState<any[]>(() => {
+    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    return Array.isArray(cached?.romanceDrama) ? cached.romanceDrama : [];
+  });
+  const [manhwaKr, setManhwaKr] = useState<any[]>(() => {
+    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    return Array.isArray(cached?.manhwaKr) ? cached.manhwaKr : [];
+  });
+  const [mangaJp, setMangaJp] = useState<any[]>(() => {
+    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    return Array.isArray(cached?.mangaJp) ? cached.mangaJp : [];
+  });
+  const [manhuaCn, setManhuaCn] = useState<any[]>(() => {
+    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    return Array.isArray(cached?.manhuaCn) ? cached.manhuaCn : [];
   });
   const [page, setPage] = useState(1);
   const [hasNextPage, setHasNextPage] = useState(() => {
-    const cached = clientCache.get<any>('client_manga_hub_v1_ALL');
+    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
     return cached ? Boolean(cached.hasNextPage) : true;
   });
   const [loading, setLoading] = useState(() => {
-    const cached = clientCache.get<any>('client_manga_hub_v1_ALL');
+    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
     return !(cached && (cached.trending?.length || cached.latest?.length));
   });
   const [loadingMore, setLoadingMore] = useState(false);
@@ -206,18 +240,29 @@ export default function MangaHubView({
     mangaListService.clearReadingHistory(user?.id, snapshot);
   };
 
+  const applyHubPayload = useCallback((d: any) => {
+    setTrending(Array.isArray(d?.trending) ? d.trending : []);
+    setLatest(Array.isArray(d?.latest) ? d.latest : []);
+    setTopRated(Array.isArray(d?.topRated) ? d.topRated : []);
+    setCompleted(Array.isArray(d?.completed) ? d.completed : []);
+    setActionFantasy(Array.isArray(d?.actionFantasy) ? d.actionFantasy : []);
+    setRomanceDrama(Array.isArray(d?.romanceDrama) ? d.romanceDrama : []);
+    setManhwaKr(Array.isArray(d?.manhwaKr) ? d.manhwaKr : []);
+    setMangaJp(Array.isArray(d?.mangaJp) ? d.mangaJp : []);
+    setManhuaCn(Array.isArray(d?.manhuaCn) ? d.manhuaCn : []);
+    setHasNextPage(Boolean(d?.hasNextPage));
+    setPage(1);
+  }, []);
+
   const loadHub = useCallback(
     async (targetOrigin: OriginTab, forceBypass = false) => {
-      const cacheKey = `client_manga_hub_v1_${targetOrigin}`;
+      const cacheKey = `client_manga_hub_v2_${targetOrigin}`;
       setFetchError(false);
 
       if (!forceBypass) {
         const cached = clientCache.get<any>(cacheKey);
         if (cached && (cached.trending?.length || cached.latest?.length)) {
-          setTrending(cached.trending || []);
-          setLatest(cached.latest || []);
-          setHasNextPage(Boolean(cached.hasNextPage));
-          setPage(1);
+          applyHubPayload(cached);
           setLoading(false);
           return;
         }
@@ -228,7 +273,7 @@ export default function MangaHubView({
 
       try {
         const data = await cloudCatalogService.getBundleWithCloud<any>({
-          bundleId: `manga_hub_${targetOrigin}_p1`,
+          bundleId: `manga_hub_v2_${targetOrigin}_p1`,
           kind: 'manga_hub',
           freshTtlMs: 3 * 60 * 60 * 1000,
           staleTtlMs: 24 * 60 * 60 * 1000,
@@ -243,10 +288,7 @@ export default function MangaHubView({
           },
           onData: (d) => {
             if (d) {
-              setTrending(Array.isArray(d.trending) ? d.trending : []);
-              setLatest(Array.isArray(d.latest) ? d.latest : []);
-              setHasNextPage(Boolean(d.hasNextPage));
-              setPage(1);
+              applyHubPayload(d);
               setLoading(false);
               clientCache.set(cacheKey, d, 3 * 60 * 60 * 1000);
             }
@@ -263,7 +305,7 @@ export default function MangaHubView({
         setLoading(false);
       }
     },
-    [latest.length, trending.length],
+    [applyHubPayload, latest.length, trending.length],
   );
 
   useEffect(() => {
@@ -680,6 +722,16 @@ export default function MangaHubView({
                     <span>الأكثر رواجاً الآن</span>
                     <Flame size={17} className="text-orange-500" />
                   </h2>
+                  {onOpenSearch && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenSearch({ origin })}
+                      className="text-xs text-neutral-400 hover:text-amber-300 font-bold flex items-center gap-0.5 transition cursor-pointer"
+                    >
+                      <span>عرض الكل</span>
+                      <ChevronLeft size={14} />
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex gap-3.5 overflow-x-auto pb-2 hide-scrollbar snap-x snap-mandatory">
@@ -709,7 +761,6 @@ export default function MangaHubView({
                           </div>
                         )}
 
-                        {/* Rank Pill */}
                         <span
                           className={`absolute top-2 right-2 px-2 py-0.5 rounded-lg text-[11px] font-black shadow-lg tabular-nums ${
                             rank === 1
@@ -748,6 +799,184 @@ export default function MangaHubView({
                 </div>
               </section>
             )}
+
+            {/* 4.5 Quick Genre & Origin Discovery Cards */}
+            <section className="px-3.5 md:px-6 max-w-7xl mx-auto">
+              <div className="flex items-center justify-between mb-2.5">
+                <h2 className="text-white font-black text-sm md:text-base border-r-4 border-amber-400 pr-2 flex items-center gap-2">
+                  <Compass size={16} className="text-amber-400" />
+                  <span>تصفح حسب التصنيف</span>
+                </h2>
+              </div>
+              <div className="flex gap-2.5 overflow-x-auto pb-1 hide-scrollbar snap-x snap-proximity">
+                {[
+                  { label: 'مانهوا كورية', sub: 'ويبتون ملون', gradient: 'from-sky-600/30 to-indigo-900/40 border-sky-500/30 text-sky-200', action: () => setOrigin('KR') },
+                  { label: 'مانجا يابانية', sub: 'كلاسيكيات وأسبوعيات', gradient: 'from-rose-600/30 to-red-900/40 border-rose-500/30 text-rose-200', action: () => setOrigin('JP') },
+                  { label: 'مانها صينية', sub: 'فنون قتالية وزراعة', gradient: 'from-emerald-600/30 to-teal-900/40 border-emerald-500/30 text-emerald-200', action: () => setOrigin('CN') },
+                  { label: 'أكشن وقتال', sub: 'إثارة متواصلة', gradient: 'from-orange-600/30 to-amber-900/40 border-orange-500/30 text-orange-200', action: () => onOpenSearch?.({ origin, genre: 'أكشن' }) },
+                  { label: 'إيسيكاي وتجسد', sub: 'عوالم خيالية', gradient: 'from-purple-600/30 to-violet-900/40 border-purple-500/30 text-purple-200', action: () => onOpenSearch?.({ origin, genre: 'إيسيكاي' }) },
+                  { label: 'رومانسي ودراما', sub: 'قصص مشوقة', gradient: 'from-pink-600/30 to-rose-900/40 border-pink-500/30 text-pink-200', action: () => onOpenSearch?.({ origin, genre: 'رومانسي' }) },
+                ].map((card) => (
+                  <button
+                    key={card.label}
+                    type="button"
+                    onClick={card.action}
+                    className={`snap-start shrink-0 min-w-[138px] sm:min-w-[156px] min-h-[58px] px-3.5 py-2.5 rounded-2xl bg-gradient-to-br ${card.gradient} border text-right transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer flex flex-col justify-center`}
+                  >
+                    <span className="text-xs font-black text-white">{card.label}</span>
+                    <span className="text-[10px] opacity-85 font-bold mt-0.5">{card.sub}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {/* 4.6 Categorized Curated Shelves */}
+            {[
+              ...(origin === 'ALL'
+                ? [
+                    {
+                      id: 'manhwa-kr',
+                      title: 'نخبة المانهوا الكورية',
+                      borderColor: 'border-sky-400',
+                      icon: <Sparkles size={16} className="text-sky-400" />,
+                      items: manhwaKr,
+                      badgeText: 'مانهوا',
+                      onSeeAll: onOpenSearch ? () => onOpenSearch({ origin: 'KR' }) : () => setOrigin('KR'),
+                    },
+                    {
+                      id: 'manga-jp',
+                      title: 'روائع المانجا اليابانية',
+                      borderColor: 'border-rose-500',
+                      icon: <BookOpen size={16} className="text-rose-400" />,
+                      items: mangaJp,
+                      badgeText: 'مانجا',
+                      onSeeAll: onOpenSearch ? () => onOpenSearch({ origin: 'JP' }) : () => setOrigin('JP'),
+                    },
+                  ]
+                : []),
+              {
+                id: 'top-rated',
+                title: 'الأعلى تقييماً',
+                borderColor: 'border-yellow-400',
+                icon: <Crown size={16} className="text-yellow-400" />,
+                items: topRated,
+                badgeText: null,
+                onSeeAll: onOpenSearch ? () => onOpenSearch({ origin }) : undefined,
+              },
+              {
+                id: 'action-fantasy',
+                title: 'أكشن وفانتازيا مشتعلة',
+                borderColor: 'border-red-500',
+                icon: <Swords size={16} className="text-red-400" />,
+                items: actionFantasy,
+                badgeText: 'أكشن',
+                onSeeAll: onOpenSearch ? () => onOpenSearch({ origin, genre: 'أكشن' }) : undefined,
+              },
+              ...(origin === 'ALL'
+                ? [
+                    {
+                      id: 'manhua-cn',
+                      title: 'عالم المانها الصينية',
+                      borderColor: 'border-emerald-400',
+                      icon: <Layers size={16} className="text-emerald-400" />,
+                      items: manhuaCn,
+                      badgeText: 'مانها',
+                      onSeeAll: onOpenSearch ? () => onOpenSearch({ origin: 'CN' }) : () => setOrigin('CN'),
+                    },
+                  ]
+                : []),
+              {
+                id: 'romance-drama',
+                title: 'رومانسي ودراما مختارة',
+                borderColor: 'border-pink-400',
+                icon: <Heart size={16} className="text-pink-400" />,
+                items: romanceDrama,
+                badgeText: 'رومانسي',
+                onSeeAll: onOpenSearch ? () => onOpenSearch({ origin, genre: 'رومانسي' }) : undefined,
+              },
+              {
+                id: 'completed-works',
+                title: 'أعمال مكتملة للقراءة المتواصلة',
+                borderColor: 'border-violet-400',
+                icon: <CheckCircle2 size={16} className="text-violet-400" />,
+                items: completed,
+                badgeText: 'مكتمل',
+                onSeeAll: onOpenSearch ? () => onOpenSearch({ origin }) : undefined,
+              },
+            ]
+              .filter((shelf) => Array.isArray(shelf.items) && shelf.items.length > 0)
+              .map((shelf) => (
+                <section key={shelf.id} className="px-3.5 md:px-6 max-w-7xl mx-auto space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className={`text-white font-black text-base md:text-lg border-r-4 ${shelf.borderColor} pr-2 flex items-center gap-2`}>
+                      <span>{shelf.title}</span>
+                      {shelf.icon}
+                    </h2>
+                    {shelf.onSeeAll && (
+                      <button
+                        type="button"
+                        onClick={shelf.onSeeAll}
+                        className="text-xs text-neutral-400 hover:text-amber-300 font-bold flex items-center gap-0.5 transition cursor-pointer shrink-0"
+                      >
+                        <span>عرض الكل</span>
+                        <ChevronLeft size={14} />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex gap-3.5 overflow-x-auto pb-2 hide-scrollbar snap-x snap-mandatory">
+                    {shelf.items.map((item: any, idx: number) => (
+                      <button
+                        key={`${shelf.id}-${item._id}-${idx}`}
+                        type="button"
+                        onClick={() => onMangaClick(String(item._id))}
+                        className={`snap-start theme-keep-dark ${
+                          display.isCoverScreen ? 'w-[122px]' : 'w-[140px] sm:w-[162px] md:w-[180px] lg:w-[196px]'
+                        } shrink-0 text-right group cursor-pointer relative aspect-[3/4] rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-amber-400/60 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] shadow-lg`}
+                      >
+                        {item.posterUrl ? (
+                          <img
+                            src={item.posterUrl}
+                            alt={item.title}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        ) : (
+                          <div className="w-full h-full bg-gradient-to-br from-neutral-900 to-neutral-800 flex items-center justify-center text-neutral-600">
+                            <BookOpen size={24} />
+                          </div>
+                        )}
+
+                        <span className="absolute top-2 right-2 bg-black/85 text-amber-300 px-2 py-0.5 rounded-lg text-[10px] font-black border border-white/15">
+                          {shelf.badgeText || item.originLabel || 'مانجا'}
+                        </span>
+
+                        {item.rating > 0 && (
+                          <span className="absolute top-2 left-2 bg-black/85 text-yellow-400 px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-0.5 border border-white/15 tabular-nums">
+                            <Star size={10} fill="currentColor" />
+                            {Number(item.rating).toFixed(1)}
+                          </span>
+                        )}
+
+                        <div
+                          className="absolute inset-x-0 bottom-0 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-center"
+                          style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
+                        >
+                          <span className="text-[10px] text-neutral-300 font-bold block tabular-nums">
+                            {item.originLabel || 'مانجا'}
+                            {item.chaptersCount ? ` · ${item.chaptersCount} فصل` : item.status ? ` · ${item.status}` : ''}
+                          </span>
+                          <h3 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-300 transition-colors line-clamp-1 truncate">
+                            <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
+                          </h3>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ))}
 
             {/* 5. Latest & Popular Catalog with Quick Genre Filter */}
             {mangaSec.latestCatalog && (

@@ -331,19 +331,23 @@ export default function BatchDownloadModal({
                     <div className="flex flex-wrap items-center gap-2 bg-neutral-900/50 border border-neutral-800/80 rounded-xl p-2.5">
                       <span className="text-xs font-bold text-neutral-400">نطاق سريع:</span>
                       <input
-                        type="number"
-                        min={1}
+                        type="text"
+                        inputMode="numeric"
+                        dir="ltr"
+                        autoComplete="off"
                         value={rangeStart}
-                        onChange={(e) => setRangeStart(e.target.value)}
+                        onChange={(e) => setRangeStart(e.target.value.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[^0-9]/g, ''))}
                         aria-label="من الحلقة"
                         className="w-20 min-h-[38px] bg-black/50 border border-neutral-800 rounded-lg px-2.5 text-xs font-bold text-white text-center tabular-nums focus:outline-none focus:border-[#FF1744]"
                       />
                       <span className="text-xs text-neutral-500">إلى</span>
                       <input
-                        type="number"
-                        min={1}
+                        type="text"
+                        inputMode="numeric"
+                        dir="ltr"
+                        autoComplete="off"
                         value={rangeEnd}
-                        onChange={(e) => setRangeEnd(e.target.value)}
+                        onChange={(e) => setRangeEnd(e.target.value.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[^0-9]/g, ''))}
                         aria-label="إلى الحلقة"
                         className="w-20 min-h-[38px] bg-black/50 border border-neutral-800 rounded-lg px-2.5 text-xs font-bold text-white text-center tabular-nums focus:outline-none focus:border-[#FF1744]"
                       />

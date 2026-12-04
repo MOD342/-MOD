@@ -78,6 +78,58 @@ const ViewFallback = () => (
   </div>
 );
 
+type StackEntry = { uid: string; name: string; props?: any };
+
+let viewUidCounter = 0;
+function createStackEntry(name: string, props?: any): StackEntry {
+  viewUidCounter += 1;
+  return { uid: `v_${viewUidCounter}_${name}`, name, props };
+}
+
+const FULLSCREEN_VIEW_NAMES = new Set([
+  'profile',
+  'account_settings',
+  'profile_appearance',
+  'diagnostics',
+  'suggestions_hub',
+  'ai_chat',
+  'level_perks',
+  'anime_details',
+  'anime_comments',
+  'watch_episode',
+  'manga_hub',
+  'manga_details',
+  'manga_reader',
+  'admin',
+  'games',
+  'leaderboard',
+  'store',
+  'schedule',
+  'tournaments',
+  'recent_episodes',
+  'current_season',
+  'anime_movies',
+  'top_anime',
+  'dubbed_anime',
+  'downloads',
+  'rewards',
+  'other_profile',
+  'favorites',
+  'history',
+  'notifications',
+  'ad_support',
+  'support_help',
+  'support_suggestions',
+  'support_donate',
+  'support_chat',
+  'support_news',
+  'legal_privacy',
+  'legal_terms',
+  'legal_about',
+  'legal_safety',
+  'legal_view',
+]);
+
 export default function App() {
   const { banInfo, user, userRole, loading } = useAuth();
   const isAdmin = userRole === 'owner' || userRole === 'admin' || userRole === 'moderator' || isStaffEmail(user?.email) || isStaffEmail(auth.currentUser?.email);
@@ -87,17 +139,17 @@ export default function App() {
   const [onboardingDone, setOnboardingDone] = useState<boolean>(isOnboardingCompleted);
   const [homeMode, setHomeMode] = useState<HomeMode>(getDefaultHomeMode);
   const [dualHomeConfig, setDualHomeConfig] = useState<DualHomeConfig>(DEFAULT_DUAL_HOME_CONFIG);
-  const [viewStack, setViewStack] = useState<{name: string, props?: any}[]>(() => {
+  const [viewStack, setViewStack] = useState<StackEntry[]>(() => {
     if (typeof window !== 'undefined') {
       const pendingTab = consumePendingDiagnosticsTab();
       const params = new URLSearchParams(window.location.search);
       const hasDiagQuery = params.has('diagnostics') || params.get('view') === 'diagnostics';
       const hasDiagHash = window.location.hash.includes('diagnostics');
       if (pendingTab || hasDiagQuery || hasDiagHash) {
-        return [{ name: 'home' }, { name: 'diagnostics', props: { initialTab: pendingTab || 'tests' } }];
+        return [createStackEntry('home'), createStackEntry('diagnostics', { initialTab: pendingTab || 'tests' })];
       }
     }
-    return [{ name: 'home' }];
+    return [createStackEntry('home')];
   });
   const [activeToasts, setActiveToasts] = useState<any[]>([]);
 
@@ -374,7 +426,7 @@ export default function App() {
 
   useEffect(() => {
     const handleOpenChat = () => {
-      setViewStack(prev => (prev[prev.length - 1]?.name === 'ai_chat' ? prev : [...prev, { name: 'ai_chat' }]));
+      setViewStack(prev => (prev[prev.length - 1]?.name === 'ai_chat' ? prev : [...prev, createStackEntry('ai_chat')]));
     };
     const handleOpenPermissions = () => {
       localStorage.removeItem('mod_permissions_prompted');
@@ -385,14 +437,14 @@ export default function App() {
       setViewStack(prev => {
         const last = prev[prev.length - 1];
         if (last?.name === 'diagnostics') {
-          return [...prev.slice(0, -1), { name: 'diagnostics', props: { initialTab } }];
+          return [...prev.slice(0, -1), { ...last, props: { initialTab } }];
         }
-        return [...prev, { name: 'diagnostics', props: { initialTab } }];
+        return [...prev, createStackEntry('diagnostics', { initialTab })];
       });
     };
     const handleOpenLegal = (e: Event) => {
       const section = (e as CustomEvent)?.detail?.section || 'privacy';
-      setViewStack(prev => [...prev, { name: 'legal_view', props: { section } }]);
+      setViewStack(prev => [...prev, createStackEntry('legal_view', { section })]);
     };
     const handleDefaultHomeChanged = (e: Event) => {
       const nextMode = (e as CustomEvent)?.detail?.mode;
@@ -456,6 +508,8 @@ export default function App() {
   const activeTabRef = useRef(activeTab);
   const askPermissionsRef = useRef(askPermissions);
   const homeModeRef = useRef<HomeMode>(homeMode);
+  const scrollPositionsRef = useRef<Map<string, number>>(new Map());
+  const prevTopUidRef = useRef<string | null>(null);
 
   useEffect(() => {
     homeModeRef.current = homeMode;
@@ -544,6 +598,25 @@ export default function App() {
   }, [viewStack]);
 
   useEffect(() => {
+    const uid = currentView?.uid;
+    if (!uid) return;
+    if (prevTopUidRef.current === uid) return;
+    prevTopUidRef.current = uid;
+
+    const savedY = scrollPositionsRef.current.get(uid);
+    const targetY = typeof savedY === 'number' ? savedY : 0;
+    const raf = requestAnimationFrame(() => {
+      window.scrollTo({ top: targetY, behavior: 'auto' });
+      if (targetY > 0) {
+        setTimeout(() => {
+          window.scrollTo({ top: targetY, behavior: 'auto' });
+        }, 40);
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [currentView?.uid]);
+
+  useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
 
@@ -615,12 +688,17 @@ export default function App() {
   }, []);
 
   const navigateTo = (viewName: string, props?: any, options?: { replaceTop?: boolean }) => {
+    const activeTop = viewStackRef.current[viewStackRef.current.length - 1];
+    if (activeTop && !options?.replaceTop && typeof window !== 'undefined') {
+      scrollPositionsRef.current.set(activeTop.uid, window.scrollY || 0);
+    }
     setViewStack(prev => {
       if (options?.replaceTop && prev.length > 0 && prev[prev.length - 1].name === viewName) {
-        return [...prev.slice(0, -1), { name: viewName, props }];
+        scrollPositionsRef.current.delete(prev[prev.length - 1].uid);
+        return [...prev.slice(0, -1), createStackEntry(viewName, props)];
       }
       const bounded = prev.length >= 30 ? prev.slice(-29) : prev;
-      return [...bounded, { name: viewName, props }];
+      return [...bounded, createStackEntry(viewName, props)];
     });
     if (!Capacitor.isNativePlatform() && !options?.replaceTop) {
       try {
@@ -630,17 +708,29 @@ export default function App() {
   };
 
   const goBack = () => {
+    const prevTop = viewStackRef.current[viewStackRef.current.length - 1];
+    if (prevTop) {
+      scrollPositionsRef.current.delete(prevTop.uid);
+    }
     if (viewStackRef.current.length > 1) {
       setViewStack(prev => prev.slice(0, -1));
-    } else if (activeTabRef.current !== 'home') {
+    } else if (activeTabRef.current !== 'home' || prevTop?.name !== 'home') {
       setActiveTab('home');
-      setViewStack([{ name: 'home' }]);
+      setViewStack([createStackEntry('home')]);
     }
   };
 
   const handleTabChange = (tab: string) => {
+    const activeTop = viewStackRef.current[viewStackRef.current.length - 1];
+    if (activeTop && typeof window !== 'undefined') {
+      scrollPositionsRef.current.set(activeTop.uid, window.scrollY || 0);
+    }
     setActiveTab(tab);
-    setViewStack([{ name: tab }]);
+    setViewStack(prev => {
+      const existingIdx = prev.findIndex(e => e.name === tab && prev.length === 1);
+      if (existingIdx >= 0) return prev;
+      return [createStackEntry(tab)];
+    });
     if (!Capacitor.isNativePlatform()) {
       try {
         window.history.pushState({ view: tab, depth: 0 }, '');
@@ -671,14 +761,17 @@ export default function App() {
 
       // 1. إذا كانت هناك صفحات فرعية مفتوحة نعود خطوة واحدة للخلف داخل التطبيق
       if (viewStackRef.current.length > 1) {
+        const popped = viewStackRef.current[viewStackRef.current.length - 1];
+        if (popped) scrollPositionsRef.current.delete(popped.uid);
         setViewStack(prev => prev.slice(0, -1));
         return true;
       }
 
-      // 2. إذا كان المستخدم في تبويب آخر غير الرئيسية نرجعه إلى الرئيسية
-      if (activeTabRef.current !== 'home') {
+      // 2. إذا كان المستخدم في تبويب آخر أو شاشة مستقلة غير الرئيسية نرجعه إلى الرئيسية
+      const curTopName = viewStackRef.current[0]?.name;
+      if (activeTabRef.current !== 'home' || (curTopName && curTopName !== 'home')) {
         setActiveTab('home');
-        setViewStack([{ name: 'home' }]);
+        setViewStack([createStackEntry('home')]);
         return true;
       }
 
@@ -766,7 +859,7 @@ export default function App() {
             setHomeMode(chosenHome);
             setOnboardingDone(true);
             setActiveTab('home');
-            setViewStack([{ name: 'home' }]);
+            setViewStack([createStackEntry('home')]);
             if (typeof window !== 'undefined') {
               const prompted = localStorage.getItem('mod_permissions_prompted');
               if (prompted !== 'true') {
@@ -822,8 +915,8 @@ export default function App() {
     ? 'manga'
     : homeMode;
 
-  const renderView = () => {
-    switch (currentView.name) {
+  const renderEntryView = (entry: StackEntry) => {
+    switch (entry.name) {
       case 'home':
         return (
           <div className="w-full">
@@ -864,17 +957,17 @@ export default function App() {
           <ExploreView
             onAnimeClick={(id) => navigateTo('anime_details', { id })}
             onMangaClick={(id) => navigateTo('manga_details', { id })}
-            initialQuery={currentView.props?.initialQuery}
-            initialGenre={currentView.props?.initialGenre}
-            initialMediaKind={currentView.props?.initialMediaKind}
-            initialOrigin={currentView.props?.initialOrigin}
+            initialQuery={entry.props?.initialQuery}
+            initialGenre={entry.props?.initialGenre}
+            initialMediaKind={entry.props?.initialMediaKind}
+            initialOrigin={entry.props?.initialOrigin}
             onNavigate={navigateTo}
           />
         );
       case 'community':
         return (
           <CommunityView
-            focusCommentId={currentView.props?.focusCommentId}
+            focusCommentId={entry.props?.focusCommentId}
             onUserClick={(userId) => navigateTo('other_profile', { userId })}
             onAnimeClick={(id) => navigateTo('anime_details', { id })}
             onNavigate={navigateTo}
@@ -898,8 +991,8 @@ export default function App() {
       case 'manga_details':
         return (
           <MangaDetailsView
-            key={currentView.props?.id}
-            mangaId={currentView.props?.id}
+            key={entry.props?.id}
+            mangaId={entry.props?.id}
             onBack={goBack}
             onMangaClick={(id) => navigateTo('manga_details', { id })}
             onAnimeClick={(id) => navigateTo('anime_details', { id })}
@@ -912,18 +1005,18 @@ export default function App() {
       case 'manga_reader':
         return (
           <MangaReaderView
-            key={`${currentView.props?.manga?._id || ''}-${currentView.props?.chapter?.id || ''}`}
-            manga={currentView.props?.manga}
-            chapter={currentView.props?.chapter}
-            chapters={currentView.props?.chapters || []}
-            initialPage={currentView.props?.initialPage}
-            offlineItemId={currentView.props?.offlineItemId}
+            key={`${entry.props?.manga?._id || ''}-${entry.props?.chapter?.id || ''}`}
+            manga={entry.props?.manga}
+            chapter={entry.props?.chapter}
+            chapters={entry.props?.chapters || []}
+            initialPage={entry.props?.initialPage}
+            offlineItemId={entry.props?.offlineItemId}
             onBack={goBack}
             onSelectChapter={(ch) =>
               navigateTo(
                 'manga_reader',
                 {
-                  ...currentView.props,
+                  ...entry.props,
                   chapter: ch,
                   initialPage: 1,
                   offlineItemId: undefined,
@@ -937,7 +1030,7 @@ export default function App() {
       case 'profile':
         return (
           <ProfileView
-            openSettingsInitially={currentView.props?.openSettingsInitially}
+            openSettingsInitially={entry.props?.openSettingsInitially}
             onAdminClick={() => navigateTo('admin')}
             onRewardsClick={() => navigateTo('rewards')}
             onLevelPerksClick={() => navigateTo('level_perks')}
@@ -967,7 +1060,7 @@ export default function App() {
       case 'other_profile':
         return (
           <ProfileView
-            userId={currentView.props?.userId}
+            userId={entry.props?.userId}
             onBack={goBack}
             onChallengeUser={(targetUser) =>
               navigateTo('games', { initialTab: 'games', initialChallengeUser: targetUser })
@@ -977,22 +1070,26 @@ export default function App() {
       case 'anime_details':
         return (
           <AnimeDetailsView
-            key={currentView.props?.t || currentView.props?.id}
-            id={currentView.props?.id}
-            showComments={currentView.props?.showComments}
-            focusCommentId={currentView.props?.focusCommentId}
-            autoplayEpisode={currentView.props?.autoplayEpisode}
+            key={entry.props?.t || entry.props?.id}
+            id={entry.props?.id}
+            showComments={entry.props?.showComments}
+            focusCommentId={entry.props?.focusCommentId}
+            autoplayEpisode={entry.props?.autoplayEpisode}
             onBack={goBack}
             onHome={() => handleTabChange('home')}
             onWatch={(ep, anime) => {
+              const activeTop = viewStackRef.current[viewStackRef.current.length - 1];
+              if (activeTop && typeof window !== 'undefined') {
+                scrollPositionsRef.current.set(activeTop.uid, window.scrollY || 0);
+              }
               setViewStack((prev) => {
-                const updated = prev.map((entry, idx) =>
-                  idx === prev.length - 1 && entry.name === 'anime_details' && entry.props?.autoplayEpisode
-                    ? { ...entry, props: { ...entry.props, autoplayEpisode: undefined } }
-                    : entry
+                const updated = prev.map((stackItem, idx) =>
+                  idx === prev.length - 1 && stackItem.name === 'anime_details' && stackItem.props?.autoplayEpisode
+                    ? { ...stackItem, props: { ...stackItem.props, autoplayEpisode: undefined } }
+                    : stackItem
                 );
                 const bounded = updated.length >= 30 ? updated.slice(-29) : updated;
-                return [...bounded, { name: 'watch_episode', props: { episode: ep, anime } }];
+                return [...bounded, createStackEntry('watch_episode', { episode: ep, anime })];
               });
               if (!Capacitor.isNativePlatform()) {
                 try {
@@ -1006,16 +1103,16 @@ export default function App() {
           />
         );
       case 'anime_comments':
-        return <AnimeCommentsView animeId={currentView.props?.animeId} focusCommentId={currentView.props?.focusCommentId} onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} onUserClick={(userId) => navigateTo('other_profile', { userId })} />;
+        return <AnimeCommentsView animeId={entry.props?.animeId} focusCommentId={entry.props?.focusCommentId} onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} onUserClick={(userId) => navigateTo('other_profile', { userId })} />;
       case 'watch_episode':
         return (
           <WatchView
-            key={`${currentView.props?.anime?._id || ''}-${currentView.props?.episode?.id || currentView.props?.episode?.num || ''}`}
+            key={`${entry.props?.anime?._id || ''}-${entry.props?.episode?.id || entry.props?.episode?.num || ''}`}
             onBack={goBack}
-            episode={currentView.props?.episode}
-            anime={currentView.props?.anime}
+            episode={entry.props?.episode}
+            anime={entry.props?.anime}
             onAnimeClick={() => {
-              const targetAnimeId = currentView.props?.anime?._id || currentView.props?.anime?.malId;
+              const targetAnimeId = entry.props?.anime?._id || entry.props?.anime?.malId;
               const prevView = viewStack[viewStack.length - 2];
               if (prevView && prevView.name === 'anime_details') {
                 goBack();
@@ -1047,7 +1144,7 @@ export default function App() {
             </div>
           );
         }
-        return <AdminDashboardView onBack={goBack} initialTab={currentView.props?.initialTab} onNavigate={(view, props) => {
+        return <AdminDashboardView onBack={goBack} initialTab={entry.props?.initialTab} onNavigate={(view, props) => {
           if (view === 'community') {
             handleTabChange('community');
           } else {
@@ -1057,9 +1154,9 @@ export default function App() {
       case 'games':
         return (
           <OtakuArenaHubView
-            initialTab={currentView.props?.initialTab || 'games'}
-            initialRoomCode={currentView.props?.initialRoomCode}
-            initialChallengeUser={currentView.props?.initialChallengeUser}
+            initialTab={entry.props?.initialTab || 'games'}
+            initialRoomCode={entry.props?.initialRoomCode}
+            initialChallengeUser={entry.props?.initialChallengeUser}
             onBack={goBack}
             onUserClick={(userId) => navigateTo('other_profile', { userId })}
             onNavigate={navigateTo}
@@ -1068,7 +1165,7 @@ export default function App() {
       case 'leaderboard':
         return <OtakuArenaHubView initialTab="leaderboard" onBack={goBack} onUserClick={(userId) => navigateTo('other_profile', { userId })} onNavigate={navigateTo} />;
       case 'schedule':
-        return <ScheduleView onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} initialDay={currentView.props?.initialDay} />;
+        return <ScheduleView onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} initialDay={entry.props?.initialDay} />;
       case 'store':
         return <StoreView onBack={goBack} />;
       case 'recent_episodes':
@@ -1087,7 +1184,7 @@ export default function App() {
             onBack={goBack}
             onExplore={() => {
               setActiveTab('watch');
-              setViewStack([{ name: 'watch' }]);
+              setViewStack([createStackEntry('watch')]);
             }}
             onOpenAnime={(id) => navigateTo('anime_details', { id })}
             onOpenManga={(id) => navigateTo('manga_details', { id })}
@@ -1173,7 +1270,7 @@ export default function App() {
             </div>
           );
         }
-        return <DiagnosticsView onBack={goBack} initialTab={currentView.props?.initialTab} />;
+        return <DiagnosticsView onBack={goBack} initialTab={entry.props?.initialTab} />;
       case 'ai_chat':
         return <AiChatView onBack={goBack} onNavigate={navigateTo} onMangaClick={(id) => navigateTo('manga_details', { id })} />;
       case 'ad_support':
@@ -1197,7 +1294,7 @@ export default function App() {
       case 'legal_safety':
         return <LegalAboutView onBack={goBack} initialSection="data_safety" onOpenAccountSettings={() => navigateTo('account_settings')} />;
       case 'legal_view':
-        return <LegalAboutView onBack={goBack} initialSection={currentView.props?.section || 'about'} onOpenAccountSettings={() => navigateTo('account_settings')} />;
+        return <LegalAboutView onBack={goBack} initialSection={entry.props?.section || 'about'} onOpenAccountSettings={() => navigateTo('account_settings')} />;
       default:
         return (
           <HomeView
@@ -1217,7 +1314,9 @@ export default function App() {
   };
 
   // Do not show AppLayout (top/bottom navs) if we are in fullscreen views like profile, details or watch
-  const isFullScreenView = currentView.name === 'profile' || currentView.name === 'account_settings' || currentView.name === 'profile_appearance' || currentView.name === 'diagnostics' || currentView.name === 'suggestions_hub' || currentView.name === 'ai_chat' || currentView.name === 'level_perks' || currentView.name === 'anime_details' || currentView.name === 'anime_comments' || currentView.name === 'watch_episode' || currentView.name === 'manga_hub' || currentView.name === 'manga_details' || currentView.name === 'manga_reader' || currentView.name === 'admin' || currentView.name === 'games' || currentView.name === 'leaderboard' || currentView.name === 'store' || currentView.name === 'schedule' || currentView.name === 'tournaments' || currentView.name === 'recent_episodes' || currentView.name === 'current_season' || currentView.name === 'anime_movies' || currentView.name === 'top_anime' || currentView.name === 'dubbed_anime' || currentView.name === 'downloads' || currentView.name === 'rewards' || currentView.name === 'other_profile' || currentView.name === 'favorites' || currentView.name === 'history' || currentView.name === 'notifications' || currentView.name === 'ad_support' || currentView.name === 'support_help' || currentView.name === 'support_suggestions' || currentView.name === 'support_donate' || currentView.name === 'support_chat' || currentView.name === 'support_news' || currentView.name === 'legal_privacy' || currentView.name === 'legal_terms' || currentView.name === 'legal_about' || currentView.name === 'legal_safety' || currentView.name === 'legal_view';
+  const isFullScreenView = FULLSCREEN_VIEW_NAMES.has(currentView.name);
+  const fullScreenEntries = viewStack.filter((e) => FULLSCREEN_VIEW_NAMES.has(e.name));
+  const layoutEntries = viewStack.filter((e) => !FULLSCREEN_VIEW_NAMES.has(e.name));
 
   return (
     <>
@@ -1260,34 +1359,45 @@ export default function App() {
       </div>
       </ViewportPortal>
 
-      {isFullScreenView ? (
-        <motion.div
-          key={`${currentView.name}-${viewStack.length}-${currentView.props?.id || currentView.props?.animeId || currentView.props?.userId || currentView.props?.episode?.id || currentView.props?.episode?.num || currentView.props?.chapter?.id || currentView.props?.t || ''}`}
-          initial={{ opacity: 0.7 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.12, ease: 'easeOut' }}
-          style={{
-            paddingTop:
-              currentView.name === 'diagnostics' || currentView.name === 'ai_chat'
-                ? 'var(--cutout-header-top, var(--safe-top, 0px))'
-                : '0px',
-            paddingBottom: 'var(--safe-bottom, 0px)',
-            paddingLeft: 'var(--safe-left, 0px)',
-            paddingRight: 'var(--safe-right, 0px)',
-          }}
-          className="h-full w-full bg-black min-h-[var(--vv-height,100dvh)] relative"
-        >
-          <ViewErrorBoundary
-            viewName={currentView.name}
-            resetKey={`${currentView.name}-${viewStack.length}-${currentView.props?.id || ''}`}
-            onGoHome={() => handleTabChange('home')}
-          >
-            <Suspense fallback={<ViewFallback />}>
-              {renderView()}
-            </Suspense>
-          </ViewErrorBoundary>
-        </motion.div>
-      ) : (
+      {/* Keep fullscreen views mounted (except media players which mount only when active) so scroll/state survive back */}
+      {isFullScreenView && (
+        <div className="block">
+          {fullScreenEntries.map((entry) => {
+            const isTop = entry.uid === currentView.uid;
+            const isMediaView = entry.name === 'watch_episode' || entry.name === 'manga_reader';
+            if (isMediaView && !isTop) return null;
+            return (
+              <div
+                key={entry.uid}
+                style={{
+                  display: isTop ? 'block' : 'none',
+                  paddingTop:
+                    entry.name === 'diagnostics' || entry.name === 'ai_chat'
+                      ? 'var(--cutout-header-top, var(--safe-top, 0px))'
+                      : '0px',
+                  paddingBottom: 'var(--safe-bottom, 0px)',
+                  paddingLeft: 'var(--safe-left, 0px)',
+                  paddingRight: 'var(--safe-right, 0px)',
+                }}
+                className="h-full w-full bg-black min-h-[var(--vv-height,100dvh)] relative"
+              >
+                <ViewErrorBoundary
+                  viewName={entry.name}
+                  resetKey={entry.uid}
+                  onGoHome={() => handleTabChange('home')}
+                >
+                  <Suspense fallback={<ViewFallback />}>
+                    {renderEntryView(entry)}
+                  </Suspense>
+                </ViewErrorBoundary>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Keep non-fullscreen AppLayout views alive while navigating into details/watch so search results and scroll survive */}
+      <div className={isFullScreenView ? 'hidden' : 'block'}>
         <AppLayout
           activeTab={activeTab}
           setActiveTab={handleTabChange}
@@ -1300,25 +1410,28 @@ export default function App() {
               : undefined
           }
         >
-          <motion.div
-            key={`${currentView.name}-${viewStack.length}-${currentView.props?.initialQuery || currentView.props?.initialGenre || currentView.props?.initialMediaKind || currentView.props?.focusCommentId || ''}`}
-            initial={{ opacity: 0.7 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.12, ease: 'easeOut' }}
-            className="h-full w-full"
-          >
-            <ViewErrorBoundary
-              viewName={currentView.name}
-              resetKey={`${currentView.name}-${viewStack.length}-${currentView.props?.initialQuery || currentView.props?.initialGenre || currentView.props?.initialMediaKind || ''}`}
-              onGoHome={() => handleTabChange('home')}
-            >
-              <Suspense fallback={<ViewFallback />}>
-                {renderView()}
-              </Suspense>
-            </ViewErrorBoundary>
-          </motion.div>
+          {layoutEntries.map((entry) => {
+            const isTop = !isFullScreenView && entry.uid === currentView.uid;
+            return (
+              <div
+                key={entry.uid}
+                style={{ display: isTop ? 'block' : 'none' }}
+                className="h-full w-full"
+              >
+                <ViewErrorBoundary
+                  viewName={entry.name}
+                  resetKey={entry.uid}
+                  onGoHome={() => handleTabChange('home')}
+                >
+                  <Suspense fallback={<ViewFallback />}>
+                    {renderEntryView(entry)}
+                  </Suspense>
+                </ViewErrorBoundary>
+              </div>
+            );
+          })}
         </AppLayout>
-      )}
+      </div>
     </>
   );
 }

@@ -179,9 +179,11 @@ function resolveCutoutGeometry(
       const radius = Math.max(0, Math.round(Number(rawCutout.radius || Math.ceil(Math.min(w, h) / 2))));
       const shapeRaw = String(rawCutout.shape || '').toLowerCase();
       const shape: CutoutShape =
-        shapeRaw === 'pill' || shapeRaw === 'notch' || shapeRaw === 'circle'
+        shapeRaw === 'notch' && w > 125
+          ? 'notch'
+          : shapeRaw === 'pill' || shapeRaw === 'circle'
           ? (shapeRaw as CutoutShape)
-          : top <= 2 && w > 54
+          : top <= 2 && w > 125
           ? 'notch'
           : w / Math.max(1, h) >= 1.45
           ? 'pill'
@@ -202,17 +204,22 @@ function resolveCutoutGeometry(
     }
   }
 
-  // Android WebView pre-bridge fallback for typical punch-hole vs tall notch
-  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' && safeTop >= 22 && viewportWidth > 0) {
-    if (safeTop <= 38) {
-      const size = 22;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const isAndroidPlatform =
+    (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') ||
+    /android/i.test(ua);
+
+  // Android punch-hole vs wide notch fallback when WindowInsets cutout bounds aren't exposed yet
+  if (isAndroidPlatform && safeTop >= 20 && viewportWidth > 0) {
+    if (safeTop <= 54) {
+      const size = 24;
       return {
         visible: true,
         left: Math.round((viewportWidth - size) / 2),
         top: Math.max(4, Math.round((safeTop - size) / 2)),
         width: size,
         height: size,
-        radius: 11,
+        radius: 12,
         shape: 'circle',
         position: 'center',
       };
@@ -230,7 +237,7 @@ function resolveCutoutGeometry(
     };
   }
 
-  // iOS (iPhone X/11/12/13/14/15/16 Notch & Dynamic Island) or mobile fullscreen PWA without explicit Android cutout bounds
+  // iOS (iPhone X/11/12/13/14/15/16 Notch & Dynamic Island) or non-Android safeTop >= 28
   if (!rawCutout && safeTop >= 28 && viewportWidth > 0) {
     const notchWidth = Math.round(Math.min(viewportWidth * 0.56, 210));
     return {
@@ -432,7 +439,14 @@ export function applyViewportAndCutoutMetrics(): SafeViewportMetrics {
     cutoutRect,
   };
 
-  const cutoutBarGeo = computeCutoutBarGeometry(provisionalMetrics);
+  const cutoutBarGeo = computeCutoutBarGeometry(provisionalMetrics, {
+    minLeftZonePx: 92,
+    minRightZonePx: 92,
+    compactMinLeftPx: 70,
+    compactMinRightPx: 70,
+    minTotalRowWidth: 180,
+    rowHeight: 40,
+  });
 
   root.style.setProperty('--cutout-left', `${cutoutRect.left}px`);
   root.style.setProperty('--cutout-top', `${cutoutRect.top}px`);
@@ -525,14 +539,15 @@ export function computeCutoutBarGeometry(
 
   if (hasCutout && vw > 0) {
     const cutoutCenterY = cutout.top + cutout.height / 2;
-    // Align flush near top edge beside punch-hole without artificial downward padding
+    // Align flush at the top edge beside punch-hole without downward push
     const alignedTop = Math.max(0, Math.round(cutoutCenterY - rowHeight / 2));
-    const isWideSystemNotch = cutout.shape === 'notch' && exactCutoutHeightPx >= 36;
+    const isWideSystemNotch =
+      cutout.shape === 'notch' && (cutout.width > 125 || exactCutoutHeightPx >= 52);
 
     if (cutout.position === 'center') {
       const basePadL = Math.max(6, safeLeft + 6);
       const basePadR = Math.max(6, safeRight + 6);
-      const guardGap = 4;
+      const guardGap = 3;
       const leftZone = cutout.left - guardGap - basePadL;
       const rightZone = vw - basePadR - (cutout.left + cutout.width + guardGap);
 
@@ -541,7 +556,7 @@ export function computeCutoutBarGeometry(
       const fitsCompact =
         !isWideSystemNotch &&
         !fitsNormal &&
-        vw >= 270 &&
+        vw >= 260 &&
         leftZone >= minLeftCompact &&
         rightZone >= minRightCompact;
 

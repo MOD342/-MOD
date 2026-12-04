@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { Search, Filter, Star, Loader2, ChevronDown, Calendar, Tv, Layers, RefreshCw, AlertCircle, BookOpen, X } from 'lucide-react';
+import { Search, Filter, Star, Loader2, ChevronDown, Calendar, Tv, Layers, RefreshCw, AlertCircle, BookOpen, X, Clock, ArrowUpLeft, Sparkles } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { clientCache } from '../utils/clientCache';
+import { rememberAnimeSlugHint } from '../services/cloudCatalogService';
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
@@ -170,8 +171,142 @@ export default function ExploreView({
   const [sortOrder, setSortOrder] = useState('desc');
   const [layoutMode, cycleLayoutMode] = useGlobalLayoutMode();
 
+  const RECENT_SEARCH_KEY = 'otaku_recent_searches_v1';
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [suggestions, setSuggestions] = useState<any[]>([]);
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+  const [recentSearchMap, setRecentSearchMap] = useState<{ anime: string[]; manga: string[] }>(() => {
+    try {
+      const raw = localStorage.getItem(RECENT_SEARCH_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          anime: Array.isArray(parsed?.anime) ? parsed.anime.slice(0, 10) : [],
+          manga: Array.isArray(parsed?.manga) ? parsed.manga.slice(0, 10) : [],
+        };
+      }
+    } catch {}
+    return { anime: [], manga: [] };
+  });
+
+  const searchBoxWrapRef = useRef<HTMLDivElement>(null);
+  const suggestAbortRef = useRef<AbortController | null>(null);
   const fetchSeqRef = useRef(0);
   const activeAbortRef = useRef<AbortController | null>(null);
+
+  const recentSearches = recentSearchMap[mediaKind] || [];
+
+  const recordRecentSearch = useCallback(
+    (rawTerm: string, kind: 'anime' | 'manga' = mediaKind) => {
+      const cleaned = rawTerm.trim();
+      if (cleaned.length < 2) return;
+      setRecentSearchMap((prev) => {
+        const list = prev[kind] || [];
+        const filtered = list.filter((item) => item.toLowerCase() !== cleaned.toLowerCase());
+        const next = {
+          ...prev,
+          [kind]: [cleaned, ...filtered].slice(0, 10),
+        };
+        try {
+          localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    },
+    [mediaKind],
+  );
+
+  const removeRecentSearch = useCallback(
+    (term: string) => {
+      setRecentSearchMap((prev) => {
+        const next = {
+          ...prev,
+          [mediaKind]: (prev[mediaKind] || []).filter((item) => item !== term),
+        };
+        try {
+          localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    },
+    [mediaKind],
+  );
+
+  const clearRecentSearches = useCallback(() => {
+    setRecentSearchMap((prev) => {
+      const next = {
+        ...prev,
+        [mediaKind]: [],
+      };
+      try {
+        localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, [mediaKind]);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (searchBoxWrapRef.current && !searchBoxWrapRef.current.contains(e.target as Node)) {
+        setSearchFocused(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside, { passive: true });
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, []);
+
+  // Live autocomplete suggestions when typing
+  useEffect(() => {
+    const q = query.trim();
+    if (!searchFocused || q.length < 2) {
+      setSuggestions([]);
+      setSuggestionsLoading(false);
+      return;
+    }
+
+    const suggestUrl =
+      mediaKind === 'manga'
+        ? `/api/manga/search?page=1&origin=${mangaOrigin}&q=${encodeURIComponent(q)}`
+        : `/api/anime/search?page=1&q=${encodeURIComponent(q)}`;
+    const suggestCacheKey = `client_suggest_v1_${suggestUrl}`;
+    const cached = clientCache.get<any[]>(suggestCacheKey);
+    if (Array.isArray(cached) && cached.length > 0) {
+      setSuggestions(cached.slice(0, 6));
+      setSuggestionsLoading(false);
+      return;
+    }
+
+    setSuggestionsLoading(true);
+    const timer = window.setTimeout(async () => {
+      suggestAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      suggestAbortRef.current = ctrl;
+      try {
+        const res = await fetch(suggestUrl, { signal: ctrl.signal });
+        const json = await res.json();
+        if (json?.success && Array.isArray(json.data)) {
+          const top = json.data.slice(0, 6);
+          setSuggestions(top);
+          if (top.length > 0) clientCache.set(suggestCacheKey, top, 10 * 60 * 1000);
+        } else {
+          setSuggestions([]);
+        }
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') setSuggestions([]);
+      } finally {
+        setSuggestionsLoading(false);
+      }
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+      suggestAbortRef.current?.abort();
+    };
+  }, [query, mediaKind, mangaOrigin, searchFocused]);
 
   // Sync if user re-enters Explore with a different category or mediaKind
   useEffect(() => {
@@ -423,9 +558,9 @@ export default function ExploreView({
           {/* شريط العنوان والبحث العلوي */}
           <div
             style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-            className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 px-3.5 md:px-5 pb-2.5 space-y-2.5"
+            className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 px-3.5 md:px-5 pb-2 space-y-2"
           >
-            <div className="flex items-center justify-between gap-2 flex-wrap pt-1.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
               <h1 className={`font-black ${display.isCoverScreen ? 'text-sm' : 'text-base md:text-lg'} text-white`}>
                 {mediaKind === 'manga' ? 'استكشف المانجا والمانهوا' : 'استكشف الأنمي'}
               </h1>
@@ -457,50 +592,262 @@ export default function ExploreView({
               </div>
             </div>
 
-            <div className="flex gap-2 items-center">
-              <div className="relative flex-1">
-                <Search className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-500 pointer-events-none" size={16} />
-                <input
-                  type="text"
-                  placeholder={mediaKind === 'manga' ? 'ابحث باسم المانجا أو المانهوا...' : 'ابحث باسم الأنمي (عربي أو إنجليزي)...'}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  className="w-full min-h-[44px] bg-neutral-900 border border-neutral-800 text-white rounded-xl py-2 pr-9 pl-9 focus:outline-none focus:border-purple-500/60 text-xs sm:text-sm transition"
-                />
-                {query.trim().length > 0 && (
+            <div className="relative" ref={searchBoxWrapRef}>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = query.trim();
+                  if (trimmed.length >= 2) {
+                    recordRecentSearch(trimmed);
+                  }
+                  setDebouncedQuery(query);
+                  setSearchFocused(false);
+                }}
+                className="flex gap-2 items-center"
+              >
+                <div className="relative flex-1">
+                  <Search className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-500 pointer-events-none" size={16} />
+                  <input
+                    type="text"
+                    placeholder={mediaKind === 'manga' ? 'ابحث باسم المانجا أو المانهوا...' : 'ابحث باسم الأنمي (عربي أو إنجليزي)...'}
+                    value={query}
+                    onFocus={() => setSearchFocused(true)}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      if (!searchFocused) setSearchFocused(true);
+                    }}
+                    className="w-full min-h-[44px] bg-neutral-900 border border-neutral-800 text-white rounded-xl py-2 pr-9 pl-9 focus:outline-none focus:border-purple-500/60 text-xs sm:text-sm transition"
+                  />
+                  {query.trim().length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery('');
+                        setDebouncedQuery('');
+                        setSuggestions([]);
+                      }}
+                      aria-label="مسح نص البحث"
+                      className="absolute left-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white flex items-center justify-center transition cursor-pointer"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowFilters(!showFilters)}
+                  aria-label="فلاتر البحث والتصنيفات"
+                  className={`min-w-[44px] min-h-[44px] px-3 rounded-xl transition-all border cursor-pointer flex items-center justify-center gap-1.5 relative ${
+                    showFilters || activeFiltersCount > 0
+                      ? mediaKind === 'manga'
+                        ? 'bg-amber-500 border-amber-400 text-black shadow-lg'
+                        : 'bg-purple-600 border-purple-500 text-white shadow-lg'
+                      : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'
+                  }`}
+                  title="فلاتر البحث"
+                >
+                  <Filter size={16} />
+                  {activeFiltersCount > 0 && (
+                    <span className="text-[11px] font-black tabular-nums">{activeFiltersCount}</span>
+                  )}
+                </button>
+              </form>
+
+              {/* لوحة اقتراحات البحث وآخر عمليات البحث */}
+              <AnimatePresence>
+                {searchFocused && (query.trim().length >= 2 || recentSearches.length > 0) && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.14 }}
+                    className="absolute top-full mt-1.5 inset-x-0 z-50 bg-[#0f0f14] border border-neutral-800 rounded-2xl shadow-2xl shadow-black/90 overflow-hidden max-h-[65dvh] overflow-y-auto"
+                  >
+                    {query.trim().length < 2 ? (
+                      <div className="p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-black text-neutral-300 flex items-center gap-1.5">
+                            <Clock size={13} className={mediaKind === 'manga' ? 'text-amber-400' : 'text-purple-400'} />
+                            <span>آخر الكلمات التي بحثت عنها</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={clearRecentSearches}
+                            className="text-[11px] font-bold text-neutral-400 hover:text-rose-400 transition cursor-pointer"
+                          >
+                            مسح الكل
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {recentSearches.map((term) => (
+                            <div
+                              key={term}
+                              className="inline-flex items-center bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-xl overflow-hidden"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setQuery(term);
+                                  setDebouncedQuery(term);
+                                  recordRecentSearch(term);
+                                  setSearchFocused(false);
+                                }}
+                                className="min-h-[34px] px-2.5 text-xs font-bold text-neutral-200 hover:text-white flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Clock size={11} className="text-neutral-500" />
+                                <span>{term}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeRecentSearch(term)}
+                                aria-label={`حذف ${term}`}
+                                className="min-h-[34px] px-2 text-neutral-500 hover:text-rose-400 transition cursor-pointer"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-2 space-y-1">
+                        <div className="px-2 py-1 flex items-center justify-between text-[11px] font-black text-neutral-400">
+                          <span className="flex items-center gap-1.5">
+                            <Sparkles size={12} className={mediaKind === 'manga' ? 'text-amber-400' : 'text-purple-400'} />
+                            <span>اقتراحات البحث</span>
+                          </span>
+                          {suggestionsLoading && <Loader2 size={13} className="animate-spin text-neutral-400" />}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            recordRecentSearch(query.trim());
+                            setDebouncedQuery(query);
+                            setSearchFocused(false);
+                          }}
+                          className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-right flex items-center justify-between gap-2 text-xs font-bold text-neutral-200 cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2 truncate">
+                            <Search size={13} className={mediaKind === 'manga' ? 'text-amber-400 shrink-0' : 'text-purple-400 shrink-0'} />
+                            <span className="truncate">عرض كل النتائج لـ «{query.trim()}»</span>
+                          </span>
+                          <ArrowUpLeft size={14} className="text-neutral-400 shrink-0" />
+                        </button>
+
+                        {!suggestionsLoading && suggestions.length === 0 ? (
+                          <p className="text-center text-[11px] text-neutral-500 font-bold py-4">
+                            لا توجد اقتراحات سريعة مطابقة حالياً.
+                          </p>
+                        ) : (
+                          suggestions.map((item, sIdx) => {
+                            const isMangaItem = mediaKind === 'manga' || item.mediaType === 'manga';
+                            const itemTitle = cleanAnimeTitle(item.title || item.titleAr || 'Anime');
+                            const itemRating =
+                              item.rating && item.rating !== 'N/A' && Number(item.rating) > 0
+                                ? Number(item.rating).toFixed(1)
+                                : null;
+                            return (
+                              <div
+                                key={`suggest-${item._id}-${sIdx}`}
+                                className="flex items-center gap-1 rounded-xl hover:bg-neutral-900/90 transition"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    recordRecentSearch(itemTitle);
+                                    setSearchFocused(false);
+                                    if (isMangaItem) {
+                                      if (onMangaClick) onMangaClick(String(item._id));
+                                      else onNavigate?.('manga_details');
+                                    } else {
+                                      rememberAnimeSlugHint(String(item._id), {
+                                        title: itemTitle,
+                                        okanimeSlug: item.okanimeSlug || item.slug,
+                                        anilistId: item.anilistId,
+                                      });
+                                      onAnimeClick(String(item._id));
+                                    }
+                                  }}
+                                  className="flex-1 min-w-0 min-h-[52px] px-2.5 py-1.5 flex items-center gap-2.5 text-right cursor-pointer"
+                                >
+                                  <img
+                                    src={item.posterUrl || FALLBACK_POSTER_DATA_URL}
+                                    alt={itemTitle}
+                                    referrerPolicy="no-referrer"
+                                    onError={(e) => {
+                                      if (e.currentTarget.src !== FALLBACK_POSTER_DATA_URL) {
+                                        e.currentTarget.src = FALLBACK_POSTER_DATA_URL;
+                                      }
+                                    }}
+                                    className="w-9 h-12 rounded-lg object-cover bg-neutral-900 shrink-0 border border-white/10"
+                                  />
+                                  <div className="flex-1 min-w-0">
+                                    <p className="text-xs font-black text-white truncate" dir="auto">
+                                      {itemTitle}
+                                    </p>
+                                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-neutral-400 mt-0.5 tabular-nums">
+                                      <span className={isMangaItem ? 'text-amber-300' : 'text-purple-300'}>
+                                        {isMangaItem ? item.originLabel || 'مانجا' : getShortTypeCode(item.type || 'TV')}
+                                      </span>
+                                      {item.releaseYear && <span>· {item.releaseYear}</span>}
+                                      {itemRating && (
+                                        <span className="text-yellow-400 inline-flex items-center gap-0.5">
+                                          · <Star size={9} fill="currentColor" /> {itemRating}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setQuery(itemTitle);
+                                    setDebouncedQuery(itemTitle);
+                                    recordRecentSearch(itemTitle);
+                                    setSearchFocused(false);
+                                  }}
+                                  aria-label={`البحث عن ${itemTitle}`}
+                                  title="استخدام في مربع البحث"
+                                  className="min-w-[38px] min-h-[38px] ml-1 rounded-xl hover:bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+                                >
+                                  <ArrowUpLeft size={15} />
+                                </button>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {/* شريط آخر الكلمات التي تم البحث عنها */}
+            {recentSearches.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pt-0.5">
+                <span className="text-[10px] font-black text-neutral-500 flex items-center gap-1 shrink-0">
+                  <Clock size={11} />
+                  <span>عمليات البحث الأخيرة:</span>
+                </span>
+                {recentSearches.slice(0, 6).map((term) => (
                   <button
+                    key={`recent-chip-${term}`}
                     type="button"
                     onClick={() => {
-                      setQuery('');
-                      setDebouncedQuery('');
+                      setQuery(term);
+                      setDebouncedQuery(term);
+                      recordRecentSearch(term);
                     }}
-                    aria-label="مسح نص البحث"
-                    className="absolute left-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white flex items-center justify-center transition cursor-pointer"
+                    className="min-h-[30px] px-2.5 py-0.5 rounded-lg bg-neutral-900/90 hover:bg-neutral-800 border border-neutral-800 text-[11px] font-bold text-neutral-300 hover:text-white whitespace-nowrap shrink-0 transition cursor-pointer"
                   >
-                    <X size={14} />
+                    {term}
                   </button>
-                )}
+                ))}
               </div>
-
-              <button
-                type="button"
-                onClick={() => setShowFilters(!showFilters)}
-                aria-label="فلاتر البحث والتصنيفات"
-                className={`min-w-[44px] min-h-[44px] px-3 rounded-xl transition-all border cursor-pointer flex items-center justify-center gap-1.5 relative ${
-                  showFilters || activeFiltersCount > 0
-                    ? mediaKind === 'manga'
-                      ? 'bg-amber-500 border-amber-400 text-black shadow-lg'
-                      : 'bg-purple-600 border-purple-500 text-white shadow-lg'
-                    : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'
-                }`}
-                title="فلاتر البحث"
-              >
-                <Filter size={16} />
-                {activeFiltersCount > 0 && (
-                  <span className="text-[11px] font-black tabular-nums">{activeFiltersCount}</span>
-                )}
-              </button>
-            </div>
+            )}
 
             {/* شرائح الفلترة والتصنيفات السريعة */}
             {mediaKind === 'manga' ? (
@@ -886,10 +1233,18 @@ export default function ExploreView({
                       ? anime.genres.slice(0, 3).map((g: string) => translateGenreToArabic(g))
                       : [];
                     const handleItemClick = () => {
+                      if (query.trim().length >= 2) {
+                        recordRecentSearch(query.trim());
+                      }
                       if (isManga) {
                         if (onMangaClick) onMangaClick(String(anime._id));
                         else onNavigate?.('manga_details');
                       } else {
+                        rememberAnimeSlugHint(String(anime._id), {
+                          title: cleanTitle,
+                          okanimeSlug: anime.okanimeSlug || anime.slug,
+                          anilistId: anime.anilistId,
+                        });
                         onAnimeClick(anime._id);
                       }
                     };
@@ -900,7 +1255,14 @@ export default function ExploreView({
                           key={`search-${anime._id}-${idx}`}
                           onClick={handleItemClick}
                           onMouseEnter={() => {
-                            if (!isManga) clientCache.prefetchDetails(anime._id);
+                            if (!isManga) {
+                              rememberAnimeSlugHint(String(anime._id), {
+                                title: cleanTitle,
+                                okanimeSlug: anime.okanimeSlug || anime.slug,
+                                anilistId: anime.anilistId,
+                              });
+                              clientCache.prefetchDetails(anime._id);
+                            }
                           }}
                           className="cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-purple-500/60 rounded-xl transition-all overflow-hidden shadow-md min-h-[124px] sm:min-h-[132px]"
                         >
@@ -988,7 +1350,14 @@ export default function ExploreView({
                         key={`search-${anime._id}-${idx}`}
                         onClick={handleItemClick}
                         onMouseEnter={() => {
-                          if (!isManga) clientCache.prefetchDetails(anime._id);
+                          if (!isManga) {
+                            rememberAnimeSlugHint(String(anime._id), {
+                              title: cleanTitle,
+                              okanimeSlug: anime.okanimeSlug || anime.slug,
+                              anilistId: anime.anilistId,
+                            });
+                            clientCache.prefetchDetails(anime._id);
+                          }
                         }}
                         className="theme-keep-dark cursor-pointer group relative aspect-[3/4] overflow-hidden bg-neutral-950 border-b border-l border-white/10"
                       >

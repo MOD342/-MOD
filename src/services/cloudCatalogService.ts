@@ -864,20 +864,21 @@ async function fetchLiveAndSyncBundle<T>(
 // ============================================================================
 // Domain 2: Unified Anime Details + Episodes Segmentation (`catalog_anime`)
 // ============================================================================
-const ANIME_CATALOG_SCHEMA_VERSION = 8;
-const ANIME_LOCAL_KEY_PREFIX = 'anime_v8:';
+const ANIME_CATALOG_SCHEMA_VERSION = 9;
+const ANIME_LOCAL_KEY_PREFIX = 'anime_v9:';
 const SLUG_HINTS_STORAGE_KEY = 'otaku_anime_slug_hints_v1';
-const animeSlugHintsMap = new Map<string, { okanimeSlug?: string; title?: string }>();
+const animeSlugHintsMap = new Map<string, { okanimeSlug?: string; title?: string; anilistId?: number | string }>();
 
 export function rememberAnimeSlugHint(
   id: string | number,
-  hint: { okanimeSlug?: string; title?: string },
+  hint: { okanimeSlug?: string; title?: string; anilistId?: number | string },
 ): void {
   const key = String(id || '').trim();
-  if (!key || (!hint?.okanimeSlug && !hint?.title)) return;
+  if (!key || (!hint?.okanimeSlug && !hint?.title && !hint?.anilistId)) return;
   const merged = {
     okanimeSlug: hint.okanimeSlug?.trim() || animeSlugHintsMap.get(key)?.okanimeSlug,
     title: hint.title?.trim() || animeSlugHintsMap.get(key)?.title,
+    anilistId: hint.anilistId || animeSlugHintsMap.get(key)?.anilistId,
   };
   animeSlugHintsMap.set(key, merged);
   try {
@@ -891,7 +892,7 @@ export function rememberAnimeSlugHint(
   } catch {}
 }
 
-export function getAnimeSlugHint(id: string | number): { okanimeSlug?: string; title?: string } | null {
+export function getAnimeSlugHint(id: string | number): { okanimeSlug?: string; title?: string; anilistId?: number | string } | null {
   const key = String(id || '').trim();
   if (!key) return null;
   const mem = animeSlugHintsMap.get(key);
@@ -907,6 +908,25 @@ export function getAnimeSlugHint(id: string | number): { okanimeSlug?: string; t
     }
   } catch {}
   return null;
+}
+
+function animeMatchesTitleHint(data: any, hintTitle?: string): boolean {
+  if (!hintTitle || hintTitle.trim().length < 2) return true;
+  if (!data) return false;
+  const stop = new Set(['the', 'and', 'of', 'in', 'to', 'a', 'an', 'no', 'wa', 'ga', 'season', 'part', 'movie', 'tv', 'ova', 'ona', 'special', 'anime']);
+  const tok = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2 && !stop.has(w));
+  const hintToks = tok(hintTitle);
+  if (hintToks.length === 0) return true;
+  const pool = [data.title, data.englishTitle, data.romajiTitle]
+    .filter(Boolean)
+    .map((x: string) => tok(x));
+  if (pool.length === 0) return true;
+  return pool.some((cToks) => hintToks.some((ht) => cToks.includes(ht)));
 }
 
 function isAnimeDetailsIncomplete(data: any): boolean {
@@ -967,9 +987,11 @@ export async function getAnimeDetailsWithCloud(
   const localKey = `${ANIME_LOCAL_KEY_PREFIX}${docId}`;
   const force = options?.forceRefresh === true;
 
+  const slugHintForValidation = getAnimeSlugHint(id);
+
   if (!force) {
     const ramHit = ramGet<any>(localKey);
-    if (ramHit?.data && !isAnimeDetailsIncomplete(ramHit.data)) {
+    if (ramHit?.data && !isAnimeDetailsIncomplete(ramHit.data) && animeMatchesTitleHint(ramHit.data, slugHintForValidation?.title)) {
       options?.onData?.(ramHit.data, 'ram');
       if (Date.now() < ramHit.freshUntil) {
         return ramHit.data;
@@ -979,7 +1001,7 @@ export async function getAnimeDetailsWithCloud(
     }
 
     const idbHit = await idbGet<any>(localKey);
-    if (idbHit?.data && !isAnimeDetailsIncomplete(idbHit.data)) {
+    if (idbHit?.data && !isAnimeDetailsIncomplete(idbHit.data) && animeMatchesTitleHint(idbHit.data, slugHintForValidation?.title)) {
       options?.onData?.(idbHit.data, 'idb');
       if (Date.now() < idbHit.freshUntil) {
         return idbHit.data;
@@ -1007,7 +1029,8 @@ export async function getAnimeDetailsWithCloud(
           const now = Date.now();
           const freshUntil = Number(cloudDoc.freshUntil) || now + 3 * 3600 * 1000;
           const staleUntil = Number(cloudDoc.staleUntil) || now + 7 * 24 * 3600 * 1000;
-          const isValidComplete = !isAnimeDetailsIncomplete(assembled);
+          const matchesTitle = animeMatchesTitleHint(assembled, slugHintForValidation?.title);
+          const isValidComplete = !isAnimeDetailsIncomplete(assembled) && matchesTitle;
           if (isValidComplete) {
             await idbSet({
               key: localKey,
@@ -1024,11 +1047,13 @@ export async function getAnimeDetailsWithCloud(
             void fetchLiveAnimeAndSync(id, docId, localKey, cloudDoc, force, options?.onData);
             return assembled;
           }
-          // Pre-v4 or incomplete episodes cache -> fetch fresh live immediately
+          // Pre-v9, mismatched title, or incomplete episodes cache -> fetch fresh live immediately
           const liveFresh = await fetchLiveAnimeAndSync(id, docId, localKey, cloudDoc, true, options?.onData);
           if (liveFresh) return liveFresh;
-          options?.onData?.(assembled, 'cloud');
-          return assembled;
+          if (matchesTitle) {
+            options?.onData?.(assembled, 'cloud');
+            return assembled;
+          }
         }
       }
     }
@@ -1126,6 +1151,7 @@ async function fetchLiveAnimeAndSync(
     }
     if (slugHint?.okanimeSlug) params.set('slug', slugHint.okanimeSlug);
     if (slugHint?.title) params.set('title', slugHint.title);
+    if (slugHint?.anilistId) params.set('alId', String(slugHint.anilistId));
     const qsStr = params.toString();
     const qs = qsStr ? `?${qsStr}` : '';
     const res = await fetch(`/api/anime/details/${encodeURIComponent(rawId)}${qs}`, {

@@ -45,9 +45,10 @@
   [contenteditable="true"] {
     -webkit-user-select: text !important;
     user-select: text !important;
-    touch-action: auto !important;
+    touch-action: manipulation !important;
     pointer-events: auto !important;
     -webkit-touch-callout: default !important;
+    caret-color: auto;
   }
 }
 

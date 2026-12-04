@@ -16,6 +16,9 @@ export interface HeroBannerItem {
   chaptersCount?: number | null;
   status?: string;
   badgeText?: string;
+  okanimeSlug?: string;
+  slug?: string;
+  anilistId?: number;
 }
 
 interface CinematicHeroBannerProps {

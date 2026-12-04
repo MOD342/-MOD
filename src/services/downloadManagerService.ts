@@ -5,6 +5,7 @@ import { openDownloadManager } from '../utils/externalNavigation';
 import { cloudCatalogService } from './cloudCatalogService';
 
 export type DownloadQualityPref = 'auto' | 'FHD' | 'HD' | 'SD';
+export type MangaChapterQuality = 'high' | 'saver';
 export type DownloadTargetMode = 'internal' | 'external';
 export type DownloadItemStatus =
   | 'queued'
@@ -36,6 +37,7 @@ export interface DownloadQueueItem {
   totalPages?: number;
   downloadedPages?: number;
   requestedQuality: DownloadQualityPref;
+  chapterQuality?: MangaChapterQuality;
   resolvedQuality?: string;
   usedFallbackQuality?: boolean;
   serverName?: string;
@@ -598,6 +600,7 @@ class DownloadManagerService {
   public enqueueMangaBatch(
     manga: BatchMangaInput,
     chapters: BatchChapterInput[],
+    quality: MangaChapterQuality = 'high',
   ): DownloadQueueItem[] {
     const mangaId = String(manga._id);
     const title = manga.title || 'مانجا';
@@ -605,6 +608,7 @@ class DownloadManagerService {
     const now = Date.now();
     const added: DownloadQueueItem[] = [];
     const nextItems = [...this.items];
+    const qualityArLabel = quality === 'saver' ? 'جودة موفرة' : 'جودة أصلية';
 
     for (let i = 0; i < chapters.length; i++) {
       const ch = chapters[i];
@@ -623,6 +627,7 @@ class DownloadManagerService {
         continue;
       }
 
+      const langLabel = ch.language === 'en' ? 'إنجليزي' : 'عربي';
       const newItem: DownloadQueueItem = {
         id: itemId,
         itemType: 'chapter',
@@ -641,8 +646,9 @@ class DownloadManagerService {
         mediaFormat: manga.mediaFormat || 'manga',
         totalPages: Number(ch.pagesCount || 0),
         downloadedPages: 0,
-        requestedQuality: 'HD',
-        resolvedQuality: ch.language === 'en' ? 'إنجليزي' : 'عربي',
+        requestedQuality: quality === 'saver' ? 'SD' : 'FHD',
+        chapterQuality: quality,
+        resolvedQuality: `${langLabel} · ${qualityArLabel}`,
         targetMode: 'internal',
         status: 'queued',
         progress: 0,
@@ -1205,12 +1211,14 @@ class DownloadManagerService {
   private async processChapterItem(item: DownloadQueueItem, controller: AbortController) {
     const id = item.id;
     const chapterId = item.chapterId || item.episodeUrl;
+    const chapterQuality: 'high' | 'saver' =
+      item.chapterQuality === 'saver' || item.requestedQuality === 'SD' ? 'saver' : 'high';
     let pageEntries: Array<{ index?: number; url: string; fallbackUrl?: string }> =
-      (await cloudCatalogService.tryReadChapterPagesCacheOrCloud(chapterId, 'high')) || [];
+      (await cloudCatalogService.tryReadChapterPagesCacheOrCloud(chapterId, chapterQuality)) || [];
 
     if (pageEntries.length === 0) {
       const pagesResp = await fetchWithTimeout(
-        resolveApiUrl(`/api/manga/pages?chapterId=${encodeURIComponent(chapterId)}&quality=high`),
+        resolveApiUrl(`/api/manga/pages?chapterId=${encodeURIComponent(chapterId)}&quality=${chapterQuality}`),
         {},
         controller.signal,
         20_000,
@@ -1224,7 +1232,7 @@ class DownloadManagerService {
       void cloudCatalogService.cacheResolvedChapterPages(
         chapterId,
         item.mangaId,
-        'high',
+        chapterQuality,
         pageEntries.map((p, idx) => ({
           index: Number(p.index || idx + 1),
           url: p.url,
@@ -1282,7 +1290,7 @@ class DownloadManagerService {
 
       if (controller.signal.aborted) return;
       if (!blob) {
-        void cloudCatalogService.reportBrokenChapterPages(chapterId, 'high');
+        void cloudCatalogService.reportBrokenChapterPages(chapterId, chapterQuality);
         throw new Error(`تعذر تحميل الصفحة ${index + 1} من ${totalPages}، أعد المحاولة.`);
       }
 

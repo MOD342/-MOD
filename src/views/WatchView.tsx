@@ -19,8 +19,6 @@ import {
   ExternalLink,
   FolderDown,
   RefreshCw,
-  Maximize2,
-  Minimize2,
   X,
   ChevronRight
 } from 'lucide-react';
@@ -49,6 +47,7 @@ import {
 import { openDownloadManager, openExternalPlayer } from '../utils/externalNavigation';
 import { downloadManagerService } from '../services/downloadManagerService';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import { isDeadLegacyHostUrl, normalizeArabicHostName } from '../utils/arabicSourcesEdge';
 
 interface WatchViewProps {
@@ -622,43 +621,6 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       void exitAnyFullscreenAndOrientation();
     };
   }, [isPlayerFullscreen, exitAnyFullscreenAndOrientation]);
-
-  const togglePlayerFullscreen = async () => {
-    const container = playerContainerRef.current;
-    const videoEl = videoRef.current as any;
-    const fsEl =
-      document.fullscreenElement ||
-      (document as any).webkitFullscreenElement ||
-      (document as any).mozFullScreenElement;
-
-    if (fsEl || isPlayerFullscreen) {
-      await exitAnyFullscreenAndOrientation();
-      return;
-    }
-
-    let enteredNative = false;
-    if (container) {
-      try {
-        if (container.requestFullscreen) {
-          await container.requestFullscreen();
-          enteredNative = true;
-        } else if ((container as any).webkitRequestFullscreen) {
-          (container as any).webkitRequestFullscreen();
-          enteredNative = true;
-        }
-      } catch (_) {}
-    }
-    if (!enteredNative && videoEl && typeof videoEl.webkitEnterFullscreen === 'function') {
-      try {
-        videoEl.webkitEnterFullscreen();
-        enteredNative = true;
-      } catch (_) {}
-    }
-
-    try { await (screen.orientation as any)?.lock?.('landscape'); } catch (_) {}
-    // Always toggle viewport theater fullscreen if native fullscreen was blocked (e.g. WebView / sandboxed preview)
-    setIsPlayerFullscreen(true);
-  };
 
   const handleRefreshServers = () => {
     if (!episode || loadingServers) return;
@@ -1614,37 +1576,99 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                   }
           }
         >
+          {!isPlayerFullscreen && (() => {
+            const watchBarGeo = computeCutoutBarGeometry(display, {
+              minLeftZonePx: 76,
+              minRightZonePx: 76,
+              compactMinLeftPx: 58,
+              compactMinRightPx: 58,
+              minTotalRowWidth: 160,
+              rowHeight: 40,
+            });
+            const isFlankCenter = !isSplitWatchLayout && watchBarGeo.mode === 'flank-center';
+            return (
+              <div
+                dir="ltr"
+                style={{
+                  paddingLeft: isFlankCenter ? `${watchBarGeo.paddingLeftPx}px` : undefined,
+                  paddingRight: isFlankCenter ? `${watchBarGeo.paddingRightPx}px` : undefined,
+                }}
+                className="flex items-center justify-between gap-2 px-3 py-0.5 bg-neutral-950/95 border-b border-white/10"
+              >
+                <div
+                  style={isFlankCenter ? { width: `${watchBarGeo.leftZoneWidth}px` } : undefined}
+                  className="flex items-center justify-start gap-2 min-w-0"
+                >
+                  {onAnimeClick ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void exitAnyFullscreenAndOrientation();
+                        onAnimeClick();
+                      }}
+                      className="min-h-[40px] px-3 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 hover:text-white rounded-xl border border-white/10 text-[11px] font-black transition cursor-pointer shrink-0 flex items-center gap-1"
+                    >
+                      <Tv size={14} className="text-purple-400" />
+                      <span>التفاصيل</span>
+                    </button>
+                  ) : (
+                    <div className="w-[40px] shrink-0" />
+                  )}
+                  {isFlankCenter && (
+                    <span dir="rtl" className="text-[11px] font-bold text-purple-300 truncate">
+                      الحلقة {episode?.num || 1}
+                    </span>
+                  )}
+                </div>
+
+                {isFlankCenter ? (
+                  <div
+                    aria-hidden="true"
+                    className="shrink-0 pointer-events-none"
+                    style={{ width: `${watchBarGeo.cutoutSpacerWidth}px`, height: '1px' }}
+                  />
+                ) : (
+                  <div dir="rtl" className="min-w-0 flex-1 text-center px-1">
+                    <p className="text-xs font-black text-white truncate">
+                      {anime?.title || 'غرفة المشاهدة'}
+                    </p>
+                    <p className="text-[10px] font-bold text-purple-300 truncate">
+                      الحلقة {episode?.num || 1}
+                    </p>
+                  </div>
+                )}
+
+                <div
+                  dir="rtl"
+                  style={isFlankCenter ? { width: `${watchBarGeo.rightZoneWidth}px` } : undefined}
+                  className="flex items-center justify-start gap-2 min-w-0"
+                >
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSafeBack();
+                    }}
+                    aria-label="الرجوع والخروج من المشغل"
+                    title="رجوع"
+                    className="min-h-[40px] px-3 bg-neutral-900 hover:bg-red-600/90 text-white rounded-xl flex items-center justify-center gap-1.5 border border-white/15 transition-all select-none cursor-pointer active:scale-95 shrink-0"
+                  >
+                    <ChevronRight size={18} />
+                    <span className="text-xs font-black">رجوع</span>
+                  </button>
+                  {isFlankCenter && (
+                    <span className="text-xs font-black text-white truncate">
+                      {anime?.title || 'غرفة المشاهدة'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
           <div className={`theme-keep-dark w-full bg-black relative flex flex-col justify-between overflow-hidden group ${
             isPlayerFullscreen || display.isTabletopPosture ? 'h-full' : 'aspect-video'
           }`}>
-            {/* Always-visible Back button inside player bar so user can NEVER be trapped in watch room or fullscreen */}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleSafeBack();
-              }}
-              aria-label="الرجوع والخروج من المشغل"
-              title="رجوع"
-              className="absolute top-3 right-3 h-9 px-3 bg-black/75 hover:bg-red-600/90 backdrop-blur-md rounded-full flex items-center justify-center gap-1 text-white z-40 border border-white/20 transition-all shadow-lg select-none cursor-pointer active:scale-95"
-            >
-              <ChevronRight size={17} />
-              <span className="text-[11px] font-black">رجوع</span>
-            </button>
-
-            {/* Compact Fullscreen / Expand button (guarantees working fullscreen on all WebViews & embeds) */}
-            {(extractedStream || (activeServerUrl && !deadServerError)) && (
-              <button
-                type="button"
-                onClick={togglePlayerFullscreen}
-                aria-label={isPlayerFullscreen ? 'إغلاق ملء الشاشة' : 'ملء الشاشة'}
-                title={isPlayerFullscreen ? 'إغلاق ملء الشاشة' : 'ملء الشاشة'}
-                className="absolute top-3 left-3 w-10 h-10 bg-black/65 backdrop-blur-md rounded-full flex items-center justify-center text-white z-40 border border-white/15 hover:bg-purple-600/80 transition-all opacity-90 sm:opacity-70 group-hover:opacity-100 shadow-lg select-none cursor-pointer"
-              >
-                {isPlayerFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-              </button>
-            )}
-
             <div className="absolute inset-0 flex items-center justify-center bg-neutral-950">
               {loadingServers || extractingStream ? (
                 <div className="flex flex-col items-center gap-3 px-4 text-center">

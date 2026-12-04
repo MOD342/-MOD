@@ -125,13 +125,18 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
     return watchCount + readCount;
   }, [user?.id, userData?.privacySettings]);
 
+  const latestWatchItem = useMemo(() => {
+    const list = watchHistoryService.getLocalHistory(user?.id, userData?.privacySettings);
+    return Array.isArray(list) && list.length > 0 ? list[0] : null;
+  }, [user?.id, userData?.privacySettings]);
+
   // تصنيفات مرتبة ومنسقة بتسميات موجزة من كلمة واحدة لتتسع بثلاثة أعمدة بوضوح
   const categories = [
     {
       title: 'حسابي',
       items: [
         { id: 'profile', label: 'ملفي', icon: UserCircle, color: 'text-sky-400', bg: 'bg-sky-500/10' },
-        { id: 'history', label: 'السجل', icon: History, color: 'text-amber-400', bg: 'bg-amber-500/10' },
+        { id: 'history', label: 'سجل المشاهدة', icon: History, color: 'text-amber-400', bg: 'bg-amber-500/10' },
         { id: 'account_settings', label: 'الإعدادات', icon: Settings, color: 'text-emerald-400', bg: 'bg-emerald-500/10' },
         { id: 'profile_appearance', label: 'المظهر', icon: Paintbrush, color: 'text-pink-400', bg: 'bg-pink-500/10' },
         { id: 'favorites', label: 'المفضلة', icon: Heart, color: 'text-rose-400', bg: 'bg-rose-500/10' },
@@ -298,7 +303,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
         )}
       </AnimatePresence>
 
-      {/* اختصار استكمال المشاهدة والقراءة (يفتح صفحة السجل) */}
+      {/* اختصار سجل المشاهدة والقراءة */}
       <button
         type="button"
         id="btn_more_continue_history"
@@ -310,16 +315,18 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
             <History size={20} />
           </div>
           <div className="min-w-0">
-            <h3 className="text-white font-bold text-sm truncate">استكمال المشاهدة أو القراءة</h3>
+            <h3 className="text-white font-bold text-sm truncate">سجل المشاهدة والقراءة</h3>
             <p className="text-[11px] text-neutral-400 truncate tabular-nums">
-              {historyTotalCount > 0
-                ? `فتح السجل · ${historyTotalCount} عناصر محفوظة`
-                : 'فتح السجل لمتابعة الحلقات والفصول'}
+              {latestWatchItem
+                ? `آخر مشاهدة: ${latestWatchItem.title} · الحلقة ${latestWatchItem.lastEpisode} (${historyTotalCount})`
+                : historyTotalCount > 0
+                  ? `${historyTotalCount} عناصر محفوظة للاستكمال`
+                  : 'استعرض آخر الحلقات والفصول التي شاهدتها'}
             </p>
           </div>
         </div>
         <div className="shrink-0 text-neutral-300 flex items-center gap-1 text-xs font-bold">
-          <span>السجل</span>
+          <span>سجل المشاهدة</span>
           <ChevronLeft size={16} />
         </div>
       </button>

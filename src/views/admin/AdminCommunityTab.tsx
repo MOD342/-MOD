@@ -4,6 +4,7 @@ import { RoleLevel, isStaffEmail } from "../../services/moderationService";
 import { auth, db } from "../../firebase";
 import { doc, getDoc } from "firebase/firestore";
 import { useAdminDashboard } from "./AdminDashboardContext";
+import { EditableNumberInput } from "../../components/EditableNumberInput";
 
 export const AdminCommunityTab: React.FC = () => {
   const {
@@ -215,35 +216,34 @@ export const AdminCommunityTab: React.FC = () => {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
                         <label className="block text-[10px] text-zinc-400 font-bold mb-1">رصيد الكوينز</label>
-                        <input
-                          type="number"
+                        <EditableNumberInput
+                          min={0}
                           value={editingCoins}
-                          onChange={e => setEditingCoins(Number(e.target.value))}
+                          onValueChange={setEditingCoins}
                           className="w-full bg-zinc-900 border border-zinc-800 rounded-xl py-2 px-3 text-xs font-bold text-amber-400 text-center focus:outline-none"
                         />
                       </div>
                       <div>
                         <label className="block text-[10px] text-zinc-400 font-bold mb-1">إجمالي الخبرة (XP)</label>
-                        <input
-                          type="number"
+                        <EditableNumberInput
+                          min={0}
                           value={editingXP}
-                          onChange={e => {
-                            const val = Math.max(0, Number(e.target.value));
-                            setEditingXP(val);
-                            setEditingLevel(calculateLevelAndXpFromTotal(val).level);
+                          onValueChange={val => {
+                            const safeVal = Math.max(0, val);
+                            setEditingXP(safeVal);
+                            setEditingLevel(calculateLevelAndXpFromTotal(safeVal).level);
                           }}
                           className="w-full bg-zinc-900 border border-zinc-800 rounded-xl py-2 px-3 text-xs font-bold text-sky-400 text-center focus:outline-none"
                         />
                       </div>
                       <div>
                         <label className="block text-[10px] text-zinc-400 font-bold mb-1">المستوى (1 - 100)</label>
-                        <input
-                          type="number"
+                        <EditableNumberInput
                           min={1}
                           max={100}
                           value={editingLevel}
-                          onChange={e => {
-                            const lvl = Math.max(1, Math.min(100, Number(e.target.value)));
+                          onValueChange={val => {
+                            const lvl = Math.max(1, Math.min(100, val));
                             setEditingLevel(lvl);
                             setEditingXP(calculateTotalCumulativeXp(lvl, 0));
                           }}
@@ -767,39 +767,38 @@ export const AdminCommunityTab: React.FC = () => {
                       <input
                         type="text"
                         dir="ltr"
+                        autoComplete="off"
+                        spellCheck={false}
                         value={newPromoCode}
-                        onChange={e => setNewPromoCode(e.target.value.toUpperCase())}
+                        onChange={e => setNewPromoCode(e.target.value)}
                         placeholder="OTAKU500"
                         className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-mono font-black text-amber-400 uppercase text-center focus:outline-none"
                       />
                     </div>
                     <div>
                       <label className="block text-[10px] text-zinc-400 font-bold mb-1">الكوينز الممنوحة</label>
-                      <input
-                        type="number"
+                      <EditableNumberInput
                         min={0}
                         value={newPromoCoins}
-                        onChange={e => setNewPromoCoins(Number(e.target.value))}
+                        onValueChange={setNewPromoCoins}
                         className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white text-center focus:outline-none"
                       />
                     </div>
                     <div>
                       <label className="block text-[10px] text-zinc-400 font-bold mb-1">نقاط الخبرة (XP)</label>
-                      <input
-                        type="number"
+                      <EditableNumberInput
                         min={0}
                         value={newPromoXp}
-                        onChange={e => setNewPromoXp(Number(e.target.value))}
+                        onValueChange={setNewPromoXp}
                         className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white text-center focus:outline-none"
                       />
                     </div>
                     <div>
                       <label className="block text-[10px] text-zinc-400 font-bold mb-1">الحد الأقصى للاستخدام</label>
-                      <input
-                        type="number"
+                      <EditableNumberInput
                         min={1}
                         value={newPromoMaxUses}
-                        onChange={e => setNewPromoMaxUses(Number(e.target.value))}
+                        onValueChange={setNewPromoMaxUses}
                         className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white text-center focus:outline-none"
                       />
                     </div>
@@ -907,21 +906,19 @@ export const AdminCommunityTab: React.FC = () => {
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
                         <label className="block text-[11px] text-zinc-400 font-bold mb-1">كوينز لكل عضو</label>
-                        <input
-                          type="number"
+                        <EditableNumberInput
                           min={0}
                           value={massGrantCoins}
-                          onChange={e => setMassGrantCoins(Number(e.target.value))}
+                          onValueChange={setMassGrantCoins}
                           className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-amber-400 text-center focus:outline-none"
                         />
                       </div>
                       <div>
                         <label className="block text-[11px] text-zinc-400 font-bold mb-1">خبرة (XP) لكل عضو</label>
-                        <input
-                          type="number"
+                        <EditableNumberInput
                           min={0}
                           value={massGrantXp}
-                          onChange={e => setMassGrantXp(Number(e.target.value))}
+                          onValueChange={setMassGrantXp}
                           className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-sky-400 text-center focus:outline-none"
                         />
                       </div>
