@@ -28,6 +28,7 @@ import {
   type DownloadQueueItem,
 } from '../services/downloadManagerService';
 import ViewportPortal from '../components/ViewportPortal';
+import CutoutHeaderBar from '../components/CutoutHeaderBar';
 
 interface DownloadsViewProps {
   onBack: () => void;
@@ -340,36 +341,18 @@ export default function DownloadsView({
       dir="rtl"
     >
       {/* Top App Bar */}
-      <header
-        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+      <CutoutHeaderBar
         className="sticky top-0 z-30 bg-black/90 backdrop-blur-md border-b border-white/10"
-      >
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={onBack}
-              aria-label="رجوع"
-              className="min-w-[44px] min-h-[44px] rounded-full bg-transparent hover:bg-white/5 flex items-center justify-center text-neutral-200 transition cursor-pointer shrink-0"
-            >
-              <ChevronRight size={22} strokeWidth={2.3} />
-            </button>
-            <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-black text-white truncate">
-                مدير التنزيلات
-              </h1>
-              <p className="text-xs text-neutral-400 tabular-nums truncate">
-                {groupedWorks.length} عمل · {counts.active} نشط · {counts.completed} مكتمل
-              </p>
-            </div>
-          </div>
-
+        innerMaxWidthClass="max-w-5xl mx-auto"
+        cutoutOptions={{ minLeftZonePx: 92, minRightZonePx: 112, compactMinLeftPx: 74, compactMinRightPx: 92 }}
+        leftContent={
           <div className="flex items-center gap-1.5 shrink-0">
             {counts.active > 0 && (
               <button
                 type="button"
                 onClick={() => downloadManagerService.pauseAll()}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-bold text-neutral-200 flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                title="إيقاف الكل"
+                className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-bold text-neutral-200 flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 <PauseCircle size={15} />
                 <span className="hidden sm:inline">إيقاف الكل</span>
@@ -379,7 +362,8 @@ export default function DownloadsView({
               <button
                 type="button"
                 onClick={() => downloadManagerService.retryAllFailed()}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-xs font-black text-white flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                title="إعادة الفاشلة"
+                className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-xs font-black text-white flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 <RotateCcw size={15} />
                 <span className="hidden sm:inline">إعادة الفاشلة ({counts.failed})</span>
@@ -389,7 +373,8 @@ export default function DownloadsView({
               <button
                 type="button"
                 onClick={() => downloadManagerService.resumeAll()}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#FF1744] hover:bg-red-600 text-xs font-black text-white flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                title="استئناف الكل"
+                className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#FF1744] hover:bg-red-600 text-xs font-black text-white flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 <PlayCircle size={15} />
                 <span className="hidden sm:inline">استئناف الكل</span>
@@ -399,14 +384,36 @@ export default function DownloadsView({
               <button
                 type="button"
                 onClick={() => downloadManagerService.clearCompleted()}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-bold text-neutral-400 hover:text-white transition cursor-pointer whitespace-nowrap"
+                title="مسح المكتملة"
+                className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[11px] sm:text-xs font-bold text-neutral-400 hover:text-white transition cursor-pointer whitespace-nowrap"
               >
-                مسح المكتملة
+                <Trash2 size={14} className="sm:hidden" />
+                <span className="hidden sm:inline">مسح المكتملة</span>
               </button>
             )}
           </div>
-        </div>
-      </header>
+        }
+        rightContent={
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="رجوع"
+              className="min-w-[40px] min-h-[40px] rounded-full bg-transparent hover:bg-white/5 flex items-center justify-center text-neutral-200 transition cursor-pointer shrink-0"
+            >
+              <ChevronRight size={22} strokeWidth={2.3} />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-lg font-black text-white truncate">
+                مدير التنزيلات
+              </h1>
+              <p className="hidden sm:block text-xs text-neutral-400 tabular-nums truncate">
+                {groupedWorks.length} عمل · {counts.active} نشط · {counts.completed} مكتمل
+              </p>
+            </div>
+          </div>
+        }
+      />
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-4 space-y-4">
         {feedback && (

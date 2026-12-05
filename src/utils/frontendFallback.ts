@@ -357,7 +357,8 @@ const ANILIST_CARD_FRAGMENT = `
 `;
 
 function mapMediaToCard(m: any) {
-  const id = String(m.idMal || m.id);
+  const hasMal = Number(m.idMal || 0) > 0;
+  const id = hasMal ? String(m.idMal) : `al-${m.id}`;
   const title = m.title?.english || m.title?.romaji || 'Anime';
   const posterUrl = m.coverImage?.extraLarge || m.coverImage?.large || '';
   const rating = m.averageScore ? Number((m.averageScore / 10).toFixed(1)) : 8.4;
@@ -376,7 +377,8 @@ function mapMediaToCard(m: any) {
   return {
     _id: id,
     id: `${id}-episode-${Math.max(1, latestEp)}`,
-    mal_id: Number(id),
+    mal_id: hasMal ? Number(m.idMal) : undefined,
+    anilistId: Number(m.id || 0) || undefined,
     title,
     title_english: title,
     posterUrl,
@@ -1439,11 +1441,14 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
     if (cleanPath.startsWith('/api/anime/details/')) {
       const rawId = decodeURIComponent(cleanPath.replace('/api/anime/details/', ''));
       const cleanIdPart = String(rawId).split('__ep__')[0];
-      const numId = Number(cleanIdPart.split('-')[0]);
+      const alMatch = cleanIdPart.match(/^al-(\d+)$/i);
+      const isAlPrefixed = Boolean(alMatch);
       const isPureNum = /^\d+$/.test(cleanIdPart);
+      const numId = isAlPrefixed ? Number(alMatch![1]) : isPureNum ? Number(cleanIdPart) : NaN;
       const isDirectDubbed = cleanIdPart.startsWith('spf__') || cleanIdPart.startsWith('egy__');
       const slugHint = (urlObj.searchParams.get('slug') || '').trim();
       const titleHint = normalizeConfusableLatin((urlObj.searchParams.get('title') || '').trim());
+      const alIdHint = Number(urlObj.searchParams.get('alId') || 0) || 0;
 
       if (isDirectDubbed) {
         try {
@@ -1591,19 +1596,61 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           }
         `;
 
+        const mediaMatchesHint = (hint: string, m: any): boolean => {
+          const cleanH = normalizeConfusableLatin(hint || '').toLowerCase().trim();
+          if (!cleanH || cleanH.length < 2 || !m) return true;
+          const stop = new Set(['the', 'and', 'of', 'in', 'to', 'a', 'an', 'no', 'wa', 'ga', 'season', 'part', 'movie', 'tv', 'ova', 'ona', 'special', 'anime']);
+          const tok = (s: string) =>
+            normalizeConfusableLatin(s || '')
+              .toLowerCase()
+              .replace(/[^a-z0-9\s]/g, ' ')
+              .split(/\s+/)
+              .filter((w) => w.length >= 2 && !stop.has(w));
+          const ht = tok(cleanH);
+          if (ht.length === 0) return true;
+          const pool = [m?.title?.english, m?.title?.romaji, ...(Array.isArray(m?.synonyms) ? m.synonyms : [])]
+            .filter(Boolean)
+            .map((t: string) => tok(t));
+          if (pool.length === 0) return true;
+          return pool.some((ct) => ht.some((w) => ct.includes(w)));
+        };
+
         let media: any = null;
-        if (isPureNum && numId > 0) {
+        if (isAlPrefixed && numId > 0) {
+          const byId = await queryAniListDirect(
+            `query ($id: Int) { Media(id: $id, type: ANIME) { ${detailsFieldsClient} } }`,
+            { id: numId },
+          ).catch(() => null);
+          if (byId?.Media && mediaMatchesHint(titleHint, byId.Media)) {
+            media = byId.Media;
+          }
+        } else if (isPureNum && numId > 0) {
           gql = `query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { ${detailsFieldsClient} } }`;
           const data = await queryAniListDirect(gql, { idMal: numId }).catch(() => null);
-          media = data?.Media || null;
-          if (!media) {
+          if (data?.Media && mediaMatchesHint(titleHint, data.Media)) {
+            media = data.Media;
+          }
+          if (!media && alIdHint > 0) {
+            const byHint = await queryAniListDirect(
+              `query ($id: Int) { Media(id: $id, type: ANIME) { ${detailsFieldsClient} } }`,
+              { id: alIdHint },
+            ).catch(() => null);
+            if (byHint?.Media && mediaMatchesHint(titleHint, byHint.Media)) {
+              media = byHint.Media;
+            }
+          }
+          if (!media && !data?.Media) {
             const byId = await queryAniListDirect(
               `query ($id: Int) { Media(id: $id, type: ANIME) { ${detailsFieldsClient} } }`,
               { id: numId },
             ).catch(() => null);
-            media = byId?.Media || null;
+            if (byId?.Media && mediaMatchesHint(titleHint, byId.Media)) {
+              media = byId.Media;
+            }
           }
-        } else {
+        }
+
+        if (!media && (titleHint || (!isPureNum && !isAlPrefixed))) {
           const normalizedRaw = normalizeConfusableLatin(
             titleHint || cleanIdPart.replace(/^search-/i, '').replace(/-/g, ' '),
           ).trim();
@@ -1703,7 +1750,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           }
           const targetSeasonNum = extractTargetSeasonNumberClient(romajiTitleVal || englishTitleVal || title);
 
-          let scrapedSlug = slugHint || (!isPureNum && !cleanIdPart.startsWith('search-') ? cleanIdPart : '');
+          let scrapedSlug = slugHint || (!isPureNum && !isAlPrefixed && !cleanIdPart.startsWith('search-') ? cleanIdPart : '');
           const realScrapedEps: any[] = [];
 
           if (!isUpcoming && typeof DOMParser !== 'undefined') {
@@ -1822,7 +1869,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             } catch {}
           }
 
-          const slugPrefix = scrapedSlug || (!isPureNum && !cleanIdPart.startsWith('search-') ? cleanIdPart : String(resolvedMalId));
+          const slugPrefix = scrapedSlug || (!isPureNum && !isAlPrefixed && !cleanIdPart.startsWith('search-') ? cleanIdPart : media.idMal ? String(media.idMal) : `al-${media.id}`);
           let episodesList: any[] = [];
           let totalEps = 0;
 
@@ -1923,11 +1970,12 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             if (malId) seenRel.add(malId);
             if (aniId) seenRel.add(aniId);
             related.push({
+              id: malId ? String(malId) : `al-${aniId}`,
               relation: overrideRel || relFormatMap[rt] || rt.replace(/_/g, ' ') || 'Related',
               name: e.node.title?.english || e.node.title?.romaji || 'Anime',
               romajiTitle: e.node.title?.romaji || '',
               englishTitle: e.node.title?.english || '',
-              mal_id: relId,
+              mal_id: malId || undefined,
               anilistId: aniId || undefined,
               type: e.node.format || 'TV',
               format: e.node.format || 'TV',
@@ -2077,7 +2125,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             .map((n: any) => n?.mediaRecommendation)
             .filter(Boolean)
             .map((rec: any) => ({
-              id: rec.idMal || rec.id,
+              id: rec.idMal ? String(rec.idMal) : `al-${rec.id}`,
               title: rec.title?.english || rec.title?.romaji || 'Anime',
               posterUrl: rec.coverImage?.large || posterUrl
             }));
@@ -2085,7 +2133,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           return createSimulatedResponse({
             success: true,
             data: {
-              _id: isPureNum ? String(resolvedMalId) : slugPrefix,
+              _id: isPureNum ? String(resolvedMalId) : isAlPrefixed ? (media.idMal ? String(media.idMal) : `al-${media.id}`) : slugPrefix,
               malId: resolvedMalId,
               anilistId: media.id,
               okanimeSlug: scrapedSlug || undefined,
@@ -2228,10 +2276,14 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         }
       } catch {}
 
-      return createSimulatedResponse({
-        success: true,
-        data: getCuratedAnimeById(rawId)
-      });
+      const curated = getCuratedAnimeById(rawId);
+      if (curated && String(curated.title || '').trim()) {
+        return createSimulatedResponse({
+          success: true,
+          data: curated,
+        });
+      }
+      return createSimulatedResponse({ success: false, message: 'غير موجود' }, 404);
     }
 
     // ========================================================================
@@ -2961,12 +3013,16 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         ? extractShahiidAnimeEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => [])
         : Promise.resolve([]);
 
+      const myseedEarlyPromise = candidateTitles.length > 0
+        ? extractMySeedEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => [])
+        : Promise.resolve([]);
+
       await Promise.race([
         runServerDiscovery(),
         new Promise<void>((resolve) => setTimeout(resolve, 6000)),
       ]);
 
-      // 4. الدمج المتوازي مع Anime4up و Shahiid وWorker السحابي لإثراء السيرفرات المفقودة
+      // 4. الدمج المتوازي مع Anime4up و Shahiid و MySeed وWorker السحابي لإثراء السيرفرات المفقودة
       const okClientModern = scrapedServers.some(
         (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || '')
       );
@@ -2984,11 +3040,17 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || '')
       ).length;
       if (modernClientWatchCount < 2) {
-        const shahiidEarlyServers = await Promise.race([
-          shahiidEarlyPromise,
-          new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernClientWatchCount === 0 ? 4500 : 1800)),
+        const [shahiidEarlyServers, msEarlyServers] = await Promise.all([
+          Promise.race([
+            shahiidEarlyPromise,
+            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernClientWatchCount === 0 ? 4500 : 1800)),
+          ]),
+          Promise.race([
+            myseedEarlyPromise,
+            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernClientWatchCount === 0 ? 4200 : 1800)),
+          ]),
         ]);
-        for (const srv of shahiidEarlyServers) {
+        for (const srv of [...shahiidEarlyServers, ...msEarlyServers]) {
           if (srv && srv.url && !scrapedServers.some((s) => s.url === srv.url && s.category === srv.category)) {
             scrapedServers.push(srv);
           }
@@ -3623,7 +3685,12 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
 
       if (cleanPath.startsWith('/api/manga/details/')) {
         const rawId = decodeURIComponent(cleanPath.replace('/api/manga/details/', ''));
+        const mangaTitleHint = normalizeConfusableLatin((urlObj.searchParams.get('title') || '').trim());
+        const mangaAlHint = Number(urlObj.searchParams.get('alId') || 0) || 0;
+        const alMatch = rawId.match(/^al-(\d+)$/i);
+        const isAlManga = Boolean(alMatch);
         const isNum = /^\d+$/.test(rawId);
+        const isMdUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId);
         const mangaDetailsFields = `
           ${gqlFragments}
           synonyms
@@ -3663,8 +3730,77 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           }
         `;
 
+        const mangaMatchesHint = (hint: string, candidate: any): boolean => {
+          const cleanH = normalizeConfusableLatin(hint || '').toLowerCase().trim();
+          if (!cleanH || cleanH.length < 2 || !candidate) return true;
+          const stop = new Set(['the', 'and', 'of', 'in', 'to', 'a', 'an', 'no', 'wa', 'ga', 'manga', 'manhwa', 'manhua']);
+          const tok = (s: string) =>
+            normalizeConfusableLatin(s || '')
+              .toLowerCase()
+              .replace(/[^a-z0-9\s]/g, ' ')
+              .split(/\s+/)
+              .filter((w) => w.length >= 2 && !stop.has(w));
+          const ht = tok(cleanH);
+          if (ht.length === 0) return true;
+          const pool = [candidate?.title?.english, candidate?.title?.romaji, ...(Array.isArray(candidate?.synonyms) ? candidate.synonyms : [])]
+            .filter(Boolean)
+            .map((t: string) => tok(t));
+          if (pool.length === 0) return true;
+          return pool.some((ct) => ht.some((w) => ct.includes(w)));
+        };
+
         let m: any = null;
-        if (isNum) {
+        let resolvedSearchTitle = mangaTitleHint;
+
+        if (isMdUuid) {
+          try {
+            const mdRes = await fetchWithTimeout(
+              `https://api.mangadex.org/manga/${rawId}?includes[]=cover_art&includes[]=author&includes[]=artist`,
+              {},
+              5000,
+            );
+            const mdJson = mdRes?.ok ? await safeResponseJson(mdRes) : null;
+            const mdData = mdJson?.data;
+            if (mdData) {
+              const mdAttr = mdData.attributes || {};
+              const mdTitle = mdAttr.title?.en || Object.values(mdAttr.title || {})[0] || '';
+              if (mdTitle && typeof mdTitle === 'string') {
+                resolvedSearchTitle = resolvedSearchTitle || mdTitle;
+              }
+              const mdAlId = Number(mdAttr.links?.al || 0) || mangaAlHint;
+              if (mdAlId > 0) {
+                const rAl = await nativeFetch('https://graphql.anilist.co', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    query: `query ($id: Int) { Media(id: $id, type: MANGA) { ${mangaDetailsFields} } }`,
+                    variables: { id: mdAlId },
+                  }),
+                }).catch(() => null);
+                const jAl = rAl?.ok ? await safeResponseJson(rAl) : null;
+                m = jAl?.data?.Media || null;
+              }
+            }
+          } catch {}
+        }
+
+        if (!m && (isAlManga || mangaAlHint > 0)) {
+          const targetAlId = isAlManga ? Number(alMatch![1]) : mangaAlHint;
+          const r1 = await nativeFetch('https://graphql.anilist.co', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              query: `query ($id: Int) { Media(id: $id, type: MANGA) { ${mangaDetailsFields} } }`,
+              variables: { id: targetAlId },
+            }),
+          }).catch(() => null);
+          const j1 = r1?.ok ? await safeResponseJson(r1) : null;
+          if (j1?.data?.Media && mangaMatchesHint(resolvedSearchTitle, j1.data.Media)) {
+            m = j1.data.Media;
+          }
+        }
+
+        if (!m && isNum) {
           const r1 = await nativeFetch('https://graphql.anilist.co', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3674,7 +3810,9 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             }),
           }).catch(() => null);
           const j1 = r1?.ok ? await safeResponseJson(r1) : null;
-          m = j1?.data?.Media || null;
+          if (j1?.data?.Media && mangaMatchesHint(resolvedSearchTitle, j1.data.Media)) {
+            m = j1.data.Media;
+          }
           if (!m) {
             const r2 = await nativeFetch('https://graphql.anilist.co', {
               method: 'POST',
@@ -3685,10 +3823,16 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               }),
             }).catch(() => null);
             const j2 = r2?.ok ? await safeResponseJson(r2) : null;
-            m = j2?.data?.Media || null;
+            if (j2?.data?.Media && mangaMatchesHint(resolvedSearchTitle, j2.data.Media)) {
+              m = j2.data.Media;
+            }
           }
-        } else {
-          const cleanQ = cleanAnimeTitle(normalizeConfusableLatin(rawId.replace(/^search-/i, '').replace(/-/g, ' '))) || rawId;
+        }
+
+        if (!m && (resolvedSearchTitle || (!isNum && !isAlManga && !isMdUuid))) {
+          const cleanQ = cleanAnimeTitle(
+            normalizeConfusableLatin(resolvedSearchTitle || rawId.replace(/^search-/i, '').replace(/-/g, ' ')),
+          ) || resolvedSearchTitle || rawId;
           const pRes = await nativeFetch('https://graphql.anilist.co', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3813,161 +3957,459 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
 
         const normKey = (s: string) =>
           s.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ').replace(/\s+/g, ' ').trim();
-        const candidatePool = Array.from(
-          new Set(
-            [title, altTitle, ...synsRaw.split('||')]
-              .map((t) => cleanAnimeTitle(String(t || '')).trim())
-              .filter((t) => t.length >= 3 && /[a-zA-Z0-9\u0600-\u06FF]/.test(t)),
-          ),
-        ).slice(0, 6);
+        const expandedPool: string[] = [];
+        for (const raw of [title, altTitle, ...synsRaw.split('||')]) {
+          const cleaned = cleanAnimeTitle(String(raw || '')).trim();
+          if (cleaned.length < 3 || !/[a-zA-Z0-9\u0600-\u06FF]/.test(cleaned)) continue;
+          expandedPool.push(cleaned);
+          const colonParts = cleaned.split(/\s*[:–—]\s*/);
+          if (colonParts[0]?.trim().length >= 4 && colonParts[0].trim() !== cleaned) expandedPool.push(colonParts[0].trim());
+          if (colonParts[1]?.trim().length >= 5 && !/^\d+$/.test(colonParts[1].trim())) expandedPool.push(colonParts[1].trim());
+        }
+        const candidatePool = Array.from(new Set(expandedPool)).slice(0, 6);
         const normTargets = Array.from(new Set(candidatePool.map(normKey).filter((k) => k.length >= 3)));
-        const scoreMatch = (cand: string) => {
+        const spinoffMarkersFb = ['ragnarok', 'arise', 'novel', 'side story', 'spin off', 'doujinshi', 'after story', 'gaiden', 'fan made'];
+
+        const scoreMatch = (cand: string, extraPenalty: string[] = []) => {
           const cNorm = normKey(cand);
           if (!cNorm || cNorm.length < 3) return 0;
+          const cWords = cNorm.split(' ').filter(Boolean);
           let best = 0;
           for (const tNorm of normTargets) {
-            if (cNorm === tNorm) best = Math.max(best, 120);
-            else {
-              const minL = Math.min(cNorm.length, tNorm.length);
-              const ratio = minL / Math.max(cNorm.length, tNorm.length, 1);
-              if (minL >= 5 && ratio >= 0.45 && (cNorm.startsWith(tNorm) || tNorm.startsWith(cNorm))) {
-                best = Math.max(best, 85);
-              }
+            if (cNorm === tNorm) { best = Math.max(best, 120); continue; }
+            const tWords = tNorm.split(' ').filter(Boolean);
+            if (tWords.length === 1 && cWords.length >= 2 && cWords[0] === tWords[0]) {
+              const rest = cWords.slice(1).join(' ');
+              if (/^(manga|manhwa|manhua|colored|digital colored|ar|\d+)$/i.test(rest)) best = Math.max(best, 95);
+              continue;
             }
+            const minL = Math.min(cNorm.length, tNorm.length);
+            const ratio = minL / Math.max(cNorm.length, tNorm.length, 1);
+            if (minL >= 5 && ratio >= 0.45 && (cNorm.startsWith(tNorm) || tNorm.startsWith(cNorm))) {
+              best = Math.max(best, Math.max(45, 96 - Math.abs(cNorm.length - tNorm.length) - Math.abs(cWords.length - tWords.length) * 10));
+            } else if (minL >= 5 && ratio >= 0.5 && (cNorm.includes(tNorm) || tNorm.includes(cNorm))) {
+              best = Math.max(best, 64);
+            }
+          }
+          for (const term of [...spinoffMarkersFb, ...extraPenalty]) {
+            const candHas = cNorm.includes(term);
+            const targetHas = normTargets.some((t) => t.includes(term));
+            if (candHas !== targetHas && (candHas || spinoffMarkersFb.includes(term))) best -= 75;
+          }
+          if (/\b(?:digital\s+)?colored\b/i.test(cNorm) && !normTargets.some((t) => /\bcolored\b/i.test(t))) {
+            best = Math.max(best, 96) - 6;
           }
           return best;
         };
 
-        const arabicChapters: any[] = [];
-        const qPrimary = candidatePool[0] || title || altTitle;
+        const detectSplitSeasonFb = (candidateTitle: string): number | null => {
+          if (normTargets.some((t) => /\b(?:s|season|part)\s*\d+\b/i.test(t))) return null;
+          const cNorm = normKey(candidateTitle);
+          const m = cNorm.match(/^(.+?)\s+(?:(?:s|season|part)\s*(\d{1,2})|(\d{1,2}))$/i);
+          if (!m) return null;
+          const sNum = Number(m[2] || m[3]);
+          if (!Number.isFinite(sNum) || sNum < 1 || sNum > 15) return null;
+          return normTargets.includes(m[1].trim()) ? sNum : null;
+        };
 
-        // Try Olympus & Azora directly in APK/CapacitorHttp/CORS fallback when available
-        if (qPrimary) {
-          await Promise.all([
+        const mergeSplitSeasonsFb = (segments: { seasonNum: number; items: any[] }[]) => {
+          const ordered = [...segments].sort((a, b) => a.seasonNum - b.seasonNum);
+          const combined: any[] = [];
+          let offset = 0;
+          for (let idx = 0; idx < ordered.length; idx++) {
+            const seg = ordered[idx];
+            const asc = [...seg.items].sort((a, b) => a.chapterNumber - b.chapterNumber);
+            const segMin = asc[0]?.chapterNumber ?? 0;
+            const segMax = asc[asc.length - 1]?.chapterNumber ?? 0;
+            const resets = idx > 0 && segMin <= 2 && offset > 5;
+            const applied = resets ? offset : 0;
+            for (const ch of asc) {
+              const mapped = applied > 0 ? (ch.chapterNumber <= 0 ? applied + 0.5 : applied + ch.chapterNumber) : ch.chapterNumber;
+              const numStr = Number.isInteger(mapped) ? String(mapped) : String(Number(mapped.toFixed(2)));
+              combined.push({ ...ch, num: numStr, chapterNumber: mapped, title: `الموسم ${seg.seasonNum} · ${ch.title}` });
+            }
+            offset = resets || idx === 0 ? (applied > 0 ? applied : 0) + Math.max(Math.floor(segMax), asc.length) : Math.max(offset, Math.floor(segMax));
+          }
+          return combined;
+        };
+
+        const providerResults: { score: number; items: any[] }[] = [];
+
+        if (candidatePool.length > 0 && typeof DOMParser !== 'undefined') {
+          const [olRes, azRes, onmaRes, asqRes] = await Promise.all([
+            // 1. Olympus / Fareeqx
             (async () => {
-              try {
-                const olHtml = await fetchTextDirectInClient(
-                  `https://olympustaff.com/ajax/search?keyword=${encodeURIComponent(qPrimary)}`,
-                  40,
-                );
-                if (!olHtml || typeof DOMParser === 'undefined') return;
-                const doc = new DOMParser().parseFromString(olHtml, 'text/html');
-                let bestSlug = '';
-                let bestScore = 0;
-                doc.querySelectorAll("a[href*='/series/']").forEach((a) => {
-                  const href = a.getAttribute('href') || '';
-                  const m = href.match(/\/series\/([^/?#]+)\/?$/);
-                  if (!m) return;
-                  const txt = (a.textContent || '').replace(/\s+/g, ' ').trim();
-                  if (/رواية/.test(txt)) return;
-                  const name = (a.querySelector('h4, h3, .font-bold, span')?.textContent || txt).trim();
-                  const sc = scoreMatch(name);
-                  if (sc >= 58 && sc > bestScore) {
-                    bestScore = sc;
-                    bestSlug = m[1];
-                  }
-                });
-                if (!bestSlug) return;
-                const parseOlDoc = (doc: Document) => {
-                  doc.querySelectorAll('.chapter-card').forEach((card) => {
-                    const link = card.querySelector('a.chapter-link, a');
-                    const href = (link?.getAttribute('href') || '').trim();
-                    const cm = href.match(/\/series\/[^/]+\/(\d+(?:\.\d+)?)\/?$/);
-                    if (!cm || href === '#') return;
-                    const numStr = cm[1];
-                    if (!arabicChapters.some((c) => c.num === numStr)) {
-                      arabicChapters.push({
-                        id: `olympus::${bestSlug}::${numStr}`,
-                        num: numStr,
-                        chapterNumber: parseFloat(numStr) || 0,
-                        title: `الفصل ${numStr}`,
-                        language: 'ar',
-                        languageLabel: 'عربي',
-                        pagesCount: 20,
-                        publishAt: new Date().toISOString(),
-                      });
+              for (const qt of candidatePool.slice(0, 3)) {
+                try {
+                  const olHtml = await fetchTextDirectInClient(`https://olympustaff.com/ajax/search?keyword=${encodeURIComponent(qt)}`, 40);
+                  if (!olHtml) continue;
+                  const doc = new DOMParser().parseFromString(olHtml, 'text/html');
+                  let bestSlug = '';
+                  let bestOrigin = 'https://fareeqx.com';
+                  let bestScore = 0;
+                  doc.querySelectorAll("a[href*='/series/']").forEach((a) => {
+                    const href = a.getAttribute('href') || '';
+                    const m = href.match(/\/series\/([^/?#]+)\/?$/);
+                    if (!m) return;
+                    const txt = (a.textContent || '').replace(/\s+/g, ' ').trim();
+                    if (/رواية/.test(txt)) return;
+                    const name = (a.querySelector('h4, h3, .font-bold, span')?.textContent || txt).trim();
+                    const sc = scoreMatch(name);
+                    if (sc >= 58 && sc > bestScore) {
+                      bestScore = sc;
+                      bestSlug = m[1];
+                      bestOrigin = /^https?:\/\/olympustaff\.com/i.test(href) ? 'https://olympustaff.com' : 'https://fareeqx.com';
                     }
                   });
-                };
-
-                const sHtml = await fetchTextDirectInClient(`https://olympustaff.com/series/${bestSlug}`, 500);
-                if (!sHtml) return;
-                const sDoc = new DOMParser().parseFromString(sHtml, 'text/html');
-                parseOlDoc(sDoc);
-                let maxPage = 1;
-                sDoc.querySelectorAll("a[href*='?page=']").forEach((el) => {
-                  const pm = (el.getAttribute('href') || '').match(/[?&]page=(\d+)/);
-                  if (pm) maxPage = Math.max(maxPage, Number(pm[1]));
-                });
-                const cap = Math.min(maxPage, 16);
-                for (let startP = 2; startP <= cap; startP += 4) {
-                  const batch: number[] = [];
-                  for (let p = startP; p < startP + 4 && p <= cap; p++) batch.push(p);
-                  await Promise.all(
-                    batch.map(async (p) => {
-                      const pHtml = await fetchTextDirectInClient(`https://olympustaff.com/series/${bestSlug}?page=${p}`, 500);
-                      if (pHtml) parseOlDoc(new DOMParser().parseFromString(pHtml, 'text/html'));
-                    }),
-                  );
-                }
-              } catch {}
+                  if (!bestSlug) continue;
+                  const out: any[] = [];
+                  const seen = new Set<string>();
+                  const parseOlDoc = (d: Document) => {
+                    d.querySelectorAll('.chapter-card').forEach((card) => {
+                      const link = card.querySelector('a.chapter-link, a');
+                      const href = (link?.getAttribute('href') || '').trim();
+                      const cm = href.match(/\/series\/[^/]+\/(\d+(?:\.\d+)?)\/?$/);
+                      if (!cm || href === '#') return;
+                      const numStr = cm[1];
+                      if (!seen.has(numStr)) {
+                        seen.add(numStr);
+                        out.push({
+                          id: `olympus::${bestSlug}::${numStr}`,
+                          num: numStr,
+                          chapterNumber: parseFloat(numStr) || 0,
+                          title: `الفصل ${numStr}`,
+                          language: 'ar',
+                          languageLabel: 'عربي',
+                          pagesCount: 0,
+                          publishAt: new Date().toISOString(),
+                        });
+                      }
+                    });
+                  };
+                  const sHtml = await fetchTextDirectInClient(`${bestOrigin}/series/${bestSlug}`, 500);
+                  if (!sHtml) continue;
+                  const sDoc = new DOMParser().parseFromString(sHtml, 'text/html');
+                  parseOlDoc(sDoc);
+                  let maxPage = 1;
+                  sDoc.querySelectorAll("a[href*='?page=']").forEach((el) => {
+                    const pm = (el.getAttribute('href') || '').match(/[?&]page=(\d+)/);
+                    if (pm) maxPage = Math.max(maxPage, Number(pm[1]));
+                  });
+                  const cap = Math.min(maxPage, 25);
+                  for (let startP = 2; startP <= cap; startP += 4) {
+                    const batch: number[] = [];
+                    for (let p = startP; p < startP + 4 && p <= cap; p++) batch.push(p);
+                    await Promise.all(
+                      batch.map(async (p) => {
+                        const pHtml = await fetchTextDirectInClient(`${bestOrigin}/series/${bestSlug}?page=${p}`, 500);
+                        if (pHtml) parseOlDoc(new DOMParser().parseFromString(pHtml, 'text/html'));
+                      }),
+                    );
+                  }
+                  if (out.length > 0) return { score: bestScore, items: out };
+                } catch {}
+              }
+              return { score: 0, items: [] };
             })(),
+            // 2. Azora
             (async () => {
-              try {
-                const azText = await fetchTextDirectInClient(
-                  `https://azoramoon.com/api/query?searchTerm=${encodeURIComponent(qPrimary)}&perPage=10`,
-                  20,
-                );
-                if (!azText || !azText.trim().startsWith('{')) return;
-                const azJson = JSON.parse(azText);
-                const posts: any[] = Array.isArray(azJson?.posts) ? azJson.posts : [];
-                const hit = posts
-                  .filter((p) => String(p?.seriesType || '').toUpperCase() !== 'NOVEL')
-                  .map((p) => {
-                    const alts = [p.postTitle, ...(Array.isArray(p.alternativeTitles) ? p.alternativeTitles : [])].filter(Boolean);
-                    return { p, s: Math.max(0, ...alts.map((a) => scoreMatch(String(a)))) };
-                  })
-                  .filter((x) => x.s >= 58)
-                  .sort((a, b) => b.s - a.s)[0];
-                if (!hit?.p?.id || !hit?.p?.slug) return;
-                const take = 500;
-                for (let skip = 0; skip < 1500; skip += take) {
-                  const chText = await fetchTextDirectInClient(
-                    `https://azoramoon.com/api/chapters?postId=${hit.p.id}&take=${take}${skip > 0 ? `&skip=${skip}` : ''}`,
-                    20,
-                  );
-                  if (!chText || !chText.trim().startsWith('{')) break;
-                  const chJson = JSON.parse(chText);
-                  const list: any[] = Array.isArray(chJson?.post?.chapters) ? chJson.post.chapters : [];
-                  if (list.length === 0) break;
-                  for (const ch of list) {
-                    if (ch.isLocked || ch.isAccessible === false || Number(ch.price || 0) > 0) continue;
-                    const numStr = String(ch.number);
-                    if (!arabicChapters.some((c) => c.num === numStr)) {
-                      arabicChapters.push({
-                        id: `azora::${hit.p.slug}::${ch.slug}`,
-                        num: numStr,
-                        chapterNumber: Number(ch.number) || 0,
-                        title: ch.title ? String(ch.title).trim() : `الفصل ${numStr}`,
-                        language: 'ar',
-                        languageLabel: 'عربي',
-                        pagesCount: 20,
-                        publishAt: ch.createdAt || new Date().toISOString(),
-                      });
+              for (const qt of candidatePool.slice(0, 3)) {
+                try {
+                  const azText = await fetchTextDirectInClient(`https://azoramoon.com/api/query?searchTerm=${encodeURIComponent(qt)}&perPage=10`, 20);
+                  if (!azText || !azText.trim().startsWith('{')) continue;
+                  const azJson = JSON.parse(azText);
+                  const posts: any[] = Array.isArray(azJson?.posts) ? azJson.posts : [];
+                  const hit = posts
+                    .filter((p) => String(p?.seriesType || '').toUpperCase() !== 'NOVEL')
+                    .map((p) => {
+                      const alts = [p.postTitle, ...(Array.isArray(p.alternativeTitles) ? p.alternativeTitles : [])].filter(Boolean);
+                      return { p, s: Math.max(0, ...alts.map((a) => scoreMatch(String(a)))) };
+                    })
+                    .filter((x) => x.s >= 58)
+                    .sort((a, b) => b.s - a.s)[0];
+                  if (!hit?.p?.id || !hit?.p?.slug) continue;
+                  const out: any[] = [];
+                  const seen = new Set<string>();
+                  const take = 500;
+                  for (let skip = 0; skip < 1500; skip += take) {
+                    const chText = await fetchTextDirectInClient(
+                      `https://azoramoon.com/api/chapters?postId=${hit.p.id}&take=${take}${skip > 0 ? `&skip=${skip}` : ''}`,
+                      20,
+                    );
+                    if (!chText || !chText.trim().startsWith('{')) break;
+                    const chJson = JSON.parse(chText);
+                    const list: any[] = Array.isArray(chJson?.post?.chapters) ? chJson.post.chapters : [];
+                    if (list.length === 0) break;
+                    for (const ch of list) {
+                      if (ch.isLocked || ch.isAccessible === false || Number(ch.price || 0) > 0) continue;
+                      const numStr = String(ch.number);
+                      if (!seen.has(numStr)) {
+                        seen.add(numStr);
+                        out.push({
+                          id: `azora::${hit.p.slug}::${ch.slug}`,
+                          num: numStr,
+                          chapterNumber: Number(ch.number) || 0,
+                          title: ch.title ? String(ch.title).trim() : `الفصل ${numStr}`,
+                          language: 'ar',
+                          languageLabel: 'عربي',
+                          pagesCount: 0,
+                          publishAt: ch.createdAt || new Date().toISOString(),
+                        });
+                      }
+                    }
+                    if (list.length < take) break;
+                  }
+                  if (out.length > 0) return { score: hit.s, items: out };
+                } catch {}
+              }
+              return { score: 0, items: [] };
+            })(),
+            // 3. Onma.me
+            (async () => {
+              const fetchOnmaPage = async (slug: string) => {
+                const html = await fetchTextDirectInClient(`https://onma.me/manga/${encodeURIComponent(slug)}`, 200, { Referer: 'https://onma.me/' });
+                if (!html) return [];
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+                const out: any[] = [];
+                const seen = new Set<string>();
+                doc.querySelectorAll('ul.chapters li h5 a').forEach((a) => {
+                  const href = (a.getAttribute('href') || '').trim();
+                  const txt = (a.textContent || '').replace(/\s+/g, ' ').trim();
+                  if (!href.includes('/manga/') || /shrinkme/i.test(href)) return;
+                  const m = href.match(/\/manga\/([^/?#]+)\/([^/?#]+)\/?$/);
+                  if (!m) return;
+                  const nm = m[2].match(/^(\d+(?:\.\d+)?)$/) || txt.match(/(\d+(?:\.\d+)?)/);
+                  if (!nm) return;
+                  const numStr = nm[1];
+                  const chNum = parseFloat(numStr);
+                  if (!Number.isFinite(chNum) || seen.has(numStr)) return;
+                  seen.add(numStr);
+                  out.push({
+                    id: `onma::${m[1]}::${m[2]}`,
+                    num: numStr,
+                    chapterNumber: chNum,
+                    title: txt.replace(/^\d+(?:\.\d+)?\s*[:–—-]\s*/, '').trim() || `الفصل ${numStr}`,
+                    language: 'ar',
+                    languageLabel: 'عربي',
+                    pagesCount: 0,
+                    publishAt: new Date().toISOString(),
+                  });
+                });
+                return out;
+              };
+              for (const qt of candidatePool.slice(0, 3)) {
+                try {
+                  const sTxt = await fetchTextDirectInClient(`https://onma.me/search?query=${encodeURIComponent(qt)}`, 10, { Referer: 'https://onma.me/' });
+                  if (!sTxt || !sTxt.trim().startsWith('{')) continue;
+                  const j = JSON.parse(sTxt);
+                  const suggs: any[] = Array.isArray(j?.suggestions) ? j.suggestions : [];
+                  const hits: { slug: string; title: string; score: number; seasonNum: number | null }[] = [];
+                  for (const s of suggs) {
+                    const val = String(s?.value || '').trim();
+                    const slug = String(s?.data || '').trim();
+                    if (!val || !slug) continue;
+                    const seasonNum = detectSplitSeasonFb(val);
+                    let sc = scoreMatch(val, ['sbs', 'vivre card', 'aces story', 'episode a', 'crossover', 'toriko', 'french', 'english']);
+                    if (seasonNum !== null && sc < 110) sc = 112;
+                    if (sc >= 58) hits.push({ slug, title: val, score: sc, seasonNum });
+                  }
+                  if (hits.length === 0) continue;
+                  hits.sort((a, b) => b.score - a.score);
+                  const sMap = new Map<number, typeof hits[0]>();
+                  for (const h of hits) if (h.seasonNum !== null && !sMap.has(h.seasonNum)) sMap.set(h.seasonNum, h);
+                  if (sMap.size >= 1 && !sMap.has(1)) {
+                    const baseExact = hits.find((h) => h.seasonNum === null && normTargets.includes(normKey(h.title)));
+                    if (baseExact) sMap.set(1, baseExact);
+                  }
+                  if (sMap.size >= 2) {
+                    const segs = await Promise.all(
+                      Array.from(sMap.entries()).sort((a, b) => a[0] - b[0]).map(async ([sNum, e]) => ({
+                        seasonNum: sNum, score: e.score, items: await fetchOnmaPage(e.slug),
+                      })),
+                    );
+                    const nonEmpty = segs.filter((s) => s.items.length > 0);
+                    if (nonEmpty.length >= 2) return { score: Math.max(...nonEmpty.map((s) => s.score)), items: mergeSplitSeasonsFb(nonEmpty) };
+                  }
+                  const ch = await fetchOnmaPage(hits[0].slug);
+                  if (ch.length > 0) return { score: hits[0].score, items: ch };
+                } catch {}
+              }
+              return { score: 0, items: [] };
+            })(),
+            // 4. 3asq
+            (async () => {
+              const parse3asqDoc = (html: string, slug: string) => {
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+                let maxPage = 1;
+                doc.querySelectorAll('.pagination a[data-page], .pagination a[href*="t="]').forEach((el) => {
+                  const dp = Number(el.getAttribute('data-page') || 0);
+                  if (dp > maxPage) maxPage = dp;
+                  const hm = (el.getAttribute('href') || '').match(/[?&]t=(\d+)/);
+                  if (hm && Number(hm[1]) > maxPage) maxPage = Number(hm[1]);
+                });
+                let targetNorm = slug.toLowerCase();
+                try { targetNorm = decodeURIComponent(slug).toLowerCase(); } catch {}
+                const list: any[] = [];
+                const seen = new Set<string>();
+                doc.querySelectorAll('li.wp-manga-chapter a').forEach((a) => {
+                  const href = (a.getAttribute('href') || '').trim();
+                  const txt = (a.textContent || '').replace(/\s+/g, ' ').trim();
+                  const m = href.match(/\/manga\/([^/?#]+)\/(.+?)\/?(?:[?#]|$)/);
+                  if (!m) return;
+                  const chSlug = m[2].replace(/\/+$/, '');
+                  if (!chSlug || chSlug.includes('ajax')) return;
+                  let mNorm = m[1].toLowerCase();
+                  try { mNorm = decodeURIComponent(m[1]).toLowerCase(); } catch {}
+                  if (mNorm !== targetNorm) return;
+                  const lastSeg = chSlug.split('/').pop() || chSlug;
+                  const nm = txt.match(/(\d+(?:\.\d+)?)/) || lastSeg.match(/(\d+(?:\.\d+)?)/);
+                  if (!nm) return;
+                  const numStr = nm[1];
+                  const chNum = parseFloat(numStr);
+                  if (!Number.isFinite(chNum) || seen.has(numStr)) return;
+                  seen.add(numStr);
+                  list.push({
+                    id: `3asq::${slug}::${chSlug}`,
+                    num: numStr,
+                    chapterNumber: chNum,
+                    title: txt.replace(/^\d+(?:\.\d+)?\s*[-–—:]\s*/, '').trim() || `الفصل ${numStr}`,
+                    language: 'ar',
+                    languageLabel: 'عربي',
+                    pagesCount: 0,
+                    publishAt: new Date().toISOString(),
+                  });
+                });
+                return { items: list, maxPage };
+              };
+              const fetch3asqSeriesFb = async (seriesUrl: string, slug: string) => {
+                const cleanUrl = seriesUrl.replace(/\/+$/, '').replace('https://3asq.org/', 'https://3asq.online/');
+                try {
+                  const r1 = await clientEdgeFetcher(`${cleanUrl}/ajax/chapters/`, { method: 'POST', headers: { Referer: `${cleanUrl}/` }, timeoutMs: 6000 });
+                  if (r1.ok && r1.text) {
+                    const first = parse3asqDoc(r1.text, slug);
+                    if (first.items.length > 0) {
+                      const all = [...first.items];
+                      const maxT = Math.min(first.maxPage, 20);
+                      for (let startT = 2; startT <= maxT; startT += 6) {
+                        const batch: number[] = [];
+                        for (let t = startT; t < startT + 6 && t <= maxT; t++) batch.push(t);
+                        const pages = await Promise.all(batch.map(async (t) => {
+                          const r = await clientEdgeFetcher(`${cleanUrl}/ajax/chapters/?t=${t}`, { method: 'POST', headers: { Referer: `${cleanUrl}/` }, timeoutMs: 5000 }).catch(() => ({ ok: false, text: '' }));
+                          return r.ok && r.text ? parse3asqDoc(r.text, slug).items : [];
+                        }));
+                        let added = false;
+                        for (const l of pages) if (l.length > 0) { all.push(...l); added = true; }
+                        if (!added) break;
+                      }
+                      return all;
                     }
                   }
-                  if (list.length < take) break;
+                } catch {}
+                return [];
+              };
+              const search3asqFb = async (qt: string) => {
+                const html = await fetchTextDirectInClient(`https://3asq.org/?s=${encodeURIComponent(qt)}&post_type=wp-manga`, 200);
+                if (!html) return [];
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+                const out: { href: string; slug: string; score: number; hasDupSuffix: boolean; seasonNum: number | null; isColored: boolean }[] = [];
+                doc.querySelectorAll('.c-tabs-item__content .post-title a, .tab-content-wrap .post-title a').forEach((el) => {
+                  const href = (el.getAttribute('href') || '').trim();
+                  const titleTxt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+                  const m = href.match(/\/manga\/([^/?#]+)\/?$/);
+                  if (!m) return;
+                  const slug = m[1];
+                  const seasonNum = detectSplitSeasonFb(titleTxt);
+                  let sc = scoreMatch(titleTxt, ['french', 'english', 'episode a', 'crossover', 'sbs', 'vivre card']);
+                  if (seasonNum !== null && sc < 110) sc = 112;
+                  if (sc >= 58) out.push({ href, slug, score: sc, hasDupSuffix: /-\d+$/.test(slug), seasonNum, isColored: /colored/i.test(titleTxt) || /colored/i.test(slug) });
+                });
+                out.sort((a, b) => {
+                  if (Math.abs(b.score - a.score) > 12) return b.score - a.score;
+                  if (a.hasDupSuffix !== b.hasDupSuffix) return a.hasDupSuffix ? 1 : -1;
+                  if (a.isColored !== b.isColored) return a.isColored ? 1 : -1;
+                  return b.score - a.score;
+                });
+                return out;
+              };
+              const mergeHitsFb = async (hits: Awaited<ReturnType<typeof search3asqFb>>) => {
+                if (hits.length === 0) return { score: 0, items: [] as any[] };
+                const sMap = new Map<number, typeof hits[0]>();
+                for (const h of hits) if (h.seasonNum !== null && !sMap.has(h.seasonNum)) sMap.set(h.seasonNum, h);
+                if (sMap.size >= 2) {
+                  const segs = await Promise.all(
+                    Array.from(sMap.entries()).sort((a, b) => a[0] - b[0]).map(async ([sNum, e]) => ({
+                      seasonNum: sNum, score: e.score, items: await fetch3asqSeriesFb(e.href, e.slug),
+                    })),
+                  );
+                  const nonEmpty = segs.filter((s) => s.items.length > 0);
+                  if (nonEmpty.length >= 2) return { score: Math.max(...nonEmpty.map((s) => s.score)), items: mergeSplitSeasonsFb(nonEmpty) };
+                }
+                const primary = hits[0];
+                const chs = await fetch3asqSeriesFb(primary.href, primary.slug);
+                if (chs.length === 0) {
+                  for (const alt of hits.slice(1, 3)) {
+                    const altCh = await fetch3asqSeriesFb(alt.href, alt.slug);
+                    if (altCh.length > 0) return { score: alt.score, items: altCh };
+                  }
+                  return { score: 0, items: [] as any[] };
+                }
+                const sec = hits.slice(1, 5).filter((h) => h.slug !== primary.slug && (h.score >= Math.max(85, primary.score - 18) || (h.isColored && h.score >= 75)));
+                if (sec.length > 0) {
+                  const extras = await Promise.all(sec.map((h) => fetch3asqSeriesFb(h.href, h.slug).catch(() => [])));
+                  const have = new Set(chs.map((c) => c.num));
+                  for (const l of extras) for (const c of l) if (!have.has(c.num)) { have.add(c.num); chs.push(c); }
+                }
+                return { score: primary.score, items: chs };
+              };
+              try {
+                const directSlug = candidatePool[0].toLowerCase().replace(/['’"`.,:;!?]+/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+                const firstHits = await search3asqFb(candidatePool[0]);
+                const hasUncoloredExact = firstHits.some((h) => !h.isColored && h.score >= 105 && !h.hasDupSuffix);
+                if (directSlug.length >= 4 && !hasUncoloredExact && !firstHits.some((h) => h.slug === directSlug)) {
+                  const directCh = await fetch3asqSeriesFb(`https://3asq.online/manga/${directSlug}`, directSlug);
+                  if (directCh.length > 0) {
+                    if (firstHits.length > 0) {
+                      const extra = await mergeHitsFb(firstHits);
+                      const have = new Set(directCh.map((c) => c.num));
+                      for (const c of extra.items) if (!have.has(c.num)) { have.add(c.num); directCh.push(c); }
+                    }
+                    return { score: 118, items: directCh };
+                  }
+                }
+                if (firstHits.length > 0) {
+                  const res = await mergeHitsFb(firstHits);
+                  if (res.items.length > 0) return res;
+                }
+                if (candidatePool.length > 1) {
+                  const extra = (await Promise.all(candidatePool.slice(1, 3).map(search3asqFb))).flat();
+                  if (extra.length > 0) {
+                    const res = await mergeHitsFb(extra);
+                    if (res.items.length > 0) return res;
+                  }
                 }
               } catch {}
+              return { score: 0, items: [] };
             })(),
           ]);
+          providerResults.push(olRes, azRes, onmaRes, asqRes);
         }
+
+        const fetchMdJson = async (url: string) => {
+          try {
+            const r = await clientEdgeFetcher(url, { headers: { 'User-Agent': 'OtakuModApp/1.0', Accept: 'application/json' }, timeoutMs: 7000 });
+            if (r.ok && r.text && r.text.trim().startsWith('{')) return JSON.parse(r.text);
+          } catch {}
+          try {
+            const r = await nativeFetch(url);
+            if (r.ok) return await safeResponseJson(r);
+          } catch {}
+          return null;
+        };
 
         if (!mdId && (title || altTitle)) {
           try {
-            const sUrl = `https://api.mangadex.org/manga?title=${encodeURIComponent(title || altTitle)}&limit=10&order[relevance]=desc`;
-            const sRes = await nativeFetch(sUrl);
-            const sJson = sRes.ok ? await safeResponseJson(sRes) : null;
+            const sUrl = `https://api.mangadex.org/manga?title=${encodeURIComponent(title || altTitle)}&limit=10&order[relevance]=desc&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica`;
+            const sJson = await fetchMdJson(sUrl);
             const list: any[] = Array.isArray(sJson?.data) ? sJson.data : [];
             const variantRe = /\(\s*(?:official\s+)?colored\s*\)|digital\s+colored|\bdoujinshi\b|\banthology\b/i;
             const best =
@@ -3982,44 +4424,57 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         }
 
         const byNum = new Map<string, any>();
-        arabicChapters.forEach((c) => byNum.set(c.num, c));
-
-        if (mdId) {
-          try {
-            for (const lang of ['ar', 'en'] as const) {
-              for (let b = 0; b < 3; b++) {
-                const offset = b * 500;
-                const fUrl = `https://api.mangadex.org/manga/${mdId}/feed?limit=500&offset=${offset}&translatedLanguage[]=${lang}&order[chapter]=desc&contentRating[]=safe&contentRating[]=suggestive`;
-                const fRes = await nativeFetch(fUrl);
-                const fJson = fRes.ok ? await safeResponseJson(fRes) : null;
-                const batch: any[] = Array.isArray(fJson?.data) ? fJson.data : [];
-                if (batch.length === 0) break;
-                for (const ch of batch) {
-                  if (Number(ch?.attributes?.pages || 0) <= 0 || ch?.attributes?.externalUrl) continue;
-                  const chNumStr = String(ch.attributes.chapter || '0');
-                  const chNum = parseFloat(chNumStr) || 0;
-                  const key = Number.isInteger(chNum) ? String(chNum) : chNumStr;
-                  const existing = byNum.get(key);
-                  if (existing && (existing.language === 'ar' || existing.language === lang)) continue;
-                  byNum.set(key, {
-                    id: ch.id,
-                    num: chNumStr,
-                    chapterNumber: chNum,
-                    title: ch.attributes.title || `الفصل ${chNumStr}`,
-                    language: lang,
-                    languageLabel: lang === 'ar' ? 'عربي' : 'إنجليزي',
-                    pagesCount: Number(ch.attributes.pages || 0),
-                    publishAt: ch.attributes.publishAt || new Date().toISOString(),
-                  });
-                }
-                const total = Number(fJson?.total || 0);
-                if (batch.length < 500 || (total > 0 && offset + batch.length >= total)) break;
-              }
+        const ingestMdFb = async (lang: 'ar' | 'en') => {
+          if (!mdId) return;
+          for (let b = 0; b < 3; b++) {
+            const offset = b * 500;
+            const fUrl = `https://api.mangadex.org/manga/${mdId}/feed?limit=500&offset=${offset}&translatedLanguage[]=${lang}&order[chapter]=desc&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica`;
+            const fJson = await fetchMdJson(fUrl);
+            const batch: any[] = Array.isArray(fJson?.data) ? fJson.data : [];
+            if (batch.length === 0) break;
+            for (const ch of batch) {
+              if (Number(ch?.attributes?.pages || 0) <= 0 || ch?.attributes?.externalUrl) continue;
+              const chNumStr = String(ch.attributes.chapter || '0');
+              const chNum = parseFloat(chNumStr) || 0;
+              const key = Number.isInteger(chNum) ? String(chNum) : chNumStr;
+              const existing = byNum.get(key);
+              if (existing && (existing.language === 'ar' || existing.language === lang)) continue;
+              byNum.set(key, {
+                id: ch.id,
+                num: chNumStr,
+                chapterNumber: chNum,
+                title: ch.attributes.title || `الفصل ${chNumStr}`,
+                language: lang,
+                languageLabel: lang === 'ar' ? 'عربي' : 'إنجليزي',
+                pagesCount: Number(ch.attributes.pages || 0),
+                publishAt: ch.attributes.publishAt || new Date().toISOString(),
+              });
             }
-          } catch {}
+            const total = Number(fJson?.total || 0);
+            if (batch.length < 500 || (total > 0 && offset + batch.length >= total)) break;
+          }
+        };
+
+        await ingestMdFb('ar');
+        providerResults.sort((a, b) => {
+          if (Math.abs(b.score - a.score) > 10) return b.score - a.score;
+          return b.items.length - a.items.length;
+        });
+        for (const group of providerResults) {
+          for (const ch of group.items) {
+            const k = Number.isFinite(ch.chapterNumber) && ch.num
+              ? (Number.isInteger(ch.chapterNumber) ? String(ch.chapterNumber) : String(parseFloat(ch.num) || ch.chapterNumber))
+              : ch.num;
+            if (!byNum.has(k)) byNum.set(k, ch);
+          }
         }
 
-        // Fallback to WeebCentral / MangaPill when MangaDex + Arabic providers yielded 0 readable chapters
+        // Only fall back to English if ZERO Arabic chapters exist across all Arabic sources
+        if (byNum.size === 0) {
+          await ingestMdFb('en');
+        }
+
+        // Fallback to WeebCentral when MangaDex + Arabic providers yielded 0 readable chapters
         if (byNum.size === 0 && candidatePool.length > 0 && typeof DOMParser !== 'undefined') {
           try {
             const wcQ = candidatePool.find((t) => /[a-zA-Z]/.test(t)) || candidatePool[0];
@@ -4064,7 +4519,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                         title: `الفصل ${numStr}`,
                         language: 'en',
                         languageLabel: 'إنجليزي',
-                        pagesCount: 20,
+                        pagesCount: 0,
                         publishAt: new Date().toISOString(),
                       });
                     }
@@ -4085,7 +4540,13 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         try {
           if (chapterId.startsWith('olympus::')) {
             const [, slug, chNum] = chapterId.split('::');
-            const html = slug && chNum ? await fetchTextDirectInClient(`https://olympustaff.com/series/${slug}/${chNum}`, 500, { Referer: 'https://olympustaff.com/' }) : '';
+            let html = '';
+            if (slug && chNum) {
+              for (const hostOrigin of ['https://fareeqx.com', 'https://olympustaff.com']) {
+                html = await fetchTextDirectInClient(`${hostOrigin}/series/${slug}/${chNum}`, 500, { Referer: `${hostOrigin}/` });
+                if (html) break;
+              }
+            }
             if (html && typeof DOMParser !== 'undefined') {
               const doc = new DOMParser().parseFromString(html, 'text/html');
               const imgs: string[] = [];
@@ -4102,6 +4563,55 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                     pages: imgs.map((direct, idx) => ({ index: idx + 1, url: direct, fallbackUrl: direct })),
                   },
                 });
+              }
+            }
+          } else if (chapterId.startsWith('onma::')) {
+            const [, slug, chSlug] = chapterId.split('::');
+            const html = slug && chSlug ? await fetchTextDirectInClient(`https://onma.me/manga/${encodeURIComponent(slug)}/${encodeURIComponent(chSlug)}`, 500, { Referer: `https://onma.me/manga/${encodeURIComponent(slug)}` }) : '';
+            if (html && typeof DOMParser !== 'undefined') {
+              const doc = new DOMParser().parseFromString(html, 'text/html');
+              const imgs: string[] = [];
+              doc.querySelectorAll('#all img, .viewer-cnt img, img.img-responsive').forEach((el) => {
+                const s = (el.getAttribute('data-src') || el.getAttribute('data-lazy-src') || el.getAttribute('src') || '').trim();
+                if (s && /^https?:\/\//i.test(s) && !/logo|avatar|discord|banner|favicon|spinner|loading|cover\./i.test(s) && !imgs.includes(s)) imgs.push(s);
+              });
+              if (imgs.length > 0) {
+                return createSimulatedResponse({
+                  success: true,
+                  data: {
+                    chapterId,
+                    totalPages: imgs.length,
+                    pages: imgs.map((direct, idx) => ({ index: idx + 1, url: direct, fallbackUrl: direct })),
+                  },
+                });
+              }
+            }
+          } else if (chapterId.startsWith('3asq::')) {
+            const [, slug, chSlug] = chapterId.split('::');
+            if (slug && chSlug && typeof DOMParser !== 'undefined') {
+              const encodeSeg = (seg: string) => {
+                try { return encodeURIComponent(decodeURIComponent(seg)); } catch { return encodeURIComponent(seg); }
+              };
+              const chPath = chSlug.split('/').filter(Boolean).map(encodeSeg).join('/');
+              for (const baseHost of ['https://3asq.online', 'https://3asq.org']) {
+                const html = await fetchTextDirectInClient(`${baseHost}/manga/${encodeSeg(slug)}/${chPath}/`, 500, { Referer: `${baseHost}/` });
+                if (!html) continue;
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+                const imgs: string[] = [];
+                doc.querySelectorAll('.reading-content img').forEach((el) => {
+                  const s = (el.getAttribute('data-src') || el.getAttribute('data-lazy-src') || el.getAttribute('data-cfsrc') || el.getAttribute('src') || '').trim();
+                  if (s && /^https?:\/\//i.test(s) && !/logo|avatar|discord|banner|favicon|spinner|loading/i.test(s) && !imgs.includes(s)) imgs.push(s);
+                });
+                if (imgs.length > 0) {
+                  return createSimulatedResponse({
+                    success: true,
+                    data: {
+                      chapterId,
+                      totalPages: imgs.length,
+                      pages: imgs.map((direct, idx) => ({ index: idx + 1, url: direct, fallbackUrl: direct })),
+                    },
+                  });
+                }
               }
             }
           } else if (chapterId.startsWith('azora::')) {
@@ -4176,8 +4686,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             }
           }
 
-          const pRes = await nativeFetch(`https://api.mangadex.org/at-home/server/${chapterId}`);
-          const pJson = pRes.ok ? await safeResponseJson(pRes) : null;
+          const pRes = await clientEdgeFetcher(`https://api.mangadex.org/at-home/server/${chapterId}`, { headers: { 'User-Agent': 'OtakuModApp/1.0', Accept: 'application/json' }, timeoutMs: 7500 }).catch(() => ({ ok: false, text: '' }));
+          const pJson = pRes.ok && pRes.text ? JSON.parse(pRes.text) : await (await nativeFetch(`https://api.mangadex.org/at-home/server/${chapterId}`)).json().catch(() => null);
           const base = String(pJson?.baseUrl || '').replace(/\/$/, '');
           const hash = pJson?.chapter?.hash;
           const files: string[] = pJson?.chapter?.[qMode] || pJson?.chapter?.data || [];

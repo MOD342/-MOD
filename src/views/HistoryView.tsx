@@ -12,6 +12,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { watchHistoryService, type LocalWatchHistoryItem } from '../services/listService';
 import { mangaListService, type ReadingHistoryItem } from '../services/mangaListService';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
+import CutoutHeaderBar from '../components/CutoutHeaderBar';
 
 interface HistoryViewProps {
   onBack: () => void;
@@ -171,41 +172,42 @@ export default function HistoryView({
   return (
     <div className="min-h-screen bg-black text-white pb-24" dir="rtl" id="view_history_root">
       {/* شريط العنوان المدمج */}
-      <header
-        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
+      <CutoutHeaderBar
         className="sticky top-0 z-20 bg-black/95 backdrop-blur-md border-b border-white/10"
-      >
-        <div className="max-w-5xl mx-auto px-3.5 md:px-6 h-14 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={onBack}
-              aria-label="رجوع"
-              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-neutral-200 hover:text-white transition cursor-pointer shrink-0"
-            >
-              <ChevronRight size={20} />
-            </button>
-            <div className="min-w-0">
-              <h1 className="text-base font-black text-white flex items-center gap-2 truncate">
-                <History size={18} className="text-[#FF1744] shrink-0" />
-                <span>سجل المشاهدة والقراءة</span>
-              </h1>
-              <p className="text-[11px] text-neutral-400 truncate">تاريخ الحلقات والفصول التي شاهدتها</p>
-            </div>
-          </div>
-
-          {filteredEntries.length > 0 && !confirmClearAll && (
+        innerMaxWidthClass="max-w-5xl mx-auto"
+        cutoutOptions={{ minLeftZonePx: 82, minRightZonePx: 120, compactMinLeftPx: 68, compactMinRightPx: 96 }}
+        leftContent={
+          filteredEntries.length > 0 && !confirmClearAll ? (
             <button
               type="button"
               onClick={() => setConfirmClearAll(true)}
-              className="min-h-[44px] px-3.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-[#FF1744] text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+              className="min-h-[38px] px-2.5 sm:px-3.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-[#FF1744] text-[11px] sm:text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
             >
               <Trash2 size={14} />
               <span>مسح السجل</span>
             </button>
-          )}
-        </div>
-      </header>
+          ) : null
+        }
+        rightContent={
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="رجوع"
+              className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-neutral-200 hover:text-white transition cursor-pointer shrink-0"
+            >
+              <ChevronRight size={20} />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5 truncate">
+                <History size={17} className="text-[#FF1744] shrink-0" />
+                <span className="truncate">سجل المشاهدة</span>
+              </h1>
+              <p className="hidden sm:block text-[11px] text-neutral-400 truncate">تاريخ الحلقات والفصول التي شاهدتها</p>
+            </div>
+          </div>
+        }
+      />
 
       <div className="max-w-5xl mx-auto px-3.5 md:px-6 pt-4 space-y-4">
         {/* تأكيد المسح داخل الصفحة */}

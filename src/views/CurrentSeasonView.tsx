@@ -6,6 +6,7 @@ import { LongPressCopy } from '../components/LongPressCopy';
 import { getCuratedSeasonAnime } from '../data/curatedAnimeDatabase';
 import PullToRefresh from '../components/PullToRefresh';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
+import CutoutHeaderBar from '../components/CutoutHeaderBar';
 
 const SEASONS = [
   { value: 'now', label: 'الموسم الحالي' },
@@ -98,58 +99,51 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
     <PullToRefresh onRefresh={() => loadSeasonData(selectedSeason, selectedYear, true)}>
       <div className="min-h-screen bg-black text-white pb-24" id="current_season_container">
         {/* Header */}
-        <div
-          style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-          className="sticky top-0 z-50 bg-black/90 backdrop-blur-md border-b border-white/5 px-4 pb-3"
-        >
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-1.5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <button id="season_back_btn" onClick={onBack} className="p-2 bg-neutral-900 rounded-full hover:bg-neutral-800 transition cursor-pointer">
+        <CutoutHeaderBar
+          className="sticky top-0 z-50 bg-black/90 backdrop-blur-md border-b border-white/5"
+          cutoutOptions={{ minLeftZonePx: 40, minRightZonePx: 120, compactMinLeftPx: 32, compactMinRightPx: 96 }}
+          rightContent={
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button id="season_back_btn" onClick={onBack} className="p-2 bg-neutral-900 rounded-full hover:bg-neutral-800 transition cursor-pointer shrink-0">
                 <ChevronRight size={20} />
               </button>
-              <div>
-                <h1 className="font-black text-lg md:text-xl">تصفح المواسم والأرشيف</h1>
-              </div>
+              <h1 className="font-black text-sm sm:text-lg md:text-xl truncate">تصفح المواسم والأرشيف</h1>
             </div>
-          </div>
-
-          {/* Dropdowns */}
-          <div className="flex items-center gap-2">
-            {/* Season Selector */}
-            <div className="relative flex-1 md:flex-initial">
-              <select
-                id="season_select_dropdown"
-                value={selectedSeason}
-                onChange={(e) => setSelectedSeason(e.target.value)}
-                className="w-full md:w-44 bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-purple-500 cursor-pointer appearance-none text-right pr-8"
-                style={{ backgroundImage: `url("data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E")`, backgroundRepeat: 'no-repeat', backgroundPosition: 'left 8px center', backgroundSize: '12px' }}
-              >
-                {SEASONS.map(s => (
-                  <option key={s.value} value={s.value} className="bg-neutral-900 text-white font-bold">{s.label}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Year Selector (Only active if not "now" / live season) */}
-            {selectedSeason !== 'now' && (
+          }
+          belowContent={
+            <div className="flex items-center gap-2">
               <div className="relative flex-1 md:flex-initial">
                 <select
-                  id="year_select_dropdown"
-                  value={selectedYear}
-                  onChange={(e) => setSelectedYear(Number(e.target.value))}
-                  className="w-full md:w-32 bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-purple-500 cursor-pointer appearance-none text-right pr-8"
+                  id="season_select_dropdown"
+                  value={selectedSeason}
+                  onChange={(e) => setSelectedSeason(e.target.value)}
+                  className="w-full md:w-44 bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-purple-500 cursor-pointer appearance-none text-right pr-8"
                   style={{ backgroundImage: `url("data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E")`, backgroundRepeat: 'no-repeat', backgroundPosition: 'left 8px center', backgroundSize: '12px' }}
                 >
-                  {YEARS.map(y => (
-                    <option key={y} value={y} className="bg-neutral-900 text-white font-bold">{y}</option>
+                  {SEASONS.map(s => (
+                    <option key={s.value} value={s.value} className="bg-neutral-900 text-white font-bold">{s.label}</option>
                   ))}
                 </select>
               </div>
-            )}
-          </div>
-          </div>
-        </div>
+
+              {selectedSeason !== 'now' && (
+                <div className="relative flex-1 md:flex-initial">
+                  <select
+                    id="year_select_dropdown"
+                    value={selectedYear}
+                    onChange={(e) => setSelectedYear(Number(e.target.value))}
+                    className="w-full md:w-32 bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-purple-500 cursor-pointer appearance-none text-right pr-8"
+                    style={{ backgroundImage: `url("data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E")`, backgroundRepeat: 'no-repeat', backgroundPosition: 'left 8px center', backgroundSize: '12px' }}
+                  >
+                    {YEARS.map(y => (
+                      <option key={y} value={y} className="bg-neutral-900 text-white font-bold">{y}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          }
+        />
         
         {/* Anime Grid */}
         <div className="p-4 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 max-w-7xl mx-auto">
@@ -189,7 +183,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
                   style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                 >
                   {/* Wrap Title in LongPressCopy element so long pressing copies it */}
-                  <h5 className="font-bold text-sm text-white line-clamp-2 text-right dir-rtl select-text pointer-events-auto">
+                  <h5 className="font-bold text-sm text-white line-clamp-2 text-right dir-rtl select-none pointer-events-auto">
                     <LongPressCopy text={anime.title} className="hover:text-purple-300 transition-colors">
                       {anime.title}
                     </LongPressCopy>

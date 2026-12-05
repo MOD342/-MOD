@@ -6,6 +6,7 @@ import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
+import CutoutHeaderBar from '../components/CutoutHeaderBar';
 import {
   useGlobalLayoutMode,
   LayoutModeToggleButton,
@@ -146,38 +147,38 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
   return (
     <PullToRefresh onRefresh={() => loadItems(page, true)}>
       <div className="min-h-screen bg-black text-white pb-24" dir="rtl">
-        <div
-          style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-          className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 px-4 pb-2.5 max-w-7xl mx-auto"
-        >
-          <div className="flex items-center justify-between pt-1.5">
-          <div className="flex items-center gap-2.5">
-            <button
-              onClick={onBack}
-              className="p-2 bg-neutral-900 rounded-xl hover:bg-neutral-800 transition text-neutral-300 hover:text-white cursor-pointer"
-              aria-label="الرجوع"
-            >
-              <ChevronRight size={18} />
-            </button>
+        <CutoutHeaderBar
+          className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 max-w-7xl mx-auto"
+          cutoutOptions={{ minLeftZonePx: 50, minRightZonePx: 112, compactMinLeftPx: 40, compactMinRightPx: 88 }}
+          leftContent={
             <div className="flex items-center gap-2">
-              {isDubbed ? (
-                <Mic size={18} className="text-emerald-400" />
-              ) : isMovies ? (
-                <Film size={18} className="text-rose-400" />
-              ) : (
-                <Crown size={18} className="text-amber-400" />
-              )}
-              <h1 className="font-black text-base md:text-lg text-white">
-                {pageTitle}
-              </h1>
+              <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
             </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
-          </div>
-          </div>
-        </div>
+          }
+          rightContent={
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                onClick={onBack}
+                className="p-2 bg-neutral-900 rounded-xl hover:bg-neutral-800 transition text-neutral-300 hover:text-white cursor-pointer shrink-0"
+                aria-label="الرجوع"
+              >
+                <ChevronRight size={18} />
+              </button>
+              <div className="flex items-center gap-1.5 min-w-0">
+                {isDubbed ? (
+                  <Mic size={17} className="text-emerald-400 shrink-0" />
+                ) : isMovies ? (
+                  <Film size={17} className="text-rose-400 shrink-0" />
+                ) : (
+                  <Crown size={17} className="text-amber-400 shrink-0" />
+                )}
+                <h1 className="font-black text-sm sm:text-base md:text-lg text-white truncate">
+                  {pageTitle}
+                </h1>
+              </div>
+            </div>
+          }
+        />
 
         <div className={`${isListMode ? 'p-2 md:p-4' : 'p-0 md:p-4'} max-w-7xl mx-auto`}>
           <div className={getLayoutGridClasses(layoutMode)}>

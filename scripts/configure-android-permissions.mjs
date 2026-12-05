@@ -540,7 +540,7 @@ public class MainActivity extends BridgeActivity {
 
                             if (cVisible) {
                                 double ratio = (double) cWidthDp / Math.max(1.0, (double) cHeightDp);
-                                if (cTopDp <= 2 && ratio >= 1.55) {
+                                if (cTopDp <= 2 && cWidthDp > 125) {
                                     cShape = "notch";
                                     cRadiusDp = Math.min(18, Math.round(cHeightDp * 0.45f));
                                 } else if (ratio >= 1.55) {

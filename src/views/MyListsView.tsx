@@ -40,6 +40,8 @@ import { clientCache } from '../utils/clientCache';
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
+import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import {
   useGlobalLayoutMode,
   LayoutModeToggleButton,
@@ -153,6 +155,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
   const [sortBy, setSortBy] = useState<'alpha' | 'date' | 'year'>('date');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [layoutMode, cycleLayoutMode] = useGlobalLayoutMode();
+  const display = useDeviceDisplay();
   const [fetchError, setFetchError] = useState(false);
 
   const isCloudAccount = Boolean(
@@ -407,56 +410,98 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
     <PullToRefresh onRefresh={() => loadData(true)}>
       <div className="min-h-screen bg-black text-white pb-24" dir="rtl">
         <div className="max-w-7xl mx-auto">
+          {(() => {
+            const barGeo = computeCutoutBarGeometry(display, {
+              minLeftZonePx: 146,
+              minRightZonePx: 72,
+              compactMinLeftPx: 120,
+              compactMinRightPx: 58,
+              minTotalRowWidth: 220,
+              rowHeight: 38,
+            });
+            const isFlankCenter = !display.isWideOrUnfolded && barGeo.mode === 'flank-center';
+            return (
           <div
-            style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-            className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 px-3.5 md:px-5 pb-2.5 space-y-2.5"
+            style={{ paddingTop: `${barGeo.headerTopPx}px` }}
+            className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 pb-2.5 space-y-2"
           >
-            <div className="flex items-center justify-between gap-2 flex-wrap pt-1.5">
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <h1 className="font-black text-base md:text-lg text-white">مكتبتي</h1>
-                {!loading && (
-                  <span className="text-[11px] font-bold text-neutral-400 tabular-nums">
-                    {libraryTab === 'manga'
-                      ? `${mangaStats.totalListCount} عمل · ${mangaStats.completedMangaCount} مكتمل · ${mangaStats.totalChaptersRead} فصل`
-                      : `${libraryStats.totalInLibrary} عمل · ${libraryStats.completedAnimeCount} مكتمل · ${libraryStats.totalEpisodesWatched} حلقة`}
-                  </span>
-                )}
-                {!isCloudAccount && (
-                  <button
-                    onClick={signIn}
-                    className="px-2.5 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 border bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20 transition cursor-pointer"
-                  >
-                    <CloudOff size={11} />
-                    <span>اربط حسابك للحفظ السحابي</span>
-                  </button>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 flex-wrap">
+            <div
+              dir="ltr"
+              style={{
+                paddingLeft: `${barGeo.paddingLeftPx}px`,
+                paddingRight: `${barGeo.paddingRightPx}px`,
+              }}
+              className="flex flex-nowrap items-center justify-between gap-2 pt-0.5"
+            >
+              <div
+                style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
+                className="flex items-center justify-start gap-1.5 shrink-0 min-w-0"
+              >
                 <div className="flex items-center bg-neutral-900 border border-neutral-800 rounded-xl p-0.5">
                   <button
                     type="button"
                     onClick={() => setLibraryTab('anime')}
-                    className={`min-h-[34px] px-3 rounded-lg text-xs font-black transition cursor-pointer flex items-center gap-1.5 ${
+                    className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
                       libraryTab === 'anime' ? 'bg-purple-600 text-white shadow' : 'text-neutral-400 hover:text-white'
                     }`}
                   >
                     <Tv size={13} />
-                    <span>مكتبة الأنمي</span>
+                    <span>{isFlankCenter ? 'الأنمي' : 'مكتبة الأنمي'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setLibraryTab('manga')}
-                    className={`min-h-[34px] px-3 rounded-lg text-xs font-black transition cursor-pointer flex items-center gap-1.5 ${
+                    className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
                       libraryTab === 'manga' ? 'bg-amber-500 text-black shadow' : 'text-neutral-400 hover:text-white'
                     }`}
                   >
                     <BookOpen size={13} />
-                    <span>مكتبة القراءة</span>
+                    <span>{isFlankCenter ? 'القراءة' : 'مكتبة القراءة'}</span>
                   </button>
                 </div>
+                {!isFlankCenter && <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />}
+              </div>
 
-                <div className="flex items-center bg-neutral-900 border border-neutral-800 rounded-xl px-1.5 py-0.5">
+              {isFlankCenter && (
+                <div
+                  aria-hidden="true"
+                  className="shrink-0 pointer-events-none"
+                  style={{ width: `${barGeo.cutoutSpacerWidth}px`, height: '1px' }}
+                />
+              )}
+
+              <div
+                dir="rtl"
+                style={isFlankCenter ? { width: `${barGeo.rightZoneWidth}px` } : undefined}
+                className={`${isFlankCenter ? '' : 'flex-1'} flex items-center justify-between gap-1.5 min-w-0`}
+              >
+                <h1 className="font-black text-sm sm:text-base md:text-lg text-white whitespace-normal leading-tight">مكتبتي</h1>
+                {isFlankCenter && <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />}
+              </div>
+            </div>
+
+            <div className="px-3.5 md:px-5 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap min-w-0">
+                  {!loading && (
+                    <span className="text-[11px] font-bold text-neutral-400 tabular-nums">
+                      {libraryTab === 'manga'
+                        ? `${mangaStats.totalListCount} عمل · ${mangaStats.completedMangaCount} مكتمل · ${mangaStats.totalChaptersRead} فصل`
+                        : `${libraryStats.totalInLibrary} عمل · ${libraryStats.completedAnimeCount} مكتمل · ${libraryStats.totalEpisodesWatched} حلقة`}
+                    </span>
+                  )}
+                  {!isCloudAccount && (
+                    <button
+                      onClick={signIn}
+                      className="px-2.5 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 border bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20 transition cursor-pointer"
+                    >
+                      <CloudOff size={11} />
+                      <span>اربط حسابك للحفظ السحابي</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center bg-neutral-900 border border-neutral-800 rounded-xl px-1.5 py-0.5 shrink-0">
                   <select
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value as any)}
@@ -474,10 +519,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                     <ArrowUpDown size={14} className={sortOrder === 'desc' ? 'rotate-180' : ''} />
                   </button>
                 </div>
-
-                <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
               </div>
-            </div>
 
             <div className="flex gap-1.5 overflow-x-auto hide-scrollbar pb-0.5 pt-0.5 items-center">
               {activeLists.map((list) => {
@@ -681,7 +723,10 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                 </motion.form>
               )}
             </AnimatePresence>
+            </div>
           </div>
+            );
+          })()}
 
           <div className={isListMode ? 'p-2 md:p-4' : 'p-0 md:p-4'}>
             {loading ? (

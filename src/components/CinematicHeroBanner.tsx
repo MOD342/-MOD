@@ -39,13 +39,15 @@ function BannerImage({
   alt,
   className = '',
   fallbackTitle,
-  loading = 'eager',
+  loading = 'lazy',
+  fetchPriority = 'auto',
 }: {
   src?: string;
   alt: string;
   className?: string;
   fallbackTitle?: string;
   loading?: 'eager' | 'lazy';
+  fetchPriority?: 'high' | 'low' | 'auto';
 }) {
   const [failed, setFailed] = useState(false);
 
@@ -74,6 +76,7 @@ function BannerImage({
       alt={alt}
       loading={loading}
       decoding="async"
+      fetchPriority={fetchPriority}
       referrerPolicy="no-referrer"
       draggable={false}
       onError={() => setFailed(true)}
@@ -97,7 +100,15 @@ function hasGenuineWideBanner(item: HeroBannerItem): boolean {
  * Every slide renders with the exact same edge-less full-bleed silhouette
  * (no switching between cinema style and card-box style mid-carousel).
  */
-function UniformCinemaArtwork({ item }: { item: HeroBannerItem }) {
+function UniformCinemaArtwork({
+  item,
+  loading = 'lazy',
+  fetchPriority = 'auto',
+}: {
+  item: HeroBannerItem;
+  loading?: 'eager' | 'lazy';
+  fetchPriority?: 'high' | 'low' | 'auto';
+}) {
   const wide = hasGenuineWideBanner(item);
   const posterSrc = item.posterUrl || item.bannerUrl || '';
   const wideSrc = wide ? item.bannerUrl || posterSrc : posterSrc;
@@ -109,6 +120,8 @@ function UniformCinemaArtwork({ item }: { item: HeroBannerItem }) {
         src={posterSrc}
         alt={item.title}
         fallbackTitle={item.title}
+        loading={loading}
+        fetchPriority={fetchPriority}
         className="sm:hidden absolute inset-0 w-full h-full object-cover object-top brightness-105 saturate-105 pointer-events-none select-none"
       />
       {/* Tablet & Desktop (>= 640px): Use wide panoramic banner when available, or top-framed portrait fallback */}
@@ -116,6 +129,8 @@ function UniformCinemaArtwork({ item }: { item: HeroBannerItem }) {
         src={wideSrc}
         alt={item.title}
         fallbackTitle={item.title}
+        loading={loading}
+        fetchPriority={fetchPriority}
         className={`hidden sm:block absolute inset-0 w-full h-full object-cover ${
           wide ? 'object-center' : 'object-[50%_15%]'
         } brightness-105 saturate-105 pointer-events-none select-none`}
@@ -199,10 +214,10 @@ export default function CinematicHeroBanner({
       }
       const cardWidth =
         safeW < 520
-          ? Math.min(248, Math.round(safeW * 0.68))
+          ? Math.min(272, Math.round(safeW * 0.72))
           : safeW < 900
-          ? 272
-          : 294;
+          ? 296
+          : 324;
       const gap = safeW < 520 ? 12 : 18;
       const itemStep = cardWidth + gap;
       const centerOffset = (safeW - cardWidth) / 2;
@@ -543,16 +558,23 @@ export default function CinematicHeroBanner({
     );
   };
 
-  // Generous clean spacing below floating mobile header bar when on Home without announcement banner
-  const framedContainerSpacing =
+  // Inner top clearance when banner bleeds behind floating mobile Home controls
+  const homeOverlayTopPad =
     isHomeMode && !useSideRail
-      ? 'pt-[var(--cutout-band-top,2.75rem)]'
-      : 'pt-3 md:pt-4';
+      ? 'pt-[calc(var(--cutout-band-top,2.75rem)+0.85rem)]'
+      : 'pt-6 sm:pt-7';
+
+  const topControlScrim =
+    isHomeMode && !useSideRail ? (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-24 z-10 bg-gradient-to-b from-black/60 via-black/22 to-transparent"
+      />
+    ) : null;
 
   // ===========================================================================
-  // STYLE 1: CLASSIC FULL-BLEED CINEMA STAGE
-  // - 100% uniform full-bleed cinema silhouette across EVERY slide (never switches to card box!)
-  // - Generous height + subtle top header integration zone so mobile floating bar sits natively inside top of stage
+  // STYLE 1: CLASSIC FULL-BLEED CINEMA STAGE (LARGEST / TALLEST SHOWCASE)
+  // - Edge-to-edge top-0 full-bleed grand cinema stage with rich bottom vignette
   // ===========================================================================
   if (bannerStyle === 'classic') {
     return (
@@ -573,6 +595,14 @@ export default function CinematicHeroBanner({
             const logicalIdx = hasMultiple
               ? (((rawIdx - padCount) % count) + count) % count
               : 0;
+            const isNear =
+              !hasMultiple ||
+              logicalIdx === displayIdx ||
+              (logicalIdx + 1) % count === displayIdx ||
+              (displayIdx + 1) % count === logicalIdx;
+            const slideLoading: 'eager' | 'lazy' = isNear ? 'eager' : 'lazy';
+            const slideFetchPriority: 'high' | 'auto' =
+              logicalIdx === displayIdx ? 'high' : 'auto';
             const metaParts = buildMetaParts(item);
 
             return (
@@ -585,23 +615,22 @@ export default function CinematicHeroBanner({
                 dir="rtl"
                 className={`theme-keep-dark w-full flex-[0_0_100%] cursor-pointer relative overflow-hidden ${
                   display.isCoverScreen
-                    ? 'h-[310px]'
+                    ? 'h-[340px]'
                     : isHomeMode && !useSideRail
-                    ? 'aspect-[3/4] max-h-[540px] sm:aspect-auto sm:h-[360px] md:h-[395px] lg:h-[420px]'
-                    : 'aspect-[3/4] max-h-[500px] sm:aspect-auto sm:h-[350px] md:h-[385px] lg:h-[410px]'
+                    ? 'h-[500px] sm:h-[440px] md:h-[490px] lg:h-[540px]'
+                    : 'h-[450px] sm:h-[410px] md:h-[455px] lg:h-[495px]'
                 }`}
               >
-                <UniformCinemaArtwork item={item} />
+                <UniformCinemaArtwork
+                  item={item}
+                  loading={slideLoading}
+                  fetchPriority={slideFetchPriority}
+                />
 
-                {isHomeMode && !useSideRail && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 top-0 h-20 z-10 bg-gradient-to-b from-black/50 via-black/15 to-transparent"
-                  />
-                )}
+                {topControlScrim}
 
                 <div
-                  className="absolute inset-x-0 bottom-0 z-10 pt-10 pb-8 sm:pb-10 px-4 sm:px-8 md:px-12 bg-gradient-to-t from-black/80 via-black/40 to-transparent"
+                  className="absolute inset-x-0 bottom-0 z-10 pt-14 pb-8 sm:pb-11 px-4 sm:px-8 md:px-12 bg-gradient-to-t from-black/88 via-black/45 to-transparent"
                   style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
                 >
                   <div className="max-w-7xl mx-auto">
@@ -614,7 +643,7 @@ export default function CinematicHeroBanner({
                         {renderKickerText(item, logicalIdx)}
                       </p>
 
-                      <h2 className="text-xl sm:text-3xl md:text-[2.45rem] font-black text-white leading-[1.16] line-clamp-2 [text-wrap:balance] drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
+                      <h2 className="text-xl sm:text-3xl md:text-[2.5rem] font-black text-white leading-[1.16] line-clamp-2 [text-wrap:balance] drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
                         <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
                       </h2>
 
@@ -647,7 +676,7 @@ export default function CinematicHeroBanner({
         {renderDesktopArrows('right-4 left-4')}
 
         {hasMultiple && (
-          <div className="absolute bottom-2 inset-x-0 z-30 flex justify-center pointer-events-auto">
+          <div className="absolute bottom-2.5 inset-x-0 z-30 flex justify-center pointer-events-auto">
             {renderProgressBars()}
           </div>
         )}
@@ -656,21 +685,20 @@ export default function CinematicHeroBanner({
   }
 
   // ===========================================================================
-  // STYLE 2: EDITORIAL CARD WITH ANIME ARTWORK BACKDROP
-  // - 100% uniform two-column layout on every slide.
-  // - Card background showcases the anime/manga's own cover/banner artwork richly!
-  // - Crisp un-dimmed 2:3 poster beside clear readable typography.
+  // STYLE 2: EDITORIAL FULL-BLEED BACKDROP + CRISP POSTER (COMPACT-MEDIUM HEIGHT)
+  // - Full-bleed edge-to-edge top cover seamlessly reaching top-0
+  // - Compact, fast-scanning editorial showcase clearly smaller than Classic & Spotlight
   // ===========================================================================
   if (bannerStyle === 'split') {
     return (
       <section
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
-        className={`px-3.5 md:px-6 ${framedContainerSpacing} max-w-7xl mx-auto select-none`}
+        className="w-full select-none bg-[#09090d]"
       >
         <div
           ref={viewportRef}
-          className="theme-keep-dark relative rounded-[24px] sm:rounded-[28px] overflow-hidden border border-white/12 bg-[#0b0b10] shadow-2xl touch-pan-y group/banner"
+          className="theme-keep-dark relative w-full overflow-hidden bg-[#0b0b10] shadow-2xl touch-pan-y group/banner"
         >
           <motion.div
             {...trackDragProps}
@@ -683,6 +711,14 @@ export default function CinematicHeroBanner({
               const logicalIdx = hasMultiple
                 ? (((rawIdx - padCount) % count) + count) % count
                 : 0;
+              const isNear =
+                !hasMultiple ||
+                logicalIdx === displayIdx ||
+                (logicalIdx + 1) % count === displayIdx ||
+                (displayIdx + 1) % count === logicalIdx;
+              const slideLoading: 'eager' | 'lazy' = isNear ? 'eager' : 'lazy';
+              const slideFetchPriority: 'high' | 'auto' =
+                logicalIdx === displayIdx ? 'high' : 'auto';
               const metaParts = buildMetaParts(item);
 
               return (
@@ -693,36 +729,47 @@ export default function CinematicHeroBanner({
                     onItemClick(item);
                   }}
                   dir="rtl"
-                  className="w-full flex-[0_0_100%] cursor-pointer relative min-h-[230px] sm:min-h-[275px] md:min-h-[310px] flex items-center overflow-hidden"
+                  className={`w-full flex-[0_0_100%] cursor-pointer relative overflow-hidden flex items-end ${
+                    display.isCoverScreen
+                      ? 'min-h-[255px]'
+                      : 'min-h-[305px] sm:min-h-[315px] md:min-h-[340px] lg:min-h-[360px]'
+                  }`}
                 >
-                  {/* Anime Cover / Banner Artwork Background */}
+                  {/* Full-Bleed Artwork Reaching Screen Top */}
                   <div className="absolute inset-0 pointer-events-none overflow-hidden">
                     <BannerImage
                       src={getBackdropSrc(item)}
                       alt=""
-                      className="w-full h-full object-cover object-[center_20%] blur-[2px] saturate-115"
+                      loading={slideLoading}
+                      fetchPriority={slideFetchPriority === 'high' ? 'auto' : 'low'}
+                      className="w-full h-full object-cover object-[center_20%] blur-[3px] scale-105 saturate-115"
                     />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/35" />
                   </div>
+
+                  {topControlScrim}
 
                   {/* Crisp Foreground Poster + Editorial Typography */}
                   <div
-                    className="relative z-10 w-full p-4 sm:p-6 md:p-8 pb-9 sm:pb-10 flex items-center gap-4 sm:gap-7 md:gap-9"
+                    className={`relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-8 md:px-10 ${homeOverlayTopPad} pb-8 sm:pb-10 flex items-center gap-4 sm:gap-7 md:gap-9`}
                     style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
                   >
                     <div
                       className={`${
-                        display.isCoverScreen ? 'w-22' : 'w-28 sm:w-36 md:w-44'
-                      } aspect-[2/3] rounded-2xl overflow-hidden ring-1 ring-white/25 shadow-[0_18px_40px_rgba(0,0,0,0.8)] shrink-0 bg-neutral-900`}
+                        display.isCoverScreen ? 'w-22' : 'w-26 sm:w-32 md:w-38'
+                      } aspect-[2/3] rounded-2xl overflow-hidden ring-1 ring-white/25 shadow-[0_18px_40px_rgba(0,0,0,0.85)] shrink-0 bg-neutral-900`}
                     >
                       <BannerImage
                         src={getPosterSrc(item)}
                         alt={item.title}
                         fallbackTitle={item.title}
+                        loading={slideLoading}
+                        fetchPriority={slideFetchPriority}
                         className="w-full h-full object-cover object-[center_18%]"
                       />
                     </div>
 
-                    <div className="flex-1 min-w-0 flex flex-col justify-center gap-2 sm:gap-3 text-right">
+                    <div className="flex-1 min-w-0 flex flex-col justify-center gap-1.5 sm:gap-2.5 text-right">
                       <p
                         className={`text-[11px] sm:text-xs font-bold tabular-nums drop-shadow ${
                           isManga ? 'text-amber-300' : 'text-rose-300'
@@ -731,7 +778,7 @@ export default function CinematicHeroBanner({
                         {renderKickerText(item, logicalIdx)}
                       </p>
 
-                      <h2 className="text-lg sm:text-2xl md:text-[2rem] font-black text-white leading-snug line-clamp-2 [text-wrap:balance] drop-shadow">
+                      <h2 className="text-lg sm:text-2xl md:text-[1.9rem] font-black text-white leading-snug line-clamp-2 [text-wrap:balance] drop-shadow">
                         <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
                       </h2>
 
@@ -779,9 +826,9 @@ export default function CinematicHeroBanner({
   }
 
   // ===========================================================================
-  // STYLE 3: CONTINUOUS PORTRAIT PEEK GLASS CAROUSEL
-  // - 100% uniform vertical 3:4 portrait cards across every slide.
-  // - Background strip subtly glows with current active anime's cover art!
+  // STYLE 3: CONTINUOUS PORTRAIT PEEK GLASS CAROUSEL (LARGE PORTRAIT DECK)
+  // - Full-bleed atmospheric backdrop reaching top-0 behind floating header buttons
+  // - Spacious 3:4 portrait showcase cards giving substantial presence
   // ===========================================================================
   if (bannerStyle === 'glass') {
     const activeBackdrop = getBackdropSrc(visibleItems[displayIdx] || visibleItems[0]);
@@ -790,9 +837,9 @@ export default function CinematicHeroBanner({
       <section
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
-        className={`relative overflow-hidden ${framedContainerSpacing} pb-2 select-none`}
+        className={`relative w-full overflow-hidden ${homeOverlayTopPad} pb-3 select-none bg-[#09090d]`}
       >
-        {/* Soft Atmospheric Anime Cover Backdrop Behind Peek Deck */}
+        {/* Full-Bleed Atmospheric Anime Cover Backdrop Behind Peek Deck */}
         {activeBackdrop && (
           <div className="absolute inset-0 pointer-events-none overflow-hidden">
             <img
@@ -800,15 +847,18 @@ export default function CinematicHeroBanner({
               alt=""
               decoding="async"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover scale-110 blur-xl saturate-125 opacity-25 transition-opacity duration-500"
+              className="w-full h-full object-cover scale-110 blur-xl saturate-125 opacity-35 transition-opacity duration-500"
             />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/85" />
           </div>
         )}
+
+        {topControlScrim}
 
         <div className="relative z-10 max-w-7xl mx-auto space-y-2.5">
           <div
             ref={viewportRef}
-            className="relative overflow-hidden touch-pan-y group/banner py-1"
+            className="relative overflow-hidden touch-pan-y group/banner py-1.5"
           >
             <motion.div
               {...trackDragProps}
@@ -826,6 +876,11 @@ export default function CinematicHeroBanner({
                   ? (((rawIdx - padCount) % count) + count) % count
                   : 0;
                 const isCentered = !hasMultiple || logicalIdx === displayIdx;
+                const isNear =
+                  !hasMultiple ||
+                  logicalIdx === displayIdx ||
+                  (logicalIdx + 1) % count === displayIdx ||
+                  (displayIdx + 1) % count === logicalIdx;
                 const metaParts = buildMetaParts(item);
 
                 return (
@@ -853,11 +908,13 @@ export default function CinematicHeroBanner({
                       src={getPosterSrc(item)}
                       alt={item.title}
                       fallbackTitle={item.title}
+                      loading={isNear ? 'eager' : 'lazy'}
+                      fetchPriority={isCentered ? 'high' : 'auto'}
                       className="w-full h-full object-cover object-top pointer-events-none select-none"
                     />
 
                     <div
-                      className="absolute inset-x-0 bottom-0 bg-black/80 border-t border-white/15 px-3.5 py-2.5 space-y-1"
+                      className="absolute inset-x-0 bottom-0 bg-black/82 border-t border-white/15 px-3.5 py-2.5 space-y-1"
                       style={{ textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}
                     >
                       <div className="flex items-center justify-between gap-2 text-[11px] font-bold tabular-nums">
@@ -901,19 +958,19 @@ export default function CinematicHeroBanner({
   }
 
   // ===========================================================================
-  // STYLE 4: SPOTLIGHT CINEMA STAGE + VERTICAL 3:4 COVER RAIL
-  // - 100% uniform wide cinema stage across ALL slides (never morphs into a card box!).
-  // - Crisp vertical 3:4 cover strip below for swift interactive switching.
+  // STYLE 4: SPOTLIGHT FULL-BLEED CINEMA STAGE + VERTICAL 3:4 COVER RAIL
+  // - Full-bleed top-0 panoramic stage sized distinctively from Classic & Split
+  // - Interactive crisp vertical 3:4 cover strip below for instant switching
   // ===========================================================================
   return (
     <section
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      className={`px-3.5 md:px-6 ${framedContainerSpacing} max-w-7xl mx-auto space-y-3 select-none`}
+      className="w-full space-y-3 select-none"
     >
       <div
         ref={viewportRef}
-        className="theme-keep-dark relative rounded-[24px] sm:rounded-[28px] overflow-hidden border border-white/10 bg-[#0b0b10] shadow-2xl touch-pan-y group/banner"
+        className="theme-keep-dark relative w-full overflow-hidden bg-[#0b0b10] shadow-2xl touch-pan-y group/banner"
       >
         <motion.div
           {...trackDragProps}
@@ -926,6 +983,11 @@ export default function CinematicHeroBanner({
             const logicalIdx = hasMultiple
               ? (((rawIdx - padCount) % count) + count) % count
               : 0;
+            const isNear =
+              !hasMultiple ||
+              logicalIdx === displayIdx ||
+              (logicalIdx + 1) % count === displayIdx ||
+              (displayIdx + 1) % count === logicalIdx;
             const metaParts = buildMetaParts(item);
 
             return (
@@ -938,46 +1000,54 @@ export default function CinematicHeroBanner({
                 dir="rtl"
                 className={`w-full flex-[0_0_100%] cursor-pointer relative overflow-hidden ${
                   display.isCoverScreen
-                    ? 'h-[240px]'
-                    : 'aspect-[4/5] max-h-[440px] sm:aspect-auto sm:h-[305px] md:h-[345px]'
+                    ? 'h-[260px]'
+                    : 'h-[375px] sm:h-[345px] md:h-[390px] lg:h-[425px]'
                 }`}
               >
-                <UniformCinemaArtwork item={item} />
+                <UniformCinemaArtwork
+                  item={item}
+                  loading={isNear ? 'eager' : 'lazy'}
+                  fetchPriority={logicalIdx === displayIdx ? 'high' : 'auto'}
+                />
+
+                {topControlScrim}
 
                 <div
-                  className="absolute inset-x-0 bottom-0 z-10 pt-10 p-4 sm:p-7 md:p-8 bg-gradient-to-t from-black/80 via-black/40 to-transparent flex items-end pointer-events-none"
+                  className="absolute inset-x-0 bottom-0 z-10 pt-12 p-4 sm:p-7 md:p-8 bg-gradient-to-t from-black/88 via-black/45 to-transparent flex items-end pointer-events-none"
                   style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
                 >
-                  <div className="max-w-2xl space-y-1.5">
-                    <p
-                      className={`text-[11px] sm:text-xs font-bold tabular-nums ${
-                        isManga ? 'text-amber-300' : 'text-rose-300'
-                      }`}
-                    >
-                      {renderKickerText(item, logicalIdx)}
-                    </p>
+                  <div className="max-w-7xl mx-auto w-full">
+                    <div className="max-w-2xl space-y-1.5">
+                      <p
+                        className={`text-[11px] sm:text-xs font-bold tabular-nums ${
+                          isManga ? 'text-amber-300' : 'text-rose-300'
+                        }`}
+                      >
+                        {renderKickerText(item, logicalIdx)}
+                      </p>
 
-                    <h2 className="pointer-events-auto text-lg sm:text-2xl md:text-3xl font-black text-white leading-snug line-clamp-2 [text-wrap:balance] drop-shadow">
-                      <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
-                    </h2>
+                      <h2 className="pointer-events-auto text-lg sm:text-2xl md:text-3xl font-black text-white leading-snug line-clamp-2 [text-wrap:balance] drop-shadow">
+                        <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
+                      </h2>
 
-                    <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs text-neutral-100 font-semibold tabular-nums">
-                      {item.rating && item.rating > 0 ? (
-                        <span className="inline-flex items-center gap-1 text-yellow-400 font-bold">
-                          <Star size={12} fill="currentColor" />
-                          {Number(item.rating).toFixed(1)}
-                        </span>
-                      ) : null}
-                      {metaParts.map((part, pIdx) => (
-                        <React.Fragment key={pIdx}>
-                          {(pIdx > 0 || (item.rating && item.rating > 0)) && (
-                            <span className="text-neutral-300" aria-hidden="true">
-                              ·
-                            </span>
-                          )}
-                          <span className="truncate max-w-[160px] sm:max-w-xs">{part}</span>
-                        </React.Fragment>
-                      ))}
+                      <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs text-neutral-100 font-semibold tabular-nums">
+                        {item.rating && item.rating > 0 ? (
+                          <span className="inline-flex items-center gap-1 text-yellow-400 font-bold">
+                            <Star size={12} fill="currentColor" />
+                            {Number(item.rating).toFixed(1)}
+                          </span>
+                        ) : null}
+                        {metaParts.map((part, pIdx) => (
+                          <React.Fragment key={pIdx}>
+                            {(pIdx > 0 || (item.rating && item.rating > 0)) && (
+                              <span className="text-neutral-300" aria-hidden="true">
+                                ·
+                              </span>
+                            )}
+                            <span className="truncate max-w-[160px] sm:max-w-xs">{part}</span>
+                          </React.Fragment>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -991,56 +1061,58 @@ export default function CinematicHeroBanner({
 
       {/* Crisp Vertical 3:4 Cover Strip */}
       {hasMultiple && (
-        <div
-          ref={thumbRailRef}
-          className="flex items-center justify-start sm:justify-center gap-2 sm:gap-2.5 overflow-x-auto hide-scrollbar pb-0.5"
-        >
-          {visibleItems.map((item, idx) => {
-            const isSelected = idx === displayIdx;
-            return (
-              <button
-                key={`spot-thumb-${item._id}-${idx}`}
-                type="button"
-                aria-label={item.title}
-                onClick={() => {
-                  if (isSelected) {
-                    onItemClick(item);
-                  } else {
-                    jumpToSlide(idx);
-                  }
-                }}
-                className={`theme-keep-dark relative w-[64px] sm:w-[76px] aspect-[3/4] rounded-xl overflow-hidden shrink-0 cursor-pointer transition-all duration-300 border bg-neutral-900 ${
-                  isSelected
-                    ? isManga
-                      ? 'border-amber-400 opacity-100 scale-[1.03] shadow-lg shadow-amber-500/20'
-                      : 'border-[#FF1744] opacity-100 scale-[1.03] shadow-lg shadow-[#FF1744]/20'
-                    : 'border-white/10 opacity-85 hover:opacity-100'
-                }`}
-              >
-                <BannerImage
-                  src={getPosterSrc(item)}
-                  alt={item.title}
-                  className="w-full h-full object-cover object-[center_18%]"
-                />
-
-                {isSelected && (
-                  <motion.span
-                    key={`thumb-prog-${displayIdx}-${isPaused || isDragging ? 'p' : 'r'}`}
-                    initial={{ scaleX: isPaused || isDragging ? 0.35 : 0 }}
-                    animate={{ scaleX: isPaused || isDragging ? 0.35 : 1 }}
-                    transition={
-                      isPaused || isDragging
-                        ? { duration: 0.15 }
-                        : { duration: durationSec, ease: 'linear' }
+        <div className="max-w-7xl mx-auto px-3.5 md:px-6">
+          <div
+            ref={thumbRailRef}
+            className="flex items-center justify-start sm:justify-center gap-2 sm:gap-2.5 overflow-x-auto hide-scrollbar pb-0.5"
+          >
+            {visibleItems.map((item, idx) => {
+              const isSelected = idx === displayIdx;
+              return (
+                <button
+                  key={`spot-thumb-${item._id}-${idx}`}
+                  type="button"
+                  aria-label={item.title}
+                  onClick={() => {
+                    if (isSelected) {
+                      onItemClick(item);
+                    } else {
+                      jumpToSlide(idx);
                     }
-                    className={`absolute bottom-0 inset-x-0 h-[3px] origin-right ${
-                      isManga ? 'bg-amber-400' : 'bg-[#FF1744]'
-                    }`}
+                  }}
+                  className={`theme-keep-dark relative w-[66px] sm:w-[78px] aspect-[3/4] rounded-xl overflow-hidden shrink-0 cursor-pointer transition-all duration-300 border bg-neutral-900 ${
+                    isSelected
+                      ? isManga
+                        ? 'border-amber-400 opacity-100 scale-[1.03] shadow-lg shadow-amber-500/20'
+                        : 'border-[#FF1744] opacity-100 scale-[1.03] shadow-lg shadow-[#FF1744]/20'
+                      : 'border-white/10 opacity-85 hover:opacity-100'
+                  }`}
+                >
+                  <BannerImage
+                    src={getPosterSrc(item)}
+                    alt={item.title}
+                    className="w-full h-full object-cover object-[center_18%]"
                   />
-                )}
-              </button>
-            );
-          })}
+
+                  {isSelected && (
+                    <motion.span
+                      key={`thumb-prog-${displayIdx}-${isPaused || isDragging ? 'p' : 'r'}`}
+                      initial={{ scaleX: isPaused || isDragging ? 0.35 : 0 }}
+                      animate={{ scaleX: isPaused || isDragging ? 0.35 : 1 }}
+                      transition={
+                        isPaused || isDragging
+                          ? { duration: 0.15 }
+                          : { duration: durationSec, ease: 'linear' }
+                      }
+                      className={`absolute bottom-0 inset-x-0 h-[3px] origin-right ${
+                        isManga ? 'bg-amber-400' : 'bg-[#FF1744]'
+                      }`}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
     </section>

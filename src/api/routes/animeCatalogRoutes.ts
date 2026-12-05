@@ -156,7 +156,11 @@ router.get(
     try {
       let { id } = req.params;
       if (IS_EXTERNAL_FETCH_DISABLED) {
-        return res.json({ success: true, data: getCuratedAnimeById(id) });
+        const curated = getCuratedAnimeById(id);
+        if (curated && String(curated.title || "").trim()) {
+          return res.json({ success: true, data: curated });
+        }
+        return res.status(404).json({ success: false, message: "غير موجود" });
       }
 
       const isRandomRequest = id === "random";
@@ -627,8 +631,15 @@ router.get(
             duration: catalogData.duration || "24 دقيقة",
           };
         } else {
-          data = getCuratedAnimeById(id);
+          const curated = getCuratedAnimeById(id);
+          if (curated && String(curated.title || "").trim()) {
+            data = curated;
+          }
         }
+      }
+
+      if (!data || !String(data.title || "").trim()) {
+        return res.status(404).json({ success: false, message: "تعذر العثور على هذا الأنمي" });
       }
 
       if (data && catalogData) {

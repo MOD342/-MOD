@@ -211,7 +211,7 @@ function resolveCutoutGeometry(
 
   // Android punch-hole vs wide notch fallback when WindowInsets cutout bounds aren't exposed yet
   if (isAndroidPlatform && safeTop >= 20 && viewportWidth > 0) {
-    if (safeTop <= 54) {
+    if (safeTop <= 68) {
       const size = 24;
       return {
         visible: true,
@@ -539,14 +539,13 @@ export function computeCutoutBarGeometry(
 
   if (hasCutout && vw > 0) {
     const cutoutCenterY = cutout.top + cutout.height / 2;
-    // Align flush at the top edge beside punch-hole without downward push
-    const alignedTop = Math.max(0, Math.round(cutoutCenterY - rowHeight / 2));
-    const isWideSystemNotch =
-      cutout.shape === 'notch' && (cutout.width > 125 || exactCutoutHeightPx >= 52);
+    // Balanced comfortable clearance away from top screen bezel while staying aligned beside punch-hole
+    const alignedTop = Math.max(10, Math.round(cutoutCenterY - rowHeight / 2) + 6);
+    const isWideSystemNotch = cutout.shape === 'notch' && cutout.width > 125;
 
     if (cutout.position === 'center') {
-      const basePadL = Math.max(6, safeLeft + 6);
-      const basePadR = Math.max(6, safeRight + 6);
+      const basePadL = Math.max(8, safeLeft + 8);
+      const basePadR = Math.max(8, safeRight + 8);
       const guardGap = 3;
       const leftZone = cutout.left - guardGap - basePadL;
       const rightZone = vw - basePadR - (cutout.left + cutout.width + guardGap);
@@ -562,10 +561,10 @@ export function computeCutoutBarGeometry(
 
       if (fitsNormal || fitsCompact) {
         const effectiveRowH = fitsCompact ? Math.min(rowHeight, 36) : rowHeight;
-        const compactAlignedTop = Math.max(0, Math.round(cutoutCenterY - effectiveRowH / 2));
+        const compactAlignedTop = Math.max(10, Math.round(cutoutCenterY - effectiveRowH / 2) + 6);
         const bandBottom = Math.max(
-          compactAlignedTop + effectiveRowH + 4,
-          exactCutoutHeightPx + 4,
+          compactAlignedTop + effectiveRowH + 8,
+          exactCutoutHeightPx + 10,
         );
         return {
           mode: 'flank-center',
@@ -583,17 +582,17 @@ export function computeCutoutBarGeometry(
         };
       }
 
-      // Large/wide notch (e.g. iPhone 13, notch/island, or tight cover screen where even compact doesn't fit):
-      // Give the camera/notch its exact height and snap elements flush right underneath it (0px extra gap).
+      // Large/wide notch or tight cover screen: position cleanly below cutout with comfortable breathing space
+      const belowNotchTop = exactCutoutHeightPx + 10;
       return {
         mode: 'below-safe-top',
         hasCutout: true,
         isCompact: vw > 0 && vw < 360,
         exactCutoutHeightPx,
-        headerTopPx: exactCutoutHeightPx,
-        bandBottomPx: Math.round(exactCutoutHeightPx + rowHeight + 4),
-        paddingLeftPx: Math.max(8, safeLeft + 8),
-        paddingRightPx: Math.max(8, safeRight + 8),
+        headerTopPx: belowNotchTop,
+        bandBottomPx: Math.round(belowNotchTop + rowHeight + 6),
+        paddingLeftPx: Math.max(10, safeLeft + 10),
+        paddingRightPx: Math.max(10, safeRight + 10),
         leftZoneWidth: 0,
         cutoutSpacerWidth: 0,
         rightZoneWidth: 0,
@@ -602,15 +601,15 @@ export function computeCutoutBarGeometry(
     }
 
     if (cutout.position === 'left') {
-      const padL = Math.max(safeLeft + 8, cutout.left + cutout.width + 6);
-      const padR = Math.max(safeRight + 8, 8);
+      const padL = Math.max(safeLeft + 10, cutout.left + cutout.width + 6);
+      const padR = Math.max(safeRight + 10, 10);
       const remaining = vw - padL - padR;
       const fitsBeside = !isWideSystemNotch && remaining >= Math.round(minTotalRowWidth * 0.82);
 
       if (fitsBeside) {
         const isCompact = remaining < minTotalRowWidth;
         const effectiveRowH = isCompact ? Math.min(rowHeight, 36) : rowHeight;
-        const bandBottom = Math.max(alignedTop + effectiveRowH + 4, exactCutoutHeightPx + 4);
+        const bandBottom = Math.max(alignedTop + effectiveRowH + 8, exactCutoutHeightPx + 10);
         return {
           mode: 'offset-left',
           hasCutout: true,
@@ -627,15 +626,16 @@ export function computeCutoutBarGeometry(
         };
       }
 
+      const belowLeftTop = exactCutoutHeightPx + 10;
       return {
         mode: 'below-safe-top',
         hasCutout: true,
         isCompact: vw > 0 && vw < 360,
         exactCutoutHeightPx,
-        headerTopPx: exactCutoutHeightPx,
-        bandBottomPx: Math.round(exactCutoutHeightPx + rowHeight + 4),
-        paddingLeftPx: Math.max(8, safeLeft + 8),
-        paddingRightPx: Math.max(8, safeRight + 8),
+        headerTopPx: belowLeftTop,
+        bandBottomPx: Math.round(belowLeftTop + rowHeight + 6),
+        paddingLeftPx: Math.max(10, safeLeft + 10),
+        paddingRightPx: Math.max(10, safeRight + 10),
         leftZoneWidth: 0,
         cutoutSpacerWidth: 0,
         rightZoneWidth: 0,
@@ -644,15 +644,15 @@ export function computeCutoutBarGeometry(
     }
 
     if (cutout.position === 'right') {
-      const padL = Math.max(safeLeft + 8, 8);
-      const padR = Math.max(safeRight + 8, vw - cutout.left + 6);
+      const padL = Math.max(safeLeft + 10, 10);
+      const padR = Math.max(safeRight + 10, vw - cutout.left + 6);
       const remaining = vw - padL - padR;
       const fitsBeside = !isWideSystemNotch && remaining >= Math.round(minTotalRowWidth * 0.82);
 
       if (fitsBeside) {
         const isCompact = remaining < minTotalRowWidth;
         const effectiveRowH = isCompact ? Math.min(rowHeight, 36) : rowHeight;
-        const bandBottom = Math.max(alignedTop + effectiveRowH + 4, exactCutoutHeightPx + 4);
+        const bandBottom = Math.max(alignedTop + effectiveRowH + 8, exactCutoutHeightPx + 10);
         return {
           mode: 'offset-right',
           hasCutout: true,
@@ -669,15 +669,16 @@ export function computeCutoutBarGeometry(
         };
       }
 
+      const belowRightTop = exactCutoutHeightPx + 10;
       return {
         mode: 'below-safe-top',
         hasCutout: true,
         isCompact: vw > 0 && vw < 360,
         exactCutoutHeightPx,
-        headerTopPx: exactCutoutHeightPx,
-        bandBottomPx: Math.round(exactCutoutHeightPx + rowHeight + 4),
-        paddingLeftPx: Math.max(8, safeLeft + 8),
-        paddingRightPx: Math.max(8, safeRight + 8),
+        headerTopPx: belowRightTop,
+        bandBottomPx: Math.round(belowRightTop + rowHeight + 6),
+        paddingLeftPx: Math.max(10, safeLeft + 10),
+        paddingRightPx: Math.max(10, safeRight + 10),
         leftZoneWidth: 0,
         cutoutSpacerWidth: 0,
         rightZoneWidth: 0,
@@ -686,17 +687,18 @@ export function computeCutoutBarGeometry(
     }
   }
 
-  // No cutout detected: sit flush at the very top of screen (0px) or exact safeTop (no extra +4px padding)
-  const flushTop = Math.round(safeTop);
+  // No cutout detected: comfortable top clearance away from top screen frame
+  const baseSafeTop = Math.round(safeTop);
+  const comfortableTop = Math.max(10, baseSafeTop + 8);
   return {
     mode: 'below-safe-top',
     hasCutout,
     isCompact: vw > 0 && vw < 360,
-    exactCutoutHeightPx: flushTop,
-    headerTopPx: flushTop,
-    bandBottomPx: Math.round(flushTop + rowHeight + 4),
-    paddingLeftPx: Math.round(Math.max(8, safeLeft + 8)),
-    paddingRightPx: Math.round(Math.max(8, safeRight + 8)),
+    exactCutoutHeightPx: baseSafeTop,
+    headerTopPx: comfortableTop,
+    bandBottomPx: Math.round(comfortableTop + rowHeight + 6),
+    paddingLeftPx: Math.round(Math.max(10, safeLeft + 10)),
+    paddingRightPx: Math.round(Math.max(10, safeRight + 10)),
     leftZoneWidth: 0,
     cutoutSpacerWidth: 0,
     rightZoneWidth: 0,

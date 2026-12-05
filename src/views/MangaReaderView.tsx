@@ -28,6 +28,7 @@ import { getComments, addComment, type Comment } from '../services/animeInteract
 import ViewportPortal from '../components/ViewportPortal';
 import AnimeCommentItem from '../components/AnimeCommentItem';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import { getDataSaverEnabled } from '../utils/appPreferences';
 
 type ReaderMode = 'webtoon' | 'paged-rtl' | 'paged-ltr';
@@ -44,6 +45,61 @@ interface ReaderPrefs {
 }
 
 const PREFS_KEY = 'manga_reader_prefs_v1';
+
+function MangaPageImage({
+  src,
+  alt,
+  loading = 'eager',
+  fetchPriority = 'auto',
+  isWebtoon = false,
+  style,
+  className,
+  onError,
+}: {
+  src: string;
+  alt: string;
+  loading?: 'eager' | 'lazy';
+  fetchPriority?: 'high' | 'low' | 'auto';
+  isWebtoon?: boolean;
+  style?: React.CSSProperties;
+  className: string;
+  onError: () => void;
+}) {
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    setLoaded(false);
+  }, [src]);
+
+  return (
+    <div
+      className={`relative flex items-center justify-center ${
+        isWebtoon
+          ? `w-full ${loaded ? 'min-h-0' : 'min-h-[280px] sm:min-h-[380px] bg-white/[0.03]'}`
+          : 'w-full h-full min-h-0'
+      }`}
+    >
+      {!loaded && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <Loader2 size={22} className="animate-spin text-amber-400/75" />
+        </div>
+      )}
+      <img
+        src={src}
+        alt={alt}
+        loading={loading}
+        decoding="async"
+        fetchPriority={fetchPriority}
+        draggable={false}
+        referrerPolicy="no-referrer"
+        onLoad={() => setLoaded(true)}
+        onError={onError}
+        style={style}
+        className={`${className} transition-opacity duration-200 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+      />
+    </div>
+  );
+}
 
 interface MangaReaderViewProps {
   manga: any;
@@ -108,6 +164,7 @@ export default function MangaReaderView({
   const [showChapterPicker, setShowChapterPicker] = useState(false);
   const [chapterSearch, setChapterSearch] = useState('');
   const [chapterSortDesc, setChapterSortDesc] = useState(true);
+  const [chapterPickerRadius, setChapterPickerRadius] = useState(60);
 
   const [zoomScale, setZoomScale] = useState<number>(1);
   const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -451,9 +508,12 @@ export default function MangaReaderView({
     };
   }, [chapter?.id, resetZoom]);
 
-  // Auto-scroll active chapter into view when chapter picker opens
+  // Reset chapter picker window when closing or changing filter
   useEffect(() => {
-    if (!showChapterPicker) return;
+    if (!showChapterPicker) {
+      setChapterPickerRadius(60);
+      return;
+    }
     const t = window.setTimeout(() => {
       activeChapterBtnRef.current?.scrollIntoView({ block: 'center', behavior: 'instant' as any });
     }, 60);
@@ -470,6 +530,23 @@ export default function MangaReaderView({
       return numStr.includes(q) || titleStr.includes(q);
     });
   }, [sortedChapters, chapterSearch, chapterSortDesc]);
+
+  const chapterWindow = useMemo(() => {
+    if (chapterSearch.trim() || displayedChapters.length <= chapterPickerRadius * 2 + 20) {
+      return { items: displayedChapters, hiddenBefore: 0, hiddenAfter: 0 };
+    }
+    const activeIdx = displayedChapters.findIndex(
+      (c) => c.id === chapter?.id || String(c.num) === String(chapter?.num),
+    );
+    const center = activeIdx >= 0 ? activeIdx : 0;
+    const start = Math.max(0, center - chapterPickerRadius);
+    const end = Math.min(displayedChapters.length, center + chapterPickerRadius + 1);
+    return {
+      items: displayedChapters.slice(start, end),
+      hiddenBefore: start,
+      hiddenAfter: displayedChapters.length - end,
+    };
+  }, [displayedChapters, chapterSearch, chapterPickerRadius, chapter?.id, chapter?.num]);
 
   // Keyboard navigation in paged modes
   useEffect(() => {
@@ -916,6 +993,8 @@ export default function MangaReaderView({
   const renderPagedImage = (
     pageObj: { index: number; url: string; fallbackUrl?: string },
     allowZoomTransform: boolean,
+    loadingMode: 'eager' | 'lazy' = 'eager',
+    priorityMode: 'high' | 'low' | 'auto' = 'auto',
   ) => {
     if (brokenPageSet[pageObj.index]) {
       return (
@@ -940,11 +1019,11 @@ export default function MangaReaderView({
     }
 
     return (
-      <img
+      <MangaPageImage
         src={getPageSrc(pageObj)}
         alt={`صفحة ${pageObj.index}`}
-        draggable={false}
-        referrerPolicy="no-referrer"
+        loading={loadingMode}
+        fetchPriority={priorityMode}
         onError={() => handlePageError(pageObj)}
         style={
           allowZoomTransform && zoomScale > 1.01
@@ -1000,10 +1079,10 @@ export default function MangaReaderView({
           className="w-full max-w-6xl h-full min-h-0 grid grid-cols-2 gap-1.5 md:gap-3 items-center justify-items-center"
         >
           <div className="w-full h-full min-h-0 flex items-center justify-center overflow-hidden">
-            {renderPagedImage(first, false)}
+            {renderPagedImage(first, false, 'eager', allowZoom ? 'high' : 'low')}
           </div>
           <div className="w-full h-full min-h-0 flex items-center justify-center overflow-hidden">
-            {renderPagedImage(second, false)}
+            {renderPagedImage(second, false, 'eager', allowZoom ? 'high' : 'low')}
           </div>
         </div>
       );
@@ -1011,7 +1090,7 @@ export default function MangaReaderView({
 
     return (
       <div className="w-full h-full min-h-0 flex items-center justify-center overflow-hidden">
-        {renderPagedImage(first, allowZoom)}
+        {renderPagedImage(first, allowZoom, 'eager', allowZoom ? 'high' : 'low')}
       </div>
     );
   };
@@ -1024,30 +1103,97 @@ export default function MangaReaderView({
     >
       {/* Top Pinned Dynamic Bar */}
       <AnimatePresence>
-        {hudVisible && (
+        {hudVisible && (() => {
+          const barGeo = computeCutoutBarGeometry(display, {
+            minLeftZonePx: 140,
+            minRightZonePx: 120,
+            compactMinLeftPx: 112,
+            compactMinRightPx: 96,
+            minTotalRowWidth: 260,
+            rowHeight: 40,
+          });
+          const isFlankCenter = !display.isWideOrUnfolded && barGeo.mode === 'flank-center';
+          return (
           <motion.header
             initial={{ opacity: 0, y: -18 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -18 }}
             transition={{ duration: 0.16 }}
-            style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-            className="theme-keep-dark fixed top-0 inset-x-0 z-40 bg-black/90 backdrop-blur-md border-b border-white/10 px-2.5 sm:px-5 pb-2"
+            style={{
+              paddingTop: `${barGeo.headerTopPx}px`,
+              paddingLeft: `${barGeo.paddingLeftPx}px`,
+              paddingRight: `${barGeo.paddingRightPx}px`,
+            }}
+            className="theme-keep-dark fixed top-0 inset-x-0 z-40 bg-black/90 backdrop-blur-md border-b border-white/10 pb-2"
           >
-            <div className="max-w-6xl mx-auto flex items-center justify-between gap-2 pt-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <button
-                  type="button"
-                  onClick={onBack}
-                  aria-label="رجوع"
-                  className="min-w-[40px] min-h-[40px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center shrink-0 cursor-pointer"
+            {isFlankCenter ? (
+              <div dir="rtl" className="max-w-6xl mx-auto min-h-[40px] pt-0.5 text-right leading-snug after:content-[''] after:block after:clear-both">
+                <div
+                  dir="ltr"
+                  style={{
+                    float: 'left',
+                    width: `${barGeo.leftZoneWidth + barGeo.cutoutSpacerWidth}px`,
+                    minHeight: '40px',
+                  }}
+                  className="flex items-center justify-between gap-1 pl-1"
                 >
-                  <ChevronRight size={20} />
-                </button>
-                <div className="min-w-0">
-                  <h1 className="text-xs sm:text-sm font-black text-white truncate">
+                  <div className="flex items-center justify-start gap-1 sm:gap-1.5 min-w-0">
+                    {isWideScreen && (
+                      <button
+                        type="button"
+                        onClick={handleToggleDoublePage}
+                        title="العرض المزدوج (صفحتان معاً)"
+                        aria-label="العرض المزدوج للشاشة الكبيرة"
+                        aria-pressed={isDoublePageActive}
+                        className={`min-h-[40px] px-2.5 sm:px-3 rounded-xl border text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
+                          isDoublePageActive
+                            ? 'bg-[#FF1744] border-[#FF1744] text-white shadow-md shadow-rose-950/40'
+                            : 'bg-neutral-900 hover:bg-neutral-800 border-white/10 text-neutral-200 hover:text-white'
+                        }`}
+                      >
+                        <Columns2 size={16} strokeWidth={2.2} />
+                        <span className="hidden md:inline">عرض مزدوج</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setShowComments(true)}
+                      aria-label="تعليقات الفصل"
+                      className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center cursor-pointer shrink-0"
+                    >
+                      <MessageCircle size={17} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowSettings(true)}
+                      aria-label="إعدادات القراءة"
+                      className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center cursor-pointer shrink-0"
+                    >
+                      <SlidersHorizontal size={17} />
+                    </button>
+                  </div>
+                  <div
+                    aria-hidden="true"
+                    className="shrink-0 pointer-events-none"
+                    style={{ width: `${barGeo.cutoutSpacerWidth}px`, height: '1px' }}
+                  />
+                </div>
+
+                <div dir="rtl" className="text-right">
+                  <button
+                    type="button"
+                    onClick={onBack}
+                    aria-label="رجوع"
+                    className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white inline-flex items-center justify-center align-middle ml-2 cursor-pointer"
+                  >
+                    <ChevronRight size={20} />
+                  </button>
+                  <h1 className="inline align-middle text-xs sm:text-sm font-black text-white whitespace-normal leading-tight">
                     {manga?.title}
                   </h1>
-                  <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                  <div className="inline-flex flex-wrap items-center gap-1.5 mr-2 align-middle mt-0.5">
                     <button
                       type="button"
                       onClick={() => setShowChapterPicker(true)}
@@ -1057,84 +1203,114 @@ export default function MangaReaderView({
                       <span>الفصل {chapter?.num}</span>
                       <ChevronDown size={13} />
                     </button>
-                    {pages.length > 0 && (
-                      <span className="text-[11px] text-neutral-400 font-bold tabular-nums truncate">
-                        صفحة {pageRangeText} / {pages.length}
-                      </span>
-                    )}
                   </div>
                 </div>
               </div>
+            ) : (
+              <div dir="ltr" className="max-w-6xl mx-auto flex items-center justify-between gap-2 pt-0.5">
+                <div className="flex items-center justify-start gap-1 sm:gap-1.5 shrink-0 min-w-0">
+                  {isWideScreen && (
+                    <button
+                      type="button"
+                      onClick={handleToggleDoublePage}
+                      title="العرض المزدوج (صفحتان معاً)"
+                      aria-label="العرض المزدوج للشاشة الكبيرة"
+                      aria-pressed={isDoublePageActive}
+                      className={`min-h-[40px] px-2.5 sm:px-3 rounded-xl border text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
+                        isDoublePageActive
+                          ? 'bg-[#FF1744] border-[#FF1744] text-white shadow-md shadow-rose-950/40'
+                          : 'bg-neutral-900 hover:bg-neutral-800 border-white/10 text-neutral-200 hover:text-white'
+                      }`}
+                    >
+                      <Columns2 size={16} strokeWidth={2.2} />
+                      <span className="hidden md:inline">عرض مزدوج</span>
+                    </button>
+                  )}
 
-              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                {isWideScreen && (
-                  <button
-                    type="button"
-                    onClick={handleToggleDoublePage}
-                    title="العرض المزدوج (صفحتان معاً)"
-                    aria-label="العرض المزدوج للشاشة الكبيرة"
-                    aria-pressed={isDoublePageActive}
-                    className={`min-h-[40px] px-2.5 sm:px-3 rounded-xl border text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
-                      isDoublePageActive
-                        ? 'bg-[#FF1744] border-[#FF1744] text-white shadow-md shadow-rose-950/40'
-                        : 'bg-neutral-900 hover:bg-neutral-800 border-white/10 text-neutral-200 hover:text-white'
-                    }`}
-                  >
-                    <Columns2 size={16} strokeWidth={2.2} />
-                    <span className="hidden md:inline">عرض مزدوج</span>
-                  </button>
-                )}
+                  <div className="flex items-center rounded-xl bg-neutral-900 border border-white/10 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => stepZoom(-0.4)}
+                      disabled={zoomScale <= 1.01}
+                      aria-label="تصغير الصفحة"
+                      className="w-9 min-h-[40px] hover:bg-neutral-800 disabled:opacity-35 text-white flex items-center justify-center cursor-pointer transition"
+                    >
+                      <ZoomOut size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => (zoomScale > 1.02 ? resetZoom() : stepZoom(1.0))}
+                      aria-label="نسبة التكبير الحالية"
+                      className="min-h-[40px] px-1.5 text-[10px] font-black text-amber-300 hover:bg-neutral-800 tabular-nums cursor-pointer transition min-w-[38px]"
+                    >
+                      {Math.round(zoomScale * 100)}%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stepZoom(0.4)}
+                      disabled={zoomScale >= 3.45}
+                      aria-label="تكبير الصفحة"
+                      className="w-9 min-h-[40px] hover:bg-neutral-800 disabled:opacity-35 text-white flex items-center justify-center cursor-pointer transition"
+                    >
+                      <ZoomIn size={16} />
+                    </button>
+                  </div>
 
-                <div className="flex items-center rounded-xl bg-neutral-900 border border-white/10 overflow-hidden">
                   <button
                     type="button"
-                    onClick={() => stepZoom(-0.4)}
-                    disabled={zoomScale <= 1.01}
-                    aria-label="تصغير الصفحة"
-                    className="w-9 min-h-[40px] hover:bg-neutral-800 disabled:opacity-35 text-white flex items-center justify-center cursor-pointer transition"
+                    onClick={() => setShowComments(true)}
+                    aria-label="تعليقات الفصل"
+                    className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center cursor-pointer shrink-0"
                   >
-                    <ZoomOut size={16} />
+                    <MessageCircle size={17} />
                   </button>
+
                   <button
                     type="button"
-                    onClick={() => (zoomScale > 1.02 ? resetZoom() : stepZoom(1.0))}
-                    aria-label="نسبة التكبير الحالية"
-                    className="min-h-[40px] px-1.5 text-[10px] font-black text-amber-300 hover:bg-neutral-800 tabular-nums cursor-pointer transition min-w-[38px]"
+                    onClick={() => setShowSettings(true)}
+                    aria-label="إعدادات القراءة"
+                    className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center cursor-pointer shrink-0"
                   >
-                    {Math.round(zoomScale * 100)}%
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => stepZoom(0.4)}
-                    disabled={zoomScale >= 3.45}
-                    aria-label="تكبير الصفحة"
-                    className="w-9 min-h-[40px] hover:bg-neutral-800 disabled:opacity-35 text-white flex items-center justify-center cursor-pointer transition"
-                  >
-                    <ZoomIn size={16} />
+                    <SlidersHorizontal size={17} />
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setShowComments(true)}
-                  aria-label="تعليقات الفصل"
-                  className="min-w-[40px] min-h-[40px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center cursor-pointer"
-                >
-                  <MessageCircle size={17} />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowSettings(true)}
-                  aria-label="إعدادات القراءة"
-                  className="min-w-[40px] min-h-[40px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center cursor-pointer"
-                >
-                  <SlidersHorizontal size={17} />
-                </button>
+                <div dir="rtl" className="flex-1 flex items-center justify-start gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={onBack}
+                    aria-label="رجوع"
+                    className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <ChevronRight size={20} />
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <h1 className="text-xs sm:text-sm font-black text-white whitespace-normal leading-tight">
+                      {manga?.title}
+                    </h1>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setShowChapterPicker(true)}
+                        aria-label="عرض قائمة الفصول للانتقال السريع"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[11px] font-black text-amber-300 transition cursor-pointer shrink-0 tabular-nums"
+                      >
+                        <span>الفصل {chapter?.num}</span>
+                        <ChevronDown size={13} />
+                      </button>
+                      {pages.length > 0 && (
+                        <span className="text-[11px] text-neutral-400 font-bold tabular-nums whitespace-normal">
+                          صفحة {pageRangeText} / {pages.length}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
           </motion.header>
-        )}
+          );
+        })()}
       </AnimatePresence>
 
       {/* Main Reader Canvas */}
@@ -1184,44 +1360,48 @@ export default function MangaReaderView({
             }
             className="w-full max-w-3xl mx-auto pt-14 pb-20 transition-[width] duration-150"
           >
-            {pages.map((p) => (
-              <div
-                key={p.index}
-                data-page-index={p.index}
-                ref={(el) => {
-                  webtoonRefs.current[p.index] = el;
-                }}
-                className="w-full"
-              >
-                {brokenPageSet[p.index] ? (
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="py-16 border-y border-white/10 flex flex-col items-center justify-center gap-2"
-                  >
-                    <p className="text-xs font-bold opacity-80 tabular-nums">
-                      تعذر تحميل الصفحة {p.index}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => handleRetryPage(p.index)}
-                      className="min-h-[40px] px-4 rounded-xl bg-[#FF1744] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+            {pages.map((p) => {
+              const dist = Math.abs(p.index - currentPage);
+              return (
+                <div
+                  key={p.index}
+                  data-page-index={p.index}
+                  ref={(el) => {
+                    webtoonRefs.current[p.index] = el;
+                  }}
+                  className="w-full cv-auto"
+                >
+                  {brokenPageSet[p.index] ? (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="py-16 border-y border-white/10 flex flex-col items-center justify-center gap-2"
                     >
-                      <RefreshCw size={13} />
-                      <span>إعادة المحاولة</span>
-                    </button>
-                  </div>
-                ) : (
-                  <img
-                    src={getPageSrc(p)}
-                    alt={`صفحة ${p.index}`}
-                    draggable={false}
-                    referrerPolicy="no-referrer"
-                    onError={() => handlePageError(p)}
-                    className="w-full h-auto block select-none"
-                  />
-                )}
-              </div>
-            ))}
+                      <p className="text-xs font-bold opacity-80 tabular-nums">
+                        تعذر تحميل الصفحة {p.index}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleRetryPage(p.index)}
+                        className="min-h-[40px] px-4 rounded-xl bg-[#FF1744] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw size={13} />
+                        <span>إعادة المحاولة</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <MangaPageImage
+                      src={getPageSrc(p)}
+                      alt={`صفحة ${p.index}`}
+                      isWebtoon
+                      loading={dist <= 3 ? 'eager' : 'lazy'}
+                      fetchPriority={dist <= 1 ? 'high' : 'auto'}
+                      onError={() => handlePageError(p)}
+                      className="w-full h-auto block select-none"
+                    />
+                  )}
+                </div>
+              );
+            })}
 
             {/* Next Chapter End Bar */}
             <div
@@ -1689,61 +1869,81 @@ export default function MangaReaderView({
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-3 space-y-1.5 overscroll-contain">
-                  {displayedChapters.length === 0 ? (
+                  {chapterWindow.items.length === 0 ? (
                     <p className="text-center text-xs text-neutral-400 font-bold py-10">
                       لا توجد فصول مطابقة.
                     </p>
                   ) : (
-                    displayedChapters.map((ch) => {
-                      const isActive =
-                        ch.id === chapter?.id || String(ch.num) === String(chapter?.num);
-                      return (
+                    <>
+                      {chapterWindow.hiddenBefore > 0 && (
                         <button
-                          key={`${ch.id}-${ch.num}`}
-                          ref={isActive ? activeChapterBtnRef : undefined}
                           type="button"
-                          onClick={() => {
-                            setShowChapterPicker(false);
-                            if (!isActive) {
-                              onSelectChapter(ch);
-                            }
-                          }}
-                          className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-right transition cursor-pointer ${
-                            isActive
-                              ? 'bg-amber-500/15 border-amber-400/60 text-white'
-                              : 'bg-neutral-900/70 hover:bg-neutral-800/80 border-neutral-800/80 text-neutral-200'
-                          }`}
+                          onClick={() => setChapterPickerRadius((r) => r + 150)}
+                          className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-neutral-900/90 hover:bg-neutral-800 border border-neutral-800 text-amber-300 text-xs font-black cursor-pointer"
                         >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`text-xs font-black tabular-nums ${
-                                  isActive ? 'text-amber-300' : 'text-white'
-                                }`}
-                              >
-                                الفصل {ch.num}
-                              </span>
-                              {ch.languageLabel && (
-                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/50 border border-white/10 text-neutral-300">
-                                  {ch.languageLabel}
+                          عرض الفصول السابقة (+{chapterWindow.hiddenBefore})
+                        </button>
+                      )}
+                      {chapterWindow.items.map((ch) => {
+                        const isActive =
+                          ch.id === chapter?.id || String(ch.num) === String(chapter?.num);
+                        return (
+                          <button
+                            key={`${ch.id}-${ch.num}`}
+                            ref={isActive ? activeChapterBtnRef : undefined}
+                            type="button"
+                            onClick={() => {
+                              setShowChapterPicker(false);
+                              if (!isActive) {
+                                onSelectChapter(ch);
+                              }
+                            }}
+                            className={`cv-row w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-right transition cursor-pointer ${
+                              isActive
+                                ? 'bg-amber-500/15 border-amber-400/60 text-white'
+                                : 'bg-neutral-900/70 hover:bg-neutral-800/80 border-neutral-800/80 text-neutral-200'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`text-xs font-black tabular-nums ${
+                                    isActive ? 'text-amber-300' : 'text-white'
+                                  }`}
+                                >
+                                  الفصل {ch.num}
                                 </span>
+                                {ch.languageLabel && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/50 border border-white/10 text-neutral-300">
+                                    {ch.languageLabel}
+                                  </span>
+                                )}
+                              </div>
+                              {ch.title && !String(ch.title).includes(String(ch.num)) && (
+                                <p className="text-[11px] text-neutral-400 truncate mt-0.5">
+                                  {ch.title}
+                                </p>
                               )}
                             </div>
-                            {ch.title && !String(ch.title).includes(String(ch.num)) && (
-                              <p className="text-[11px] text-neutral-400 truncate mt-0.5">
-                                {ch.title}
-                              </p>
+                            {isActive && (
+                              <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-black text-amber-300 bg-amber-500/20 px-2 py-1 rounded-lg">
+                                <Check size={12} />
+                                <span>الحالي</span>
+                              </span>
                             )}
-                          </div>
-                          {isActive && (
-                            <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-black text-amber-300 bg-amber-500/20 px-2 py-1 rounded-lg">
-                              <Check size={12} />
-                              <span>الحالي</span>
-                            </span>
-                          )}
+                          </button>
+                        );
+                      })}
+                      {chapterWindow.hiddenAfter > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setChapterPickerRadius((r) => r + 150)}
+                          className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-neutral-900/90 hover:bg-neutral-800 border border-neutral-800 text-amber-300 text-xs font-black cursor-pointer"
+                        >
+                          عرض المزيد من الفصول (+{chapterWindow.hiddenAfter})
                         </button>
-                      );
-                    })
+                      )}
+                    </>
                   )}
                 </div>
               </motion.div>

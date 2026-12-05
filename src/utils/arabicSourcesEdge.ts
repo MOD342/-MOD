@@ -79,7 +79,7 @@ export type EdgeSourceFetcher = (
   init?: EdgeSourceFetchInit,
 ) => Promise<EdgeSourceFetchResponse>;
 
-export const ANIME4UP_ORIGIN = 'https://w1.anime4up.rest';
+export const ANIME4UP_ORIGIN = 'https://animee4up.com';
 export const SHAHIID_ORIGIN = 'https://shahiid-anime.net';
 export const MYSEED_ORIGIN = 'https://m.myseed.tv';
 export const SPACEPOWERFAN_ORIGIN = 'https://spacepowerfan.com';
@@ -323,7 +323,7 @@ export function normalizeArabicHostName(raw: string, url: string): string {
   if (sNumMatch?.[1]) {
     return `مشغل مباشر S${sNumMatch[1]}`;
   }
-  if (h.includes('anime4up') || h.includes('nku67qv') || h.includes('o4zpxow') || h.includes('okvmwyc') || h.includes('4q.') || h.includes('4p.') || h.includes('4i.') || h.includes('4u.')) {
+  if (h.includes('anime4up') || h.includes('animee4up') || h.includes('nku67qv') || h.includes('o4zpxow') || h.includes('okvmwyc') || h.includes('4q.') || h.includes('4p.') || h.includes('4i.') || h.includes('4u.') || h.includes('4g.')) {
     return 'مشغل سحابي HD';
   }
   if (h.includes('myseed') || h.includes('arabseed') || h.includes('ماي سيد') || h.includes('عرب سيد')) {
@@ -527,7 +527,7 @@ export function cleanSearchQueryEdge(title: string): string {
   return decodeHtmlEntitiesEdge(title || '')
     .replace(/\(\d{4}\)/g, ' ')
     .replace(/\b(?:TV|ONA|OVA|Special|Movie|Dub|Dubbed|Sub)\b/gi, ' ')
-    .replace(/مترجم|مدبلج|اون\s*لاين|انمي|فيلم/gi, ' ')
+    .replace(/مترجمة?|مدبلجة?|اون\s*لاين|[أإآا]نمي|فيلم/gi, ' ')
     .replace(/[:\-–_]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -1064,7 +1064,7 @@ export async function fetchAnime4upRecentEpisodesEdge(
     let m: RegExpExecArray | null;
     while ((m = cardRe.exec(res.text)) !== null) {
       const chunk = m[1] || '';
-      const epHrefMatch = chunk.match(/<a\b[^>]*href=["'](https?:\/\/[^"']*anime4up\.[^"']*\/episode\/[^"']+)["']/i);
+      const epHrefMatch = chunk.match(/<a\b[^>]*href=["'](https?:\/\/[^"']*animee?4up\.[^"']*\/episode\/[^"']+)["']/i);
       const epHref = epHrefMatch?.[1]?.trim() || '';
       if (!epHref || !parseSafeEdgePublicUrl(epHref)) continue;
 
@@ -1136,7 +1136,7 @@ async function searchAnime4upMatchedUrlEdge(
       for (let i = 1; i < cardBlocks.length; i++) {
         const block = cardBlocks[i].slice(0, 4000);
         const hrefMatch =
-          block.match(/<a\b[^>]*href=["'](https?:\/\/[^"']*anime4up\.[^"']*\/anime\/[^"']+)["']/i);
+          block.match(/<a\b[^>]*href=["'](https?:\/\/[^"']*animee?4up\.[^"']*\/anime\/[^"']+)["']/i);
         const href = hrefMatch?.[1]?.trim() || '';
         if (!href || !parseSafeEdgePublicUrl(href)) continue;
 
@@ -1179,7 +1179,7 @@ async function searchAnime4upMatchedUrlEdge(
 function parseAnime4upEpisodesFromHtmlEdge(html: string): EdgeSourceEpisode[] {
   const episodes: EdgeSourceEpisode[] = [];
   const seenNums = new Set<string>();
-  const epRe = /<a\b[^>]*href=["'](https?:\/\/[^"']*anime4up\.[^"']*\/episode\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const epRe = /<a\b[^>]*href=["'](https?:\/\/[^"']*animee?4up\.[^"']*\/episode\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
   let m: RegExpExecArray | null;
   while ((m = epRe.exec(html)) !== null) {
     const href = (m[1] || '').trim();
@@ -1315,7 +1315,7 @@ export async function extractAnime4upEpisodeServersEdge(
   if (epIdOrUrl.startsWith('a4u_ep__')) {
     const decoded = decodeBase64Utf8Edge(epIdOrUrl.replace(/^a4u_ep__/, ''));
     if (parseSafeEdgePublicUrl(decoded)) epPageUrl = decoded;
-  } else if (/^https?:\/\/[^/]*anime4up\./i.test(epIdOrUrl) && parseSafeEdgePublicUrl(epIdOrUrl)) {
+  } else if (/^https?:\/\/[^/]*animee?4up\./i.test(epIdOrUrl) && parseSafeEdgePublicUrl(epIdOrUrl)) {
     epPageUrl = epIdOrUrl;
   }
 
@@ -1962,7 +1962,7 @@ async function searchShahiidSeasonUrlEdge(
   const cachedHit = getCachedSeriesMatch('shahiid', queries, preferredSeasonNum, false);
   if (cachedHit) return cachedHit;
 
-  let bestCandidate: { href: string; title: string; kind: 'series' | 'seasons'; score: number } | null = null;
+  const scoredCandidates = new Map<string, { href: string; title: string; kind: 'series' | 'seasons'; score: number }>();
   for (const q of queries.slice(0, 3)) {
     try {
       const searchUrl = `${SHAHIID_ORIGIN}/?s=${encodeURIComponent(q)}`;
@@ -1973,34 +1973,41 @@ async function searchShahiidSeasonUrlEdge(
       for (const card of cards) {
         if (/مدبلج|\bdub(?:bed)?\b/i.test(card.title)) continue;
         let score = scoreTitleCandidate(q, card.title, preferredSeasonNum, false);
-        if (score > 0 && card.kind === 'series' && preferredSeasonNum === 1) {
-          score += 6;
+        if (score > 0 && card.kind === 'series') {
+          score += preferredSeasonNum === 1 ? 22 : 12;
         }
-        if (score > 0 && (!bestCandidate || score > bestCandidate.score)) {
-          bestCandidate = {
-            href: card.href,
-            title: card.title,
-            kind: card.kind as 'series' | 'seasons',
-            score,
-          };
+        if (score > 0) {
+          const prev = scoredCandidates.get(card.href);
+          if (!prev || score > prev.score) {
+            scoredCandidates.set(card.href, {
+              href: card.href,
+              title: card.title,
+              kind: card.kind as 'series' | 'seasons',
+              score,
+            });
+          }
         }
       }
-      if (bestCandidate && bestCandidate.score >= 100) break;
+      if (Array.from(scoredCandidates.values()).some((c) => c.score >= 120)) break;
     } catch {}
   }
 
-  if (!bestCandidate) return null;
+  const orderedCandidates = Array.from(scoredCandidates.values()).sort((a, b) => b.score - a.score);
+  if (orderedCandidates.length === 0) return null;
 
-  let resolvedSeasonHref = bestCandidate.href;
-  let resolvedTitle = bestCandidate.title;
+  let resolvedSeasonHref = '';
+  let resolvedTitle = '';
 
-  if (bestCandidate.kind === 'series' || resolvedSeasonHref.includes('/series/')) {
-    try {
-      const serRes = await fetcher(bestCandidate.href, { timeoutMs: 4500 });
-      if (serRes.ok && serRes.text) {
-        if (/shahiid-anime\.net\/episodes\//i.test(serRes.text) && parseShahiidEpisodesFromHtmlEdge(serRes.text).length > 0) {
-          resolvedSeasonHref = serRes.url || bestCandidate.href;
-        } else {
+  for (const cand of orderedCandidates.slice(0, 4)) {
+    if (cand.kind === 'series' || cand.href.includes('/series/')) {
+      try {
+        const serRes = await fetcher(cand.href, { timeoutMs: 4500 });
+        if (serRes.ok && serRes.text) {
+          if (/shahiid-anime\.net\/episodes\//i.test(serRes.text) && parseShahiidEpisodesFromHtmlEdge(serRes.text).length > 0) {
+            resolvedSeasonHref = serRes.url || cand.href;
+            resolvedTitle = cand.title;
+            break;
+          }
           const seasonCards = parseShahiidCatalogCardsEdge(serRes.text, ['seasons']);
           let bestSeason: { href: string; title: string; score: number } | null = null;
           for (const sc of seasonCards) {
@@ -2012,11 +2019,27 @@ async function searchShahiidSeasonUrlEdge(
           }
           if (bestSeason?.href) {
             resolvedSeasonHref = bestSeason.href;
-            resolvedTitle = bestSeason.title || resolvedTitle;
+            resolvedTitle = bestSeason.title || cand.title;
+            break;
           }
         }
-      }
-    } catch {}
+      } catch {}
+    } else {
+      try {
+        const cleanCand = cand.href.split('?')[0];
+        const seasonCheck = await fetcher(cleanCand, { timeoutMs: 3800 });
+        if (seasonCheck.ok && seasonCheck.text && parseShahiidEpisodesFromHtmlEdge(seasonCheck.text).length > 0) {
+          resolvedSeasonHref = cleanCand;
+          resolvedTitle = cand.title;
+          break;
+        }
+      } catch {}
+    }
+  }
+
+  if (!resolvedSeasonHref) {
+    resolvedSeasonHref = orderedCandidates[0].href;
+    resolvedTitle = orderedCandidates[0].title;
   }
 
   const result = {

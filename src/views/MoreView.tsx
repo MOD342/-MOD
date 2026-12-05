@@ -49,6 +49,7 @@ import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { useDownloadQueue } from '../services/downloadManagerService';
 import { watchHistoryService } from '../services/listService';
 import { mangaListService } from '../services/mangaListService';
+import CutoutHeaderBar from '../components/CutoutHeaderBar';
 
 interface MoreViewProps {
   onNavigate: (view: string, props?: any) => void;
@@ -180,15 +181,17 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
     <div className="pb-24 pt-0 px-3.5 md:px-6 space-y-4 max-w-5xl mx-auto font-sans text-right" dir="rtl" id="container_more_view">
       
       {/* شريط عنوان مدمج وأنيق */}
-      <div
-        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-        className="sticky top-0 z-20 bg-black/95 backdrop-blur-md flex items-center justify-between border-b border-white/5 pb-2.5"
-      >
-        <div className="flex items-center gap-2 pt-1.5">
-          <LayoutGrid className="text-[#FF1744]" size={20} />
-          <h1 className="text-lg font-black text-white">المزيد</h1>
-        </div>
-      </div>
+      <CutoutHeaderBar
+        className="sticky top-0 z-20 bg-black/95 backdrop-blur-md border-b border-white/5 -mx-3.5 md:-mx-6"
+        innerMaxWidthClass="max-w-5xl mx-auto"
+        cutoutOptions={{ minLeftZonePx: 36, minRightZonePx: 88, compactMinLeftPx: 30, compactMinRightPx: 74 }}
+        rightContent={
+          <div className="flex items-center gap-2 min-w-0">
+            <LayoutGrid className="text-[#FF1744] shrink-0" size={20} />
+            <h1 className="text-base sm:text-lg font-black text-white truncate">المزيد</h1>
+          </div>
+        }
+      />
       
       {/* بطاقة الحساب المدمجة */}
       <AnimatePresence mode="wait">

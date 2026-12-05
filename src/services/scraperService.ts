@@ -1735,7 +1735,7 @@ export class ScraperService {
       }
     }
 
-    const cacheKey = `servers_v18_multi:${sourceMode}:${episodeId}:${jikanId}:${okanimeSlug || ''}:${romajiTitle || animeTitle || englishTitle || ''}:${explicitSeason}:${epNum}`;
+    const cacheKey = `servers_v19_multi:${sourceMode}:${episodeId}:${jikanId}:${okanimeSlug || ''}:${romajiTitle || animeTitle || englishTitle || ''}:${explicitSeason}:${epNum}`;
     const cachedServers = await this.getCached<EpisodeServer[]>(cacheKey);
     if (cachedServers && Array.isArray(cachedServers) && cachedServers.length > 0) {
       return cachedServers;
@@ -1786,7 +1786,7 @@ export class ScraperService {
           const extraMs = (await extractMySeedEpisodeServersEdge('', [...candidateTitles, `${candidateTitles[0]} مدبلج`], epNum, explicitSeason).catch(() => [])).map(toEpisodeServer);
           directSourceServers = [...directSourceServers, ...extraMs];
         }
-      } else if (rawInput.startsWith('a4u_ep__') || rawInput.includes('anime4up.')) {
+      } else if (rawInput.startsWith('a4u_ep__') || /animee?4up\./i.test(rawInput)) {
         directSourceServers = (await extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, explicitSeason).catch(() => [])).map(toEpisodeServer);
         if (isBackupMode && candidateTitles.length > 0) {
           const [shRes, msRes] = await Promise.allSettled([
@@ -1919,6 +1919,10 @@ export class ScraperService {
             ? extractShahiidAnimeEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
             : Promise.resolve([]);
 
+          const myseedPromise = candidateTitles.length > 0
+            ? extractMySeedEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
+            : Promise.resolve([]);
+
           const okanimeDirectResult = await okanimePromise;
           for (const w of okanimeDirectResult.watch) {
             if (!watchServers.some(s => s.url === w.url)) watchServers.push(w);
@@ -1941,11 +1945,18 @@ export class ScraperService {
           ).length;
 
           if (modernCountAfterParallel < 2) {
-            const shahiidServers = await Promise.race([
-              shahiidPromise,
-              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernCountAfterParallel === 0 ? 4500 : 1800)),
+            const [shahiidServers, msServers] = await Promise.all([
+              Promise.race([
+                shahiidPromise,
+                new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernCountAfterParallel === 0 ? 4500 : 1800)),
+              ]),
+              Promise.race([
+                myseedPromise,
+                new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernCountAfterParallel === 0 ? 4200 : 1800)),
+              ]),
             ]);
             mergeEdgeServers(shahiidServers);
+            mergeEdgeServers(msServers);
           }
 
           // 2. إن لم نعثر على سيرفرات حديثة بعد، نحسم Romaji / Synonyms بسرعة عبر AniList ثم نبحث في المصادر

@@ -419,54 +419,80 @@ export default function MangaHubView({
               }}
               className="sticky top-0 z-30 bg-black/[0.97] border-b border-white/10 shadow-lg"
             >
-              <div
-                dir="ltr"
-                className={`max-w-7xl mx-auto flex items-center justify-between gap-2 ${
-                  barGeo.isCompact ? 'min-h-[38px]' : 'min-h-[42px]'
-                }`}
-              >
-                <div
-                  style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
-                  className="flex items-center justify-start shrink-0"
-                >
-                  <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
-                </div>
-
-                {isFlankCenter && (
-                  <div
-                    aria-hidden="true"
-                    className="shrink-0 pointer-events-none"
-                    style={{ width: `${barGeo.cutoutSpacerWidth}px`, height: '1px' }}
-                  />
-                )}
-
+              {isFlankCenter ? (
                 <div
                   dir="rtl"
-                  style={isFlankCenter ? { width: `${barGeo.rightZoneWidth}px` } : undefined}
-                  className="flex items-center justify-start gap-2 min-w-0"
+                  className={`max-w-7xl mx-auto ${
+                    barGeo.isCompact ? 'min-h-[38px]' : 'min-h-[42px]'
+                  } text-right leading-snug after:content-[''] after:block after:clear-both`}
                 >
-                  {onBack && (
-                    <button
-                      type="button"
-                      onClick={onBack}
-                      aria-label="رجوع"
-                      className={`${barGeo.isCompact ? 'min-w-[36px] min-h-[36px]' : 'min-w-[40px] min-h-[40px]'} rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 flex items-center justify-center text-neutral-200 transition cursor-pointer shrink-0`}
-                    >
-                      <ChevronRight size={20} />
-                    </button>
-                  )}
-                  <div className="min-w-0">
-                    <h1 className="font-black text-sm md:text-lg text-white truncate">
-                      {isFlankCenter ? 'المانجا' : 'عالم المانجا والمانهوا'}
+                  <div
+                    dir="ltr"
+                    style={{
+                      float: 'left',
+                      width: `${barGeo.leftZoneWidth + barGeo.cutoutSpacerWidth}px`,
+                      minHeight: `${barGeo.isCompact ? 38 : 42}px`,
+                    }}
+                    className="flex items-center justify-between gap-1 pl-1"
+                  >
+                    <div className="flex items-center justify-start min-w-0">
+                      <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
+                    </div>
+                    <div
+                      aria-hidden="true"
+                      className="shrink-0 pointer-events-none"
+                      style={{ width: `${barGeo.cutoutSpacerWidth}px`, height: '1px' }}
+                    />
+                  </div>
+                  <div dir="rtl" className="text-right">
+                    {onBack && (
+                      <button
+                        type="button"
+                        onClick={onBack}
+                        aria-label="رجوع"
+                        className={`${barGeo.isCompact ? 'min-w-[36px] min-h-[36px]' : 'min-w-[40px] min-h-[40px]'} rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 inline-flex items-center justify-center align-middle ml-2 text-neutral-200 transition cursor-pointer`}
+                      >
+                        <ChevronRight size={20} />
+                      </button>
+                    )}
+                    <h1 className="inline align-middle font-black text-sm md:text-lg text-white whitespace-normal leading-tight">
+                      عالم المانجا والمانهوا
                     </h1>
-                    {!isFlankCenter && (
+                  </div>
+                </div>
+              ) : (
+                <div
+                  dir="ltr"
+                  className={`max-w-7xl mx-auto flex items-center justify-between gap-2 ${
+                    barGeo.isCompact ? 'min-h-[38px]' : 'min-h-[42px]'
+                  }`}
+                >
+                  <div className="flex items-center justify-start shrink-0">
+                    <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
+                  </div>
+
+                  <div dir="rtl" className="flex-1 flex items-center justify-start gap-2 min-w-0">
+                    {onBack && (
+                      <button
+                        type="button"
+                        onClick={onBack}
+                        aria-label="رجوع"
+                        className={`${barGeo.isCompact ? 'min-w-[36px] min-h-[36px]' : 'min-w-[40px] min-h-[40px]'} rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 flex items-center justify-center text-neutral-200 transition cursor-pointer shrink-0`}
+                      >
+                        <ChevronRight size={20} />
+                      </button>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <h1 className="font-black text-sm md:text-lg text-white whitespace-normal leading-tight">
+                        عالم المانجا والمانهوا
+                      </h1>
                       <p className="hidden sm:block text-[11px] text-neutral-400 truncate">
                         أحدث الفصول المترجمة والمانهوا الملونة للقراءة أونلاين أو دون اتصال
                       </p>
-                    )}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </header>
           );
         })()}
@@ -482,8 +508,17 @@ export default function MangaHubView({
         )}
 
         {loading && bannerItems.length === 0 ? (
-          <div className="max-w-7xl mx-auto p-4 space-y-6 pt-[var(--cutout-band-top,2.75rem)] md:pt-3">
-            <div className="h-[245px] sm:h-[315px] md:h-[365px] rounded-[24px] sm:rounded-[28px] bg-neutral-900 animate-pulse border border-white/10 w-full" />
+          <div className="space-y-6">
+            <div className={isHomeMode && !bannerCfg.mangaAnnouncement ? 'w-full' : 'max-w-7xl mx-auto px-4 pt-3'}>
+              <div
+                className={`bg-neutral-900 animate-pulse border-white/10 w-full ${
+                  isHomeMode && !bannerCfg.mangaAnnouncement
+                    ? 'h-[430px] sm:h-[410px] md:h-[460px] border-b'
+                    : 'h-[260px] sm:h-[320px] md:h-[370px] rounded-[24px] sm:rounded-[28px] border'
+                }`}
+              />
+            </div>
+            <div className="max-w-7xl mx-auto px-4 space-y-6">
             <div className="flex gap-2 overflow-hidden">
               {[...Array(4)].map((_, i) => (
                 <div key={i} className="h-10 w-24 rounded-xl bg-neutral-900 animate-pulse" />
@@ -504,6 +539,7 @@ export default function MangaHubView({
                   className={`${isListMode ? 'h-32 rounded-xl' : 'aspect-[3/4]'} bg-neutral-900 animate-pulse border border-white/10`}
                 />
               ))}
+            </div>
             </div>
           </div>
         ) : fetchError && trending.length === 0 && latest.length === 0 ? (
@@ -906,7 +942,7 @@ export default function MangaHubView({
             ]
               .filter((shelf) => Array.isArray(shelf.items) && shelf.items.length > 0)
               .map((shelf) => (
-                <section key={shelf.id} className="px-3.5 md:px-6 max-w-7xl mx-auto space-y-3">
+                <section key={shelf.id} className="cv-auto px-3.5 md:px-6 max-w-7xl mx-auto space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className={`text-white font-black text-base md:text-lg border-r-4 ${shelf.borderColor} pr-2 flex items-center gap-2`}>
                       <span>{shelf.title}</span>
@@ -1049,7 +1085,7 @@ export default function MangaHubView({
                               key={`latest-list-${item._id}-${idx}`}
                               type="button"
                               onClick={() => onMangaClick(String(item._id))}
-                              className="w-full cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-amber-500/60 rounded-xl transition-colors overflow-hidden text-right min-h-[124px]"
+                              className="cv-auto w-full cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-amber-500/60 rounded-xl transition-colors overflow-hidden text-right min-h-[124px]"
                             >
                               <div className="w-24 sm:w-28 shrink-0 bg-neutral-950 border-l border-white/10 overflow-hidden flex items-center justify-center">
                                 {item.posterUrl ? (
@@ -1108,7 +1144,7 @@ export default function MangaHubView({
                             key={`latest-grid-${item._id}-${idx}`}
                             type="button"
                             onClick={() => onMangaClick(String(item._id))}
-                            className="theme-keep-dark cursor-pointer group relative aspect-[3/4] w-full bg-neutral-950 border-b border-l border-white/10 text-right overflow-hidden"
+                            className="cv-auto theme-keep-dark cursor-pointer group relative aspect-[3/4] w-full bg-neutral-950 border-b border-l border-white/10 text-right overflow-hidden"
                           >
                             {item.posterUrl ? (
                               <img

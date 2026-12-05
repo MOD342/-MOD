@@ -32,6 +32,24 @@ try {
   initViewportAndCutoutTracking();
 } catch {}
 
+if (typeof document !== 'undefined') {
+  const isEditableTarget = (target: EventTarget | null): boolean => {
+    if (!target || typeof (target as HTMLElement).closest !== 'function') return false;
+    return Boolean(
+      (target as HTMLElement).closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'),
+    );
+  };
+  const guardNonInputEvent = (event: Event) => {
+    if (!isEditableTarget(event.target)) {
+      event.preventDefault();
+    }
+  };
+  document.addEventListener('selectstart', guardNonInputEvent);
+  document.addEventListener('contextmenu', guardNonInputEvent);
+  document.addEventListener('copy', guardNonInputEvent);
+  document.addEventListener('cut', guardNonInputEvent);
+}
+
 // تنظيف أي حالة تعطل أو روابط معاينة سحابية مؤقتة من التخزين المحلي عند بدء التطبيق
 try {
   clientCache.cleanLegacyCacheOnly();
@@ -317,7 +335,14 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       }
 
       if (
-        (isAiChatEndpoint || isNonFallbackResolveEndpoint || rawPathname === '/api/manga/pages') &&
+        (isAiChatEndpoint ||
+          isNonFallbackResolveEndpoint ||
+          rawPathname === '/api/manga/pages' ||
+          rawPathname === '/api/anime/translate-synopsis' ||
+          rawPathname.startsWith('/api/anime/pictures') ||
+          rawPathname.startsWith('/api/anime/characters') ||
+          rawPathname === '/api/anime/genres' ||
+          rawPathname === '/api/manga/genres') &&
         contentType.includes('application/json')
       ) {
         return res;

@@ -197,13 +197,17 @@ router.get(
       if (!flight) {
         flight = (async () => {
           const hostLower = parsed.hostname.toLowerCase();
-          const referer = hostLower.includes("olympustaff")
-            ? "https://olympustaff.com/"
-            : hostLower.includes("azorafly") || hostLower.includes("azoramoon")
-              ? "https://azoramoon.com/"
-              : hostLower.includes("3asq")
-                ? "https://3asq.online/"
-                : `${parsed.origin}/`;
+          const referer = hostLower.includes("fareeqx")
+            ? "https://fareeqx.com/"
+            : hostLower.includes("olympustaff")
+              ? "https://olympustaff.com/"
+              : hostLower.includes("azorafly") || hostLower.includes("azoramoon")
+                ? "https://azoramoon.com/"
+                : hostLower.includes("onma")
+                  ? "https://onma.me/"
+                  : hostLower.includes("3asq")
+                    ? "https://3asq.online/"
+                    : `${parsed.origin}/`;
 
           const upstream = await fetchWithSafeRedirects(targetUrl, {
             headers: {

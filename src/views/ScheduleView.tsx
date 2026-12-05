@@ -6,6 +6,7 @@ import { clientCache } from '../utils/clientCache';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
+import CutoutHeaderBar from '../components/CutoutHeaderBar';
 import {
   useGlobalLayoutMode,
   LayoutModeToggleButton,
@@ -437,51 +438,51 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
   return (
     <PullToRefresh onRefresh={handleRefreshSchedule}>
     <div className="min-h-screen bg-black flex flex-col font-sans text-white pb-20" dir="rtl">
-      <div
-        style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-        className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 px-4 pb-2.5 max-w-7xl w-full mx-auto"
-      >
-        <div className="flex items-center justify-between pt-1.5">
-        <div className="flex items-center gap-2.5">
-          <button
-            onClick={onBack}
-            className="p-2 bg-neutral-900 rounded-xl hover:bg-neutral-800 transition text-neutral-300 hover:text-white cursor-pointer"
-            aria-label="الرجوع"
-          >
-            <ChevronRight size={18} />
-          </button>
-          <h1 className="font-black text-base md:text-lg text-white">
-            جدول البث
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
-          <div className="flex bg-neutral-900 p-1 rounded-xl text-xs font-bold">
-            <button
-              onClick={() => setViewMode('daily')}
-              className={`px-3 py-1 rounded-lg transition cursor-pointer ${
-                viewMode === 'daily'
-                  ? 'bg-blue-600 text-white'
-                  : 'text-neutral-400 hover:text-white'
-              }`}
-            >
-              يومي
-            </button>
-            <button
-              onClick={() => setViewMode('all-week')}
-              className={`px-3 py-1 rounded-lg transition cursor-pointer ${
-                viewMode === 'all-week'
-                  ? 'bg-blue-600 text-white'
-                  : 'text-neutral-400 hover:text-white'
-              }`}
-            >
-              الأسبوع
-            </button>
+      <CutoutHeaderBar
+        className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 max-w-7xl w-full mx-auto"
+        cutoutOptions={{ minLeftZonePx: 118, minRightZonePx: 102, compactMinLeftPx: 96, compactMinRightPx: 86 }}
+        leftContent={
+          <div className="flex items-center gap-1.5">
+            <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
+            <div className="flex bg-neutral-900 p-0.5 rounded-xl text-[11px] font-bold shrink-0">
+              <button
+                onClick={() => setViewMode('daily')}
+                className={`px-2 sm:px-3 py-1 rounded-lg transition cursor-pointer whitespace-nowrap ${
+                  viewMode === 'daily'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                يومي
+              </button>
+              <button
+                onClick={() => setViewMode('all-week')}
+                className={`px-2 sm:px-3 py-1 rounded-lg transition cursor-pointer whitespace-nowrap ${
+                  viewMode === 'all-week'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                الأسبوع
+              </button>
+            </div>
           </div>
-        </div>
-        </div>
-      </div>
+        }
+        rightContent={
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              onClick={onBack}
+              className="p-2 bg-neutral-900 rounded-xl hover:bg-neutral-800 transition text-neutral-300 hover:text-white cursor-pointer shrink-0"
+              aria-label="الرجوع"
+            >
+              <ChevronRight size={18} />
+            </button>
+            <h1 className="font-black text-sm sm:text-base md:text-lg text-white truncate">
+              جدول البث
+            </h1>
+          </div>
+        }
+      />
 
       <div className="max-w-7xl w-full mx-auto px-4 pt-3 pb-2 space-y-2.5">
         {viewMode === 'daily' && (

@@ -6,6 +6,7 @@ import { clientCache } from '../utils/clientCache';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
+import CutoutHeaderBar from '../components/CutoutHeaderBar';
 
 export default function FavoritesView({ onBack, onAnimeClick }: { onBack: () => void; onAnimeClick: (id: string) => void }) {
   const { user } = useAuth();
@@ -53,29 +54,31 @@ export default function FavoritesView({ onBack, onAnimeClick }: { onBack: () => 
   return (
     <PullToRefresh onRefresh={() => fetchFavs(true)}>
       <div className="bg-black min-h-screen pb-24 text-white" dir="rtl">
-        <div
-          style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-          className="sticky top-0 bg-black/90 backdrop-blur-md z-40 px-4 pb-2.5 border-b border-neutral-800"
-        >
-          <div className="flex items-center justify-between gap-3 pt-1.5">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={onBack}
-              className="p-2 bg-neutral-900 rounded-xl text-white hover:bg-neutral-800 transition cursor-pointer"
-              aria-label="رجوع"
-            >
-              <ChevronRight size={20} />
-            </button>
-            <h1 className="text-lg font-black text-white flex items-center gap-2">
-              <Heart size={18} className="text-[#FF1744] drop-shadow-[0_0_8px_rgba(255,23,68,0.6)]" fill="#FF1744" />
-              <span>المفضلة</span>
-            </h1>
-          </div>
-          {!loading && favorites.length > 0 && (
-            <span className="text-xs font-bold text-neutral-400 tabular-nums">{favorites.length} أنمي</span>
-          )}
-          </div>
-        </div>
+        <CutoutHeaderBar
+          className="sticky top-0 bg-black/90 backdrop-blur-md z-40 border-b border-neutral-800"
+          innerMaxWidthClass="max-w-6xl mx-auto"
+          cutoutOptions={{ minLeftZonePx: 54, minRightZonePx: 112, compactMinLeftPx: 42, compactMinRightPx: 88 }}
+          leftContent={
+            !loading && favorites.length > 0 ? (
+              <span className="text-xs font-bold text-neutral-400 tabular-nums whitespace-nowrap">{favorites.length} أنمي</span>
+            ) : null
+          }
+          rightContent={
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                onClick={onBack}
+                className="p-2 bg-neutral-900 rounded-xl text-white hover:bg-neutral-800 transition cursor-pointer shrink-0"
+                aria-label="رجوع"
+              >
+                <ChevronRight size={20} />
+              </button>
+              <h1 className="text-base sm:text-lg font-black text-white flex items-center gap-2 truncate">
+                <Heart size={18} className="text-[#FF1744] drop-shadow-[0_0_8px_rgba(255,23,68,0.6)] shrink-0" fill="#FF1744" />
+                <span className="truncate">المفضلة</span>
+              </h1>
+            </div>
+          }
+        />
 
         <div className="p-4 max-w-6xl mx-auto">
           {loading ? (

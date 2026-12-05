@@ -43,6 +43,7 @@ export default defineConfig(({ mode }) => {
       cssCodeSplit: true,
       assetsInlineLimit: 4096,
       chunkSizeWarningLimit: 800,
+      reportCompressedSize: false,
       rollupOptions: {
         output: {
           manualChunks(id) {
@@ -51,6 +52,7 @@ export default defineConfig(({ mode }) => {
               if (id.includes('motion') || id.includes('framer-motion')) return 'vendor-motion';
               if (id.includes('lucide-react')) return 'vendor-icons';
               if (id.includes('hls.js')) return 'vendor-hls';
+              if (id.includes('/three/') || id.includes('\\three\\') || id.includes('three/build')) return 'vendor-three';
               return 'vendor-core';
             }
           },

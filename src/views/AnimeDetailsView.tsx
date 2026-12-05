@@ -10,7 +10,7 @@ import { Recommendation, getApprovedRecommendations, addRecommendation, Comment,
 import { notificationsService } from '../services/notificationsService';
 import { isStaffEmail } from '../services/moderationService';
 import { clientCache } from '../utils/clientCache';
-import { cloudCatalogService } from '../services/cloudCatalogService';
+import { cloudCatalogService, rememberAnimeSlugHint, getAnimeSlugHint } from '../services/cloudCatalogService';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { openExternalUrl } from '../utils/externalNavigation';
 import ViewportPortal from '../components/ViewportPortal';
@@ -221,24 +221,25 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   const [appRating, setAppRating] = useState<{score: number, count: number}>({score: 0, count: 0});
   const [showListModal, setShowListModal] = useState(false);
   const [showDetailsNav, setShowDetailsNav] = useState(true);
-  const [lastScrollYDetails, setLastScrollYDetails] = useState(0);
+  const lastScrollYDetailsRef = React.useRef(0);
 
   useEffect(() => {
     const handleScroll = () => {
       const currentScrollY = window.scrollY;
-      if (Math.abs(currentScrollY - lastScrollYDetails) < 10) return;
+      const prevY = lastScrollYDetailsRef.current;
+      if (Math.abs(currentScrollY - prevY) < 12) return;
 
-      if (currentScrollY > lastScrollYDetails && currentScrollY > 85) {
+      if (currentScrollY > prevY && currentScrollY > 85) {
         setShowDetailsNav(false);
       } else {
         setShowDetailsNav(true);
       }
-      setLastScrollYDetails(currentScrollY);
+      lastScrollYDetailsRef.current = currentScrollY;
     };
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
-  }, [lastScrollYDetails]);
+  }, []);
 
   const consumedAutoplayRef = React.useRef<string | null>(null);
 
@@ -263,6 +264,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   const [creatingCustomList, setCreatingCustomList] = useState(false);
   const [isLoadingLists, setIsLoadingLists] = useState(false);
   const [activeTab, setActiveTab] = useState<'story' | 'episodes' | 'characters' | 'photos' | 'recommendations'>('story');
+  const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
+
+  useEffect(() => {
+    setIsDescriptionExpanded(false);
+  }, [id]);
 
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
   const [showAddRecModal, setShowAddRecModal] = useState(false);
@@ -434,7 +440,12 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   }, [id]);
 
   const fetchDetails = useCallback(async (forceBypass = false) => {
-    if (!id) return;
+    const cleanTargetId = String(id || '').trim();
+    if (!cleanTargetId || cleanTargetId === 'undefined' || cleanTargetId === 'null' || cleanTargetId === 'unknown') {
+      setLoading(false);
+      setLoadError(true);
+      return;
+    }
     fetchGenerationRef.current += 1;
     const generation = fetchGenerationRef.current;
     fetchAbortRef.current?.abort();
@@ -517,8 +528,19 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           (Array.isArray(cached.related) && cached.related.length > 0) ||
           (Array.isArray(cached.jikanRecommendations) && cached.jikanRecommendations.length > 0) ||
           (Array.isArray(cached.genres) && cached.genres.length > 2);
+        const cachedTitle = String(cached?.title || '').trim();
+        const hintTitle = String(getAnimeSlugHint(id)?.title || '').trim().toLowerCase();
+        const hintMatchesCache = (() => {
+          if (!hintTitle || hintTitle.length < 2 || !cachedTitle) return true;
+          const cleanH = hintTitle.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length >= 2);
+          if (cleanH.length === 0) return true;
+          const pool = `${cached.title || ''} ${cached.englishTitle || ''} ${cached.romajiTitle || ''}`.toLowerCase();
+          return cleanH.some((w) => pool.includes(w));
+        })();
         if (
           cached &&
+          cachedTitle.length > 0 &&
+          hintMatchesCache &&
           hasValidEpisodes &&
           hasSections &&
           Number(cached.catalogSchemaVersion || 0) >= 7 &&
@@ -1226,7 +1248,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     );
   }
 
-  if (!anime || loadError) {
+  if (!anime || loadError || !String(anime.title || '').trim()) {
     return (
       <div className="bg-black min-h-screen flex flex-col items-center justify-center p-6 text-center gap-4" dir="rtl">
         <AlertCircle className="text-rose-500" size={44} />
@@ -1259,19 +1281,13 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
   return (
     <PullToRefresh onRefresh={() => fetchDetails(true)}>
-    <motion.div 
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="bg-black min-h-[var(--vv-height,100dvh)] pb-24"
-    >
       {/* Camera-Cutout Aware Floating Top Navbar */}
       {(() => {
         const barGeo = computeCutoutBarGeometry(display, {
-          minLeftZonePx: 94,
-          minRightZonePx: 50,
-          compactMinLeftPx: 78,
-          compactMinRightPx: 40,
+          minLeftZonePx: 84,
+          minRightZonePx: 84,
+          compactMinLeftPx: 72,
+          compactMinRightPx: 72,
           minTotalRowWidth: 160,
           rowHeight: 40,
         });
@@ -1397,6 +1413,13 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         );
       })()}
 
+    <motion.div 
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="bg-black min-h-[var(--vv-height,100dvh)] pb-24"
+    >
+
       {/* Header Image */}
       <div
         onClick={() => {
@@ -1419,6 +1442,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             }
           }}
           alt={anime.title}
+          decoding="async"
+          fetchPriority="high"
           className="w-full h-full object-cover"
         />
 
@@ -1443,6 +1468,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               <img
                 src={anime.posterUrl}
                 alt={anime.title}
+                decoding="async"
+                fetchPriority="high"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
@@ -1592,7 +1619,33 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 <div className="flex items-center justify-between">
                   <h3 className="text-white font-bold flex items-center gap-2 text-sm"><Info size={16} className="text-[#FF1744]"/> قصة الأنمي</h3>
                 </div>
-                <p className="text-neutral-300 text-xs leading-relaxed">{anime.description}</p>
+                {(() => {
+                  const rawDesc = String(anime.description || '').trim();
+                  if (!rawDesc) {
+                    return <p className="text-neutral-300 text-xs leading-relaxed">لا توجد قصة متاحة لهذا العمل حالياً.</p>;
+                  }
+                  const isLongDesc = rawDesc.length > 220;
+                  let displayDesc = rawDesc;
+                  if (isLongDesc && !isDescriptionExpanded) {
+                    const sliced = rawDesc.slice(0, 200);
+                    const lastSpace = sliced.lastIndexOf(' ');
+                    displayDesc = (lastSpace > 130 ? sliced.slice(0, lastSpace) : sliced).trimEnd() + '... ';
+                  }
+                  return (
+                    <p className="text-neutral-300 text-xs sm:text-[13px] leading-relaxed whitespace-pre-line">
+                      {displayDesc}
+                      {isLongDesc && (
+                        <button
+                          type="button"
+                          onClick={() => setIsDescriptionExpanded((prev) => !prev)}
+                          className="inline font-black text-[#FF1744] hover:text-rose-400 transition cursor-pointer px-1 align-baseline hover:underline underline-offset-4"
+                        >
+                          {isDescriptionExpanded ? ' عرض أقل' : 'عرض المزيد'}
+                        </button>
+                      )}
+                    </p>
+                  );
+                })()}
                 <div className="flex flex-wrap gap-1.5">
                   {anime.genres?.map((g: string, idx: number) => (
                     <button
@@ -1894,12 +1947,22 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   <div className={`grid gap-3 pt-1 ${display.isCoverScreen ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6'}`}>
                     {rawCombined.map((rel: any, idx: number) => (
                       <RelatedAnimeCard
-                        key={`${rel.mal_id || idx}-${idx}`}
+                        key={`${rel.mal_id || rel.anilistId || idx}-${idx}`}
                         rel={rel}
                         onClick={() => {
-                          const targetRelId = rel.mal_id || rel.anilistId;
+                          const targetRelId = rel.mal_id
+                            ? String(rel.mal_id)
+                            : rel.anilistId
+                            ? `al-${rel.anilistId}`
+                            : rel.id
+                            ? String(rel.id)
+                            : '';
                           if (onAnimeClick && targetRelId) {
-                            onAnimeClick(String(targetRelId));
+                            rememberAnimeSlugHint(targetRelId, {
+                              title: rel.englishTitle || rel.romajiTitle || rel.name,
+                              anilistId: rel.anilistId,
+                            });
+                            onAnimeClick(targetRelId);
                           }
                         }}
                       />
@@ -1954,7 +2017,13 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 })().map((rec, i) => (
                   <div 
                     key={i} 
-                    onClick={() => { if (onAnimeClick && rec.id) onAnimeClick(rec.id.toString()); }}
+                    onClick={() => {
+                      if (onAnimeClick && rec.id) {
+                        const targetRecId = String(rec.id);
+                        rememberAnimeSlugHint(targetRecId, { title: rec.title });
+                        onAnimeClick(targetRecId);
+                      }
+                    }}
                     className="snap-start theme-keep-dark w-28 shrink-0 relative group cursor-pointer"
                   >
                     {rec.isUser && isMod && rec.trueId && (
@@ -1964,7 +2033,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     )}
                     <div className="w-28 h-40 rounded-xl overflow-hidden bg-[#121212] border border-neutral-800 shadow-lg group-hover:border-[#FF1744] transition-colors relative">
                        {rec.posterUrl ? (
-                         <img src={rec.posterUrl} alt={rec.title} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300" referrerPolicy="no-referrer" />
+                         <img src={rec.posterUrl} alt={rec.title} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300" referrerPolicy="no-referrer" />
                        ) : (
                          <div className="w-full h-full flex flex-col p-2 items-center justify-center bg-neutral-900 border border-neutral-800">
                            <Lightbulb size={24} className="text-[#FF1744] mb-2" />
@@ -1999,11 +2068,13 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             {anime.characters && anime.characters.length > 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {anime.characters.map((char: any, idx: number) => (
-                  <div key={`${char.id}-${idx}`} className="bg-[#121212] flex justify-between items-stretch rounded-xl overflow-hidden border border-neutral-800 shadow-sm h-16 relative group hover:border-[#FF1744] transition-colors">
+                  <div key={`${char.id}-${idx}`} className="cv-row bg-[#121212] flex justify-between items-stretch rounded-xl overflow-hidden border border-neutral-800 shadow-sm h-16 relative group hover:border-[#FF1744] transition-colors">
                     <div className="flex gap-2 w-1/2 overflow-hidden">
                        <img
                          src={char.imageUrl || FALLBACK_POSTER_DATA_URL}
                          alt={char.name}
+                         loading="lazy"
+                         decoding="async"
                          onError={(e) => {
                            if (e.currentTarget.src !== FALLBACK_POSTER_DATA_URL) {
                              e.currentTarget.src = FALLBACK_POSTER_DATA_URL;
@@ -2025,6 +2096,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                          <img
                            src={char.voiceActor.imageUrl || FALLBACK_POSTER_DATA_URL}
                            alt={char.voiceActor.name}
+                           loading="lazy"
+                           decoding="async"
                            onError={(e) => {
                              if (e.currentTarget.src !== FALLBACK_POSTER_DATA_URL) {
                                e.currentTarget.src = FALLBACK_POSTER_DATA_URL;
@@ -2145,7 +2218,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                          <div
                            key={`${ep.id}-${origFallback}-${idx}`}
                            onClick={() => handleEnterEpisode(ep, origFallback)}
-                           className={`w-full bg-[#1E1E1E] border ${isWatched ? 'border-green-500/35' : 'border-neutral-800 hover:border-neutral-700'} rounded-xl ${display.isCoverScreen ? 'p-3' : 'p-4'} flex justify-between items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.99] group shadow-md cursor-pointer relative overflow-hidden`}
+                           className={`cv-row w-full bg-[#1E1E1E] border ${isWatched ? 'border-green-500/35' : 'border-neutral-800 hover:border-neutral-700'} rounded-xl ${display.isCoverScreen ? 'p-3' : 'p-4'} flex justify-between items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.99] group shadow-md cursor-pointer relative overflow-hidden`}
                          >
                            {/* Left Side: Title & Info aligned appropriately */}
                            <div className="flex flex-col text-right dir-rtl min-w-0 pr-1">
@@ -2225,11 +2298,13 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
                     onClick={() => setSelectedPhoto(picUrl)}
-                    className="aspect-[4/3] bg-neutral-900 rounded-xl overflow-hidden border border-neutral-800/60 shadow-md cursor-pointer relative group"
+                    className="cv-auto aspect-[4/3] bg-neutral-900 rounded-xl overflow-hidden border border-neutral-800/60 shadow-md cursor-pointer relative group"
                   >
                     <img
                       src={picUrl}
                       alt={`anime-picture-${idx}`}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:brightness-110 transition duration-300"
                       referrerPolicy="no-referrer"
                     />

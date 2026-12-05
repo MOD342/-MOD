@@ -647,8 +647,14 @@ export default function HomeView({
           />
         </div>
       ) : initialLoading ? (
-        <div className="pt-[var(--cutout-band-top,2.75rem)] md:pt-3 px-4 md:px-8 max-w-7xl mx-auto">
-          <div className="h-[260px] sm:h-[340px] md:h-[400px] rounded-[24px] sm:rounded-[28px] bg-neutral-900 animate-pulse border border-white/10 w-full"></div>
+        <div className={sliderSettings.globalAnnouncement ? 'pt-3 px-4 md:px-8 max-w-7xl mx-auto' : 'w-full'}>
+          <div
+            className={`bg-neutral-900 animate-pulse border-white/10 w-full ${
+              sliderSettings.globalAnnouncement
+                ? 'h-[320px] sm:h-[380px] md:h-[420px] rounded-[24px] sm:rounded-[28px] border'
+                : 'h-[430px] sm:h-[410px] md:h-[460px] border-b'
+            }`}
+          />
         </div>
       ) : (
         <div className="pt-[var(--cutout-band-top,2.75rem)] md:pt-3 px-4 md:px-8">
@@ -947,7 +953,7 @@ export default function HomeView({
 
       {/* 5. Daily Trending Today — رائج اليوم */}
       {animeSec.trending && (initialLoading || displayPopular.length > 0) && (
-      <section className="px-4 md:px-8">
+      <section className="cv-auto px-4 md:px-8">
         <div className="flex justify-between items-end mb-2 max-w-7xl mx-auto">
           <div className="flex items-center gap-2">
             <h3 className="text-white font-black text-lg border-r-4 border-orange-500 pr-2">
@@ -1051,7 +1057,7 @@ export default function HomeView({
 
       {/* 7. Current Season */}
       {animeSec.currentSeason && (initialLoading || displayCurrentSeason.length > 0) && (
-      <section className="px-4 md:px-8">
+      <section className="cv-auto px-4 md:px-8">
         <div className="flex justify-between items-center mb-2 max-w-7xl mx-auto">
           <h3 className="text-white font-black text-lg border-r-4 border-purple-500 pr-2">
             انميات الموسم الحالي
@@ -1125,7 +1131,7 @@ export default function HomeView({
 
       {/* 7.5. Top Anime Section */}
       {animeSec.topAnime && displayTopAnime.length > 0 && (
-        <section className="px-4 md:px-8">
+        <section className="cv-auto px-4 md:px-8">
           <div className="flex justify-between items-center mb-2 max-w-7xl mx-auto">
             <h3 className="text-white font-black text-lg border-r-4 border-amber-500 pr-2 flex items-center gap-2">
               <Crown size={18} className="text-amber-400" />
@@ -1198,7 +1204,7 @@ export default function HomeView({
 
       {/* 7.6. Anime Movies Section */}
       {animeSec.movies && displayMovies.length > 0 && (
-        <section className="px-4 md:px-8">
+        <section className="cv-auto px-4 md:px-8">
           <div className="flex justify-between items-center mb-2 max-w-7xl mx-auto">
             <h3 className="text-white font-black text-lg border-r-4 border-rose-500 pr-2 flex items-center gap-2">
               <Film size={18} className="text-rose-400" />
@@ -1266,7 +1272,7 @@ export default function HomeView({
 
       {/* 7.7. Dubbed Anime Section — الأنميات المدبلجة */}
       {animeSec.dubbedAnime && displayDubbedAnime.length > 0 && (
-        <section className="px-4 md:px-8">
+        <section className="cv-auto px-4 md:px-8">
           <div className="flex justify-between items-center mb-2 max-w-7xl mx-auto">
             <h3 className="text-white font-black text-lg border-r-4 border-emerald-500 pr-2 flex items-center gap-2">
               <Mic size={18} className="text-emerald-400" />
@@ -1334,7 +1340,7 @@ export default function HomeView({
 
       {/* 8. Interactive Broadcast Schedule */}
       {animeSec.schedule && (initialLoading || displaySchedule.length > 0) && (
-      <section className="px-4 md:px-8">
+      <section className="cv-auto px-4 md:px-8">
         <div className="max-w-7xl mx-auto space-y-3">
           <div className="flex flex-wrap justify-between items-center gap-2 border-b border-white/5 pb-2.5">
             <div className="flex items-center gap-2">
@@ -1444,7 +1450,7 @@ export default function HomeView({
 
       {/* 10. Dynamic Legendary Anime Quotes Engine */}
       {animeSec.quotes && (
-      <section className="px-4 md:px-8 pb-4">
+      <section className="cv-auto px-4 md:px-8 pb-4">
         <div className="bg-gradient-to-br from-neutral-900 via-neutral-950 to-black border border-neutral-800 hover:border-purple-500/40 rounded-3xl p-6 md:p-8 relative overflow-hidden transition-all duration-300 shadow-xl max-w-5xl mx-auto">
           <Quote
             className="absolute top-4 left-4 md:top-6 md:left-6 text-neutral-800 opacity-25 rotate-180 pointer-events-none"

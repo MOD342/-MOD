@@ -185,6 +185,7 @@ export function isExtractableWatchUrlClient(rawUrl: string): boolean {
     lower.includes('o4zpxow') ||
     lower.includes('nku67qv') ||
     lower.includes('okvmwyc') ||
+    lower.includes('4g.') ||
     lower.includes('4q.') ||
     lower.includes('4p.') ||
     lower.includes('4i.') ||
@@ -930,7 +931,7 @@ function animeMatchesTitleHint(data: any, hintTitle?: string): boolean {
 }
 
 function isAnimeDetailsIncomplete(data: any): boolean {
-  if (!data) return true;
+  if (!data || !String(data.title || '').trim()) return true;
   if (Number(data.relatedGraphVersion || 0) < 3) return true;
   if (Number(data.catalogSchemaVersion || 0) < ANIME_CATALOG_SCHEMA_VERSION) return true;
   const st = String(data.status || '');
@@ -1023,7 +1024,7 @@ export async function getAnimeDetailsWithCloud(
     let cloudDoc: any = null;
     if (!force) {
       cloudDoc = await safeCloudGetFast('catalog_anime', docId, 320);
-      if (cloudDoc && cloudDoc.data && (cloudDoc.data.title || cloudDoc.data._id)) {
+      if (cloudDoc && cloudDoc.data && String(cloudDoc.data.title || '').trim().length > 0) {
         const assembled = await reassembleAnimeFromCloudDoc(docId, cloudDoc);
         if (assembled) {
           const now = Date.now();
@@ -1160,7 +1161,7 @@ async function fetchLiveAnimeAndSync(
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await safeParseJsonResponse(res);
     const data = json?.data;
-    if (!json?.success || !data || (!data.title && !data._id)) {
+    if (!json?.success || !data || !String(data.title || '').trim()) {
       throw new Error(json?.message || 'Empty anime details');
     }
 
@@ -1314,8 +1315,8 @@ export async function updateCachedAnimeSynopsis(rawId: string, translatedDesc: s
 // ============================================================================
 // Domain 3: Unified Manga & Chapters (`catalog_manga`)
 // ============================================================================
-const MANGA_CLOUD_SCHEMA_VERSION = 5;
-const MANGA_LOCAL_KEY_PREFIX = 'manga_v8:';
+const MANGA_CLOUD_SCHEMA_VERSION = 6;
+const MANGA_LOCAL_KEY_PREFIX = 'manga_v9:';
 
 function isMangaCacheIncomplete(details: any, chapters: any[], cloudData?: any): boolean {
   if (!Array.isArray(chapters) || chapters.length === 0) return true;
@@ -1335,6 +1336,10 @@ function isMangaCacheIncomplete(details: any, chapters: any[], cloudData?: any):
   if (cloudData && Number(cloudData?.schemaVersion || 0) < MANGA_CLOUD_SCHEMA_VERSION) {
     return true;
   }
+  // Refresh legacy caches that mixed Arabic + English chapters or only stored English when Arabic exists
+  const hasAr = chapters.some((c) => c?.language === 'ar');
+  const hasEn = chapters.some((c) => c?.language === 'en');
+  if (hasAr && hasEn) return true;
   const expected = Number(details?.chaptersCount || 0);
   if (expected >= 15 && chapters.length < Math.floor(expected * 0.72)) {
     return true;
@@ -1913,8 +1918,8 @@ export interface ServerLookupParams {
 
 function buildEpisodeServerKeys(params: ServerLookupParams) {
   const rawEpKey = `${params.animeId || 'unknown'}_s${params.seasonNumber || 1}_ep${params.episodeNum || params.url || '1'}`;
-  const epKey = toCanonicalKey('epv10', rawEpKey);
-  const localKey = `servers_v10:${epKey}`;
+  const epKey = toCanonicalKey('epv11', rawEpKey);
+  const localKey = `servers_v11:${epKey}`;
   return { epKey, localKey };
 }
 

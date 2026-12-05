@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&display=swap');
 @import "tailwindcss";
 
 @theme {
@@ -39,10 +38,19 @@
     overflow-x: clip;
   }
 
+  *,
+  *::before,
+  *::after {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
   input,
   textarea,
   select,
-  [contenteditable="true"] {
+  [contenteditable="true"],
+  [contenteditable=""] {
     -webkit-user-select: text !important;
     user-select: text !important;
     touch-action: manipulation !important;
@@ -91,6 +99,17 @@
   /* Avoid creating a containing block for position:fixed descendants */
   .gpu-accelerated {
     will-change: opacity;
+  }
+
+  /* Skip off-screen layout/paint cost on long lists & grids */
+  .cv-auto {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 260px;
+  }
+
+  .cv-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 68px;
   }
 
   /* Adaptive dual-pane spacing respecting physical foldable hinge */

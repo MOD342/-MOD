@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { Suspense, createContext, lazy, useContext, useEffect, useRef, useState } from 'react';
 import { 
   User, 
   onAuthStateChanged, 
@@ -31,7 +31,8 @@ import { clientCache } from '../utils/clientCache';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { firebaseClientConfig as firebaseConfig } from '../config/firebaseRuntimeConfig';
-import AuthModal from '../components/AuthModal';
+
+const AuthModal = lazy(() => import('../components/AuthModal'));
 
 export type PlatformOS = 'android' | 'ios' | 'windows' | 'macos' | 'linux' | 'unknown';
 export type RuntimeHost = 'apk_webview' | 'ios_standalone' | 'windows_app' | 'pwa_standalone' | 'iframe_sandbox' | 'mobile_browser' | 'desktop_browser';
@@ -1309,42 +1310,46 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
     }}>
       {children}
 
-      {/* Redesigned Authentication Modal */}
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        authMode={authMode}
-        setAuthMode={setAuthMode}
-        authEmail={authEmail}
-        setAuthEmail={setAuthEmail}
-        authPassword={authPassword}
-        setAuthPassword={setAuthPassword}
-        authConfirmPassword={authConfirmPassword}
-        setAuthConfirmPassword={setAuthConfirmPassword}
-        authDisplayName={authDisplayName}
-        setAuthDisplayName={setAuthDisplayName}
-        showPassword={showPassword}
-        setShowPassword={setShowPassword}
-        authError={authError}
-        authSuccess={authSuccess}
-        clearNotices={() => {
-          setAuthError('');
-          setAuthSuccess('');
-        }}
-        loading={authModalLoading}
-        onClose={() => {
-          setIsAuthModalOpen(false);
-          resetAuthForm();
-        }}
-        onLogin={handleLogin}
-        onRegister={handleRegister}
-        onForgotPassword={handleForgotPassword}
-        onGoogleSignIn={signInWithGoogleAdaptive}
-        onInstantGuestLogin={handleInstantOtakuLogin}
-        onOpenLegal={(section) => {
-          setIsAuthModalOpen(false);
-          window.dispatchEvent(new CustomEvent('open-legal-view', { detail: { section } }));
-        }}
-      />
+      {/* Redesigned Authentication Modal (lazy-loaded on demand) */}
+      {isAuthModalOpen && (
+        <Suspense fallback={null}>
+          <AuthModal
+            isOpen={isAuthModalOpen}
+            authMode={authMode}
+            setAuthMode={setAuthMode}
+            authEmail={authEmail}
+            setAuthEmail={setAuthEmail}
+            authPassword={authPassword}
+            setAuthPassword={setAuthPassword}
+            authConfirmPassword={authConfirmPassword}
+            setAuthConfirmPassword={setAuthConfirmPassword}
+            authDisplayName={authDisplayName}
+            setAuthDisplayName={setAuthDisplayName}
+            showPassword={showPassword}
+            setShowPassword={setShowPassword}
+            authError={authError}
+            authSuccess={authSuccess}
+            clearNotices={() => {
+              setAuthError('');
+              setAuthSuccess('');
+            }}
+            loading={authModalLoading}
+            onClose={() => {
+              setIsAuthModalOpen(false);
+              resetAuthForm();
+            }}
+            onLogin={handleLogin}
+            onRegister={handleRegister}
+            onForgotPassword={handleForgotPassword}
+            onGoogleSignIn={signInWithGoogleAdaptive}
+            onInstantGuestLogin={handleInstantOtakuLogin}
+            onOpenLegal={(section) => {
+              setIsAuthModalOpen(false);
+              window.dispatchEvent(new CustomEvent('open-legal-view', { detail: { section } }));
+            }}
+          />
+        </Suspense>
+      )}
     </AuthContext.Provider>
   );
 };

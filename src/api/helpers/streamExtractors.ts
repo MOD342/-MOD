@@ -386,15 +386,22 @@ export async function extractDirectStream(
     // Pre-fetch direct HLS + Arabic VTT extraction for VnxPlayer (Anime4up-S1/S2 CDN)
     if (
       /anime4up-s\d+/i.test(targetUrl) ||
-      /(?:o4zpxow|nku67qv|okvmwyc|4q\.|4p\.|4i\.|4u\.)/i.test(targetUrl)
+      /(?:o4zpxow|nku67qv|okvmwyc|4g\.|4q\.|4p\.|4i\.|4u\.)/i.test(targetUrl)
     ) {
       try {
+        const vnxOrigin = (() => {
+          try {
+            return new URL(targetUrl).origin + "/";
+          } catch {
+            return targetUrl;
+          }
+        })();
         const vnxResp = await fetchWithTimeout(
           targetUrl,
           {
             headers: {
               "User-Agent": STREAM_UA,
-              Referer: "https://w1.anime4up.rest/",
+              Referer: "https://animee4up.com/",
               Accept: "text/html,application/xhtml+xml,*/*",
             },
           },
@@ -411,14 +418,15 @@ export async function extractDirectStream(
             normalizedVnx.match(/(https?:\/\/[^"'\s<>]+\.vtt(?:\?[^"'\s<>]*)?)/i)?.[1] ||
             "";
           if (cdnRaw && (await validateSafePublicHttpUrl(cdnRaw))) {
+            const proxiedHls = buildProxyUrl(cdnRaw, vnxOrigin);
             const subs: { file: string; label?: string; lang?: string }[] = [];
             if (vttRaw && (await validateSafePublicHttpUrl(vttRaw))) {
-              subs.push({ file: vttRaw, label: "العربية", lang: "ar" });
+              subs.push({ file: buildProxyUrl(vttRaw, vnxOrigin), label: "العربية", lang: "ar" });
             }
             return {
-              directUrl: cdnRaw,
+              directUrl: proxiedHls,
               type: "hls",
-              sources: [{ file: cdnRaw, label: "1080p", type: "hls" }],
+              sources: [{ file: proxiedHls, label: "1080p", type: "hls" }],
               subtitles: subs,
             };
           }

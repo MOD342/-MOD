@@ -179,7 +179,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         window.clearTimeout(warmTimerRef.current);
         warmTimerRef.current = null;
       }
-      const serversCacheKey = `servers_v21_${epScopeKey}`;
+      const serversCacheKey = `servers_v22_${epScopeKey}`;
       const cachedServers = clientCache.get<any[]>(serversCacheKey);
       const hasModernWatch = (arr: any[]) =>
         Array.isArray(arr) &&
@@ -408,7 +408,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (n.includes('مشغل مباشر s1') || u.includes('anime4up-s1')) return 119;
     if (n.includes('dailymotion') || u.includes('dailymotion')) return 118;
     if (n.includes('مشغل مباشر s2') || u.includes('anime4up-s2')) return 117;
-    if (n.includes('مشغل مباشر') || n.includes('مشغل سحابي') || u.includes('o4zpxow') || u.includes('nku67qv')) return 115;
+    if (n.includes('مشغل مباشر') || n.includes('مشغل سحابي') || u.includes('o4zpxow') || u.includes('nku67qv') || u.includes('4g.')) return 115;
     if (n.includes('videa') || u.includes('videa')) return 115;
     if (n.includes('megamax') || u.includes('megamax') || u.includes('share4max')) return 112;
     if (n.includes('mega') && !n.includes('megamax') && !u.includes('share4max')) return 100;
@@ -546,8 +546,22 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
 
     if (extractedStream.type === 'hls') {
       if (Hls.isSupported()) {
-        const hls = new Hls({ enableWorker: true, lowLatencyMode: false });
+        const hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: false,
+          capLevelToPlayerSize: true,
+          startFragPrefetch: true,
+          maxBufferLength: 30,
+          maxMaxBufferLength: 60,
+          backBufferLength: 20,
+          abrEwmaDefaultEstimate: 2500000,
+          manifestLoadingMaxRetry: 3,
+          levelLoadingMaxRetry: 3,
+          fragLoadingMaxRetry: 4,
+        });
         hlsInstanceRef.current = hls;
+        let networkRetries = 0;
+        let mediaRetries = 0;
         hls.loadSource(extractedStream.url);
         hls.attachMedia(videoEl);
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -561,11 +575,24 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           videoEl.play().catch(() => {});
         });
         hls.on(Hls.Events.ERROR, (_evt, data) => {
-          if (data.fatal) {
-            try { hls.destroy(); } catch (_) {}
-            hlsInstanceRef.current = null;
-            setExtractedStream(null);
+          if (!data.fatal) return;
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
+            networkRetries += 1;
+            try {
+              hls.startLoad();
+              return;
+            } catch (_) {}
           }
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 1) {
+            mediaRetries += 1;
+            try {
+              hls.recoverMediaError();
+              return;
+            } catch (_) {}
+          }
+          try { hls.destroy(); } catch (_) {}
+          hlsInstanceRef.current = null;
+          setExtractedStream(null);
         });
       } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
         videoEl.src = extractedStream.url;
@@ -597,6 +624,10 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   }, []);
 
   const handleSafeBack = React.useCallback(() => {
+    try {
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      window.focus?.();
+    } catch (_) {}
     void exitAnyFullscreenAndOrientation();
     onBack();
   }, [exitAnyFullscreenAndOrientation, onBack]);
@@ -629,7 +660,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     setBackupLoadedForEpKey(null);
     const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
     const epScopeKey = `${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
-    const serversCacheKey = `servers_v21_${epScopeKey}`;
+    const serversCacheKey = `servers_v22_${epScopeKey}`;
     clientCache.delete(serversCacheKey);
     const lookupParams = {
       url: episode.id || episode.link || '',
@@ -713,7 +744,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (backupInFlightEpRef.current === epScopeKey) return;
     backupInFlightEpRef.current = epScopeKey;
 
-    const serversCacheKey = `servers_v21_${epScopeKey}`;
+    const serversCacheKey = `servers_v22_${epScopeKey}`;
     const lookupParams = {
       url: episode.id || episode.link || '',
       animeId: anime?._id || anime?.malId,
@@ -845,6 +876,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         lower.includes('o4zpxow') ||
         lower.includes('nku67qv') ||
         lower.includes('okvmwyc') ||
+        lower.includes('4g.') ||
         lower.includes('4q.') ||
         lower.includes('4p.') ||
         lower.includes('4i.') ||
@@ -1556,6 +1588,27 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             : 'contents'
         }
       >
+      {(() => {
+        const watchBarGeo = computeCutoutBarGeometry(display, {
+          minLeftZonePx: 76,
+          minRightZonePx: 76,
+          compactMinLeftPx: 58,
+          compactMinRightPx: 58,
+          minTotalRowWidth: 160,
+          rowHeight: 40,
+        });
+        const isFlankCenter = !isSplitWatchLayout && watchBarGeo.mode === 'flank-center';
+        const showWatchCutoutBar =
+          !isPlayerFullscreen &&
+          !isSplitWatchLayout &&
+          watchBarGeo.hasCutout &&
+          watchBarGeo.mode !== 'below-safe-top';
+        const collapsedPlayerTopPx = isSplitWatchLayout
+          ? 0
+          : watchBarGeo.hasCutout
+          ? watchBarGeo.exactCutoutHeightPx
+          : Math.max(0, Math.round(display.safeTop || 0));
+        return (
         <div
           ref={playerContainerRef}
           className={
@@ -1571,100 +1624,123 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             isPlayerFullscreen
               ? { paddingTop: 'var(--safe-top, 0px)' }
                 : {
-                    paddingTop: isSplitWatchLayout ? '0px' : 'var(--cutout-header-top, var(--safe-top, 0px))',
+                    paddingTop: showWatchCutoutBar ? `${watchBarGeo.headerTopPx}px` : `${collapsedPlayerTopPx}px`,
                     height: display.isTabletopPosture ? 'var(--fold-top-pane, 46dvh)' : undefined,
                   }
           }
         >
-          {!isPlayerFullscreen && (() => {
-            const watchBarGeo = computeCutoutBarGeometry(display, {
-              minLeftZonePx: 76,
-              minRightZonePx: 76,
-              compactMinLeftPx: 58,
-              compactMinRightPx: 58,
-              minTotalRowWidth: 160,
-              rowHeight: 40,
-            });
-            const isFlankCenter = !isSplitWatchLayout && watchBarGeo.mode === 'flank-center';
-            return (
-              <div
-                dir="ltr"
-                style={{
-                  paddingLeft: isFlankCenter ? `${watchBarGeo.paddingLeftPx}px` : undefined,
-                  paddingRight: isFlankCenter ? `${watchBarGeo.paddingRightPx}px` : undefined,
-                }}
-                className="flex items-center justify-between gap-2 px-3 py-0.5 bg-neutral-950/95 border-b border-white/10"
-              >
-                <div
-                  style={isFlankCenter ? { width: `${watchBarGeo.leftZoneWidth}px` } : undefined}
-                  className="flex items-center justify-start gap-2 min-w-0"
-                >
-                  {onAnimeClick ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void exitAnyFullscreenAndOrientation();
-                        onAnimeClick();
-                      }}
-                      className="min-h-[40px] px-3 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 hover:text-white rounded-xl border border-white/10 text-[11px] font-black transition cursor-pointer shrink-0 flex items-center gap-1"
-                    >
-                      <Tv size={14} className="text-purple-400" />
-                      <span>التفاصيل</span>
-                    </button>
-                  ) : (
-                    <div className="w-[40px] shrink-0" />
-                  )}
-                  {isFlankCenter && (
-                    <span dir="rtl" className="text-[11px] font-bold text-purple-300 truncate">
-                      الحلقة {episode?.num || 1}
-                    </span>
-                  )}
-                </div>
-
-                {isFlankCenter ? (
-                  <div
-                    aria-hidden="true"
-                    className="shrink-0 pointer-events-none"
-                    style={{ width: `${watchBarGeo.cutoutSpacerWidth}px`, height: '1px' }}
-                  />
-                ) : (
-                  <div dir="rtl" className="min-w-0 flex-1 text-center px-1">
-                    <p className="text-xs font-black text-white truncate">
-                      {anime?.title || 'غرفة المشاهدة'}
-                    </p>
-                    <p className="text-[10px] font-bold text-purple-300 truncate">
-                      الحلقة {episode?.num || 1}
-                    </p>
-                  </div>
-                )}
-
+          {showWatchCutoutBar && (
+              isFlankCenter ? (
                 <div
                   dir="rtl"
-                  style={isFlankCenter ? { width: `${watchBarGeo.rightZoneWidth}px` } : undefined}
-                  className="flex items-center justify-start gap-2 min-w-0"
+                  style={{
+                    paddingLeft: `${watchBarGeo.paddingLeftPx}px`,
+                    paddingRight: `${watchBarGeo.paddingRightPx}px`,
+                  }}
+                  className="py-1 bg-neutral-950/95 border-b border-white/10 text-right leading-snug after:content-[''] after:block after:clear-both"
                 >
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleSafeBack();
+                  <div
+                    dir="ltr"
+                    style={{
+                      float: 'left',
+                      width: `${watchBarGeo.leftZoneWidth + watchBarGeo.cutoutSpacerWidth}px`,
+                      minHeight: '40px',
                     }}
-                    aria-label="الرجوع والخروج من المشغل"
-                    title="رجوع"
-                    className="min-h-[40px] px-3 bg-neutral-900 hover:bg-red-600/90 text-white rounded-xl flex items-center justify-center gap-1.5 border border-white/15 transition-all select-none cursor-pointer active:scale-95 shrink-0"
+                    className="flex items-center justify-between gap-1 pl-1"
                   >
-                    <ChevronRight size={18} />
-                    <span className="text-xs font-black">رجوع</span>
-                  </button>
-                  {isFlankCenter && (
-                    <span className="text-xs font-black text-white truncate">
+                    <div className="flex items-center justify-start gap-1.5 min-w-0">
+                      {onAnimeClick ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void exitAnyFullscreenAndOrientation();
+                            onAnimeClick();
+                          }}
+                          className="min-h-[38px] px-2.5 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 hover:text-white rounded-xl border border-white/10 text-[11px] font-black transition cursor-pointer shrink-0 flex items-center gap-1"
+                        >
+                          <Tv size={14} className="text-purple-400" />
+                          <span>التفاصيل</span>
+                        </button>
+                      ) : null}
+                      <span dir="rtl" className="text-[11px] font-bold text-purple-300 truncate">
+                        ح {episode?.num || 1}
+                      </span>
+                    </div>
+                    <div
+                      aria-hidden="true"
+                      className="shrink-0 pointer-events-none"
+                      style={{ width: `${watchBarGeo.cutoutSpacerWidth}px`, height: '1px' }}
+                    />
+                  </div>
+
+                  <div dir="rtl" className="text-right">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSafeBack();
+                      }}
+                      aria-label="الرجوع والخروج من المشغل"
+                      title="رجوع"
+                      className="inline-flex align-middle ml-2 min-h-[38px] px-2.5 bg-neutral-900 hover:bg-red-600/90 text-white rounded-xl items-center justify-center gap-1 border border-white/15 transition-all select-none cursor-pointer active:scale-95"
+                    >
+                      <ChevronRight size={18} />
+                      <span className="text-xs font-black">رجوع</span>
+                    </button>
+                    <span className="inline align-middle text-xs font-black text-white leading-snug">
                       {anime?.title || 'غرفة المشاهدة'}
                     </span>
-                  )}
+                  </div>
                 </div>
-              </div>
-            );
-          })()}
+              ) : (
+                <div
+                  dir="ltr"
+                  style={{
+                    paddingLeft: `${watchBarGeo.paddingLeftPx}px`,
+                    paddingRight: `${watchBarGeo.paddingRightPx}px`,
+                  }}
+                  className="flex items-center justify-between gap-2 py-1 bg-neutral-950/95 border-b border-white/10"
+                >
+                  <div className="flex items-center justify-start gap-2 shrink-0">
+                    {onAnimeClick && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void exitAnyFullscreenAndOrientation();
+                          onAnimeClick();
+                        }}
+                        className="min-h-[38px] px-3 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 hover:text-white rounded-xl border border-white/10 text-[11px] font-black transition cursor-pointer shrink-0 flex items-center gap-1"
+                      >
+                        <Tv size={14} className="text-purple-400" />
+                        <span>التفاصيل</span>
+                      </button>
+                    )}
+                    <span dir="rtl" className="text-[11px] font-bold text-purple-300 whitespace-nowrap">
+                      الحلقة {episode?.num || 1}
+                    </span>
+                  </div>
+
+                  <div dir="rtl" className="flex-1 flex items-center justify-start gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSafeBack();
+                      }}
+                      aria-label="الرجوع والخروج من المشغل"
+                      title="رجوع"
+                      className="min-h-[38px] px-3 bg-neutral-900 hover:bg-red-600/90 text-white rounded-xl flex items-center justify-center gap-1.5 border border-white/15 transition-all select-none cursor-pointer active:scale-95 shrink-0"
+                    >
+                      <ChevronRight size={18} />
+                      <span className="text-xs font-black">رجوع</span>
+                    </button>
+                    <span className="text-xs font-black text-white line-clamp-2 leading-snug">
+                      {anime?.title || 'غرفة المشاهدة'}
+                    </span>
+                  </div>
+                </div>
+              )
+          )}
 
           <div className={`theme-keep-dark w-full bg-black relative flex flex-col justify-between overflow-hidden group ${
             isPlayerFullscreen || display.isTabletopPosture ? 'h-full' : 'aspect-video'
@@ -1853,6 +1929,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             </div>
           </div>
         </div>
+        );
+        })()}
       </div>
 
       {/* Info, Controls, Servers, Episodes & Chat Column */}
@@ -1865,16 +1943,6 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       >
         <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
           <div className="flex items-start gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={handleSafeBack}
-              aria-label="رجوع"
-              title="رجوع"
-              className="mt-0.5 min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 hover:text-white inline-flex items-center justify-center gap-1 text-xs font-black transition active:scale-95 shrink-0 cursor-pointer"
-            >
-              <ChevronRight size={18} />
-              <span>رجوع</span>
-            </button>
             <div className="min-w-0">
               <h1 className="text-xl sm:text-2xl font-black text-white leading-tight mb-1 tracking-tight">
                 {episode?.title || `الحلقة ${episode?.num}`}

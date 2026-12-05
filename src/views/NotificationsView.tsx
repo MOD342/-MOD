@@ -20,6 +20,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { notificationsService, AppNotification } from '../services/notificationsService';
 import { useAuth } from '../contexts/AuthContext';
 import { formatArabicDistanceToNow } from '../utils/dateFormatter';
+import CutoutHeaderBar from '../components/CutoutHeaderBar';
 
 interface NotificationsViewProps {
   onBack: () => void;
@@ -218,69 +219,77 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
 
   return (
     <div
-      style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
       className="min-h-screen bg-black pb-20 font-sans text-right select-none"
       dir="rtl"
     >
-      <div className="max-w-4xl mx-auto px-4 pt-2">
-        {/* Clean Header */}
-        <div className="flex items-center justify-between border-b border-white/10 pb-4 mb-5">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={onBack}
-              className="w-10 h-10 bg-zinc-900/90 hover:bg-zinc-800 border border-white/10 rounded-xl text-zinc-300 hover:text-white transition flex items-center justify-center cursor-pointer active:scale-95"
-              aria-label="الرجوع"
-            >
-              <ChevronRight size={20} />
-            </button>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-white font-black text-lg tracking-tight">الإشعارات</h1>
-              {unreadCount > 0 && (
-                <span className="text-xs font-mono tabular-nums text-zinc-400">
-                  · {unreadCount} غير مقروء
-                </span>
-              )}
-            </div>
-          </div>
-
-          {user && notifications.length > 0 && (
-            <div className="flex items-center gap-2">
+      <CutoutHeaderBar
+        className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/10 mb-4"
+        innerMaxWidthClass="max-w-4xl mx-auto"
+        cutoutOptions={{ minLeftZonePx: 94, minRightZonePx: 112, compactMinLeftPx: 76, compactMinRightPx: 92 }}
+        leftContent={
+          user && notifications.length > 0 ? (
+            <div className="flex items-center gap-1.5">
               {unreadCount > 0 && (
                 <button
                   onClick={handleMarkAllAsRead}
-                  className="bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-bold text-zinc-200 hover:text-white transition py-2 px-3.5 rounded-xl flex items-center gap-1.5 active:scale-95 cursor-pointer"
+                  title="قراءة الكل"
+                  className="bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-[11px] sm:text-xs font-bold text-zinc-200 hover:text-white transition py-2 px-2.5 sm:px-3.5 rounded-xl flex items-center gap-1 active:scale-95 cursor-pointer whitespace-nowrap"
                 >
-                  <CheckCircle size={13} className="text-emerald-400" />
+                  <CheckCircle size={13} className="text-emerald-400 shrink-0" />
                   <span>قراءة الكل</span>
                 </button>
               )}
               {notifications.some((n) => !(n as any).isGlobal) && !confirmClearAll && (
                 <button
                   onClick={() => setConfirmClearAll(true)}
-                  className="text-xs font-bold text-zinc-400 hover:text-red-400 transition px-2.5 py-2 rounded-xl hover:bg-zinc-900 cursor-pointer"
+                  title="مسح الكل"
+                  className="text-[11px] sm:text-xs font-bold text-zinc-400 hover:text-red-400 transition px-2 py-2 rounded-xl hover:bg-zinc-900 cursor-pointer whitespace-nowrap"
                 >
-                  مسح الكل
+                  <Trash2 size={14} className="sm:hidden" />
+                  <span className="hidden sm:inline">مسح الكل</span>
                 </button>
               )}
               {confirmClearAll && (
-                <div className="flex items-center gap-1.5 bg-zinc-900 border border-red-500/30 rounded-xl p-1">
+                <div className="flex items-center gap-1 bg-zinc-900 border border-red-500/30 rounded-xl p-1">
                   <button
                     onClick={handleClearAll}
-                    className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-bold cursor-pointer"
+                    className="px-2 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-bold cursor-pointer"
                   >
-                    تأكيد الحذف
+                    حذف
                   </button>
                   <button
                     onClick={() => setConfirmClearAll(false)}
-                    className="px-2 py-1 rounded-lg text-zinc-400 hover:text-white text-[11px] font-bold cursor-pointer"
+                    className="px-1.5 py-1 rounded-lg text-zinc-400 hover:text-white text-[11px] font-bold cursor-pointer"
                   >
                     إلغاء
                   </button>
                 </div>
               )}
             </div>
-          )}
-        </div>
+          ) : null
+        }
+        rightContent={
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              onClick={onBack}
+              className="w-10 h-10 bg-zinc-900/90 hover:bg-zinc-800 border border-white/10 rounded-xl text-zinc-300 hover:text-white transition flex items-center justify-center cursor-pointer active:scale-95 shrink-0"
+              aria-label="الرجوع"
+            >
+              <ChevronRight size={20} />
+            </button>
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-white font-black text-base sm:text-lg tracking-tight truncate">الإشعارات</h1>
+              {unreadCount > 0 && (
+                <span className="hidden sm:inline text-xs font-mono tabular-nums text-zinc-400 shrink-0">
+                  · {unreadCount} غير مقروء
+                </span>
+              )}
+            </div>
+          </div>
+        }
+      />
+
+      <div className="max-w-4xl mx-auto px-4">
 
         {/* Segmented Category Filter Controls */}
         <div className="flex items-center gap-1.5 p-1 bg-zinc-950 border border-white/10 rounded-xl mb-5 overflow-x-auto hide-scrollbar">

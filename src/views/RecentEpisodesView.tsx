@@ -136,56 +136,91 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
             }}
             className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 pb-2 max-w-7xl mx-auto"
           >
-            <div dir="ltr" className="flex flex-nowrap items-center justify-between gap-2 pt-0.5">
-              <div
-                style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
-                className="flex items-center justify-start gap-1.5 shrink-0"
-              >
-                <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
-                <button
-                  type="button"
-                  onClick={() => void loadEpisodes(page, true)}
-                  disabled={refreshing || loading}
-                  title="تحديث الحلقات"
-                  aria-label="تحديث الحلقات"
-                  className="p-2 rounded-full bg-transparent border-0 hover:bg-white/5 text-red-400 hover:text-red-300 flex items-center justify-center transition active:scale-90 disabled:opacity-50 cursor-pointer"
-                >
-                  <RefreshCw size={19} strokeWidth={2.35} className={refreshing ? 'animate-spin text-red-400' : 'text-red-400'} />
-                </button>
-              </div>
-
-              {isFlankCenter && (
+            {isFlankCenter ? (
+              <div dir="rtl" className="min-h-[40px] text-right leading-snug after:content-[''] after:block after:clear-both pt-0.5">
                 <div
-                  aria-hidden="true"
-                  className="shrink-0 pointer-events-none"
-                  style={{ width: `${barGeo.cutoutSpacerWidth}px`, height: '1px' }}
-                />
-              )}
-
-              <div
-                dir="rtl"
-                style={isFlankCenter ? { width: `${barGeo.rightZoneWidth}px` } : undefined}
-                className="flex items-center justify-start gap-2 min-w-0"
-              >
-                <button
-                  onClick={onBack}
-                  className="w-9 h-9 flex items-center justify-center bg-neutral-900 rounded-xl hover:bg-neutral-800 transition text-neutral-300 hover:text-white cursor-pointer shrink-0"
-                  aria-label="الرجوع"
+                  dir="ltr"
+                  style={{
+                    float: 'left',
+                    width: `${barGeo.leftZoneWidth + barGeo.cutoutSpacerWidth}px`,
+                    minHeight: '40px',
+                  }}
+                  className="flex items-center justify-between gap-1 pl-1"
                 >
-                  <ChevronRight size={18} />
-                </button>
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <h1 className="font-black text-sm sm:text-base md:text-lg text-white whitespace-nowrap truncate">
+                  <div className="flex items-center justify-start gap-1.5 min-w-0">
+                    <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
+                    <button
+                      type="button"
+                      onClick={() => void loadEpisodes(page, true)}
+                      disabled={refreshing || loading}
+                      title="تحديث الحلقات"
+                      aria-label="تحديث الحلقات"
+                      className="p-2 rounded-full bg-transparent border-0 hover:bg-white/5 text-red-400 hover:text-red-300 flex items-center justify-center transition active:scale-90 disabled:opacity-50 cursor-pointer"
+                    >
+                      <RefreshCw size={19} strokeWidth={2.35} className={refreshing ? 'animate-spin text-red-400' : 'text-red-400'} />
+                    </button>
+                  </div>
+                  <div
+                    aria-hidden="true"
+                    className="shrink-0 pointer-events-none"
+                    style={{ width: `${barGeo.cutoutSpacerWidth}px`, height: '1px' }}
+                  />
+                </div>
+                <div dir="rtl" className="text-right">
+                  <button
+                    onClick={onBack}
+                    className="w-9 h-9 inline-flex items-center justify-center align-middle ml-2 bg-neutral-900 rounded-xl hover:bg-neutral-800 transition text-neutral-300 hover:text-white cursor-pointer"
+                    aria-label="الرجوع"
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                  <h1 className="inline align-middle font-black text-sm sm:text-base md:text-lg text-white whitespace-normal leading-tight">
                     أحدث الحلقات
                   </h1>
-                  {!isFlankCenter && lastFetchedAt > 0 && (
-                    <span className="text-[11px] font-bold text-neutral-400 whitespace-nowrap truncate">
+                  {lastFetchedAt > 0 && (
+                    <span className="inline-block align-middle mr-1.5 text-[11px] font-bold text-neutral-400 whitespace-normal">
                       {recentEpisodesLocal.formatRelativeTimeAr(lastFetchedAt)}
                     </span>
                   )}
                 </div>
               </div>
-            </div>
+            ) : (
+              <div dir="ltr" className="flex flex-nowrap items-center justify-between gap-2 pt-0.5">
+                <div className="flex items-center justify-start gap-1.5 shrink-0">
+                  <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
+                  <button
+                    type="button"
+                    onClick={() => void loadEpisodes(page, true)}
+                    disabled={refreshing || loading}
+                    title="تحديث الحلقات"
+                    aria-label="تحديث الحلقات"
+                    className="p-2 rounded-full bg-transparent border-0 hover:bg-white/5 text-red-400 hover:text-red-300 flex items-center justify-center transition active:scale-90 disabled:opacity-50 cursor-pointer"
+                  >
+                    <RefreshCw size={19} strokeWidth={2.35} className={refreshing ? 'animate-spin text-red-400' : 'text-red-400'} />
+                  </button>
+                </div>
+
+                <div dir="rtl" className="flex-1 flex items-center justify-start gap-2 min-w-0">
+                  <button
+                    onClick={onBack}
+                    className="w-9 h-9 flex items-center justify-center bg-neutral-900 rounded-xl hover:bg-neutral-800 transition text-neutral-300 hover:text-white cursor-pointer shrink-0"
+                    aria-label="الرجوع"
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                  <div className="flex flex-wrap items-baseline gap-x-1.5 min-w-0">
+                    <h1 className="font-black text-sm sm:text-base md:text-lg text-white whitespace-normal leading-tight">
+                      أحدث الحلقات
+                    </h1>
+                    {lastFetchedAt > 0 && (
+                      <span className="text-[11px] font-bold text-neutral-400 whitespace-normal">
+                        {recentEpisodesLocal.formatRelativeTimeAr(lastFetchedAt)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         );
       })()}

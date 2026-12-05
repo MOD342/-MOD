@@ -7,6 +7,7 @@ import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import {
   GENRE_TAXONOMY,
   resolveGenreTaxonomyItem,
@@ -193,6 +194,8 @@ export default function ExploreView({
   const suggestAbortRef = useRef<AbortController | null>(null);
   const fetchSeqRef = useRef(0);
   const activeAbortRef = useRef<AbortController | null>(null);
+  const [headerVisible, setHeaderVisible] = useState(true);
+  const lastScrollYRef = useRef(0);
 
   const recentSearches = recentSearchMap[mediaKind] || [];
 
@@ -258,6 +261,31 @@ export default function ExploreView({
       document.removeEventListener('touchstart', handleOutside);
     };
   }, []);
+
+  useEffect(() => {
+    if (searchFocused || showFilters) {
+      setHeaderVisible(true);
+    }
+  }, [searchFocused, showFilters]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    lastScrollYRef.current = window.scrollY || 0;
+    const onScroll = () => {
+      const y = window.scrollY || document.documentElement.scrollTop || 0;
+      const delta = y - lastScrollYRef.current;
+      if (y <= 48 || searchFocused || showFilters) {
+        setHeaderVisible(true);
+      } else if (delta > 12 && y > 72) {
+        setHeaderVisible(false);
+      } else if (delta < -10) {
+        setHeaderVisible(true);
+      }
+      lastScrollYRef.current = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [searchFocused, showFilters]);
 
   // Live autocomplete suggestions when typing
   useEffect(() => {
@@ -556,21 +584,42 @@ export default function ExploreView({
       <div className="min-h-screen bg-black text-white pb-24" dir="rtl">
         <div className="max-w-7xl mx-auto">
           {/* شريط العنوان والبحث العلوي */}
+          {(() => {
+            const barGeo = computeCutoutBarGeometry(display, {
+              minLeftZonePx: 146,
+              minRightZonePx: 72,
+              compactMinLeftPx: 120,
+              compactMinRightPx: 58,
+              minTotalRowWidth: 220,
+              rowHeight: 38,
+            });
+            const isFlankCenter = !display.isWideOrUnfolded && barGeo.mode === 'flank-center';
+            return (
           <div
-            style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-            className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 px-3.5 md:px-5 pb-2 space-y-2"
+            style={{ paddingTop: `${barGeo.headerTopPx}px` }}
+            className={`sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 pb-2 space-y-2 transition-[transform,opacity] duration-200 will-change-transform ${
+              headerVisible || searchFocused || showFilters
+                ? 'translate-y-0 opacity-100 pointer-events-auto'
+                : '-translate-y-full opacity-0 pointer-events-none'
+            }`}
           >
-            <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
-              <h1 className={`font-black ${display.isCoverScreen ? 'text-sm' : 'text-base md:text-lg'} text-white`}>
-                {mediaKind === 'manga' ? 'استكشف المانجا والمانهوا' : 'استكشف الأنمي'}
-              </h1>
-
-              <div className="flex items-center gap-2 flex-wrap">
+            <div
+              dir="ltr"
+              style={{
+                paddingLeft: `${barGeo.paddingLeftPx}px`,
+                paddingRight: `${barGeo.paddingRightPx}px`,
+              }}
+              className="flex flex-nowrap items-center justify-between gap-2 pt-0.5"
+            >
+              <div
+                style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
+                className="flex items-center justify-start gap-1.5 shrink-0 min-w-0"
+              >
                 <div className="flex items-center bg-neutral-900 border border-neutral-800 rounded-xl p-0.5">
                   <button
                     type="button"
                     onClick={() => switchMediaKind('anime')}
-                    className={`min-h-[38px] px-3 rounded-lg text-xs font-black transition cursor-pointer flex items-center gap-1.5 ${
+                    className={`min-h-[34px] px-2 sm:px-3 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
                       mediaKind === 'anime' ? 'bg-purple-600 text-white shadow' : 'text-neutral-400 hover:text-white'
                     }`}
                   >
@@ -580,17 +629,38 @@ export default function ExploreView({
                   <button
                     type="button"
                     onClick={() => switchMediaKind('manga')}
-                    className={`min-h-[38px] px-3 rounded-lg text-xs font-black transition cursor-pointer flex items-center gap-1.5 ${
+                    className={`min-h-[34px] px-2 sm:px-3 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
                       mediaKind === 'manga' ? 'bg-amber-500 text-black shadow' : 'text-neutral-400 hover:text-white'
                     }`}
                   >
                     <BookOpen size={13} />
-                    <span>{display.isCoverScreen ? 'مانجا' : 'مانجا ومانهوا'}</span>
+                    <span>{display.isCoverScreen || isFlankCenter ? 'مانجا' : 'مانجا ومانهوا'}</span>
                   </button>
                 </div>
-                <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
+                {!isFlankCenter && <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />}
+              </div>
+
+              {isFlankCenter && (
+                <div
+                  aria-hidden="true"
+                  className="shrink-0 pointer-events-none"
+                  style={{ width: `${barGeo.cutoutSpacerWidth}px`, height: '1px' }}
+                />
+              )}
+
+              <div
+                dir="rtl"
+                style={isFlankCenter ? { width: `${barGeo.rightZoneWidth}px` } : undefined}
+                className={`${isFlankCenter ? '' : 'flex-1 '}flex items-center justify-between gap-1.5 min-w-0`}
+              >
+                <h1 className={`font-black ${display.isCoverScreen || isFlankCenter ? 'text-sm' : 'text-base md:text-lg'} text-white ${isFlankCenter ? 'line-clamp-2 leading-tight' : 'whitespace-normal leading-tight'}`}>
+                  {isFlankCenter ? 'استكشف' : mediaKind === 'manga' ? 'استكشف المانجا والمانهوا' : 'استكشف الأنمي'}
+                </h1>
+                {isFlankCenter && <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />}
               </div>
             </div>
+
+            <div className="px-3.5 md:px-5 space-y-2">
 
             <div className="relative" ref={searchBoxWrapRef}>
               <form
@@ -775,6 +845,8 @@ export default function ExploreView({
                                   <img
                                     src={item.posterUrl || FALLBACK_POSTER_DATA_URL}
                                     alt={itemTitle}
+                                    loading="lazy"
+                                    decoding="async"
                                     referrerPolicy="no-referrer"
                                     onError={(e) => {
                                       if (e.currentTarget.src !== FALLBACK_POSTER_DATA_URL) {
@@ -824,30 +896,6 @@ export default function ExploreView({
                 )}
               </AnimatePresence>
             </div>
-
-            {/* شريط آخر الكلمات التي تم البحث عنها */}
-            {recentSearches.length > 0 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pt-0.5">
-                <span className="text-[10px] font-black text-neutral-500 flex items-center gap-1 shrink-0">
-                  <Clock size={11} />
-                  <span>عمليات البحث الأخيرة:</span>
-                </span>
-                {recentSearches.slice(0, 6).map((term) => (
-                  <button
-                    key={`recent-chip-${term}`}
-                    type="button"
-                    onClick={() => {
-                      setQuery(term);
-                      setDebouncedQuery(term);
-                      recordRecentSearch(term);
-                    }}
-                    className="min-h-[30px] px-2.5 py-0.5 rounded-lg bg-neutral-900/90 hover:bg-neutral-800 border border-neutral-800 text-[11px] font-bold text-neutral-300 hover:text-white whitespace-nowrap shrink-0 transition cursor-pointer"
-                  >
-                    {term}
-                  </button>
-                ))}
-              </div>
-            )}
 
             {/* شرائح الفلترة والتصنيفات السريعة */}
             {mediaKind === 'manga' ? (
@@ -1192,7 +1240,10 @@ export default function ExploreView({
                 </motion.div>
               )}
             </AnimatePresence>
+            </div>
           </div>
+            );
+          })()}
 
           {/* عرض النتائج حسب الوضع المختار */}
           <div className={isListMode ? 'p-2 md:p-4' : 'p-0 md:p-4'}>
@@ -1264,7 +1315,7 @@ export default function ExploreView({
                               clientCache.prefetchDetails(anime._id);
                             }
                           }}
-                          className="cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-purple-500/60 rounded-xl transition-all overflow-hidden shadow-md min-h-[124px] sm:min-h-[132px]"
+                          className="cv-auto cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-purple-500/60 rounded-xl transition-all overflow-hidden shadow-md min-h-[124px] sm:min-h-[132px]"
                         >
                           <div className="w-24 sm:w-28 shrink-0 bg-neutral-950 relative border-l border-white/10 overflow-hidden">
                             <img
@@ -1359,7 +1410,7 @@ export default function ExploreView({
                             clientCache.prefetchDetails(anime._id);
                           }
                         }}
-                        className="theme-keep-dark cursor-pointer group relative aspect-[3/4] overflow-hidden bg-neutral-950 border-b border-l border-white/10"
+                        className="cv-auto theme-keep-dark cursor-pointer group relative aspect-[3/4] overflow-hidden bg-neutral-950 border-b border-l border-white/10"
                       >
                         <img
                           src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}

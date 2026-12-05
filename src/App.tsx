@@ -1317,6 +1317,19 @@ export default function App() {
   const isFullScreenView = FULLSCREEN_VIEW_NAMES.has(currentView.name);
   const fullScreenEntries = viewStack.filter((e) => FULLSCREEN_VIEW_NAMES.has(e.name));
   const layoutEntries = viewStack.filter((e) => !FULLSCREEN_VIEW_NAMES.has(e.name));
+  const keptFullScreenUids = new Set<string>();
+  let nonMediaKept = 0;
+  for (let i = fullScreenEntries.length - 1; i >= 0; i--) {
+    const e = fullScreenEntries[i];
+    const isTop = e.uid === currentView.uid;
+    const isMediaView = e.name === 'watch_episode' || e.name === 'manga_reader';
+    if (isMediaView) {
+      if (isTop) keptFullScreenUids.add(e.uid);
+    } else if (nonMediaKept < 3 || isTop) {
+      keptFullScreenUids.add(e.uid);
+      nonMediaKept += 1;
+    }
+  }
 
   return (
     <>
@@ -1359,13 +1372,12 @@ export default function App() {
       </div>
       </ViewportPortal>
 
-      {/* Keep fullscreen views mounted (except media players which mount only when active) so scroll/state survive back */}
+      {/* Keep recent fullscreen views mounted (bounded to top 3 non-media + active player) so scroll/state survive back without RAM bloat */}
       {isFullScreenView && (
         <div className="block">
           {fullScreenEntries.map((entry) => {
             const isTop = entry.uid === currentView.uid;
-            const isMediaView = entry.name === 'watch_episode' || entry.name === 'manga_reader';
-            if (isMediaView && !isTop) return null;
+            if (!keptFullScreenUids.has(entry.uid)) return null;
             return (
               <div
                 key={entry.uid}

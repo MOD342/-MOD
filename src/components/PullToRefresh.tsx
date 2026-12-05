@@ -103,6 +103,8 @@ export default function PullToRefresh({
 
   const showIndicator = pullDistance > 8 || refreshing;
 
+  const progressRatio = Math.min(1, Math.max(0, pullDistance / TRIGGER_PULL));
+
   return (
     <div
       ref={containerRef}
@@ -114,11 +116,15 @@ export default function PullToRefresh({
     >
       {showIndicator && (
         <div
-          className="flex items-center justify-center overflow-hidden transition-all duration-150 pointer-events-none select-none"
-          style={{ height: `${refreshing ? 46 : pullDistance}px` }}
+          style={{
+            top: 'calc(var(--cutout-band-top, var(--safe-top, 0px)) + 8px)',
+            transform: `translateY(${refreshing ? 0 : Math.round((progressRatio - 0.35) * 14)}px)`,
+            opacity: refreshing ? 1 : Math.min(1, 0.35 + progressRatio * 0.65),
+          }}
+          className="fixed inset-x-0 z-[85] flex items-center justify-center transition-all duration-150 pointer-events-none select-none"
           dir="rtl"
         >
-          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-neutral-900/95 border border-purple-500/30 shadow-lg text-[11px] font-bold text-purple-200">
+          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-neutral-900/95 backdrop-blur-md border border-purple-500/35 shadow-[0_8px_24px_rgba(0,0,0,0.65)] text-[11px] font-bold text-purple-200">
             <RefreshCw
               size={13}
               className={refreshing ? 'animate-spin text-purple-400' : pullDistance >= TRIGGER_PULL ? 'text-emerald-400 rotate-180 transition-transform' : 'text-purple-400'}
