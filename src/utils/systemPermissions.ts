@@ -1,8 +1,10 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Filesystem } from '@capacitor/filesystem';
+import { getNotificationPreferences } from './appPreferences';
 
 export type UnifiedPermissionStatus = 'granted' | 'denied' | 'default' | 'unsupported';
+export type NotificationChannelKind = 'episodes' | 'social' | 'system' | 'downloads';
 
 export interface SystemPermissionsSummary {
   notifications: UnifiedPermissionStatus;
@@ -10,8 +12,10 @@ export interface SystemPermissionsSummary {
   media: UnifiedPermissionStatus;
 }
 
-const APP_PACKAGE_ID = 'com.zoryx';
+const APP_PACKAGE_ID = 'com.otakumod.app';
+const SW_NOTIF_SCRIPT = './sw-notifications.js';
 let channelInitialized = false;
+let swRegisterPromise: Promise<ServiceWorkerRegistration | null> | null = null;
 
 function getNativeBridge(): any {
   return typeof window !== 'undefined' ? (window as any).AndroidNativeBridge : undefined;
@@ -22,6 +26,56 @@ function mapCapacitorState(state?: string | null): UnifiedPermissionStatus {
   if (state === 'granted') return 'granted';
   if (state === 'denied') return 'denied';
   return 'default';
+}
+
+function mapChannelId(channel?: NotificationChannelKind): string {
+  switch (channel) {
+    case 'episodes':
+      return 'animemod_episodes';
+    case 'social':
+      return 'animemod_social';
+    case 'downloads':
+      return 'animemod_downloads';
+    case 'system':
+      return 'animemod_system';
+    default:
+      return 'animemod_alerts';
+  }
+}
+
+export async function registerNotificationServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof window === 'undefined' || Capacitor.isNativePlatform()) return null;
+  if (!('serviceWorker' in navigator)) return null;
+
+  if (!swRegisterPromise) {
+    swRegisterPromise = (async () => {
+      try {
+        const existingRegs = await navigator.serviceWorker.getRegistrations().catch(() => []);
+        const existing = existingRegs.find((r) => {
+          const url = r.active?.scriptURL || r.waiting?.scriptURL || r.installing?.scriptURL || '';
+          return url.includes('sw-notifications.js');
+        });
+        const reg =
+          existing ||
+          (await navigator.serviceWorker.register(SW_NOTIF_SCRIPT, {
+            scope: './',
+            updateViaCache: 'none',
+          }));
+
+        if (!reg.active) {
+          await Promise.race([
+            navigator.serviceWorker.ready,
+            new Promise((resolve) => setTimeout(resolve, 2500)),
+          ]);
+        }
+        return reg;
+      } catch {
+        return null;
+      }
+    })();
+  }
+
+  return swRegisterPromise;
 }
 
 export async function checkSystemPermissionsStatus(): Promise<SystemPermissionsSummary> {
@@ -91,16 +145,53 @@ export async function checkSystemPermissionsStatus(): Promise<SystemPermissionsS
 export async function ensureNotificationChannel(): Promise<void> {
   if (channelInitialized || !Capacitor.isNativePlatform()) return;
   channelInitialized = true;
-  try {
-    await LocalNotifications.createChannel({
+  const channels = [
+    {
       id: 'animemod_alerts',
-      name: 'تنبيهات أوتاكو MOD',
-      description: 'إشعارات الحلقات الجديدة والأنميات والفصول المميزة',
-      importance: 4,
-      visibility: 1,
+      name: 'تنبيهات اوتاكو MOD',
+      description: 'الإشعارات العامة للتطبيق',
+      importance: 4 as const,
+      visibility: 1 as const,
       vibration: true,
-    });
-  } catch {}
+    },
+    {
+      id: 'animemod_episodes',
+      name: 'الحلقات والفصول الجديدة',
+      description: 'تنبيهات فور صدور الحلقات الجديدة وفصول المانجا والمانهوا',
+      importance: 4 as const,
+      visibility: 1 as const,
+      vibration: true,
+    },
+    {
+      id: 'animemod_social',
+      name: 'الردود والتفاعلات',
+      description: 'إشعارات الردود على تعليقاتك والإعجابات والإشارات',
+      importance: 4 as const,
+      visibility: 1 as const,
+      vibration: true,
+    },
+    {
+      id: 'animemod_system',
+      name: 'إعلانات النظام والبطولات',
+      description: 'إعلانات الإدارة الرسمية وتحديثات البطولات والحلبة',
+      importance: 4 as const,
+      visibility: 1 as const,
+      vibration: true,
+    },
+    {
+      id: 'animemod_downloads',
+      name: 'التنزيلات المكتملة',
+      description: 'تنبيهات عند اكتمال تنزيل الحلقات أو فصول المانجا',
+      importance: 3 as const,
+      visibility: 1 as const,
+      vibration: false,
+    },
+  ];
+  for (const ch of channels) {
+    try {
+      await LocalNotifications.createChannel(ch);
+    } catch {}
+  }
 }
 
 export async function requestSystemNotificationsPermission(): Promise<UnifiedPermissionStatus> {
@@ -129,7 +220,12 @@ export async function requestSystemNotificationsPermission(): Promise<UnifiedPer
   if ('Notification' in window) {
     try {
       const perm = await Notification.requestPermission();
-      return perm === 'granted' ? 'granted' : perm === 'denied' ? 'denied' : 'default';
+      const mapped: UnifiedPermissionStatus =
+        perm === 'granted' ? 'granted' : perm === 'denied' ? 'denied' : 'default';
+      if (mapped === 'granted') {
+        void registerNotificationServiceWorker();
+      }
+      return mapped;
     } catch {
       return 'denied';
     }
@@ -250,18 +346,25 @@ export async function dispatchNativeSystemNotification(params: {
   body: string;
   imageUrl?: string;
   tag?: string;
+  channel?: NotificationChannelKind;
+  bypassPreferences?: boolean;
   scheduleAt?: Date;
   extra?: Record<string, any>;
   onClick?: () => void;
-}): Promise<void> {
-  if (typeof window === 'undefined') return;
+}): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+
+  const prefs = getNotificationPreferences();
+  if (!params.bypassPreferences && !prefs.systemEnabled) {
+    return false;
+  }
 
   if (Capacitor.isNativePlatform()) {
     try {
       const check = await LocalNotifications.checkPermissions();
       if (check?.display === 'granted') {
         await ensureNotificationChannel();
-        const numericId =
+        const rawNumericId =
           typeof params.id === 'number'
             ? Math.abs(Math.floor(params.id)) % 2_000_000_000
             : Math.abs(
@@ -269,6 +372,7 @@ export async function dispatchNativeSystemNotification(params: {
                   .split('')
                   .reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 7)
               ) % 2_000_000_000;
+        const safeId = Math.max(1, rawNumericId || Math.floor(Math.random() * 100000) + 1);
 
         const targetDate =
           params.scheduleAt && params.scheduleAt.getTime() > Date.now()
@@ -278,16 +382,17 @@ export async function dispatchNativeSystemNotification(params: {
         await LocalNotifications.schedule({
           notifications: [
             {
-              id: numericId || Math.floor(Math.random() * 100000),
-              title: params.title || 'أوتاكو MOD ⚡',
+              id: safeId,
+              title: params.title || 'اوتاكو MOD ⚡',
               body: params.body || '',
-              channelId: 'animemod_alerts',
+              channelId: mapChannelId(params.channel),
+              autoCancel: true,
               extra: params.extra,
               schedule: { at: targetDate },
             },
           ],
         });
-        return;
+        return true;
       }
     } catch (err) {
       console.warn('[Notifications] Capacitor LocalNotifications dispatch error:', err);
@@ -295,27 +400,99 @@ export async function dispatchNativeSystemNotification(params: {
   }
 
   if (params.scheduleAt && params.scheduleAt.getTime() > Date.now() + 1000) {
-    return;
+    return false;
   }
 
   if ('Notification' in window && Notification.permission === 'granted') {
+    const title = params.title || 'إشعار جديد ⚡';
+    const webOptions: NotificationOptions = {
+      body: params.body || '',
+      icon: './app_icon.png',
+      badge: './app_icon.png',
+      dir: 'rtl',
+      tag: params.tag,
+      silent: !prefs.soundAndVibrate,
+      data: {
+        linkTo: params.extra?.linkTo || '',
+        metadata: params.extra?.metadata || null,
+        notifId: params.extra?.notifId || '',
+      },
+    };
+    if (params.imageUrl) {
+      (webOptions as any).image = params.imageUrl;
+    }
+
+    // Prefer ServiceWorkerRegistration.showNotification (required on Android/mobile browsers & PWAs)
     try {
-      const options: NotificationOptions = {
-        body: params.body || '',
-        icon: './app_icon.png',
-        dir: 'rtl',
-        tag: params.tag,
-      };
-      if (params.imageUrl) {
-        (options as any).image = params.imageUrl;
+      const swReg = await registerNotificationServiceWorker();
+      if (swReg && typeof swReg.showNotification === 'function') {
+        await swReg.showNotification(title, webOptions);
+        return true;
       }
-      const n = new Notification(params.title || 'إشعار جديد ⚡', options);
+    } catch {}
+
+    // Desktop browser fallback
+    try {
+      const n = new Notification(title, webOptions);
       n.onclick = () => {
         window.focus();
+        n.close();
         params.onClick?.();
       };
+      return true;
     } catch {}
   }
+
+  return false;
+}
+
+export async function sendTestSystemNotification(): Promise<{
+  ok: boolean;
+  status: UnifiedPermissionStatus;
+  message: string;
+}> {
+  let status = (await checkSystemPermissionsStatus()).notifications;
+  if (status === 'default') {
+    status = await requestSystemNotificationsPermission();
+  }
+  if (status === 'unsupported') {
+    return {
+      ok: false,
+      status,
+      message: 'هذا المتصفح أو الجهاز لا يدعم إشعارات النظام المباشرة.',
+    };
+  }
+  if (status === 'denied') {
+    return {
+      ok: false,
+      status,
+      message: 'إشعارات النظام محظورة حالياً؛ يرجى السماح بها من إعدادات التطبيق أو المتصفح.',
+    };
+  }
+
+  const dispatched = await dispatchNativeSystemNotification({
+    id: `test_sys_${Date.now()}`,
+    title: 'اوتاكو MOD — تجربة إشعار النظام ⚡',
+    body: 'تم التأكد من عمل إشعارات النظام بنجاح! ستصلك تنبيهات الحلقات والفصول والردود فور توفرها.',
+    tag: 'otaku_system_test',
+    channel: 'system',
+    bypassPreferences: true,
+    extra: { linkTo: 'notifications' },
+  });
+
+  if (dispatched) {
+    return {
+      ok: true,
+      status: 'granted',
+      message: 'تم إرسال إشعار تجريبي إلى شريط إشعارات النظام بنجاح.',
+    };
+  }
+
+  return {
+    ok: false,
+    status,
+    message: 'تعذر عرض إشعار النظام؛ تحقق من صلاحيات المتصفح أو إعدادات الإشعارات.',
+  };
 }
 
 export async function cancelNativeSystemNotifications(ids: number[]): Promise<void> {
@@ -330,30 +507,50 @@ export async function cancelNativeSystemNotifications(ids: number[]): Promise<vo
 export function registerNativeNotificationTapListener(
   onTap: (extra: Record<string, any>) => void
 ): () => void {
-  if (typeof window === 'undefined' || !Capacitor.isNativePlatform()) {
+  if (typeof window === 'undefined') {
     return () => {};
   }
 
   let removed = false;
   let handle: { remove: () => Promise<void> } | null = null;
 
-  LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
-    const extra = event?.notification?.extra;
-    if (extra && typeof extra === 'object') {
-      onTap(extra);
-    }
-  })
-    .then((listenerHandle) => {
-      if (removed) {
-        listenerHandle.remove().catch(() => {});
-      } else {
-        handle = listenerHandle;
+  if (Capacitor.isNativePlatform()) {
+    LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
+      const extra = event?.notification?.extra;
+      if (extra && typeof extra === 'object') {
+        onTap(extra);
       }
     })
-    .catch(() => {});
+      .then((listenerHandle) => {
+        if (removed) {
+          listenerHandle.remove().catch(() => {});
+        } else {
+          handle = listenerHandle;
+        }
+      })
+      .catch(() => {});
+  }
+
+  const handleSwMessage = (event: MessageEvent) => {
+    const data = event?.data;
+    if (data && data.type === 'otaku-notification-click') {
+      onTap({
+        linkTo: data.linkTo,
+        metadata: data.metadata,
+        notifId: data.notifId,
+      });
+    }
+  };
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+  }
 
   return () => {
     removed = true;
     handle?.remove().catch(() => {});
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    }
   };
 }

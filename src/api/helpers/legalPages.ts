@@ -1,6 +1,6 @@
 const DEVELOPER_EMAIL = '342.mod@gmail.com';
-const APP_NAME = 'أوتاكو MOD - Otaku Hub';
-const PACKAGE_ID = 'com.zoryx';
+const APP_NAME = 'اوتاكو MOD';
+const PACKAGE_ID = 'com.otakumod.app';
 const LAST_UPDATED = 'نوفمبر 2026';
 
 function renderLegalShell(title: string, badge: string, bodyHtml: string): string {

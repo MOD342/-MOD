@@ -8,7 +8,7 @@ import ViewportPortal from './ViewportPortal';
 const loadingPhrases = [
   'جاري مزامنة قاعدة البيانات مع خوادم الأوتاكو الفاخرة... 📡',
   'البحث عن أحدث حلقات ومصادر التشغيل المستقرة... ⚔️',
-  'تحديث الهوية الجديدة لمنصة أوتاكو MOD وتجهيز الواجهة... ✨',
+  'تحديث الهوية الجديدة لمنصة اوتاكو MOD وتجهيز الواجهة... ✨',
   'تهيئة مساحات التفاعل والألعاب والجوائز اليومية... 🛡️',
   'جاري تحميل الملفات المؤقتة وتسريع الأداء الذكي... 🚀'
 ];
@@ -122,7 +122,7 @@ export function MascotLoadingScreen({ authLoading, onComplete }: MascotLoadingSc
               <div className="w-full h-full bg-gradient-to-br from-[#FF1744] via-purple-700 to-blue-800 rounded-[1.4rem] flex flex-col items-center justify-center text-white border border-white/5 relative overflow-hidden">
                 <div className="absolute inset-0 bg-black/10 backdrop-blur-[1px] pointer-events-none" />
                 <Sparkles className="text-yellow-300 animate-pulse mb-1 relative z-10" size={34} />
-                <span className="text-sm font-black tracking-tight relative z-10">أوتاكو MOD</span>
+                <span className="text-sm font-black tracking-tight relative z-10">اوتاكو MOD</span>
                 <span className="text-[8px] font-mono text-white/50 font-bold uppercase tracking-widest relative z-10 mt-0.5">MOD-342</span>
               </div>
             ) : (

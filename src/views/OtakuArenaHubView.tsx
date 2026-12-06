@@ -44,7 +44,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
-import { awardXP } from '../services/gamificationService';
+import { awardXP, normalizeDailyStats, recordGamePlayed } from '../services/gamificationService';
 import { notificationsService } from '../services/notificationsService';
 import {
   getActiveNonOverlappingEvent,
@@ -457,11 +457,11 @@ export default function OtakuArenaHubView({
     const { remaining, hadStamina } = consumeArenaStamina(user.id);
     setStamina(remaining);
 
-    // تحديث أعلى نتيجة للعبة في وثيقة المستخدم ليظهر في لوحة الصدارة المستقلة لكل لعبة
+    // تحديث أعلى نتيجة للعبة في وثيقة المستخدم مع الحفاظ على مهام اليوم
     if (isNewRecord) {
       try {
         const mergedDailyStats = {
-          ...(userData?.dailyStats || {}),
+          ...normalizeDailyStats(userData?.dailyStats),
           gameHighScores: updatedScores
         };
         await updateDoc(doc(db, 'users', user.id), {
@@ -469,6 +469,9 @@ export default function OtakuArenaHubView({
         });
       } catch {}
     }
+
+    // تسجيل جولة اللعب ضمن المهام اليومية والأسبوعية
+    await recordGamePlayed(user.id);
 
     // إذا كان اللاعب في طور القصة واجتاز الفصل بنجاح!
     if (result.won && result.storyChapterId) {

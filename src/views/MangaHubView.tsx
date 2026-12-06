@@ -166,6 +166,17 @@ export default function MangaHubView({
   const [readingHistory, setReadingHistory] = useState<ReadingHistoryItem[]>(() =>
     mangaListService.getReadingHistory(user?.id, userData?.privacySettings),
   );
+  const [isHeaderScrolled, setIsHeaderScrolled] = useState(false);
+
+  useEffect(() => {
+    if (isHomeMode) return;
+    const onScroll = () => {
+      setIsHeaderScrolled(window.scrollY > 36);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [isHomeMode]);
 
   useEffect(() => {
     const syncReading = () => {
@@ -399,8 +410,9 @@ export default function MangaHubView({
         className={`${isHomeMode ? 'pb-10' : 'min-h-screen pb-24'} bg-black text-white font-sans`}
         dir="rtl"
       >
-        {/* Top Bar for standalone Manga Hub navigation */}
+        {/* Top Bar for standalone Manga Hub navigation — floats seamlessly inside the banner top area */}
         {!isHomeMode && (() => {
+          const hasTopBanner = !(fetchError && trending.length === 0 && latest.length === 0);
           const barGeo = computeCutoutBarGeometry(display, {
             minLeftZonePx: 50,
             minRightZonePx: 110,
@@ -413,11 +425,19 @@ export default function MangaHubView({
             <header
               style={{
                 paddingTop: `${barGeo.headerTopPx}px`,
-                paddingBottom: '6px',
+                paddingBottom: '8px',
                 paddingLeft: `${barGeo.paddingLeftPx}px`,
                 paddingRight: `${barGeo.paddingRightPx}px`,
               }}
-              className="sticky top-0 z-30 bg-black/[0.97] border-b border-white/10 shadow-lg"
+              className={
+                hasTopBanner
+                  ? `theme-keep-dark fixed top-0 left-0 right-0 z-30 transition-all duration-200 ${
+                      isHeaderScrolled
+                        ? 'bg-black/92 backdrop-blur-md border-b border-white/10 shadow-lg'
+                        : 'bg-gradient-to-b from-black/75 via-black/35 to-transparent border-b border-transparent'
+                    }`
+                  : 'sticky top-0 z-30 bg-black/[0.97] border-b border-white/10 shadow-lg'
+              }
             >
               {isFlankCenter ? (
                 <div
@@ -450,12 +470,12 @@ export default function MangaHubView({
                         type="button"
                         onClick={onBack}
                         aria-label="رجوع"
-                        className={`${barGeo.isCompact ? 'min-w-[36px] min-h-[36px]' : 'min-w-[40px] min-h-[40px]'} rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 inline-flex items-center justify-center align-middle ml-2 text-neutral-200 transition cursor-pointer`}
+                        className={`${barGeo.isCompact ? 'min-w-[36px] min-h-[36px]' : 'min-w-[40px] min-h-[40px]'} rounded-xl bg-black/55 hover:bg-black/80 backdrop-blur-md border border-white/20 inline-flex items-center justify-center align-middle ml-2 text-white transition cursor-pointer`}
                       >
                         <ChevronRight size={20} />
                       </button>
                     )}
-                    <h1 className="inline align-middle font-black text-sm md:text-lg text-white whitespace-normal leading-tight">
+                    <h1 className="inline align-middle font-black text-sm md:text-lg text-white whitespace-normal leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
                       عالم المانجا والمانهوا
                     </h1>
                   </div>
@@ -477,16 +497,16 @@ export default function MangaHubView({
                         type="button"
                         onClick={onBack}
                         aria-label="رجوع"
-                        className={`${barGeo.isCompact ? 'min-w-[36px] min-h-[36px]' : 'min-w-[40px] min-h-[40px]'} rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 flex items-center justify-center text-neutral-200 transition cursor-pointer shrink-0`}
+                        className={`${barGeo.isCompact ? 'min-w-[36px] min-h-[36px]' : 'min-w-[40px] min-h-[40px]'} rounded-xl bg-black/55 hover:bg-black/80 backdrop-blur-md border border-white/20 flex items-center justify-center text-white transition cursor-pointer shrink-0`}
                       >
                         <ChevronRight size={20} />
                       </button>
                     )}
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
                       <h1 className="font-black text-sm md:text-lg text-white whitespace-normal leading-tight">
                         عالم المانجا والمانهوا
                       </h1>
-                      <p className="hidden sm:block text-[11px] text-neutral-400 truncate">
+                      <p className="hidden sm:block text-[11px] text-neutral-200 truncate">
                         أحدث الفصول المترجمة والمانهوا الملونة للقراءة أونلاين أو دون اتصال
                       </p>
                     </div>
@@ -497,26 +517,10 @@ export default function MangaHubView({
           );
         })()}
 
-        {/* Admin Manga Announcement Banner */}
-        {bannerCfg.mangaAnnouncement && (
-          <div className={`px-3.5 md:px-6 ${isHomeMode ? 'pt-[var(--cutout-band-top,2.75rem)] lg:pt-3' : 'pt-3'} max-w-7xl mx-auto`}>
-            <div className="p-3 bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center justify-center gap-2 text-xs font-bold text-amber-200 text-center">
-              <Sparkles size={14} className="text-amber-400 shrink-0" />
-              <span>{bannerCfg.mangaAnnouncement}</span>
-            </div>
-          </div>
-        )}
-
         {loading && bannerItems.length === 0 ? (
           <div className="space-y-6">
-            <div className={isHomeMode && !bannerCfg.mangaAnnouncement ? 'w-full' : 'max-w-7xl mx-auto px-4 pt-3'}>
-              <div
-                className={`bg-neutral-900 animate-pulse border-white/10 w-full ${
-                  isHomeMode && !bannerCfg.mangaAnnouncement
-                    ? 'h-[430px] sm:h-[410px] md:h-[460px] border-b'
-                    : 'h-[260px] sm:h-[320px] md:h-[370px] rounded-[24px] sm:rounded-[28px] border'
-                }`}
-              />
+            <div className="w-full">
+              <div className="bg-neutral-900 animate-pulse border-b border-white/10 w-full h-[440px] sm:h-[410px] md:h-[460px]" />
             </div>
             <div className="max-w-7xl mx-auto px-4 space-y-6">
             <div className="flex gap-2 overflow-hidden">
@@ -560,7 +564,7 @@ export default function MangaHubView({
           </div>
         ) : (
           <div className="space-y-6">
-            {/* 1. Cinematic Multi-Style Banner (At the Top!) */}
+            {/* 1. Cinematic Multi-Style Banner (Always flush at top: 0) */}
             {bannerItems.length > 0 && (
               <CinematicHeroBanner
                 items={bannerItems}
@@ -569,9 +573,19 @@ export default function MangaHubView({
                 limit={bannerCfg.mangaBannerLimit || 5}
                 speedSeconds={bannerCfg.mangaBannerSpeed || 5}
                 modeLabel={bannerModeLabel}
-                isHomeMode={isHomeMode && !bannerCfg.mangaAnnouncement}
+                isHomeMode
                 onItemClick={(item) => onMangaClick(String(item._id))}
               />
+            )}
+
+            {/* Admin Manga Announcement Banner (Below hero so banner stays at top: 0) */}
+            {bannerCfg.mangaAnnouncement && (
+              <div className="px-3.5 md:px-6 max-w-7xl mx-auto">
+                <div className="p-3 bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center justify-center gap-2 text-xs font-bold text-amber-200 text-center">
+                  <Sparkles size={14} className="text-amber-400 shrink-0" />
+                  <span>{bannerCfg.mangaAnnouncement}</span>
+                </div>
+              </div>
             )}
 
             {/* 2. Origin Filter Tabs Directly BELOW Cinematic Banner */}

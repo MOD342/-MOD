@@ -948,7 +948,7 @@ export const AdminPlatformTab: React.FC = () => {
                         <span>تفعيل شاشة المانجا والمانهوا</span>
                       </span>
                       <span className="text-[11px] text-zinc-400 block mt-1">
-                        إتاحة التبديل عبر شعار أوتاكو MOD لرئيسية المانجا
+                        إتاحة التبديل عبر شعار اوتاكو MOD لرئيسية المانجا
                       </span>
                     </div>
                     <input

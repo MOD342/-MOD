@@ -1,9 +1,123 @@
 import { db, auth } from '../firebase';
 import { doc, getDoc, updateDoc, setDoc, increment, serverTimestamp } from 'firebase/firestore';
-import { notificationsService } from './notificationsService';
+import { emitInstantBanner } from './notificationsService';
+import {
+  MAX_ACCOUNT_LEVEL,
+  LEVEL_100_PRESTIGE_XP_STEP,
+  getRequiredXpForLevel,
+  getLevelUpRewards,
+  getActiveCalendarSeason,
+  getCurrentWeekKey,
+} from '../utils/progressionEngine';
+
+export interface GamificationBannerOptions {
+  suppressToast?: boolean;
+  bannerTitle?: string;
+  bannerBody?: string;
+}
 
 function isAuthenticatedOwner(userId: string): boolean {
   return Boolean(auth.currentUser && auth.currentUser.uid === userId);
+}
+
+export function normalizeDailyStats(rawStats: any, dateStr: string = new Date().toDateString()) {
+  const existingScores =
+    rawStats?.gameHighScores && typeof rawStats.gameHighScores === 'object'
+      ? rawStats.gameHighScores
+      : {};
+
+  if (rawStats && rawStats.date === dateStr) {
+    return {
+      date: dateStr,
+      xpGained: Number(rawStats.xpGained || 0),
+      gamesPlayed: Number(rawStats.gamesPlayed || 0),
+      commentsAdded: Number(rawStats.commentsAdded || 0),
+      ratingsAdded: Number(rawStats.ratingsAdded || 0),
+      episodesWatched: Number(rawStats.episodesWatched || 0),
+      chaptersRead: Number(rawStats.chaptersRead || 0),
+      questWatchClaimed: Boolean(rawStats.questWatchClaimed),
+      questChapterClaimed: Boolean(rawStats.questChapterClaimed),
+      questCommentClaimed: Boolean(rawStats.questCommentClaimed),
+      questGamesClaimed: Boolean(rawStats.questGamesClaimed),
+      questRateClaimed: Boolean(rawStats.questRateClaimed),
+      questXpClaimed: Boolean(rawStats.questXpClaimed),
+      dailyBonusClaimed: Boolean(rawStats.dailyBonusClaimed),
+      gameHighScores: existingScores,
+    };
+  }
+
+  return {
+    date: dateStr,
+    xpGained: 0,
+    gamesPlayed: 0,
+    commentsAdded: 0,
+    ratingsAdded: 0,
+    episodesWatched: 0,
+    chaptersRead: 0,
+    questWatchClaimed: false,
+    questChapterClaimed: false,
+    questCommentClaimed: false,
+    questGamesClaimed: false,
+    questRateClaimed: false,
+    questXpClaimed: false,
+    dailyBonusClaimed: false,
+    gameHighScores: existingScores,
+  };
+}
+
+export function normalizeBoostersTrackers(
+  rawBoosters: any,
+  delta?: {
+    xp?: number;
+    episodes?: number;
+    chapters?: number;
+    games?: number;
+    interactions?: number;
+  },
+) {
+  const base = rawBoosters && typeof rawBoosters === 'object' ? { ...rawBoosters } : {};
+  const weekKey = getCurrentWeekKey();
+  const seasonKey = getActiveCalendarSeason().seasonKey;
+
+  const prevWeekly =
+    base.weeklyProgress && base.weeklyProgress.weekKey === weekKey
+      ? base.weeklyProgress
+      : {
+          weekKey,
+          episodes: 0,
+          chapters: 0,
+          games: 0,
+          interactions: 0,
+          xp: 0,
+          claimedIds: [] as string[],
+        };
+
+  const prevSeason =
+    base.seasonProgress && base.seasonProgress.seasonKey === seasonKey
+      ? base.seasonProgress
+      : {
+          seasonKey,
+          xp: 0,
+          claimedTiers: [] as string[],
+        };
+
+  base.weeklyProgress = {
+    weekKey,
+    episodes: Number(prevWeekly.episodes || 0) + Math.max(0, delta?.episodes || 0),
+    chapters: Number(prevWeekly.chapters || 0) + Math.max(0, delta?.chapters || 0),
+    games: Number(prevWeekly.games || 0) + Math.max(0, delta?.games || 0),
+    interactions: Number(prevWeekly.interactions || 0) + Math.max(0, delta?.interactions || 0),
+    xp: Number(prevWeekly.xp || 0) + Math.max(0, delta?.xp || 0),
+    claimedIds: Array.isArray(prevWeekly.claimedIds) ? prevWeekly.claimedIds : [],
+  };
+
+  base.seasonProgress = {
+    seasonKey,
+    xp: Number(prevSeason.xp || 0) + Math.max(0, delta?.xp || 0),
+    claimedTiers: Array.isArray(prevSeason.claimedTiers) ? prevSeason.claimedTiers : [],
+  };
+
+  return base;
 }
 
 export const updateDailyStreak = async (userId: string) => {
@@ -12,48 +126,77 @@ export const updateDailyStreak = async (userId: string) => {
     const userRef = doc(db, 'users', userId);
     const snap = await getDoc(userRef);
     if (!snap.exists()) return;
-    
+
     const data = snap.data();
     const lastActive = data.lastActiveDate;
     const today = new Date().toISOString().split('T')[0];
-    
+
     if (lastActive === today) {
-      return; // Already updated today
+      return;
     }
-    
-    let newStreak = data.streakDays || 0;
-    
+
+    let newStreak = Number(data.streakDays || 0);
+    let consumedShield = false;
+
     if (lastActive) {
       const lastDate = new Date(lastActive);
       const currentDate = new Date(today);
       const diffTime = Math.abs(currentDate.getTime() - lastDate.getTime());
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)); 
-      
+      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
       if (diffDays === 1) {
         newStreak += 1;
+      } else if (diffDays > 1 && diffDays <= 3 && Number(data.streakShieldCount || 0) > 0) {
+        newStreak += 1;
+        consumedShield = true;
       } else {
         newStreak = 1;
       }
     } else {
       newStreak = 1;
     }
-    
-    await updateDoc(userRef, { 
+
+    const streakUpdate: Record<string, any> = {
       streakDays: newStreak,
-      lastActiveDate: today
-    });
-    
+      lastActiveDate: today,
+    };
+    if (consumedShield) {
+      streakUpdate.streakShieldCount = increment(-1);
+    }
+
+    await updateDoc(userRef, streakUpdate);
+
+    if (consumedShield) {
+      emitInstantBanner({
+        title: 'درع الستريك حمى سلسلتك!',
+        body: `تم استخدام درع لحماية سلسلتك المتواصلة (${newStreak} يوم)`,
+        type: 'reward',
+      });
+    }
+
     if (newStreak % 5 === 0) {
-      // Award bonuses for multiple of 5 days streak
-      await awardModPoints(userId, 50);
-      await awardXP(userId, 100);
+      const bonusMod = 50 + Math.min(150, Math.floor(newStreak / 10) * 15);
+      const bonusXp = 100 + Math.min(300, Math.floor(newStreak / 10) * 25);
+      await awardModPoints(userId, bonusMod, { suppressToast: true });
+      await awardXP(userId, bonusXp, false, undefined, { suppressToast: true });
+      emitInstantBanner({
+        title: `سلسلة حضور ${newStreak} أيام!`,
+        body: `مكافأة المواظبة: +${bonusMod} نقطة إشراف و +${bonusXp} XP`,
+        type: 'reward',
+      });
     }
   } catch (error) {
-    console.error("Error updating streak:", error);
+    console.error('Error updating streak:', error);
   }
 };
 
-export const awardXP = async (userId: string, xpAmount: number, giveCoins: boolean | number = false, additionalFields?: Record<string, any>) => {
+export const awardXP = async (
+  userId: string,
+  xpAmount: number,
+  giveCoins: boolean | number = false,
+  additionalFields?: Record<string, any>,
+  options?: GamificationBannerOptions,
+) => {
   if (!isAuthenticatedOwner(userId)) return;
   try {
     const userRef = doc(db, 'users', userId);
@@ -61,99 +204,179 @@ export const awardXP = async (userId: string, xpAmount: number, giveCoins: boole
     if (!snap.exists()) return;
 
     const data = snap.data();
+    const now = Date.now();
     const isCoinsRestricted = data.isCoinsRestricted === true;
-    let newXp = (data.xp || 0) + xpAmount;
-    let newLevel = data.level || 1;
+    const hasDoubleXp = Number(data.doubleXpUntil || 0) > now;
+    const hasDoubleCoins = Number(data.doubleCoinsUntil || 0) > now;
 
-    // Calculate level up
-    let requiredXpForNextLevel = Math.floor(Math.pow(newLevel, 1.5) * 500) + 500;
+    const rawXp = Math.max(0, Number(xpAmount) || 0);
+    const effectiveXp = hasDoubleXp && rawXp > 0 ? rawXp * 2 : rawXp;
+
+    let newXp = Number(data.xp || 0) + effectiveXp;
+    const rawCurrentLevel = Math.max(1, Number(data.level || 1));
+    let newLevel = Math.min(MAX_ACCOUNT_LEVEL, rawCurrentLevel);
+
+    // Account level capped at 100; rewards & overflow prestige chests continue endlessly
+    let requiredXpForNextLevel = getRequiredXpForLevel(newLevel);
     let leveledUp = false;
+    let totalLevelModPoints = 0;
+    let totalLevelCoins = 0;
 
-    while (newXp >= requiredXpForNextLevel && newLevel < 100) {
+    while (newLevel < MAX_ACCOUNT_LEVEL && newXp >= requiredXpForNextLevel) {
       newXp -= requiredXpForNextLevel;
-      newLevel++;
-      requiredXpForNextLevel = Math.floor(Math.pow(newLevel, 1.5) * 500) + 500;
+      newLevel += 1;
       leveledUp = true;
-    }
-    
-    if (newLevel >= 100) {
-       newLevel = 100;
-       if (newXp > requiredXpForNextLevel) newXp = requiredXpForNextLevel; // cap XP at max
+      const lvlRew = getLevelUpRewards(newLevel);
+      totalLevelModPoints += lvlRew.modPoints;
+      if (!isCoinsRestricted) {
+        totalLevelCoins += lvlRew.coins;
+      }
+      requiredXpForNextLevel = getRequiredXpForLevel(newLevel);
     }
 
-    const updateObj: any = { xp: newXp };
-    
-    // Copy additionalFields first so they can be overridden by system if needed, or vice-versa
+    let prestigeChests = 0;
+    let prestigeModPoints = 0;
+    let prestigeCoins = 0;
+    if (newLevel >= MAX_ACCOUNT_LEVEL && newXp >= LEVEL_100_PRESTIGE_XP_STEP) {
+      prestigeChests = Math.floor(newXp / LEVEL_100_PRESTIGE_XP_STEP);
+      newXp = newXp % LEVEL_100_PRESTIGE_XP_STEP;
+      prestigeModPoints = prestigeChests * 60;
+      if (!isCoinsRestricted) {
+        prestigeCoins = prestigeChests * 120;
+      }
+    }
+
+    const updateObj: Record<string, any> = { xp: newXp };
     if (additionalFields) {
       Object.assign(updateObj, additionalFields);
     }
 
-    if (leveledUp) {
-      updateObj.level = newLevel;
-      // Award modPoints and coins for leveling up
-      updateObj.modPoints = increment(50);
-      if (!isCoinsRestricted) {
-        updateObj.coins = increment((updateObj.coins ? 100 : 100)); // We adjust or set increment
-      }
+    let coinsDelta = totalLevelCoins + prestigeCoins;
+    let positiveCoinsEarned = 0;
+    const totalModDelta = totalLevelModPoints + prestigeModPoints;
+
+    if (leveledUp || rawCurrentLevel > MAX_ACCOUNT_LEVEL) {
+      updateObj.level = MAX_ACCOUNT_LEVEL < newLevel ? MAX_ACCOUNT_LEVEL : newLevel;
     }
-    
-    if (leveledUp) {
-      updateObj.level = newLevel;
-      updateObj.modPoints = increment(50);
-      if (!isCoinsRestricted) {
-        if (updateObj.coins) {
-          // already set
-        } else {
-          updateObj.coins = increment(100);
-        }
-      }
+    if (totalModDelta > 0) {
+      updateObj.modPoints = increment(totalModDelta);
     }
 
     if (giveCoins && !isCoinsRestricted) {
-        if (typeof giveCoins === 'number') {
-          if (updateObj.coins) {
-             // If there's already a coins increment (from level up)
-             updateObj.coins = increment(giveCoins + 100);
-          } else {
-             updateObj.coins = increment(giveCoins);
-          }
-        } else {
-          const calculated = Math.max(1, Math.floor(xpAmount / 5));
-          if (updateObj.coins) {
-             updateObj.coins = increment(calculated + 100);
-          } else {
-             updateObj.coins = increment(calculated);
-          }
-        }
+      if (typeof giveCoins === 'number') {
+        const applied = giveCoins > 0 && hasDoubleCoins ? giveCoins * 2 : giveCoins;
+        coinsDelta += applied;
+        if (applied > 0) positiveCoinsEarned += applied;
+      } else if (effectiveXp > 0) {
+        const baseCalc = Math.max(1, Math.floor(effectiveXp / 5));
+        const applied = hasDoubleCoins ? baseCalc * 2 : baseCalc;
+        coinsDelta += applied;
+        positiveCoinsEarned += applied;
+      }
     }
-    
-    // Update daily stats directly within the same call if possible, or wait
-    const today = new Date().toDateString();
-    let dailyStats = data.dailyStats || { date: today, xpGained: 0, gamesPlayed: 0, commentsAdded: 0, ratingsAdded: 0, episodesWatched: 0, quest1Claimed: false, quest2Claimed: false };
-    if (dailyStats.date !== today) {
-        dailyStats = { date: today, xpGained: 0, gamesPlayed: 0, commentsAdded: 0, ratingsAdded: 0, episodesWatched: 0, quest1Claimed: false, quest2Claimed: false };
+
+    if (coinsDelta !== 0) {
+      updateObj.coins = increment(coinsDelta);
     }
-    dailyStats.xpGained += xpAmount;
+
+    const dailyStats = normalizeDailyStats(additionalFields?.dailyStats || data.dailyStats);
+    if (effectiveXp > 0) {
+      dailyStats.xpGained += effectiveXp;
+    }
     updateObj.dailyStats = dailyStats;
-    
+
+    updateObj.boosters = normalizeBoostersTrackers(additionalFields?.boosters || data.boosters, {
+      xp: effectiveXp,
+    });
+
     await updateDoc(userRef, updateObj);
-    return { leveledUp, newLevel, newXp };
+
+    if (leveledUp) {
+      emitInstantBanner({
+        title: newLevel >= MAX_ACCOUNT_LEVEL ? 'وصلت للحد الأقصى: المستوى 100!' : `ترقية للمستوى ${newLevel}!`,
+        body: isCoinsRestricted
+          ? `حصلت على +${totalLevelModPoints} نقطة إشراف كمكافأة ترقية`
+          : `حصلت على +${totalLevelModPoints} نقطة إشراف و +${totalLevelCoins} كوينز كمكافأة ترقية`,
+        type: 'reward',
+      });
+    } else if (prestigeChests > 0) {
+      emitInstantBanner({
+        title: prestigeChests > 1 ? `${prestigeChests} صناديق هيبة المستوى 100!` : 'صندوق هيبة المستوى 100!',
+        body: isCoinsRestricted
+          ? `مكافأة استمرار الخبرة: +${prestigeModPoints} نقطة إشراف`
+          : `مكافأة استمرار الخبرة: +${prestigeCoins} كوينز و +${prestigeModPoints} نقطة إشراف`,
+        type: 'reward',
+      });
+    } else if (!options?.suppressToast && (effectiveXp > 0 || positiveCoinsEarned > 0)) {
+      const parts: string[] = [];
+      if (effectiveXp > 0) parts.push(`+${effectiveXp} XP${hasDoubleXp ? ' (2x)' : ''}`);
+      if (positiveCoinsEarned > 0) {
+        parts.push(`+${positiveCoinsEarned} كوينز${hasDoubleCoins ? ' (2x)' : ''}`);
+      }
+      emitInstantBanner({
+        title:
+          options?.bannerTitle ||
+          (positiveCoinsEarned > 0 ? 'كوينز ونقاط مكتسبة' : 'نقاط خبرة مكتسبة'),
+        body: options?.bannerBody || parts.join(' · '),
+        type: 'reward',
+      });
+    }
+
+    return {
+      leveledUp,
+      newLevel,
+      newXp,
+      awardedXp: effectiveXp,
+      awardedCoins: positiveCoinsEarned + totalLevelCoins + prestigeCoins,
+    };
   } catch (error) {
-    console.error("Error awarding XP:", error);
+    console.error('Error awarding XP:', error);
   }
 };
 
-export const awardModPoints = async (userId: string, pointsAmount: number) => {
+export const awardModPoints = async (
+  userId: string,
+  pointsAmount: number,
+  options?: GamificationBannerOptions,
+) => {
   if (!isAuthenticatedOwner(userId)) return;
   try {
     const userRef = doc(db, 'users', userId);
     await updateDoc(userRef, { modPoints: increment(pointsAmount) });
+    if (!options?.suppressToast && pointsAmount > 0) {
+      emitInstantBanner({
+        title: options?.bannerTitle || 'نقاط إشراف مكتسبة',
+        body: options?.bannerBody || `+${pointsAmount} نقطة إشراف (Mod)`,
+        type: 'reward',
+      });
+    }
   } catch (error) {
-    console.error("Error awarding mod points:", error);
+    console.error('Error awarding mod points:', error);
   }
 };
 
-export const incrementInteraction = async (userId: string, type: 'like' | 'comment' | 'recommendation' | 'rating' | 'chat') => {
+export const recordGamePlayed = async (userId: string) => {
+  if (!isAuthenticatedOwner(userId)) return;
+  try {
+    const userRef = doc(db, 'users', userId);
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) return;
+    const data = snap.data();
+
+    const dailyStats = normalizeDailyStats(data.dailyStats);
+    dailyStats.gamesPlayed += 1;
+
+    const boosters = normalizeBoostersTrackers(data.boosters, { games: 1 });
+    await updateDoc(userRef, { dailyStats, boosters });
+  } catch (error) {
+    console.error('Error recording game played:', error);
+  }
+};
+
+export const incrementInteraction = async (
+  userId: string,
+  type: 'like' | 'comment' | 'recommendation' | 'rating' | 'chat',
+) => {
   if (!isAuthenticatedOwner(userId)) return;
   try {
     const fieldMap: Record<string, string> = {
@@ -161,72 +384,85 @@ export const incrementInteraction = async (userId: string, type: 'like' | 'comme
       comment: 'commentsCount',
       recommendation: 'recommendationsAccepted',
       rating: 'ratingsCount',
-      chat: 'chatMessagesCount'
+      chat: 'chatMessagesCount',
     };
-    
+
     if (fieldMap[type]) {
       const userRef = doc(db, 'users', userId);
       const snap = await getDoc(userRef);
       if (!snap.exists()) return;
       const data = snap.data();
 
-      const updateObj: any = {
-        [fieldMap[type]]: increment(1)
+      const updateObj: Record<string, any> = {
+        [fieldMap[type]]: increment(1),
       };
 
-      // Enrich dailyStats
-      const today = new Date().toDateString();
-      let dailyStats = data.dailyStats || { date: today, xpGained: 0, gamesPlayed: 0, commentsAdded: 0, ratingsAdded: 0, episodesWatched: 0, quest1Claimed: false, quest2Claimed: false };
-      if (dailyStats.date !== today) {
-        dailyStats = { date: today, xpGained: 0, gamesPlayed: 0, commentsAdded: 0, ratingsAdded: 0, episodesWatched: 0, quest1Claimed: false, quest2Claimed: false };
-      }
-      
+      const dailyStats = normalizeDailyStats(data.dailyStats);
+      let weeklyInteractionDelta = 0;
+
       if (type === 'comment') {
-        dailyStats.commentsAdded = (dailyStats.commentsAdded || 0) + 1;
+        dailyStats.commentsAdded += 1;
+        weeklyInteractionDelta = 1;
       } else if (type === 'rating') {
-        dailyStats.ratingsAdded = (dailyStats.ratingsAdded || 0) + 1;
+        dailyStats.ratingsAdded += 1;
+        weeklyInteractionDelta = 1;
       }
-      
+
       updateObj.dailyStats = dailyStats;
+      if (weeklyInteractionDelta > 0) {
+        updateObj.boosters = normalizeBoostersTrackers(data.boosters, {
+          interactions: weeklyInteractionDelta,
+        });
+      }
+
       await updateDoc(userRef, updateObj);
-      
+
       let xpToAward = 0;
       if (type === 'comment') xpToAward = 10;
       else if (type === 'recommendation') xpToAward = 50;
       else if (type === 'rating') xpToAward = 5;
       else if (type === 'chat') xpToAward = 2;
-      else if (type === 'like') xpToAward = 5; // The user receiving the like gets 5 XP
-      
+      else if (type === 'like') xpToAward = 5;
+
       if (xpToAward > 0) {
-        await awardXP(userId, xpToAward);
+        await awardXP(userId, xpToAward, false, undefined, {
+          suppressToast: type === 'chat',
+        });
       }
     }
   } catch (error) {
-    console.error("Error incrementing interaction:", error);
+    console.error('Error incrementing interaction:', error);
   }
 };
 
 export const recordEpisodeWatch = async (
-  userId: string, 
-  anime?: { _id: string; title: string; posterUrl: string; releaseYear: string; episodes?: any[]; episodesCount?: number }, 
-  episodeNum?: number
+  userId: string,
+  anime?: {
+    _id: string;
+    title: string;
+    posterUrl: string;
+    releaseYear: string;
+    episodes?: any[];
+    episodesCount?: number;
+  },
+  episodeNum?: number,
 ) => {
   if (!isAuthenticatedOwner(userId)) {
     if (anime && episodeNum !== undefined) {
       try {
         const { listService } = await import('./listService');
         const entries = await listService.getAnimeEntries(userId);
-        const existing = entries.find(e => e.id === anime._id);
+        const existing = entries.find((e) => e.id === anime._id);
         const watched = Array.isArray(existing?.watchedEpisodes) ? [...existing.watchedEpisodes] : [];
-        if (!watched.some(w => Number(w) === Number(episodeNum))) {
+        if (!watched.some((w) => Number(w) === Number(episodeNum))) {
           watched.push(Number(episodeNum));
           await listService.saveAnimeEntry(userId, anime._id, {
             title: anime.title,
             posterUrl: anime.posterUrl,
             releaseYear: anime.releaseYear || '',
-            status: (!existing?.status || existing.status === 'none') ? 'watching' : existing.status,
+            status: !existing?.status || existing.status === 'none' ? 'watching' : existing.status,
             watchedEpisodes: watched,
-            progress: watched.length
+            progress: watched.length,
           });
         }
       } catch {}
@@ -239,7 +475,7 @@ export const recordEpisodeWatch = async (
     const snap = await getDoc(userRef);
     if (!snap.exists()) return;
     const userData = snap.data();
-    
+
     let isAlreadyWatched = false;
     let newlyCompleted = false;
     let playedNewEpisode = false;
@@ -250,25 +486,31 @@ export const recordEpisodeWatch = async (
       const entryRef = doc(db, 'users', userId, 'animeEntries', anime._id);
       const entrySnap = await getDoc(entryRef);
       const exists = entrySnap.exists();
-      
+
       if (exists) {
         const entryData = entrySnap.data();
         watchedEpisodes = entryData.watchedEpisodes || [];
         currentStatus = entryData.status || 'none';
       }
-      
+
       isAlreadyWatched = watchedEpisodes.some((w: any) => Number(w) === Number(episodeNum));
-      
+
       if (!isAlreadyWatched) {
         playedNewEpisode = true;
         watchedEpisodes.push(Number(episodeNum));
-        watchedEpisodes = Array.from(new Set(watchedEpisodes.map((w: any) => Number(w)).filter((w: number) => !isNaN(w) && w > 0))).sort((a, b) => a - b);
-        
+        watchedEpisodes = Array.from(
+          new Set(watchedEpisodes.map((w: any) => Number(w)).filter((w: number) => !isNaN(w) && w > 0)),
+        ).sort((a, b) => a - b);
+
+        const totalEps = Number(anime.episodesCount || anime.episodes?.length || 0);
         let statusToSave = currentStatus;
-        if (statusToSave === 'none' || !statusToSave) {
+        if (totalEps > 0 && watchedEpisodes.length >= totalEps && currentStatus !== 'completed') {
+          statusToSave = 'completed';
+          newlyCompleted = true;
+        } else if (statusToSave === 'none' || !statusToSave) {
           statusToSave = 'watching';
         }
-        
+
         const payload: any = {
           animeId: anime._id,
           title: anime.title,
@@ -277,73 +519,72 @@ export const recordEpisodeWatch = async (
           updatedAt: serverTimestamp(),
           watchedEpisodes,
           progress: watchedEpisodes.length,
-          status: statusToSave
+          status: statusToSave,
         };
-        
+
         if (!exists) {
           payload.addedAt = serverTimestamp();
         }
-        
+
         await setDoc(entryRef, payload, { merge: true });
-        
-        // Dynamically invalidate list caches to avoid stale views and circular dependency
+
         try {
           const { listService } = await import('./listService');
           listService.invalidateUserCache(userId, anime._id);
-        } catch (_) {}
+        } catch {}
       }
     } else {
       playedNewEpisode = true;
     }
 
-    const today = new Date().toDateString();
-    let dailyStats = userData.dailyStats || { date: today, xpGained: 0, gamesPlayed: 0, commentsAdded: 0, ratingsAdded: 0, episodesWatched: 0, quest1Claimed: false, quest2Claimed: false };
-    if (dailyStats.date !== today) {
-      dailyStats = { date: today, xpGained: 0, gamesPlayed: 0, commentsAdded: 0, ratingsAdded: 0, episodesWatched: 0, quest1Claimed: false, quest2Claimed: false };
-    }
-    
     if (playedNewEpisode) {
-      dailyStats.episodesWatched = (dailyStats.episodesWatched || 0) + 1;
-      
+      const dailyStats = normalizeDailyStats(userData.dailyStats);
+      dailyStats.episodesWatched += 1;
+
+      const boosters = normalizeBoostersTrackers(userData.boosters, { episodes: 1 });
+
       const userUpdate: any = {
         dailyStats,
-        totalEpisodesWatched: increment(1)
+        boosters,
+        totalEpisodesWatched: increment(1),
       };
-      
+
       if (anime && currentStatus === 'none') {
         userUpdate.listCount = increment(1);
       }
-      
+
       if (newlyCompleted) {
         userUpdate.completedAnimeCount = increment(1);
       }
-      
+
       await updateDoc(userRef, userUpdate);
-      await awardXP(userId, 15, 5); // Award 15 XP & 5 Coins
-      
+      const epRes = await awardXP(userId, 15, 5, undefined, { suppressToast: true });
+
       if (anime) {
-        await notificationsService.createUserNotification(userId, {
-          title: '📺 تم تسجيل مشاهدة حلقة!',
-          body: `شاهدت الحلقة ${episodeNum} من أنمي ${anime.title}. حصلت على +15 XP و +5 كوينز!`,
-          type: 'episode',
+        const gainedXp = epRes?.awardedXp ?? 15;
+        const gainedCoins = epRes?.awardedCoins ?? 5;
+        emitInstantBanner({
+          title: 'تم تسجيل مشاهدة الحلقة',
+          body: `الحلقة ${episodeNum} من ${anime.title} · +${gainedXp} XP و +${gainedCoins} كوينز`,
+          type: 'activity',
           imageUrl: anime.posterUrl,
-          linkTo: `anime_details:${anime._id}`
+          linkTo: `anime_details:${anime._id}`,
         });
       }
 
       if (newlyCompleted && anime) {
-        await awardXP(userId, 100, 30); // Extra reward for completion
-        await notificationsService.createUserNotification(userId, {
-          title: '🎉 تهانينا! أكملت الأنمي بالكامل',
-          body: `مبروك! لقد أكملت مشاهدة ${anime.title}! حصلت على جائزة إضافية: +100 XP و +30 كوينز!`,
-          type: 'tournament',
+        const compRes = await awardXP(userId, 100, 30, undefined, { suppressToast: true });
+        emitInstantBanner({
+          title: 'أكملت الأنمي بالكامل!',
+          body: `${anime.title} · مكافأة الإتمام: +${compRes?.awardedXp ?? 100} XP و +${compRes?.awardedCoins ?? 30} كوينز`,
+          type: 'reward',
           imageUrl: anime.posterUrl,
-          linkTo: `anime_details:${anime._id}`
+          linkTo: `anime_details:${anime._id}`,
         });
       }
     }
   } catch (error) {
-    console.error("Error updates episode watch:", error);
+    console.error('Error updates episode watch:', error);
   }
 };
 
@@ -353,24 +594,19 @@ export const awardAiGamePoints = async (userId: string, score: number) => {
     const userRef = doc(db, 'users', userId);
     const snap = await getDoc(userRef);
     if (!snap.exists()) return;
-    
+
     const data = snap.data();
     const currentHigh = data.aiGamesPoints || 0;
-    
-    const updateObj: any = {};
+
     if (score > currentHigh) {
-      updateObj.aiGamesPoints = score;
+      await updateDoc(userRef, { aiGamesPoints: score });
     }
-    // you could also award XP for playing -> awardXP(userId, 20);
-    
-    if (Object.keys(updateObj).length > 0) {
-      await updateDoc(userRef, updateObj);
-    }
-    await awardXP(userId, 50); // Gives 50XP for playing
-  } catch(error) {
-    console.error("Error awarding ai points", error);
+    await recordGamePlayed(userId);
+    await awardXP(userId, 50);
+  } catch (error) {
+    console.error('Error awarding ai points', error);
   }
-}
+};
 
 export const recordChapterRead = async (
   userId: string,
@@ -403,10 +639,15 @@ export const recordChapterRead = async (
       new Set(readList.map((n) => Number(n)).filter((n) => !isNaN(n) && n >= 0)),
     ).sort((a, b) => a - b);
 
-    const nextStatus =
-      !existing?.status || existing.status === 'none' || existing.status === 'plan_to_watch'
-        ? 'watching'
-        : existing.status;
+    const totalChapters = Number(manga.chaptersCount || existing?.chaptersCount || 0);
+    const isNewlyCompleted =
+      totalChapters > 0 && sortedRead.length >= totalChapters && existing?.status !== 'completed';
+
+    const nextStatus = isNewlyCompleted
+      ? 'completed'
+      : !existing?.status || existing.status === 'none' || existing.status === 'plan_to_watch'
+      ? 'watching'
+      : existing.status;
 
     await mangaListService.saveMangaEntry(userId, manga._id, {
       title: manga.title,
@@ -424,12 +665,54 @@ export const recordChapterRead = async (
 
     if (isNewChapter && isAuthenticatedOwner(userId)) {
       const userRef = doc(db, 'users', userId);
+      const userSnap = await getDoc(userRef);
+      const userData = userSnap.exists() ? userSnap.data() : {};
+
+      const dailyStats = normalizeDailyStats(userData.dailyStats);
+      dailyStats.chaptersRead += 1;
+      const boosters = normalizeBoostersTrackers(userData.boosters, { chapters: 1 });
+
       await updateDoc(userRef, {
         totalChaptersRead: increment(1),
+        dailyStats,
+        boosters,
       }).catch(() => {});
-      await awardXP(userId, 8, 2);
+
+      const chRes = await awardXP(userId, 10, 3, undefined, { suppressToast: true });
+      emitInstantBanner({
+        title: 'تم تسجيل قراءة الفصل',
+        body: `الفصل ${chapterNum} من ${manga.title} · +${chRes?.awardedXp ?? 10} XP و +${chRes?.awardedCoins ?? 3} كوينز`,
+        type: 'activity',
+        imageUrl: manga.posterUrl,
+        linkTo: `manga_details:${manga._id}`,
+      });
+
+      if (isNewlyCompleted) {
+        const compRes = await awardXP(userId, 80, 25, undefined, { suppressToast: true });
+        emitInstantBanner({
+          title: 'أكملت العمل بالكامل!',
+          body: `${manga.title} · مكافأة الإتمام: +${compRes?.awardedXp ?? 80} XP و +${compRes?.awardedCoins ?? 25} كوينز`,
+          type: 'reward',
+          imageUrl: manga.posterUrl,
+          linkTo: `manga_details:${manga._id}`,
+        });
+      }
     }
   } catch (error) {
     console.warn('recordChapterRead error:', error);
   }
+};
+
+export const reconcileAllProgressionStats = async (userId: string, existingUserData?: any) => {
+  if (!isAuthenticatedOwner(userId)) return;
+  try {
+    const [{ listService }, { mangaListService }] = await Promise.all([
+      import('./listService'),
+      import('./mangaListService'),
+    ]);
+    await Promise.all([
+      listService.reconcileUserStats(userId, undefined, existingUserData),
+      mangaListService.reconcileMangaStats(userId, existingUserData),
+    ]);
+  } catch {}
 };

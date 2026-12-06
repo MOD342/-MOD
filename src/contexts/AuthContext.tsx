@@ -1146,7 +1146,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
         await updateProfile(userCredential.user, {
           displayName: guestName
         });
-        setAuthSuccess('✓ تم الدخول الفوري بنجاح إلى عالم أوتاكو MOD!');
+        setAuthSuccess('✓ تم الدخول الفوري بنجاح إلى عالم اوتاكو MOD!');
         setTimeout(() => {
           setIsAuthModalOpen(false);
           resetAuthForm();
@@ -1235,7 +1235,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
               return;
             }
             if (legacyMsg.includes('10') || legacyMsg.toLowerCase().includes('developer_error')) {
-              setAuthError('تعذر التحقق من بصمة التطبيق (SHA-1) في Firebase. أضف بصمة SHA-1 لحزمة com.zoryx داخل إعدادات تطبيق Android في Firebase Console.');
+              setAuthError('تعذر التحقق من بصمة التطبيق (SHA-1) في Firebase. أضف بصمة SHA-1 لحزمة com.otakumod.app داخل إعدادات تطبيق Android في Firebase Console.');
               return;
             }
             setAuthError(`تعذر الاتصال بحسابات Google في النظام (${legacyMsg || 'خطأ Play Services'}). يمكنك استخدام الدخول بالبريد أو الدخول الفوري.`);

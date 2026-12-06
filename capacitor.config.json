@@ -1,6 +1,6 @@
 {
-  "appId": "com.zoryx",
-  "appName": "أنمي MOD",
+  "appId": "com.otakumod.app",
+  "appName": "اوتاكو MOD",
   "webDir": "dist",
   "bundledWebRuntime": false,
   "server": {

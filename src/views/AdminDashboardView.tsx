@@ -1413,7 +1413,8 @@ export default function AdminDashboardView({
         title: '🎁 هدية جماعية من الإدارة!',
         body: `تم منح +${massGrantCoins} كوينز و +${massGrantXp} XP لحسابك بمناسبة فعاليات المنصة!`,
         type: 'reward',
-        linkTo: 'rewards'
+        linkTo: 'rewards',
+        metadata: { fromAdmin: true }
       });
       writeAudit(
         'promo',
@@ -1463,6 +1464,8 @@ export default function AdminDashboardView({
       );
       let finalLink = '';
       if (interactiveLinkChoice === 'rewards') finalLink = 'rewards';
+      else if (interactiveLinkChoice === 'recent_episodes') finalLink = 'recent_episodes';
+      else if (interactiveLinkChoice === 'manga_hub') finalLink = 'manga_hub';
       else if (interactiveLinkChoice === 'games') finalLink = 'games';
       else if (interactiveLinkChoice === 'leaderboard') finalLink = 'leaderboard';
       else if (interactiveLinkChoice === 'community') finalLink = 'community';
@@ -1486,7 +1489,8 @@ export default function AdminDashboardView({
           body: notifBody.trim(),
           type: notifType as any,
           imageUrl: imageToUse,
-          linkTo: finalLink || undefined
+          linkTo: finalLink || undefined,
+          metadata: { fromAdmin: true }
         });
       } else {
         await notificationsService.createGlobalNotification({
@@ -1494,7 +1498,8 @@ export default function AdminDashboardView({
           body: notifBody.trim(),
           type: notifType as any,
           imageUrl: imageToUse,
-          linkTo: finalLink || undefined
+          linkTo: finalLink || undefined,
+          metadata: { fromAdmin: true }
         });
       }
 

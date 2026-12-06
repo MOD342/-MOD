@@ -430,14 +430,14 @@ async function buildSeasonalStoreFeedClient() {
 
   try {
     const gql = `
-      query {
-        Page(page: 1, perPage: 16) {
-          media(type: ANIME, status: RELEASING, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
+      query ($season: MediaSeason, $year: Int) {
+        seasonPage: Page(page: 1, perPage: 16) {
+          media(type: ANIME, season: $season, seasonYear: $year, sort: [TRENDING_DESC, POPULARITY_DESC, SCORE_DESC], isAdult: false) {
             id
             idMal
             title {
-              romaji
               english
+              romaji
             }
             coverImage {
               extraLarge
@@ -445,10 +445,46 @@ async function buildSeasonalStoreFeedClient() {
             }
             bannerImage
             averageScore
+            meanScore
             popularity
             favourites
             trending
-            characters(sort: [ROLE, FAVOURITES_DESC], perPage: 3) {
+            characters(sort: [FAVOURITES_DESC, ROLE], perPage: 4) {
+              edges {
+                role
+                node {
+                  id
+                  name {
+                    full
+                  }
+                  image {
+                    large
+                  }
+                  favourites
+                }
+              }
+            }
+          }
+        }
+        releasingPage: Page(page: 1, perPage: 12) {
+          media(type: ANIME, status: RELEASING, sort: [TRENDING_DESC, POPULARITY_DESC, SCORE_DESC], isAdult: false) {
+            id
+            idMal
+            title {
+              english
+              romaji
+            }
+            coverImage {
+              extraLarge
+              large
+            }
+            bannerImage
+            averageScore
+            meanScore
+            popularity
+            favourites
+            trending
+            characters(sort: [FAVOURITES_DESC, ROLE], perPage: 4) {
               edges {
                 role
                 node {
@@ -467,58 +503,123 @@ async function buildSeasonalStoreFeedClient() {
         }
       }
     `;
-    const data = await queryAniListDirect(gql);
-    const mediaList = data?.Page?.media || [];
+    const data = await queryAniListDirect(gql, { season: seasonName, year: seasonYear });
+    const seasonMedia = data?.seasonPage?.media || [];
+    const releasingMedia = data?.releasingPage?.media || [];
+    const mergedMap = new Map<number, any>();
+    [...seasonMedia, ...releasingMedia].forEach((m: any) => {
+      if (m?.id && !mergedMap.has(m.id)) mergedMap.set(m.id, m);
+    });
+    const mediaList = Array.from(mergedMap.values()).sort((a: any, b: any) => {
+      const scoreA = (Number(a.trending) || 0) * 12 + (Number(a.popularity) || 0) / 800 + (Number(a.averageScore || a.meanScore || 70)) * 8;
+      const scoreB = (Number(b.trending) || 0) * 12 + (Number(b.popularity) || 0) / 800 + (Number(b.averageScore || b.meanScore || 70)) * 8;
+      return scoreB - scoreA;
+    });
+
     if (mediaList.length > 0) {
+      const banners: any[] = [];
+      const avatars: any[] = [];
+      const seenCharIds = new Set<number>();
+
+      mediaList.forEach((m: any, mIdx: number) => {
+        const animeTitle = m.title?.english || m.title?.romaji || 'Anime';
+        const rawScore = m.averageScore || m.meanScore || 82;
+        const score10 = Number((rawScore / 10).toFixed(1));
+        const popCount = Number(m.popularity || 55000);
+        const favCount = Number(m.favourites || 2800);
+        const bannerImg = m.bannerImage || m.coverImage?.extraLarge || m.coverImage?.large;
+
+        if (bannerImg && rawScore >= 65) {
+          banners.push({
+            id: `season_ban_${m.id}`,
+            name: animeTitle,
+            animeTitle,
+            img: bannerImg,
+            type: 'banner',
+            isSeasonal: true,
+            seasonTag: seasonLabelAr,
+            popularityScore: Math.min(99, Math.max(75, Math.round(96 - mIdx * 1.1))),
+            animeScore: score10,
+            favoritesCount: favCount,
+            popularityCount: popCount,
+          });
+        }
+
+        const charEdges = m.characters?.edges || [];
+        charEdges.forEach((edge: any) => {
+          const node = edge?.node;
+          if (!node || !node.id || !node.image?.large || seenCharIds.has(node.id)) return;
+          if (String(node.image.large).includes('default.jpg')) return;
+          seenCharIds.add(node.id);
+          avatars.push({
+            id: `season_av_${node.id}`,
+            name: node.name?.full || 'Character',
+            animeTitle,
+            img: node.image.large,
+            type: 'avatar',
+            isSeasonal: true,
+            seasonTag: seasonLabelAr,
+            favoritesCount: Number(node.favourites || 1200),
+            animeScore: score10,
+            popularityCount: popCount,
+            role: edge.role || 'MAIN',
+          });
+        });
+      });
+
       return {
-        season: seasonName,
-        seasonYear,
-        seasonLabelAr,
-        anime: mediaList.map((m: any) => ({
-          id: m.idMal || m.id,
-          title: m.title?.english || m.title?.romaji || 'Anime',
-          posterUrl: m.coverImage?.extraLarge || m.coverImage?.large || '',
-          bannerUrl: m.bannerImage || m.coverImage?.extraLarge || '',
-          averageScore: m.averageScore || 82,
-          popularity: m.popularity || 65000,
-          favourites: m.favourites || 4200,
-          trending: m.trending || 120,
-          characters: (m.characters?.edges || [])
-            .map((edge: any) => ({
-              id: edge?.node?.id,
-              name: edge?.node?.name?.full || 'شخصية محبوبة',
-              role: edge?.role || 'MAIN',
-              imageUrl: edge?.node?.image?.large || '',
-              favourites: edge?.node?.favourites || 1800
-            }))
-            .filter((c: any) => c.imageUrl)
-        }))
+        seasonLabel: seasonLabelAr,
+        seasonKey: `${seasonName}_${seasonYear}`,
+        year: seasonYear,
+        banners: banners.slice(0, 16),
+        avatars: avatars.slice(0, 24),
       };
     }
   } catch {}
 
-  // احتياطي فوري غني للمتجر الموسمي
-  return {
-    season: seasonName,
-    seasonYear,
-    seasonLabelAr,
-    anime: CURATED_ANIME_LIST.slice(0, 10).map((a, idx) => ({
-      id: a.mal_id,
-      title: a.title_english || a.title,
-      posterUrl: a.posterUrl,
-      bannerUrl: a.bannerUrl || a.posterUrl,
-      averageScore: Math.round((a.rating || 8.7) * 10),
-      popularity: 185000 - idx * 9500,
-      favourites: 14200 - idx * 800,
-      trending: 350 - idx * 20,
-      characters: (a.characters || []).slice(0, 2).map((c, cIdx) => ({
-        id: a.mal_id * 100 + cIdx,
+  // احتياطي فوري متوافق مع صيغة المتجر الموسمي
+  const fallbackBanners: any[] = [];
+  const fallbackAvatars: any[] = [];
+  CURATED_ANIME_LIST.slice(0, 10).forEach((a, idx) => {
+    const animeTitle = a.title_english || a.title;
+    const score10 = Number((a.rating || 8.7).toFixed(1));
+    fallbackBanners.push({
+      id: `season_ban_${a.mal_id}`,
+      name: animeTitle,
+      animeTitle,
+      img: a.bannerUrl || a.posterUrl,
+      type: 'banner',
+      isSeasonal: true,
+      seasonTag: seasonLabelAr,
+      popularityScore: 95 - idx,
+      animeScore: score10,
+      favoritesCount: 15000 - idx * 800,
+      popularityCount: 185000 - idx * 9500,
+    });
+    (a.characters || []).slice(0, 2).forEach((c, cIdx) => {
+      if (!c.imageUrl) return;
+      fallbackAvatars.push({
+        id: `season_av_${a.mal_id}_${cIdx}`,
         name: c.name,
+        animeTitle,
+        img: c.imageUrl,
+        type: 'avatar',
+        isSeasonal: true,
+        seasonTag: seasonLabelAr,
+        favoritesCount: 9500 - cIdx * 1200,
+        animeScore: score10,
+        popularityCount: 185000 - idx * 9500,
         role: 'MAIN',
-        imageUrl: c.imageUrl || a.posterUrl,
-        favourites: 8500 - cIdx * 1200
-      }))
-    }))
+      });
+    });
+  });
+
+  return {
+    seasonLabel: seasonLabelAr,
+    seasonKey: `${seasonName}_${seasonYear}`,
+    year: seasonYear,
+    banners: fallbackBanners,
+    avatars: fallbackAvatars,
   };
 }
 

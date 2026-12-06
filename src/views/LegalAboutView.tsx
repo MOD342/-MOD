@@ -31,7 +31,7 @@ interface LegalAboutViewProps {
 }
 
 const DEVELOPER_EMAIL = '342.mod@gmail.com';
-const PACKAGE_ID = 'com.zoryx';
+const PACKAGE_ID = 'com.otakumod.app';
 const APP_VERSION = '2.6.0';
 
 function resolveWebBaseOrigin(): string {
@@ -162,7 +162,7 @@ export default function LegalAboutView({
                 الأمان والخصوصية والمعلومات القانونية
               </h1>
               <p className="text-xs text-neutral-400 truncate">
-                أوتاكو MOD · شفافية كاملة وامتثال لمعايير Google Play
+                اوتاكو MOD · شفافية كاملة وامتثال لمعايير Google Play
               </p>
             </div>
           </div>
@@ -201,12 +201,12 @@ export default function LegalAboutView({
               <div className="w-16 h-16 rounded-2xl bg-black/40 border border-white/10 p-1 shrink-0">
                 <img
                   src="./app_icon.png"
-                  alt="أوتاكو MOD"
+                  alt="اوتاكو MOD"
                   className="w-full h-full rounded-xl object-cover"
                 />
               </div>
               <div className="space-y-1 text-center sm:text-right min-w-0">
-                <h2 className="text-lg font-black text-white">أوتاكو MOD - Otaku Hub</h2>
+                <h2 className="text-lg font-black text-white">اوتاكو MOD - Otaku Hub</h2>
                 <p className="text-xs text-neutral-300 leading-relaxed">
                   منصة عربية متكاملة لاستكشاف الأنمي والمانجا، تنظيم قوائم المتابعة، جداول العرض الموسمية، ومجتمع نقاش تفاعلي آمن لعشاق الأوتاكو.
                 </p>
@@ -248,7 +248,7 @@ export default function LegalAboutView({
                   )}
                 </button>
                 <a
-                  href={`mailto:${DEVELOPER_EMAIL}?subject=${encodeURIComponent('استفسار أو بلاغ حقوق ملكية - أوتاكو MOD')}`}
+                  href={`mailto:${DEVELOPER_EMAIL}?subject=${encodeURIComponent('استفسار أو بلاغ حقوق ملكية - اوتاكو MOD')}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="min-h-[42px] px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-neutral-200 inline-flex items-center gap-2 transition"
@@ -387,7 +387,7 @@ export default function LegalAboutView({
                 <div>
                   <h3 className="text-white font-black mb-1">1. القبول والأهلية</h3>
                   <p>
-                    باستخدامك لتطبيق أوتاكو MOD أو إنشاء حساب فيه، فإنك توافق على الالتزام بهذه الاتفاقية وبسياسة الخصوصية، وتقر بأن عمرك 13 عاماً أو أكثر.
+                    باستخدامك لتطبيق اوتاكو MOD أو إنشاء حساب فيه، فإنك توافق على الالتزام بهذه الاتفاقية وبسياسة الخصوصية، وتقر بأن عمرك 13 عاماً أو أكثر.
                   </p>
                 </div>
 

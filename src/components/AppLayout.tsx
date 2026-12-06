@@ -7,6 +7,7 @@ import { collection, query, where, limit, onSnapshot } from 'firebase/firestore'
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import type { HomeMode } from '../utils/appPreferences';
+import { isEphemeralSelfActivityNotification } from '../services/notificationsService';
 
 export function AppLayout({
   children,
@@ -50,7 +51,13 @@ export function AppLayout({
     const unsub = onSnapshot(
       q,
       (snapshot) => {
-        setUnreadNotifsCount(snapshot.size);
+        let count = 0;
+        snapshot.forEach((d) => {
+          if (!isEphemeralSelfActivityNotification(d.data())) {
+            count += 1;
+          }
+        });
+        setUnreadNotifsCount(count);
       },
       (err) => {
         console.warn('Real-time notifications counter error:', err);
@@ -131,17 +138,26 @@ export function AppLayout({
                   ? homeMode === 'anime'
                     ? 'التبديل إلى رئيسية المانجا والمانهوا'
                     : 'التبديل إلى رئيسية الأنمي'
-                  : 'أوتاكو MOD'
+                  : 'اوتاكو MOD'
               }
               className="w-full flex items-center justify-center xl:justify-start gap-2 px-3 py-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/10 transition cursor-pointer"
             >
-              <span className="text-sm font-black text-white truncate hidden xl:inline">
-                أوتاكو{' '}
-                <span className={homeMode === 'manga' ? 'text-amber-400' : 'text-blue-400'}>
-                  MOD
-                </span>
+              <span
+                className={`text-sm font-black truncate hidden xl:inline-block leading-normal py-0.5 text-transparent bg-clip-text transition-all ${
+                  homeMode === 'manga'
+                    ? 'bg-gradient-to-l from-amber-300 via-orange-400 to-[#FF1744]'
+                    : 'bg-gradient-to-l from-blue-400 via-indigo-400 to-[#FF1744]'
+                }`}
+              >
+                اوتاكو MOD
               </span>
-              <span className={`text-xs font-black xl:hidden ${homeMode === 'manga' ? 'text-amber-400' : 'text-blue-400'}`}>
+              <span
+                className={`text-xs font-black xl:hidden inline-block leading-normal py-0.5 text-transparent bg-clip-text ${
+                  homeMode === 'manga'
+                    ? 'bg-gradient-to-l from-amber-300 via-orange-400 to-[#FF1744]'
+                    : 'bg-gradient-to-l from-blue-400 via-indigo-400 to-[#FF1744]'
+                }`}
+              >
                 MOD
               </span>
             </button>
@@ -385,28 +401,29 @@ export function AppLayout({
                         ? homeMode === 'anime'
                           ? 'التبديل إلى رئيسية المانجا والمانهوا'
                           : 'التبديل إلى رئيسية الأنمي'
-                        : 'أوتاكو MOD'
+                        : 'اوتاكو MOD'
                     }
                     title={
                       canToggleHomeMode
                         ? homeMode === 'anime'
                           ? 'اضغط للتبديل إلى المانجا والمانهوا'
                           : 'اضغط للتبديل إلى الأنمي'
-                        : 'أوتاكو MOD'
+                        : 'اوتاكو MOD'
                     }
                     className={`${isCompact ? 'min-h-[32px] px-1.5' : 'min-h-[36px] px-2'} rounded-full flex items-center justify-center hover:bg-white/10 active:scale-95 transition cursor-pointer min-w-0`}
                   >
-                    <span className={`${isCompact || (isFlankCenter && barGeo.rightZoneWidth < 138) ? 'text-[11px]' : 'text-[13px] sm:text-sm'} font-black tracking-tight text-white whitespace-nowrap truncate drop-shadow`}>
-                      أوتاكو{' '}
-                      <span
-                        className={
-                          homeMode === 'manga'
-                            ? 'text-transparent bg-clip-text bg-gradient-to-r from-amber-300 to-orange-500'
-                            : 'text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-500'
-                        }
-                      >
-                        MOD
-                      </span>
+                    <span
+                      className={`${
+                        isCompact || (isFlankCenter && barGeo.rightZoneWidth < 138)
+                          ? 'text-[11px]'
+                          : 'text-[13px] sm:text-sm'
+                      } font-black tracking-tight whitespace-nowrap truncate inline-block leading-normal py-0.5 text-transparent bg-clip-text drop-shadow ${
+                        homeMode === 'manga'
+                          ? 'bg-gradient-to-l from-amber-300 via-orange-400 to-[#FF1744]'
+                          : 'bg-gradient-to-l from-blue-400 via-indigo-400 to-[#FF1744]'
+                      }`}
+                    >
+                      اوتاكو MOD
                     </span>
                   </button>
                 </div>
@@ -420,7 +437,10 @@ export function AppLayout({
       <main
         className="w-full h-full mt-0"
         style={{
-          paddingTop: useSideRail ? 'var(--cutout-header-top, var(--safe-top, 0px))' : '0px',
+          paddingTop:
+            useSideRail && activeTab !== 'home'
+              ? 'var(--cutout-header-top, var(--safe-top, 0px))'
+              : '0px',
           paddingRight: useSideRail ? '0px' : 'var(--safe-right, 0px)',
         }}
       >

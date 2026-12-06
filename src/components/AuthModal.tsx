@@ -128,7 +128,7 @@ export default function AuthModal({
                       O
                     </div>
                     <div>
-                      <div className="text-sm font-black text-white tracking-tight">أوتاكو MOD</div>
+                      <div className="text-sm font-black text-white tracking-tight">اوتاكو MOD</div>
                       <div className="text-[11px] text-neutral-400 font-medium">منصة الأنمي والمانجا</div>
                     </div>
                   </div>

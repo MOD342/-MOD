@@ -624,4 +624,28 @@ export const mangaListService = {
       throw error;
     }
   },
+
+  reconcileMangaStats: async (userId: string, currentUserData?: any): Promise<void> => {
+    if (!isAuthenticatedOwner(userId)) return;
+    try {
+      const entries = await mangaListService.getMangaEntries(userId);
+      const userRef = doc(db, 'users', userId);
+      const existingData = currentUserData || (await getDoc(userRef)).data();
+      if (!existingData) return;
+
+      const computed = computeMangaStats(entries, existingData);
+      const updates: Record<string, any> = {};
+
+      if ((existingData.completedMangaCount ?? -1) !== computed.completedMangaCount) {
+        updates.completedMangaCount = computed.completedMangaCount;
+      }
+      if ((existingData.totalChaptersRead ?? 0) < computed.totalChaptersRead) {
+        updates.totalChaptersRead = computed.totalChaptersRead;
+      }
+
+      if (Object.keys(updates).length > 0) {
+        await updateDoc(userRef, updates);
+      }
+    } catch {}
+  },
 };

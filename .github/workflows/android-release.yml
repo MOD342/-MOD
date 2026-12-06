@@ -1,4 +1,4 @@
-name: Build Android Test APK (Zoryx)
+name: Build Android Test APK (Otaku-MOD)
 
 on:
   workflow_dispatch:
@@ -133,7 +133,7 @@ jobs:
       - name: Upload test APK
         uses: actions/upload-artifact@v4
         with:
-          name: zoryx-debug-apk-${{ github.run_number }}
+          name: otakumod-debug-apk-${{ github.run_number }}
           path: release-files/*.apk
           if-no-files-found: error
           retention-days: 14

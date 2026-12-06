@@ -1,7 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Bell, X, Info, Trophy, MessageCircle, Play } from 'lucide-react';
+import { Bell, X, Info, Trophy, MessageCircle, Play, BookOpen, Download, Gift, Tv } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { notificationsService, AppNotification } from '../services/notificationsService';
+import {
+  notificationsService,
+  resolveNotificationTarget,
+  AppNotification,
+} from '../services/notificationsService';
 import { useAuth } from '../contexts/AuthContext';
 import { formatArabicDistanceToNow } from '../utils/dateFormatter';
 import ViewportPortal from './ViewportPortal';
@@ -26,7 +30,7 @@ export default function NotificationsModal({ onClose, onNavigate }: Notification
     
     // Global
     const globals = await notificationsService.getGlobalNotifications();
-    allNotifs = [...globals];
+    allNotifs = [...globals.map((n) => ({ ...n, isGlobal: true, read: true }))];
 
     // User specific
     if (user) {
@@ -53,46 +57,23 @@ export default function NotificationsModal({ onClose, onNavigate }: Notification
   };
 
   const handleNotificationClick = (n: AppNotification) => {
-    onClose();
-    if (!n.linkTo) return;
-
-    if (n.linkTo === 'rewards') {
-      onNavigate?.('rewards');
-    } else if (n.linkTo === 'games') {
-      onNavigate?.('games');
-    } else if (n.linkTo === 'leaderboard') {
-      onNavigate?.('leaderboard');
-    } else if (n.linkTo.startsWith('comment_view')) {
-      const parts = n.linkTo.split(':');
-      const animeId = parts[1] || n.metadata?.animeId;
-      const commentId = parts[2] || n.metadata?.commentId;
-      if (animeId) {
-        onNavigate?.('anime_comments', { animeId, focusCommentId: commentId });
-      }
-    } else if (n.linkTo.startsWith('anime_details')) {
-      const parts = n.linkTo.split(':');
-      const animeId = parts[1] || n.metadata?.animeId;
-      if (animeId) {
-        onNavigate?.('anime_details', { id: animeId });
-      } else {
-        onNavigate?.('home');
-      }
-    } else if (n.linkTo.startsWith('watch_episode')) {
-      const parts = n.linkTo.split(':');
-      const animeId = parts[1] || n.metadata?.animeId;
-      const epNum = parts[2] || '1';
-      if (animeId) {
-        onNavigate?.('anime_details', { id: animeId, autoplayEpisode: Number(epNum) });
-      }
-    } else {
-      onNavigate?.('home');
+    if (user && !n.read && !(n as any).isGlobal && n.id) {
+      void notificationsService.markAsRead(user.id, n.id);
     }
+    onClose();
+    const target = resolveNotificationTarget(n.linkTo, n.metadata);
+    if (!target) return;
+    onNavigate?.(target.route, target.params);
   };
 
   const getIcon = (type: string) => {
     switch (type) {
       case 'tournament': return <Trophy size={16} className="text-yellow-500" />;
       case 'episode': return <Play size={16} className="text-blue-500" />;
+      case 'anime': return <Tv size={16} className="text-rose-400" />;
+      case 'manga': return <BookOpen size={16} className="text-purple-400" />;
+      case 'download': return <Download size={16} className="text-emerald-400" />;
+      case 'reward': return <Gift size={16} className="text-amber-400" />;
       case 'social': return <MessageCircle size={16} className="text-green-500" />;
       default: return <Info size={16} className="text-purple-500" />;
     }

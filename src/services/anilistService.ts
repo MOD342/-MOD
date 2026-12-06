@@ -270,8 +270,45 @@ export const anilistService = {
 
     const q = `
       query ($season: MediaSeason, $year: Int) {
-        Page(page: 1, perPage: 18) {
-          media(type: ANIME, season: $season, seasonYear: $year, sort: [POPULARITY_DESC, SCORE_DESC], isAdult: false) {
+        seasonPage: Page(page: 1, perPage: 16) {
+          media(type: ANIME, season: $season, seasonYear: $year, sort: [TRENDING_DESC, POPULARITY_DESC, SCORE_DESC], isAdult: false) {
+            id
+            idMal
+            title {
+              english
+              romaji
+            }
+            coverImage {
+              extraLarge
+              large
+            }
+            bannerImage
+            averageScore
+            meanScore
+            popularity
+            favourites
+            trending
+            season
+            seasonYear
+            characters(sort: [FAVOURITES_DESC, ROLE], perPage: 4) {
+              edges {
+                role
+                node {
+                  id
+                  name {
+                    full
+                  }
+                  image {
+                    large
+                  }
+                  favourites
+                }
+              }
+            }
+          }
+        }
+        releasingPage: Page(page: 1, perPage: 12) {
+          media(type: ANIME, status: RELEASING, sort: [TRENDING_DESC, POPULARITY_DESC, SCORE_DESC], isAdult: false) {
             id
             idMal
             title {
@@ -312,11 +349,23 @@ export const anilistService = {
 
     let mediaList: any[] = [];
     try {
-      const data = await queryAniList(q, { season: targetSeason, year: curYear }, 24 * 60 * 60 * 1000);
-      mediaList = data?.Page?.media || [];
+      const data = await queryAniList(q, { season: targetSeason, year: curYear }, 12 * 60 * 60 * 1000);
+      const seasonItems = data?.seasonPage?.media || [];
+      const releasingItems = data?.releasingPage?.media || [];
+      const mergedMap = new Map<number, any>();
+      [...seasonItems, ...releasingItems].forEach((m: any) => {
+        if (m?.id && !mergedMap.has(m.id)) {
+          mergedMap.set(m.id, m);
+        }
+      });
+      mediaList = Array.from(mergedMap.values()).sort((a: any, b: any) => {
+        const scoreA = (Number(a.trending) || 0) * 12 + (Number(a.popularity) || 0) / 800 + (Number(a.averageScore || a.meanScore || 70)) * 8;
+        const scoreB = (Number(b.trending) || 0) * 12 + (Number(b.popularity) || 0) / 800 + (Number(b.averageScore || b.meanScore || 70)) * 8;
+        return scoreB - scoreA;
+      });
     } catch {}
 
-    // Fallback to currently releasing popular anime if season query returns empty
+    // Fallback to currently releasing popular anime if merged query returns empty
     if (!mediaList || mediaList.length === 0) {
       const fallbackQ = `
         query {
@@ -377,7 +426,7 @@ export const anilistService = {
       const favCount = Number(m.favourites || 2500);
       const bannerImg = m.bannerImage || m.coverImage?.extraLarge || m.coverImage?.large;
 
-      if (bannerImg) {
+      if (bannerImg && rawScore >= 65) {
         banners.push({
           id: `season_ban_${m.id}`,
           name: `${animeTitle}`,
@@ -397,6 +446,7 @@ export const anilistService = {
       charEdges.forEach((edge: any) => {
         const node = edge?.node;
         if (!node || !node.id || !node.image?.large || seenCharIds.has(node.id)) return;
+        if (String(node.image.large).includes("default.jpg")) return;
         seenCharIds.add(node.id);
         const charFavs = Number(node.favourites || 1200);
         avatars.push({

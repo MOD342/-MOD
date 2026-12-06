@@ -2,13 +2,17 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion, PanInfo, useMotionValue, useTransform } from 'motion/react';
 import {
   Bell,
+  BookOpen,
+  Download,
   Flame,
+  Gift,
   Info,
   MessageSquare,
   Play,
   ShieldAlert,
   Sparkles,
   Trophy,
+  Tv,
   X,
 } from 'lucide-react';
 
@@ -26,7 +30,7 @@ export const SwipeableToastItem: React.FC<SwipeableToastItemProps> = ({
   toast,
   onDismiss,
   onClick,
-  autoDismissMs = 6000,
+  autoDismissMs,
 }) => {
   const x = useMotionValue(0);
   const opacity = useTransform(x, [-180, -70, 0, 70, 180], [0, 0.85, 1, 0.85, 0]);
@@ -34,6 +38,7 @@ export const SwipeableToastItem: React.FC<SwipeableToastItemProps> = ({
   const [isPaused, setIsPaused] = useState(false);
   const isDraggingRef = useRef(false);
   const didDismissRef = useRef(false);
+  const effectiveAutoDismissMs = autoDismissMs ?? (toast?.isEphemeral ? 4200 : 6000);
 
   useEffect(() => {
     if (isPaused || didDismissRef.current) return;
@@ -42,9 +47,9 @@ export const SwipeableToastItem: React.FC<SwipeableToastItemProps> = ({
         didDismissRef.current = true;
         onDismiss(toast.id);
       }
-    }, autoDismissMs);
+    }, effectiveAutoDismissMs);
     return () => window.clearTimeout(timer);
-  }, [toast.id, onDismiss, autoDismissMs, isPaused]);
+  }, [toast.id, onDismiss, effectiveAutoDismissMs, isPaused]);
 
   const handleDismiss = (direction: 1 | -1 | 0 = 0) => {
     if (didDismissRef.current) return;
@@ -134,6 +139,41 @@ export const SwipeableToastItem: React.FC<SwipeableToastItemProps> = ({
         label = 'حلقة جديدة';
         icon = <Play size={13} className="fill-current" />;
         break;
+      case 'anime':
+        accentColor = 'text-rose-400';
+        borderColor = 'border-rose-500/25';
+        glowColor = 'shadow-[0_6px_26px_rgba(244,63,94,0.14)]';
+        label = 'عمل جديد';
+        icon = <Tv size={14} />;
+        break;
+      case 'manga':
+        accentColor = 'text-purple-400';
+        borderColor = 'border-purple-500/25';
+        glowColor = 'shadow-[0_6px_26px_rgba(168,85,247,0.14)]';
+        label = 'فصل مانجا جديد';
+        icon = <BookOpen size={14} />;
+        break;
+      case 'download':
+        accentColor = 'text-emerald-400';
+        borderColor = 'border-emerald-500/25';
+        glowColor = 'shadow-[0_6px_26px_rgba(16,185,129,0.14)]';
+        label = 'مدير التنزيلات';
+        icon = <Download size={14} />;
+        break;
+      case 'reward':
+        accentColor = 'text-amber-400';
+        borderColor = 'border-amber-500/25';
+        glowColor = 'shadow-[0_6px_26px_rgba(245,158,11,0.14)]';
+        label = toast.isEphemeral ? 'مكافأة لحظية' : 'مكافأة';
+        icon = <Gift size={14} />;
+        break;
+      case 'activity':
+        accentColor = 'text-emerald-400';
+        borderColor = 'border-emerald-500/25';
+        glowColor = 'shadow-[0_6px_26px_rgba(16,185,129,0.14)]';
+        label = 'إعلام لحظي';
+        icon = <Sparkles size={14} />;
+        break;
       case 'social':
         accentColor = 'text-emerald-400';
         borderColor = 'border-emerald-500/25';
@@ -149,6 +189,10 @@ export const SwipeableToastItem: React.FC<SwipeableToastItemProps> = ({
         icon = <Info size={14} />;
         break;
     }
+  }
+
+  if (toast.isEphemeral && toast.type !== 'reward') {
+    label = 'إعلام لحظي';
   }
 
   return (

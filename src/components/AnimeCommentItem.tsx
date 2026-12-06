@@ -21,6 +21,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { moderationService, isStaffEmail } from "../services/moderationService";
 import { notificationsService } from "../services/notificationsService";
 import { STORE_ITEMS_SORTED, getAvatarShapeClass } from "../data/storeItems";
+import { CommentCardDecorLayer } from "./CommentCardVisual";
 import ViewportPortal from "./ViewportPortal";
 
 export default function AnimeCommentItem({
@@ -153,11 +154,15 @@ export default function AnimeCommentItem({
     if (isNewLike) {
       await incrementInteraction(comment.userId, "like");
       if (user.id !== comment.userId) {
+        const rawTarget = String(comment.animeId || '');
+        const linkTo = rawTarget.startsWith('m:') || rawTarget.startsWith('manga:')
+          ? `manga_details:${rawTarget.split(':')[1]}`
+          : `anime_details:${rawTarget}`;
         await notificationsService.createUserNotification(comment.userId, {
           title: "👍 إعجاب جديد بتعليقك",
           body: `أُعجب ${user.displayName || "أحد الأعضاء"} بتعليقك: "${comment.text.slice(0, 40)}${comment.text.length > 40 ? "..." : ""}"`,
           type: "social",
-          linkTo: `anime_details:${comment.animeId}`,
+          linkTo,
           metadata: {
             animeId: comment.animeId,
             commentId: comment.id,
@@ -187,11 +192,15 @@ export default function AnimeCommentItem({
     });
 
     if (isNewDislike && user.id !== comment.userId) {
+      const rawTarget = String(comment.animeId || '');
+      const linkTo = rawTarget.startsWith('m:') || rawTarget.startsWith('manga:')
+        ? `manga_details:${rawTarget.split(':')[1]}`
+        : `anime_details:${rawTarget}`;
       await notificationsService.createUserNotification(comment.userId, {
         title: "تفاعل جديد مع تعليقك",
         body: `تفاعل ${user.displayName || "أحد الأعضاء"} بعدم إعجاب مع تعليقك: "${comment.text.slice(0, 40)}${comment.text.length > 40 ? "..." : ""}"`,
         type: "social",
-        linkTo: `anime_details:${comment.animeId}`,
+        linkTo,
         metadata: {
           animeId: comment.animeId,
           commentId: comment.id,
@@ -245,11 +254,15 @@ export default function AnimeCommentItem({
 
       await moderationService.deleteComment(comment.id);
 
+      const rawTarget = String(comment.animeId || '');
+      const linkTo = rawTarget.startsWith('m:') || rawTarget.startsWith('manga:')
+        ? `manga_details:${rawTarget.split(':')[1]}`
+        : `anime_details:${rawTarget}`;
       await notificationsService.createUserNotification(comment.userId, {
         title: "تمت إزالة تعليقك بواسطة الإدارة",
         body: `تم إزالة تعليقك: "${comment.text.slice(0, 30)}${comment.text.length > 30 ? "..." : ""}"\nالسبب: ${displayReason}`,
         type: "system",
-        linkTo: `anime_details:${comment.animeId}`,
+        linkTo,
       });
 
       if (onDeleteLocally) onDeleteLocally(comment.id);
@@ -323,12 +336,14 @@ export default function AnimeCommentItem({
     <div
       className={`font-sans relative transition-colors ${
         activeCommentCard
-          ? `my-1.5 p-3 rounded-xl ${activeCommentCard.commentCardStyle || "border border-purple-500/35 bg-purple-950/15"}`
+          ? `my-1.5 p-3 rounded-xl overflow-hidden ${activeCommentCard.commentCardStyle || "border border-purple-500/35 bg-purple-950/15"}`
           : "py-2.5 border-b border-neutral-800/50"
       }`}
       dir="rtl"
       id={`comment-${comment.id}`}
     >
+      {activeCommentCard && <CommentCardDecorLayer card={activeCommentCard} />}
+      <div className="relative z-10">
       {/* Inline subtle feedback banner */}
       {feedbackToast && (
         <div
@@ -858,6 +873,7 @@ export default function AnimeCommentItem({
           </div>
         </ViewportPortal>
       )}
+      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 /**
- * سكربت الإعداد التلقائي لتطبيق أندرويد (Capacitor Android) لتطبيق أنمي MOD:
+ * سكربت الإعداد التلقائي لتطبيق أندرويد (Capacitor Android) لتطبيق اوتاكو MOD:
  * 1. حقن أذونات النظام ووسوم <queries> (Android 11+ Intent & External Links & Players & Settings).
  * 2. إنشاء network_security_config.xml والسماح بالاتصال الآمن والمباشر.
  * 3. تفعيل rgcfaIncludeGoogle = true في android/variables.gradle لدعم تسجيل دخول Google الأصلي بالنظام.
@@ -197,7 +197,7 @@ function patchAndroidManifest() {
 
   if (missingPermissions.length > 0 && content.includes('</manifest>')) {
     const permissionsBlock =
-      '\n    <!-- أذونات تطبيق أنمي MOD التلقائية -->\n    ' +
+      '\n    <!-- أذونات تطبيق اوتاكو MOD التلقائية -->\n    ' +
       missingPermissions.join('\n    ') +
       '\n';
     content = content.replace('</manifest>', `${permissionsBlock}</manifest>`);
@@ -267,10 +267,10 @@ function patchStringsXml() {
   if (!fs.existsSync(stringsXmlPath)) {
     const initialStrings = `<?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">أنمي MOD</string>
-    <string name="title_activity_main">أنمي MOD</string>
-    <string name="package_name">com.zoryx</string>
-    <string name="custom_url_scheme">com.zoryx</string>
+    <string name="app_name">اوتاكو MOD</string>
+    <string name="title_activity_main">اوتاكو MOD</string>
+    <string name="package_name">com.otakumod.app</string>
+    <string name="custom_url_scheme">com.otakumod.app</string>
 </resources>
 `;
     fs.writeFileSync(stringsXmlPath, initialStrings, 'utf8');
@@ -384,7 +384,7 @@ function patchMainActivityJava() {
   }
 
   const pkgMatch = current.match(/^package\s+([^;]+);/m);
-  const packageName = pkgMatch?.[1]?.trim() || 'com.zoryx';
+  const packageName = pkgMatch?.[1]?.trim() || 'com.otakumod.app';
 
   const upgradedJava = `package ${packageName};
 
@@ -749,7 +749,7 @@ public class MainActivity extends BridgeActivity {
 
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url.trim()));
             req.setTitle(safeName);
-            req.setDescription("جاري التحميل عبر أنمي MOD");
+            req.setDescription("جاري التحميل عبر اوتاكو MOD");
             if (mimeType != null && !mimeType.trim().isEmpty()) {
                 req.setMimeType(mimeType.trim());
             }
@@ -1046,7 +1046,7 @@ function patchBuildGradle() {
             } else if (envStoreFile != null && file(envStoreFile).exists()) {
                 storeFile file(envStoreFile)
                 storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "zoryx-release"
+                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "otakumod-release"
                 keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
             }
         }
@@ -1085,8 +1085,8 @@ function patchProguardRules() {
   const extraRules = `
 # ZORYX_PROGUARD_RULES_V1
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
--keep class com.zoryx.** { *; }
--keepclassmembers class com.zoryx.MainActivity$AndroidNativeBridge {
+-keep class com.otakumod.app.** { *; }
+-keepclassmembers class com.otakumod.app.MainActivity$AndroidNativeBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
 -keep class com.getcapacitor.** { *; }
@@ -1143,7 +1143,7 @@ function patchAppIcons() {
   const adaptiveXml = `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n`;
   fs.writeFileSync(path.join(anydpiDir, 'ic_launcher.xml'), adaptiveXml, 'utf8');
   fs.writeFileSync(path.join(anydpiDir, 'ic_launcher_round.xml'), adaptiveXml, 'utf8');
-  console.log('✅ تم تطبيق أيقونة أنمي MOD الرسمية على جميع أحجام الأيقونات في أندرويد.');
+  console.log('✅ تم تطبيق أيقونة اوتاكو MOD الرسمية على جميع أحجام الأيقونات في أندرويد.');
 }
 
 function runAllAndroidPatches() {

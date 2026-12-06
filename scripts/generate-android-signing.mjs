@@ -1,5 +1,5 @@
 /**
- * أداة توليد واستخراج ملف التوقيع (Keystore) وبصمات الشهادة (SHA-1 / SHA-256) لحزمة com.zoryx
+ * أداة توليد واستخراج ملف التوقيع (Keystore) وبصمات الشهادة (SHA-1 / SHA-256) لحزمة com.otakumod.app
  * الاستخدام:
  *   - توليد ملف توقيع جديد + البصمات:
  *       node scripts/generate-android-signing.mjs
@@ -22,9 +22,9 @@ const nonFlagArgs = args.filter((a) => !a.startsWith('--'));
 const defaultSigningDir = path.join(rootDir, '.android-signing');
 const defaultKeystorePath = path.resolve(
   rootDir,
-  nonFlagArgs[0] || process.env.ANDROID_KEYSTORE_PATH || path.join(defaultSigningDir, 'zoryx-release.keystore')
+  nonFlagArgs[0] || process.env.ANDROID_KEYSTORE_PATH || path.join(defaultSigningDir, 'otakumod-release.keystore')
 );
-const keyAlias = (process.env.ANDROID_KEY_ALIAS || 'zoryx-release').trim();
+const keyAlias = (process.env.ANDROID_KEY_ALIAS || 'otakumod-release').trim();
 
 function commandExists(cmd) {
   const probe = spawnSync(process.platform === 'win32' ? 'where' : 'which', [cmd], {
@@ -141,7 +141,7 @@ function generateKeystore(keystorePath, storePassword, keyPassword, alias) {
       '-keypass',
       keyPassword,
       '-dname',
-      'CN=Anime MOD, OU=Mobile, O=Zoryx, L=Riyadh, S=Riyadh, C=SA',
+      'CN=Otaku-MOD, OU=Mobile, O=OtakuMOD, L=Riyadh, S=Riyadh, C=SA',
     ]);
     return;
   }
@@ -164,7 +164,7 @@ function generateKeystore(keystorePath, storePassword, keyPassword, alias) {
         '10000',
         '-nodes',
         '-subj',
-        '/CN=Anime MOD/OU=Mobile/O=Zoryx/L=Riyadh/ST=Riyadh/C=SA',
+        '/CN=Otaku-MOD/OU=Mobile/O=OtakuMOD/L=Riyadh/ST=Riyadh/C=SA',
       ]);
       runChecked('openssl', [
         'pkcs12',
@@ -197,7 +197,7 @@ function updateAssetLinksFile(sha256) {
       relation: ['delegate_permission/common.handle_all_urls'],
       target: {
         namespace: 'android_app',
-        package_name: 'com.zoryx',
+        package_name: 'com.otakumod.app',
         sha256_cert_fingerprints: [sha256],
       },
     },
@@ -228,7 +228,7 @@ function main() {
       process.exit(1);
     }
     const fp = extractFingerprints(defaultKeystorePath, storePassword);
-    console.log('\n🔐 بصمات شهادة التوقيع لحزمة com.zoryx:');
+    console.log('\n🔐 بصمات شهادة التوقيع لحزمة com.otakumod.app:');
     console.log(`   SHA-1  : ${fp.sha1}`);
     console.log(`   SHA-256: ${fp.sha256}\n`);
     if (writeAssetLinks) {
@@ -282,7 +282,7 @@ function main() {
 
   console.log('\n✅ تم إنشاء ملف التوقيع الرسمي (PKCS12) بنجاح!');
   console.log(`📁 المسار: ${path.relative(rootDir, defaultKeystorePath)}`);
-  console.log('\n📌 البصمات (أضف SHA-1 و SHA-256 في Firebase Console لتطبيق com.zoryx):');
+  console.log('\n📌 البصمات (أضف SHA-1 و SHA-256 في Firebase Console لتطبيق com.otakumod.app):');
   console.log(`   SHA-1  : ${fp.sha1}`);
   console.log(`   SHA-256: ${fp.sha256}`);
   console.log('\n🔒 أسرار GitHub Actions (Settings > Secrets and variables > Actions):');

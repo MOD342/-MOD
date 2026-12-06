@@ -49,6 +49,7 @@ import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { useDownloadQueue } from '../services/downloadManagerService';
 import { watchHistoryService } from '../services/listService';
 import { mangaListService } from '../services/mangaListService';
+import { MAX_ACCOUNT_LEVEL, getRequiredXpForLevel } from '../utils/progressionEngine';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
 
 interface MoreViewProps {
@@ -113,8 +114,8 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
     };
   }, [userData]);
 
-  const currentLevel = userData?.level || 1;
-  const xpNeededForNext = Math.floor(Math.pow(currentLevel, 1.5) * 500) + 500;
+  const currentLevel = Math.min(MAX_ACCOUNT_LEVEL, Math.max(1, Number(userData?.level || 1)));
+  const xpNeededForNext = getRequiredXpForLevel(currentLevel);
   const currentXp = userData?.xp || 0;
   const levelProgress = Math.min(100, Math.max(0, (currentXp / xpNeededForNext) * 100));
 
@@ -266,7 +267,9 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
 
             {/* شريط الخبرة المدمج */}
             <div className="flex items-center gap-2.5 pt-2 border-t border-white/5">
-              <span className="text-[10px] text-neutral-400 font-medium shrink-0">المستوى {currentLevel}</span>
+              <span className="text-[10px] text-neutral-400 font-medium shrink-0">
+                {currentLevel >= MAX_ACCOUNT_LEVEL ? 'المستوى 100 (القمة)' : `المستوى ${currentLevel}`}
+              </span>
               <div className="flex-1 h-2 bg-black rounded-full overflow-hidden border border-white/5">
                 <div 
                   className="h-full rounded-full bg-gradient-to-r from-[#FF1744] to-rose-500 transition-all duration-500"

@@ -76,3 +76,117 @@ export function reopenOnboarding(): void {
     window.dispatchEvent(new Event(ONBOARDING_RESET_EVENT));
   }
 }
+
+export type NotificationReleaseScope = 'all' | 'tracked' | 'off';
+
+export interface NotificationPreferences {
+  systemEnabled: boolean;
+  episodes: NotificationReleaseScope;
+  manga: NotificationReleaseScope;
+  social: boolean;
+  systemBroadcasts: boolean;
+  downloads: boolean;
+  soundAndVibrate: boolean;
+}
+
+const NOTIF_PREFS_KEY = 'anime_mod_notif_prefs_v1';
+export const NOTIFICATION_PREFS_CHANGED_EVENT = 'otaku:notif-prefs-changed';
+
+export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
+  systemEnabled: true,
+  episodes: 'all',
+  manga: 'all',
+  social: true,
+  systemBroadcasts: true,
+  downloads: true,
+  soundAndVibrate: true,
+};
+
+export function getNotificationPreferences(): NotificationPreferences {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+    }
+    const raw = localStorage.getItem(NOTIF_PREFS_KEY);
+    if (!raw) return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+    const parsed = JSON.parse(raw);
+    const episodesScope: NotificationReleaseScope =
+      parsed?.episodes === 'all' || parsed?.episodes === 'tracked' || parsed?.episodes === 'off'
+        ? parsed.episodes
+        : DEFAULT_NOTIFICATION_PREFERENCES.episodes;
+    const mangaScope: NotificationReleaseScope =
+      parsed?.manga === 'all' || parsed?.manga === 'tracked' || parsed?.manga === 'off'
+        ? parsed.manga
+        : DEFAULT_NOTIFICATION_PREFERENCES.manga;
+    return {
+      systemEnabled:
+        typeof parsed?.systemEnabled === 'boolean'
+          ? parsed.systemEnabled
+          : DEFAULT_NOTIFICATION_PREFERENCES.systemEnabled,
+      episodes: episodesScope,
+      manga: mangaScope,
+      social:
+        typeof parsed?.social === 'boolean'
+          ? parsed.social
+          : DEFAULT_NOTIFICATION_PREFERENCES.social,
+      systemBroadcasts:
+        typeof parsed?.systemBroadcasts === 'boolean'
+          ? parsed.systemBroadcasts
+          : DEFAULT_NOTIFICATION_PREFERENCES.systemBroadcasts,
+      downloads:
+        typeof parsed?.downloads === 'boolean'
+          ? parsed.downloads
+          : DEFAULT_NOTIFICATION_PREFERENCES.downloads,
+      soundAndVibrate:
+        typeof parsed?.soundAndVibrate === 'boolean'
+          ? parsed.soundAndVibrate
+          : DEFAULT_NOTIFICATION_PREFERENCES.soundAndVibrate,
+    };
+  } catch {
+    return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+  }
+}
+
+export function setNotificationPreferences(
+  patch: Partial<NotificationPreferences>,
+): NotificationPreferences {
+  const next: NotificationPreferences = {
+    ...getNotificationPreferences(),
+    ...patch,
+  };
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(NOTIF_PREFS_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(NOTIFICATION_PREFS_CHANGED_EVENT, { detail: next }));
+  }
+  return next;
+}
+
+export function shouldAllowNotificationByType(
+  rawType?: string,
+  isGlobal = false,
+  prefs: NotificationPreferences = getNotificationPreferences(),
+): boolean {
+  const type = String(rawType || 'system').toLowerCase();
+  if (isGlobal || type === 'system' || type === 'tournament') {
+    return prefs.systemBroadcasts;
+  }
+  if (type === 'episode' || type === 'anime') {
+    return prefs.episodes !== 'off';
+  }
+  if (type === 'manga') {
+    return prefs.manga !== 'off';
+  }
+  if (type === 'social') {
+    return prefs.social;
+  }
+  if (type === 'download') {
+    return prefs.downloads;
+  }
+  return true;
+}

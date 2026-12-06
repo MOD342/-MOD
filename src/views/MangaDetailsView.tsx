@@ -516,7 +516,7 @@ export default function MangaDetailsView({
 
   const handleAddReply = async (parentId: string, text: string, spoiler: boolean) => {
     if (!user) return signIn();
-    await addComment({
+    const newId = await addComment({
       animeId: commentThreadId,
       parentCommentId: parentId,
       userId: user.id,
@@ -531,6 +531,21 @@ export default function MangaDetailsView({
       equippedTitle: userData?.equippedTitle || null,
       equippedBadge: userData?.equippedBadge || null,
     });
+    const parentComment = comments.find((c) => c.id === parentId);
+    if (parentComment && parentComment.userId && parentComment.userId !== user.id) {
+      void import('../services/notificationsService')
+        .then(({ notificationsService }) =>
+          notificationsService.createUserNotification(parentComment.userId, {
+            title: '💬 رد جديد على تعليقك!',
+            body: `${userData?.displayName || user.displayName || 'متابع'} رد على تعليقك في "${manga?.titleAr || manga?.title || 'المانجا'}": "${text.trim().slice(0, 50)}"`,
+            type: 'social',
+            imageUrl: manga?.posterUrl || undefined,
+            linkTo: `manga_details:${mangaId}`,
+            metadata: { mangaId, commentId: newId },
+          }),
+        )
+        .catch(() => {});
+    }
     void loadCommentsList();
   };
 

@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import { resolveApiUrl, resolveAbsoluteApiUrlForExternalIntent } from '../utils/apiUrl';
 import { openDownloadManager } from '../utils/externalNavigation';
 import { cloudCatalogService } from './cloudCatalogService';
+import { getNotificationPreferences } from '../utils/appPreferences';
 
 export type DownloadQualityPref = 'auto' | 'FHD' | 'HD' | 'SD';
 export type MangaChapterQuality = 'high' | 'saver';
@@ -1347,6 +1348,54 @@ class DownloadManagerService {
       speedBps: 0,
       hasOfflineFile: true,
     });
+    this.notifyDownloadCompleted({
+      ...item,
+      status: 'completed',
+      progress: 100,
+    });
+  }
+
+  private notifyDownloadCompleted(item: DownloadQueueItem) {
+    if (typeof window === 'undefined') return;
+    const prefs = getNotificationPreferences();
+    if (!prefs.downloads) return;
+
+    const isChapter = item.itemType === 'chapter';
+    const numLabel = isChapter
+      ? `الفصل ${item.chapterNum || item.episodeNum || ''}`
+      : `الحلقة ${item.episodeNum || ''}`;
+    const title = isChapter ? '📖 اكتمل تنزيل الفصل' : '📥 اكتمل تنزيل الحلقة';
+    const body = `${numLabel} من "${item.animeTitle}" جاهز الآن ${isChapter ? 'للقراءة' : 'للمشاهدة'} بدون إنترنت.`;
+    const notifId = `dl_${item.id}`;
+
+    if (document.visibilityState === 'visible') {
+      window.dispatchEvent(
+        new CustomEvent('otaku:local-episode-toast', {
+          detail: {
+            id: notifId,
+            title,
+            body,
+            type: 'download',
+            imageUrl: item.posterUrl,
+            linkTo: 'downloads',
+          },
+        }),
+      );
+    } else if (prefs.systemEnabled) {
+      void import('../utils/systemPermissions')
+        .then(({ dispatchNativeSystemNotification }) =>
+          dispatchNativeSystemNotification({
+            id: notifId,
+            title,
+            body,
+            imageUrl: item.posterUrl,
+            tag: notifId,
+            channel: 'downloads',
+            extra: { linkTo: 'downloads' },
+          }),
+        )
+        .catch(() => {});
+    }
   }
 
   private async processItem(id: string) {
@@ -1554,6 +1603,12 @@ class DownloadManagerService {
         totalBytes: totalBytes || downloaded || blob.size,
         speedBps: 0,
         hasOfflineFile: storedOffline,
+      });
+      this.notifyDownloadCompleted({
+        ...item,
+        status: 'completed',
+        progress: 100,
+        filename: finalFilename,
       });
     } catch (err: any) {
       if (this.manualAbortReasons.has(id)) {

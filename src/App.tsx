@@ -27,9 +27,11 @@ import { SwipeableToastItem } from './components/SwipeableToastItem';
 import { applyViewportAndCutoutMetrics } from './utils/viewportMetrics';
 import { ViewErrorBoundary } from './components/GlobalErrorBoundary';
 import { rememberAnimeSlugHint } from './services/cloudCatalogService';
+import { isEphemeralSelfActivityNotification } from './services/notificationsService';
 import {
   getDefaultHomeMode,
   isOnboardingCompleted,
+  shouldAllowNotificationByType,
   HOME_MODE_CHANGED_EVENT,
   ONBOARDING_RESET_EVENT,
   type HomeMode,
@@ -158,28 +160,43 @@ export default function App() {
   }, []);
 
   const triggerToast = (notif: any) => {
+    if (
+      !notif?.isEphemeral &&
+      !notif?.isAdminNotification &&
+      !shouldAllowNotificationByType(notif?.type, Boolean(notif?.isGlobal))
+    ) {
+      return;
+    }
+
     setActiveToasts(prev => {
       if (prev.some(t => t.id === notif.id)) return prev;
-      return [...prev, notif];
+      return [...prev.slice(-2), notif];
     });
 
-    // إرسال إشعار للنظام فقط عند استحقاقه كإشعار خارجي غير مكرر (وليس لتنبيهات المشاهدة/المكافآت الذاتية)
-    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+    // إرسال إشعار للنظام فقط عند استحقاقه كإشعار خارجي غير مكرر (الإعلامات اللحظية بدون سجل لا تُرسل للنظام)
+    if (!notif?.isEphemeral && typeof document !== 'undefined' && document.visibilityState !== 'visible') {
       void (async () => {
         try {
-          const [{ shouldMirrorFirestoreNotificationToOS }, { dispatchNativeSystemNotification }] =
-            await Promise.all([
-              import('./services/externalNotificationEngine'),
-              import('./utils/systemPermissions'),
-            ]);
+          const [
+            { shouldMirrorFirestoreNotificationToOS, mapNotificationTypeToChannel },
+            { dispatchNativeSystemNotification },
+          ] = await Promise.all([
+            import('./services/externalNotificationEngine'),
+            import('./utils/systemPermissions'),
+          ]);
           if (shouldMirrorFirestoreNotificationToOS(notif)) {
             void dispatchNativeSystemNotification({
               id: notif.id,
-              title: notif.title || 'أوتاكو MOD ⚡',
+              title: notif.title || 'اوتاكو MOD ⚡',
               body: notif.body || '',
               imageUrl: notif.imageUrl,
               tag: `fs:${notif.id}`,
-              extra: { linkTo: notif.linkTo, metadata: notif.metadata },
+              channel: mapNotificationTypeToChannel(notif.type, Boolean(notif.isGlobal)),
+              extra: {
+                linkTo: notif.linkTo,
+                metadata: notif.metadata,
+                notifId: !notif.isGlobal && !notif.isAdminNotification ? notif.id : undefined,
+              },
               onClick: () => handleToastClick(notif),
             });
           }
@@ -232,10 +249,15 @@ export default function App() {
         ? onSnapshot(
             query(collection(db, 'users', user.id, 'notifications'), orderBy('createdAt', 'desc'), limit(1)),
             (snapshot) => {
+              let hasNew = false;
               snapshot.docChanges().forEach((change) => {
                 if (change.type === 'added') {
+                  hasNew = true;
                   const data = change.doc.data();
                   const id = change.doc.id;
+                  if (isEphemeralSelfActivityNotification(data)) {
+                    return;
+                  }
                   const createdTime = getDocCreatedTime(data);
                   if (createdTime >= sessionStartTime - 4000 && !data.read && !seenIds.has(id)) {
                     seenIds.add(id);
@@ -243,6 +265,11 @@ export default function App() {
                   }
                 }
               });
+              if (hasNew) {
+                void import('./services/notificationsService')
+                  .then(({ notificationsService }) => notificationsService.clearUserCache(user.id))
+                  .catch(() => {});
+              }
             },
             (err) => console.warn("Real-time toast error:", err)
           )
@@ -252,8 +279,10 @@ export default function App() {
       unsubGlobalNotifs = onSnapshot(
         query(collection(db, 'globalNotifications'), orderBy('createdAt', 'desc'), limit(1)),
         (snapshot) => {
+          let hasNewGlobal = false;
           snapshot.docChanges().forEach((change) => {
             if (change.type === 'added') {
+              hasNewGlobal = true;
               const data = change.doc.data();
               const id = change.doc.id;
               const createdTime = getDocCreatedTime(data);
@@ -263,6 +292,11 @@ export default function App() {
               }
             }
           });
+          if (hasNewGlobal) {
+            void import('./services/notificationsService')
+              .then(({ notificationsService }) => notificationsService.clearGlobalCache())
+              .catch(() => {});
+          }
         },
         (err) => console.warn("Real-time global toast error:", err)
       );
@@ -359,68 +393,34 @@ export default function App() {
   }, [user, userRole]);
 
   const navigateByLinkTo = useCallback((linkTo?: string, metadata?: any) => {
-    if (!linkTo) return;
-
-    if (linkTo.startsWith('admin:')) {
-      const parts = linkTo.split(':');
-      const tab = parts[1] || 'reports';
-      navigateTo('admin', { initialTab: tab });
-    } else if (linkTo === 'support_suggestions') {
-      navigateTo('support_suggestions');
-    } else if (linkTo === 'rewards') {
-      navigateTo('rewards');
-    } else if (linkTo === 'recent_episodes') {
-      navigateTo('recent_episodes');
-    } else if (linkTo === 'manga_hub') {
-      navigateTo('manga_hub');
-    } else if (linkTo === 'tournaments') {
-      navigateTo('tournaments');
-    } else if (linkTo.startsWith('arena_room:')) {
-      const code = linkTo.split(':')[1] || '';
-      navigateTo('games', { initialTab: 'games', initialRoomCode: code });
-    } else if (linkTo === 'games') {
-      navigateTo('games', { initialTab: 'games' });
-    } else if (linkTo === 'leaderboard') {
-      navigateTo('leaderboard', { initialTab: 'leaderboard' });
-    } else if (linkTo.startsWith('comment_view')) {
-      const parts = linkTo.split(':');
-      const animeId = parts[1] || metadata?.animeId;
-      const commentId = parts[2] || metadata?.commentId;
-      if (animeId) {
-        navigateTo('anime_comments', { animeId, focusCommentId: commentId });
-      }
-    } else if (linkTo.startsWith('manga_details')) {
-      const parts = linkTo.split(':');
-      const mangaId = parts[1] || metadata?.mangaId;
-      if (mangaId) {
-        navigateTo('manga_details', { id: mangaId });
-      }
-    } else if (linkTo.startsWith('anime_details')) {
-      const parts = linkTo.split(':');
-      const animeId = parts[1] || metadata?.animeId;
-      if (animeId) {
-        if (metadata?.okanimeSlug || metadata?.title) {
-          rememberAnimeSlugHint(animeId, { okanimeSlug: metadata?.okanimeSlug, title: metadata?.title });
+    void import('./services/notificationsService')
+      .then(({ resolveNotificationTarget }) => {
+        const target = resolveNotificationTarget(linkTo, metadata);
+        if (!target) return;
+        const animeId = target.params?.id || target.params?.animeId || metadata?.animeId;
+        if (animeId && (metadata?.okanimeSlug || metadata?.title)) {
+          rememberAnimeSlugHint(String(animeId), {
+            okanimeSlug: metadata?.okanimeSlug,
+            title: metadata?.title,
+          });
         }
-        navigateTo('anime_details', { id: animeId });
-      }
-    } else if (linkTo.startsWith('watch_episode')) {
-      const parts = linkTo.split(':');
-      const animeId = parts[1] || metadata?.animeId;
-      const epNum = parts[2] || '1';
-      if (animeId) {
-        if (metadata?.okanimeSlug || metadata?.title) {
-          rememberAnimeSlugHint(animeId, { okanimeSlug: metadata?.okanimeSlug, title: metadata?.title });
+        if (target.isTab) {
+          handleTabChange(target.route);
+        } else {
+          navigateTo(target.route, target.params);
         }
-        navigateTo('anime_details', { id: animeId, autoplayEpisode: Number(epNum) });
-      }
-    } else {
-      navigateTo('home');
-    }
+      })
+      .catch(() => {});
   }, []);
 
   const handleToastClick = useCallback((toast: any) => {
     setActiveToasts(prev => prev.filter(t => t.id !== toast.id));
+    if (toast?.id && !toast.isEphemeral && !toast.isGlobal && !toast.isAdminNotification && auth.currentUser?.uid) {
+      const uid = auth.currentUser.uid;
+      void import('./services/notificationsService')
+        .then(({ notificationsService }) => notificationsService.markAsRead(uid, String(toast.id)))
+        .catch(() => {});
+    }
     navigateByLinkTo(toast.linkTo, toast.metadata);
   }, [navigateByLinkTo]);
 
@@ -652,17 +652,53 @@ export default function App() {
         })
         .catch(() => {});
 
-      if (Capacitor.isNativePlatform()) {
-        void import('./utils/systemPermissions')
-          .then(({ registerNativeNotificationTapListener }) => {
-            if (disposed) return;
-            cleanupNativeTap = registerNativeNotificationTapListener((extra) => {
-              if (extra?.linkTo) {
-                navigateByLinkTo(String(extra.linkTo), extra.metadata);
-              }
-            });
-          })
-          .catch(() => {});
+      void import('./utils/systemPermissions')
+        .then(({ registerNativeNotificationTapListener, registerNotificationServiceWorker }) => {
+          if (disposed) return;
+          if (
+            !Capacitor.isNativePlatform() &&
+            typeof window !== 'undefined' &&
+            'Notification' in window &&
+            Notification.permission === 'granted'
+          ) {
+            void registerNotificationServiceWorker();
+          }
+          cleanupNativeTap = registerNativeNotificationTapListener((extra) => {
+            if (extra?.notifId && auth.currentUser?.uid) {
+              const uid = auth.currentUser.uid;
+              void import('./services/notificationsService')
+                .then(({ notificationsService }) =>
+                  notificationsService.markAsRead(uid, String(extra.notifId)),
+                )
+                .catch(() => {});
+            }
+            if (extra?.linkTo || extra?.metadata) {
+              navigateByLinkTo(extra.linkTo ? String(extra.linkTo) : undefined, extra.metadata);
+            }
+          });
+        })
+        .catch(() => {});
+
+      if (typeof window !== 'undefined') {
+        try {
+          const url = new URL(window.location.href);
+          const notifLink = url.searchParams.get('notifLink');
+          const notifId = url.searchParams.get('notifId');
+          if (notifLink || notifId) {
+            url.searchParams.delete('notifLink');
+            url.searchParams.delete('notifId');
+            window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+            if (notifId && auth.currentUser?.uid) {
+              const uid = auth.currentUser.uid;
+              void import('./services/notificationsService')
+                .then(({ notificationsService }) => notificationsService.markAsRead(uid, notifId))
+                .catch(() => {});
+            }
+            if (notifLink) {
+              navigateByLinkTo(notifLink);
+            }
+          }
+        } catch {}
       }
     }, 3500);
 
@@ -1046,6 +1082,7 @@ export default function App() {
             onOpenAppearance={() => navigateTo('profile_appearance')}
             onLogout={() => handleTabChange('home')}
             onOpenLegal={(section) => navigateTo('legal_view', { section })}
+            focusSection={entry.props?.focusSection}
           />
         );
       case 'profile_appearance':

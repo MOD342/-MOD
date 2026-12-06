@@ -4,7 +4,7 @@ export interface DynamicAchievement {
   req: string;
   rewardType: 'xp' | 'coins' | 'modPoints';
   rewardVal: number;
-  category: 'anime' | 'episodes' | 'games' | 'level' | 'interaction';
+  category: 'anime' | 'manga' | 'episodes' | 'games' | 'level' | 'interaction';
   condition: (u: any, s: any) => boolean;
   progress: (u: any, s: any) => number;
   max: number;
@@ -17,7 +17,8 @@ export const CATEGORY_LABELS = {
   all: 'الكل',
   anime: 'متابعة الأنمي',
   episodes: 'مشاهدة الحلقات',
-  games: 'العاب الذكاء',
+  manga: 'قراءة المانجا',
+  games: 'ألعاب الساحة',
   level: 'الارتقاء والمستوى',
   interaction: 'التفاعل والمجتمع'
 };
@@ -68,7 +69,27 @@ for (let i = 1; i <= 100; i++) {
   });
 }
 
-// 3. Intelligence Games / AI Games (100 milestones: 100, 200, 300, ..., 10000)
+// 3. Manga & Manhwa Chapters Read (60 milestones: 25, 50, ..., 1500)
+for (let i = 1; i <= 60; i++) {
+  const target = i * 25;
+  const rewardVal = Math.floor(target * 1.2 + 15);
+  const types: ('xp' | 'coins' | 'modPoints')[] = ['coins', 'xp', 'modPoints'];
+  const rewardType = types[i % 3];
+
+  DYNAMIC_ACHIEVEMENTS.push({
+    id: `dyn_ch_${target}`,
+    title: `غواص الحبر والفصول | م${i}`,
+    req: `قراءة ${target} فصل مانجا أو مانهوا في سجل القراءة`,
+    rewardType,
+    rewardVal,
+    category: 'manga',
+    condition: (u: any) => (u?.totalChaptersRead || 0) >= target,
+    progress: (u: any) => u?.totalChaptersRead || 0,
+    max: target
+  });
+}
+
+// 4. Intelligence Games / AI Games (100 milestones: 100, 200, 300, ..., 10000)
 for (let i = 1; i <= 100; i++) {
   const target = i * 100;
   const rewardVal = Math.floor(target * 0.15 + 15);
@@ -78,22 +99,22 @@ for (let i = 1; i <= 100; i++) {
   DYNAMIC_ACHIEVEMENTS.push({
     id: `dyn_games_${target}`,
     title: `أستاذ الألعاب الذكية | م${i}`,
-    req: `حصد ${target} نقطة خبرة فكرية في قسم ألعاب الذكاء وتحديات الأنمي الكبرى`,
+    req: `حصد ${target} نقطة في قسم ألعاب الذكاء وتحديات الساحة`,
     rewardType,
     rewardVal,
     category: 'games',
-    condition: (u: any, s: any) => {
+    condition: (u: any) => {
       const current = u?.aiGamesPoints || 0;
       return current >= target;
     },
-    progress: (u: any, s: any) => u?.aiGamesPoints || 0,
+    progress: (u: any) => u?.aiGamesPoints || 0,
     max: target
   });
 }
 
-// 4. User level milestones (100 milestones: levels 2, 3, 4, ..., 101)
-for (let i = 1; i <= 100; i++) {
-  const target = i + 1; // from Level 2 to 101
+// 5. User level milestones (Capped at Level 100)
+for (let i = 1; i <= 99; i++) {
+  const target = i + 1;
   const rewardVal = Math.floor(target * 15 + 10);
   const types: ('xp' | 'coins' | 'modPoints')[] = ['xp', 'modPoints', 'coins'];
   const rewardType = types[i % 3];
@@ -101,20 +122,20 @@ for (let i = 1; i <= 100; i++) {
   DYNAMIC_ACHIEVEMENTS.push({
     id: `dyn_level_${target}`,
     title: `رتبة تسامي الحساب | م${i}`,
-    req: `تطوير مستوى حسابك والارتقاء إلى المستوى ${target} لفتح ميزات نادرة جداً`,
+    req: `تطوير مستوى حسابك والارتقاء إلى المستوى ${target}`,
     rewardType,
     rewardVal,
     category: 'level',
-    condition: (u: any, s: any) => {
+    condition: (u: any) => {
       const current = u?.level || 1;
       return current >= target;
     },
-    progress: (u: any, s: any) => u?.level || 1,
+    progress: (u: any) => Math.min(100, u?.level || 1),
     max: target
   });
 }
 
-// 5. Interaction (Comments + Likes Received) (100 milestones: 5, 10, 15, ..., 500)
+// 6. Interaction (Comments + Likes Received) (100 milestones: 5, 10, 15, ..., 500)
 for (let i = 1; i <= 100; i++) {
   const target = i * 5;
   const rewardVal = Math.floor(target * 6 + 10);
@@ -124,15 +145,15 @@ for (let i = 1; i <= 100; i++) {
   DYNAMIC_ACHIEVEMENTS.push({
     id: `dyn_interact_${target}`,
     title: `قائد الرأي والحديث | م${i}`,
-    req: `المشاركة التفاعلية بـ ${target} تعليق أو إعجاب مستلم لتنشيط عوالم المنصة`,
+    req: `المشاركة التفاعلية بـ ${target} تعليق أو إعجاب مستلم في المجتمع`,
     rewardType,
     rewardVal,
     category: 'interaction',
-    condition: (u: any, s: any) => {
+    condition: (u: any) => {
       const current = (u?.commentsCount || 0) + (u?.likesReceived || 0);
       return current >= target;
     },
-    progress: (u: any, s: any) => (u?.commentsCount || 0) + (u?.likesReceived || 0),
+    progress: (u: any) => (u?.commentsCount || 0) + (u?.likesReceived || 0),
     max: target
   });
 }

@@ -229,6 +229,7 @@ export const AdminBroadcastTab: React.FC = () => {
                     <option value="system">تنبيه نظام</option>
                     <option value="episode">حلقة جديدة</option>
                     <option value="anime">أنمي جديد</option>
+                    <option value="manga">مانجا / مانهوا جديدة</option>
                     <option value="tournament">بطولة وفعاليات</option>
                     <option value="reward">مكافآت وجوائز</option>
                   </select>
@@ -261,6 +262,8 @@ export const AdminBroadcastTab: React.FC = () => {
                   >
                     <option value="none">بدون انتقال</option>
                     <option value="anime">صفحة أنمي محدد</option>
+                    <option value="recent_episodes">أحدث الحلقات</option>
+                    <option value="manga_hub">قسم المانجا والمانهوا</option>
                     <option value="rewards">صفحة الجوائز والمكافآت</option>
                     <option value="games">ساحة الألعاب</option>
                     <option value="leaderboard">قائمة المتصدرين</option>

@@ -601,21 +601,7 @@ export default function HomeView({
     <PullToRefresh onRefresh={handleOnDemandRefresh}>
     <div className="pb-6 space-y-3 md:space-y-4">
 
-      {/* Global alert banner if configured by admins */}
-      {sliderSettings.globalAnnouncement && (
-        <div className="pt-[var(--cutout-band-top,2.75rem)] md:pt-3 px-3 sm:px-4 md:px-8 max-w-7xl mx-auto">
-          <motion.div
-            initial={{ opacity: 0, y: -12 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="p-3 bg-gradient-to-r from-purple-500/10 via-pink-500/10 to-purple-500/10 border border-purple-500/15 rounded-2xl flex items-center gap-2.5 text-xs text-purple-200 justify-center font-bold text-center leading-relaxed"
-          >
-            <Sparkles size={14} className="text-pink-400 shrink-0" />
-            <span>{sliderSettings.globalAnnouncement}</span>
-          </motion.div>
-        </div>
-      )}
-
-      {/* 1. Multi-Style Top Banner Slider */}
+      {/* 1. Multi-Style Top Banner Slider (Always covers the top screen area seamlessly) */}
       {displayTop5 && displayTop5.length > 0 ? (
         <div id="home_hero_slider">
           <CinematicHeroBanner
@@ -624,7 +610,7 @@ export default function HomeView({
             accent="anime"
             limit={clampedAdminLimit}
             speedSeconds={sliderSettings.speed || 5}
-            isHomeMode={!sliderSettings.globalAnnouncement}
+            isHomeMode
             modeLabel={
               sliderSettings.sliderMode === 'custom'
                 ? 'مختارات السلايدر'
@@ -647,14 +633,8 @@ export default function HomeView({
           />
         </div>
       ) : initialLoading ? (
-        <div className={sliderSettings.globalAnnouncement ? 'pt-3 px-4 md:px-8 max-w-7xl mx-auto' : 'w-full'}>
-          <div
-            className={`bg-neutral-900 animate-pulse border-white/10 w-full ${
-              sliderSettings.globalAnnouncement
-                ? 'h-[320px] sm:h-[380px] md:h-[420px] rounded-[24px] sm:rounded-[28px] border'
-                : 'h-[430px] sm:h-[410px] md:h-[460px] border-b'
-            }`}
-          />
+        <div className="w-full">
+          <div className="bg-neutral-900 animate-pulse border-b border-white/10 w-full h-[460px] sm:h-[420px] md:h-[470px]" />
         </div>
       ) : (
         <div className="pt-[var(--cutout-band-top,2.75rem)] md:pt-3 px-4 md:px-8">
@@ -682,6 +662,20 @@ export default function HomeView({
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Global alert banner below hero so banner always covers the top area */}
+      {sliderSettings.globalAnnouncement && (
+        <div className="px-3 sm:px-4 md:px-8 max-w-7xl mx-auto">
+          <motion.div
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="p-3 bg-gradient-to-r from-purple-500/10 via-pink-500/10 to-purple-500/10 border border-purple-500/15 rounded-2xl flex items-center gap-2.5 text-xs text-purple-200 justify-center font-bold text-center leading-relaxed"
+          >
+            <Sparkles size={14} className="text-pink-400 shrink-0" />
+            <span>{sliderSettings.globalAnnouncement}</span>
+          </motion.div>
         </div>
       )}
 

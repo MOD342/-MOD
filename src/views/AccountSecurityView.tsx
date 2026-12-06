@@ -26,7 +26,13 @@ import {
   Database,
   Wifi,
   ChevronLeft,
+  Bell,
+  BellRing,
+  ExternalLink,
+  Volume2,
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import { useAuth } from '../contexts/AuthContext';
 import { auth, db } from '../firebase';
 import { doc, getDoc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
@@ -34,13 +40,30 @@ import { isStaffEmail } from '../services/moderationService';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import ThemeModeSelector from '../components/ThemeModeSelector';
 import DefaultHomeSelector from '../components/DefaultHomeSelector';
-import { getDataSaverEnabled, setDataSaverEnabled, reopenOnboarding } from '../utils/appPreferences';
+import {
+  getDataSaverEnabled,
+  setDataSaverEnabled,
+  reopenOnboarding,
+  getNotificationPreferences,
+  setNotificationPreferences,
+  NOTIFICATION_PREFS_CHANGED_EVENT,
+  type NotificationPreferences,
+  type NotificationReleaseScope,
+} from '../utils/appPreferences';
+import {
+  checkSystemPermissionsStatus,
+  requestSystemNotificationsPermission,
+  openSystemAppSettings,
+  sendTestSystemNotification,
+  type UnifiedPermissionStatus,
+} from '../utils/systemPermissions';
 
 interface AccountSecurityViewProps {
   onBack: () => void;
   onOpenAppearance?: () => void;
   onLogout?: () => void;
   onOpenLegal?: (section: 'about' | 'privacy' | 'terms' | 'data_safety') => void;
+  focusSection?: 'notifications';
 }
 
 export default function AccountSecurityView({
@@ -48,6 +71,7 @@ export default function AccountSecurityView({
   onOpenAppearance,
   onLogout,
   onOpenLegal,
+  focusSection,
 }: AccountSecurityViewProps) {
   const {
     user,
@@ -86,11 +110,72 @@ export default function AccountSecurityView({
   const [cacheMessage, setCacheMessage] = useState<string | null>(null);
   const [dataSaver, setDataSaver] = useState<boolean>(() => getDataSaverEnabled());
 
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(() =>
+    getNotificationPreferences(),
+  );
+  const [osNotifStatus, setOsNotifStatus] = useState<UnifiedPermissionStatus>('default');
+  const [notifTestBusy, setNotifTestBusy] = useState(false);
+  const [notifFeedback, setNotifFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletePasswordInput, setDeletePasswordInput] = useState('');
   const [deleteConfirmChecked, setDeleteConfirmChecked] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const syncOsPerms = () => {
+      void checkSystemPermissionsStatus().then((s) => {
+        if (active) setOsNotifStatus(s.notifications);
+      });
+    };
+    syncOsPerms();
+
+    const onPrefsEvent = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail) setNotifPrefs(detail);
+      else setNotifPrefs(getNotificationPreferences());
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncOsPerms();
+    };
+
+    window.addEventListener(NOTIFICATION_PREFS_CHANGED_EVENT, onPrefsEvent);
+    window.addEventListener('focus', onVis);
+    document.addEventListener('visibilitychange', onVis);
+
+    let removed = false;
+    let resumeHandle: { remove: () => Promise<void> } | null = null;
+    if (Capacitor.isNativePlatform()) {
+      CapacitorApp.addListener('resume', syncOsPerms)
+        .then((h) => {
+          if (removed) h.remove().catch(() => {});
+          else resumeHandle = h;
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      active = false;
+      removed = true;
+      window.removeEventListener(NOTIFICATION_PREFS_CHANGED_EVENT, onPrefsEvent);
+      window.removeEventListener('focus', onVis);
+      document.removeEventListener('visibilitychange', onVis);
+      resumeHandle?.remove().catch(() => {});
+    };
+  }, []);
+
+  useEffect(() => {
+    if (focusSection === 'notifications') {
+      setSettingsTab('app');
+      const timer = setTimeout(() => {
+        const el = document.getElementById('settings_notifications_section');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+      return () => clearTimeout(timer);
+    }
+  }, [focusSection]);
 
   useEffect(() => {
     if (userData || user) {
@@ -505,6 +590,286 @@ export default function AccountSecurityView({
                   {clearingCache ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
                   <span>تفريغ الكاش</span>
                 </button>
+              </div>
+            </section>
+
+            {/* Notifications & System Alerts Preferences */}
+            <section
+              id="settings_notifications_section"
+              className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
+                <div className="flex items-center gap-2">
+                  <BellRing size={17} className="text-[#FF1744] shrink-0" />
+                  <div>
+                    <h2 className="text-sm font-black text-white">الإشعارات وإشعارات النظام</h2>
+                    <p className="text-[11px] text-neutral-400 mt-0.5">
+                      التحكم بإشعارات الجهاز خارج التطبيق وتنبيهات الحلقات والفصول والردود
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`text-[11px] font-black px-2.5 py-1 rounded-lg border ${
+                    osNotifStatus === 'granted'
+                      ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-300'
+                      : osNotifStatus === 'denied'
+                      ? 'bg-rose-500/12 border-rose-500/25 text-rose-300'
+                      : 'bg-amber-500/12 border-amber-500/25 text-amber-300'
+                  }`}
+                >
+                  {osNotifStatus === 'granted'
+                    ? 'إذن النظام مفعّل'
+                    : osNotifStatus === 'denied'
+                    ? 'إذن النظام محظور'
+                    : osNotifStatus === 'unsupported'
+                    ? 'غير مدعوم بالمتصفح'
+                    : 'بانتظار التفعيل'}
+                </span>
+              </div>
+
+              {notifFeedback && (
+                <div
+                  className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+                    notifFeedback.type === 'success'
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                      : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                  }`}
+                >
+                  {notifFeedback.type === 'success' ? (
+                    <CheckCircle2 size={15} className="shrink-0" />
+                  ) : (
+                    <AlertCircle size={15} className="shrink-0" />
+                  )}
+                  <span>{notifFeedback.text}</span>
+                </div>
+              )}
+
+              {/* OS Permission Quick Actions */}
+              <div className="flex flex-wrap items-center gap-2 bg-[#08080c] border border-white/[0.06] rounded-xl p-3">
+                {osNotifStatus !== 'granted' && osNotifStatus !== 'unsupported' && (
+                  <button
+                    type="button"
+                    disabled={notifTestBusy}
+                    onClick={async () => {
+                      setNotifTestBusy(true);
+                      setNotifFeedback(null);
+                      try {
+                        const st = await requestSystemNotificationsPermission();
+                        setOsNotifStatus(st);
+                        if (st === 'granted') {
+                          setNotifPrefs(setNotificationPreferences({ systemEnabled: true }));
+                          setNotifFeedback({
+                            type: 'success',
+                            text: 'تم منح إذن إشعارات النظام بنجاح.',
+                          });
+                        } else {
+                          setNotifFeedback({
+                            type: 'error',
+                            text: 'الإذن محظور؛ يرجى تفعيله من إعدادات النظام أو المتصفح.',
+                          });
+                        }
+                      } finally {
+                        setNotifTestBusy(false);
+                      }
+                    }}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[#FF1744] hover:bg-rose-600 text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <BellRing size={14} />
+                    <span>تفعيل إشعارات النظام</span>
+                  </button>
+                )}
+
+                {Capacitor.isNativePlatform() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ok = openSystemAppSettings('notifications');
+                      if (!ok) {
+                        setNotifFeedback({
+                          type: 'error',
+                          text: 'افتح إعدادات الهاتف > التطبيقات > اوتاكو MOD > الإشعارات.',
+                        });
+                      }
+                    }}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-neutral-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <ExternalLink size={14} />
+                    <span>إعدادات إشعارات الهاتف</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={notifTestBusy || osNotifStatus === 'unsupported'}
+                  onClick={async () => {
+                    setNotifTestBusy(true);
+                    setNotifFeedback(null);
+                    try {
+                      const res = await sendTestSystemNotification();
+                      setOsNotifStatus(res.status);
+                      setNotifFeedback({
+                        type: res.ok ? 'success' : 'error',
+                        text: res.message,
+                      });
+                    } finally {
+                      setNotifTestBusy(false);
+                    }
+                  }}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer disabled:opacity-45"
+                >
+                  {notifTestBusy ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Send size={14} />
+                  )}
+                  <span>إرسال إشعار تجريبي للنظام</span>
+                </button>
+              </div>
+
+              {/* Master System Notification Toggle */}
+              <button
+                type="button"
+                onClick={() => {
+                  const updated = setNotificationPreferences({
+                    systemEnabled: !notifPrefs.systemEnabled,
+                  });
+                  setNotifPrefs(updated);
+                }}
+                className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] border border-white/[0.06] rounded-xl px-4 py-3 text-right transition cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-lg bg-[#FF1744]/12 border border-[#FF1744]/25 flex items-center justify-center text-[#FF1744] shrink-0">
+                    <Bell size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-white">إشعارات النظام خارج التطبيق</div>
+                    <div className="text-[11px] text-neutral-400 mt-0.5 leading-snug">
+                      إظهار الإشعارات في شريط النظام عند إغلاق التطبيق أو وجوده بالخلفية
+                    </div>
+                  </div>
+                </div>
+                <div
+                  className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
+                    notifPrefs.systemEnabled ? 'bg-emerald-500' : 'bg-neutral-700'
+                  }`}
+                >
+                  <span
+                    className={`w-5 h-5 bg-white rounded-full shadow absolute top-0.5 transition-all ${
+                      notifPrefs.systemEnabled ? 'left-0.5' : 'right-0.5'
+                    }`}
+                  />
+                </div>
+              </button>
+
+              {/* Scope Selectors: Episodes & Manga */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  {
+                    key: 'episodes' as const,
+                    title: 'الحلقات والأنميات الجديدة',
+                    value: notifPrefs.episodes,
+                  },
+                  {
+                    key: 'manga' as const,
+                    title: 'فصول المانجا والمانهوا',
+                    value: notifPrefs.manga,
+                  },
+                ].map((group) => (
+                  <div
+                    key={group.key}
+                    className="bg-[#08080c] border border-white/[0.06] rounded-xl p-3.5 space-y-2.5"
+                  >
+                    <div className="text-xs font-black text-white">{group.title}</div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'all', label: 'الكل' },
+                          { id: 'tracked', label: 'قوائمي فقط' },
+                          { id: 'off', label: 'إيقاف' },
+                        ] as { id: NotificationReleaseScope; label: string }[]
+                      ).map((opt) => {
+                        const selected = group.value === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              const updated = setNotificationPreferences({
+                                [group.key]: opt.id,
+                              } as Partial<NotificationPreferences>);
+                              setNotifPrefs(updated);
+                            }}
+                            className={`min-h-[36px] px-2 rounded-lg text-[11px] font-black transition cursor-pointer ${
+                              selected
+                                ? 'bg-[#FF1744] text-white shadow-sm'
+                                : 'bg-white/[0.04] text-neutral-400 hover:text-white'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Granular Boolean Notification Switches */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {[
+                  {
+                    key: 'social' as const,
+                    title: 'الردود والتفاعلات',
+                    desc: 'الردود على تعليقاتك والإشارات (@) والإعجابات',
+                  },
+                  {
+                    key: 'downloads' as const,
+                    title: 'اكتمال التنزيلات',
+                    desc: 'تنبيه فور انتهاء تنزيل حلقة أو فصل مانجا',
+                  },
+                  {
+                    key: 'systemBroadcasts' as const,
+                    title: 'الإعلانات والبطولات',
+                    desc: 'تحديثات الإدارة الرسمية ومنافسات الحلبة',
+                  },
+                  {
+                    key: 'soundAndVibrate' as const,
+                    title: 'صوت وتنبيه الإشعار',
+                    desc: 'تفعيل نغمة/اهتزاز النظام عند استلام إشعار',
+                    icon: Volume2,
+                  },
+                ].map((item) => {
+                  const enabled = notifPrefs[item.key];
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        const updated = setNotificationPreferences({
+                          [item.key]: !enabled,
+                        } as Partial<NotificationPreferences>);
+                        setNotifPrefs(updated);
+                      }}
+                      className="w-full min-h-[58px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] border border-white/[0.06] rounded-xl px-3.5 py-2.5 text-right transition cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-white">{item.title}</div>
+                        <div className="text-[11px] text-neutral-400 mt-0.5 leading-snug">{item.desc}</div>
+                      </div>
+                      <div
+                        className={`w-10 h-5.5 rounded-full transition-colors relative shrink-0 ${
+                          enabled ? 'bg-emerald-500' : 'bg-neutral-700'
+                        }`}
+                      >
+                        <span
+                          className={`w-4.5 h-4.5 bg-white rounded-full shadow absolute top-0.5 transition-all ${
+                            enabled ? 'left-0.5' : 'right-0.5'
+                          }`}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </section>
 

@@ -148,7 +148,7 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
   const handleOpenSettings = (target: 'app' | 'notifications' | 'storage') => {
     const redirected = openSystemAppSettings(target);
     if (!redirected) {
-      setRedirectNotice('افتح إعدادات الهاتف > التطبيقات > أوتاكو MOD > الأذونات لتفعيل الصلاحية يدوياً.');
+      setRedirectNotice('افتح إعدادات الهاتف > التطبيقات > اوتاكو MOD > الأذونات لتفعيل الصلاحية يدوياً.');
     } else {
       setRedirectNotice('تم تحويلك إلى إعدادات النظام؛ بعد تفعيل الإذن ارجع للتطبيق ليتم التحديث تلقائياً.');
     }

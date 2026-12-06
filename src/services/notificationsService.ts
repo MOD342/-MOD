@@ -6,12 +6,200 @@ export interface AppNotification {
   id: string;
   title: string;
   body: string;
-  type: 'system' | 'episode' | 'tournament' | 'social' | 'reward';
+  type: 'system' | 'episode' | 'anime' | 'manga' | 'tournament' | 'social' | 'reward' | 'download' | 'activity';
   imageUrl?: string;
   linkTo?: string; // a route or id to navigate to
   createdAt: any;
   read?: boolean;
   metadata?: any;
+  isGlobal?: boolean;
+  isEphemeral?: boolean;
+}
+
+export interface InstantBannerInput {
+  id?: string;
+  title: string;
+  body: string;
+  type?: AppNotification['type'];
+  imageUrl?: string;
+  linkTo?: string;
+  metadata?: any;
+}
+
+const EPHEMERAL_ACTIVITY_PATTERNS: RegExp[] = [
+  /شاهدت\s*الحلقة/i,
+  /تم\s*تسجيل\s*مشاهدة/i,
+  /تم\s*تسجيل\s*قراءة/i,
+  /أكملت\s*(?:الأنمي|مشاهدة|المانجا)/i,
+  /حصلت\s*على\s*\+?\d+.*(?:XP|كوينز|نقطة)/i,
+  /ربحت\s*\+?\d+.*(?:XP|كوينز)/i,
+  /تسجيل\s*حضور\s*يومي/i,
+  /المهمة\s*اليومية/i,
+  /إنجاز\s*مميز/i,
+  /تذكرة\s*الموسم/i,
+  /تم\s*تفعيل\s*كود\s*الهدية/i,
+  /استرداد\s*كود/i,
+  /ترقية\s*للمستوى/i,
+  /كوينز\s*ونقاط\s*مكتسبة/i,
+  /نقاط\s*خبرة\s*مكتسبة/i,
+];
+
+export function isEphemeralSelfActivityNotification(notif: any): boolean {
+  if (!notif) return false;
+  if (notif.isGlobal || notif.metadata?.fromAdmin || notif.metadata?.isStoreGift) return false;
+
+  const title = String(notif.title || '');
+  if (
+    title.includes('هدية من المتجر') ||
+    title.includes('هدية جماعية') ||
+    title.includes('المقترح') ||
+    title.includes('التوصية') ||
+    title.includes('مكافأة من الإدارة')
+  ) {
+    return false;
+  }
+
+  if (notif.isEphemeral === true || notif.metadata?.isSelfActivity === true) {
+    return true;
+  }
+
+  const type = String(notif.type || '').toLowerCase();
+  if (type === 'activity' || type === 'xp' || type === 'self') {
+    return true;
+  }
+
+  const combinedText = `${title} ${notif.body || ''}`;
+  return EPHEMERAL_ACTIVITY_PATTERNS.some((rx) => rx.test(combinedText));
+}
+
+export function emitInstantBanner(banner: InstantBannerInput): void {
+  if (typeof window === 'undefined') return;
+  const id =
+    banner.id || `instant_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  window.dispatchEvent(
+    new CustomEvent('otaku:local-episode-toast', {
+      detail: {
+        id,
+        title: banner.title,
+        body: banner.body,
+        type: banner.type || 'activity',
+        imageUrl: banner.imageUrl,
+        linkTo: banner.linkTo,
+        metadata: banner.metadata,
+        isEphemeral: true,
+      },
+    }),
+  );
+}
+
+export interface ResolvedNotificationTarget {
+  route: string;
+  params?: Record<string, any>;
+  isTab?: boolean;
+}
+
+export function resolveNotificationTarget(
+  linkTo?: string,
+  metadata?: any,
+): ResolvedNotificationTarget | null {
+  if (!linkTo && !metadata?.animeId && !metadata?.mangaId) return null;
+  const raw = String(linkTo || '').trim();
+
+  if (raw.startsWith('admin:')) {
+    const tab = raw.slice('admin:'.length) || 'reports';
+    return { route: 'admin', params: { initialTab: tab } };
+  }
+  if (raw === 'support_suggestions') {
+    return { route: 'support_suggestions' };
+  }
+  if (raw === 'rewards') {
+    return { route: 'rewards' };
+  }
+  if (raw === 'downloads') {
+    return { route: 'downloads' };
+  }
+  if (raw === 'notifications') {
+    return { route: 'notifications' };
+  }
+  if (raw === 'recent_episodes') {
+    return { route: 'recent_episodes' };
+  }
+  if (raw === 'manga_hub') {
+    return { route: 'manga_hub' };
+  }
+  if (raw === 'tournaments') {
+    return { route: 'tournaments' };
+  }
+  if (raw === 'suggestions_hub') {
+    return { route: 'suggestions_hub' };
+  }
+  if (raw === 'community') {
+    return { route: 'community', isTab: true };
+  }
+  if (raw.startsWith('arena_room:')) {
+    const code = raw.split(':')[1] || '';
+    return { route: 'games', params: { initialTab: 'games', initialRoomCode: code } };
+  }
+  if (raw === 'games') {
+    return { route: 'games', params: { initialTab: 'games' } };
+  }
+  if (raw === 'leaderboard') {
+    return { route: 'leaderboard', params: { initialTab: 'leaderboard' } };
+  }
+  if (raw.startsWith('comment_view')) {
+    const rest = raw.slice('comment_view:'.length);
+    // Support comment_view:animeId:commentId, comment_view:manga:mangaId:commentId, and comment_view:m:mangaId:ch:1:commentId
+    if (rest.startsWith('m:') || rest.startsWith('manga:')) {
+      const parts = rest.split(':');
+      const mangaId = parts[1] || metadata?.mangaId;
+      const commentId = metadata?.commentId || (parts.length > 2 ? parts[parts.length - 1] : undefined);
+      if (mangaId) {
+        return { route: 'manga_details', params: { id: mangaId, focusCommentId: commentId } };
+      }
+    }
+    const parts = raw.split(':');
+    const animeId = parts[1] || metadata?.animeId;
+    const commentId = parts[2] || metadata?.commentId;
+    if (animeId) {
+      return { route: 'anime_comments', params: { animeId, focusCommentId: commentId } };
+    }
+  }
+  if (raw.startsWith('manga_details')) {
+    const parts = raw.split(':');
+    const mangaId = parts[1] || metadata?.mangaId;
+    if (mangaId) {
+      return { route: 'manga_details', params: { id: mangaId } };
+    }
+  }
+  if (raw.startsWith('anime_details')) {
+    const rest = raw.slice('anime_details:'.length);
+    if (rest.startsWith('m:') || rest.startsWith('manga:')) {
+      const mangaId = rest.split(':')[1] || metadata?.mangaId;
+      if (mangaId) {
+        return { route: 'manga_details', params: { id: mangaId } };
+      }
+    }
+    const parts = raw.split(':');
+    const animeId = parts[1] || metadata?.animeId;
+    if (animeId) {
+      return { route: 'anime_details', params: { id: animeId } };
+    }
+  }
+  if (raw.startsWith('watch_episode')) {
+    const parts = raw.split(':');
+    const animeId = parts[1] || metadata?.animeId;
+    const epNum = parts[2] || metadata?.episodeNumber || '1';
+    if (animeId) {
+      return { route: 'anime_details', params: { id: animeId, autoplayEpisode: Number(epNum) || 1 } };
+    }
+  }
+  if (metadata?.mangaId) {
+    return { route: 'manga_details', params: { id: String(metadata.mangaId) } };
+  }
+  if (metadata?.animeId) {
+    return { route: 'anime_details', params: { id: String(metadata.animeId) } };
+  }
+  return { route: 'home' };
 }
 
 // Optimization caches for highly scalable concurrent reads (+9999 users ready)
@@ -71,7 +259,10 @@ export const notificationsService = {
           const snap = await getDocs(q);
           const notifs: AppNotification[] = [];
           snap.forEach(d => {
-            notifs.push({ id: d.id, ...d.data() } as AppNotification);
+            const item = { id: d.id, ...d.data() } as AppNotification;
+            if (!isEphemeralSelfActivityNotification(item)) {
+              notifs.push(item);
+            }
           });
           userNotifsCache.set(userId, { data: notifs, expireAt: Date.now() + 15 * 1000 }); // Cache for 15 seconds
           return notifs;
@@ -151,9 +342,23 @@ export const notificationsService = {
     }
   },
 
-  // Create a user-specific notification
+  // Create a user-specific notification (self-activity / coins / XP / watch-read confirmations become ephemeral instant banners only)
   createUserNotification: async (userId: string, notif: Omit<AppNotification, 'id' | 'createdAt' | 'read'>): Promise<void> => {
     try {
+      if (isEphemeralSelfActivityNotification(notif)) {
+        if (auth.currentUser?.uid === userId) {
+          emitInstantBanner({
+            title: notif.title,
+            body: notif.body,
+            type: notif.type,
+            imageUrl: notif.imageUrl,
+            linkTo: notif.linkTo,
+            metadata: notif.metadata,
+          });
+        }
+        return;
+      }
+
       const dRef = doc(collection(db, 'users', userId, 'notifications'));
       const cleanNotif: any = {};
       (Object.keys(notif) as Array<keyof typeof notif>).forEach(key => {
@@ -171,6 +376,12 @@ export const notificationsService = {
     } catch(err) {
       console.error("Error creating user notification:", err);
     }
+  },
+
+  clearGlobalCache: (): void => {
+    globalNotifsCacheData = [];
+    globalNotifsCacheExpireAt = 0;
+    globalNotifsPromise = null;
   },
 
   clearUserCache: (userId?: string): void => {

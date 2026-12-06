@@ -3,20 +3,77 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>أوتاكو MOD - عالم الأنمي والمانجا</title>
-    <meta name="description" content="منصة أوتاكو MOD المتكاملة لمتابعة مواسم الأنمي والمانجا والمانهوا، إدارة قوائم المشاهدة والقراءة، والمنافسات اليومية." />
-    <meta property="og:title" content="أوتاكو MOD - عالم الأنمي والمانجا" />
-    <meta property="og:description" content="منصة أوتاكو MOD المتكاملة لمتابعة مواسم الأنمي والمانجا والمانهوا، إدارة قوائم المشاهدة والقراءة، والمنافسات اليومية." />
+    <title>اوتاكو MOD – متابعة الأنمي والمانجا والمانهوا والمنافسات</title>
+    <meta name="description" content="تابع أحدث حلقات الأنمي وفصول المانجا والمانهوا، نظّم قوائم المشاهدة والقراءة، وشارك في النقاشات والمنافسات اليومية مع اوتاكو MOD." />
+    <meta name="robots" content="index, follow" />
+    <meta name="application-name" content="اوتاكو MOD" />
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ar_AR" />
+    <meta property="og:site_name" content="اوتاكو MOD" />
+    <meta property="og:title" content="اوتاكو MOD – متابعة الأنمي والمانجا والمانهوا والمنافسات" />
+    <meta property="og:description" content="تابع أحدث حلقات الأنمي وفصول المانجا والمانهوا، نظّم قوائم المشاهدة والقراءة، وشارك في النقاشات والمنافسات اليومية مع اوتاكو MOD." />
+    <meta property="og:image" content="./app_icon.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="اوتاكو MOD – متابعة الأنمي والمانجا والمانهوا والمنافسات" />
+    <meta name="twitter:description" content="تابع أحدث حلقات الأنمي وفصول المانجا والمانهوا، نظّم قوائم المشاهدة والقراءة، وشارك في النقاشات والمنافسات اليومية مع اوتاكو MOD." />
+    <meta name="twitter:image" content="./app_icon.png" />
     <link rel="icon" type="image/png" href="./app_icon.png" />
     <link rel="manifest" href="./manifest.json" />
     
     <!-- تهيئة توافقية PWA والهواتف الذكية بوضع ملء الشاشة -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="أوتاكو MOD" />
+    <meta name="apple-mobile-web-app-title" content="اوتاكو MOD" />
+    <link rel="apple-mobile-web-app-icon" href="./app_icon.png" />
     <link rel="apple-touch-icon" href="./app_icon.png" />
     <meta name="theme-color" content="#0c0e16" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "اوتاكو MOD",
+        "alternateName": "Otaku-MOD",
+        "applicationCategory": "EntertainmentApplication",
+        "operatingSystem": "Android, Web",
+        "inLanguage": "ar",
+        "description": "تابع أحدث حلقات الأنمي وفصول المانجا والمانهوا، نظّم قوائم المشاهدة والقراءة، وشارك في النقاشات والمنافسات اليومية مع اوتاكو MOD.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+    <script>
+      (function () {
+        try {
+          if (typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)) {
+            var canonicalUrl = window.location.origin + window.location.pathname;
+            var link = document.querySelector('link[rel="canonical"]');
+            if (!link) {
+              link = document.createElement('link');
+              link.setAttribute('rel', 'canonical');
+              document.head.appendChild(link);
+            }
+            link.setAttribute('href', canonicalUrl);
+
+            var ogUrl = document.querySelector('meta[property="og:url"]');
+            if (!ogUrl) {
+              ogUrl = document.createElement('meta');
+              ogUrl.setAttribute('property', 'og:url');
+              document.head.appendChild(ogUrl);
+            }
+            ogUrl.setAttribute('content', canonicalUrl);
+
+            var absIcon = new URL('./app_icon.png', window.location.origin).toString();
+            var ogImg = document.querySelector('meta[property="og:image"]');
+            if (ogImg) ogImg.setAttribute('content', absIcon);
+            var twImg = document.querySelector('meta[name="twitter:image"]');
+            if (twImg) twImg.setAttribute('content', absIcon);
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -71,7 +128,10 @@
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.getRegistrations().then((registrations) => {
           for (const reg of registrations) {
-            reg.unregister().catch(() => {});
+            const scriptUrl = (reg.active && reg.active.scriptURL) || (reg.waiting && reg.waiting.scriptURL) || (reg.installing && reg.installing.scriptURL) || '';
+            if (scriptUrl.indexOf('sw-notifications.js') === -1) {
+              reg.unregister().catch(() => {});
+            }
           }
         }).catch(() => {});
       }

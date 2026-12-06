@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react';
 import {
   ArrowRight,
+  ArrowUpDown,
   Check,
   RefreshCw,
   Coins,
@@ -15,7 +16,6 @@ import {
   AlertCircle,
   Zap,
   Shield,
-  Backpack,
   Eye,
 } from 'lucide-react';
 import {
@@ -37,15 +37,18 @@ import { notificationsService } from '../services/notificationsService';
 import {
   STORE_ITEMS_SORTED,
   StoreItem,
+  GRADE_META,
   getAvatarShapeClass,
   isBadgeUnlocked,
   isTitleUnlocked,
   evaluateSeasonalStoreItems,
   getDailyFlashDeals,
 } from '../data/storeItems';
+import { MAX_ACCOUNT_LEVEL } from '../utils/progressionEngine';
 import ViewportPortal from '../components/ViewportPortal';
 import PullToRefresh from '../components/PullToRefresh';
 import ImageLightboxModal from '../components/ImageLightboxModal';
+import { CommentCardDecorLayer } from '../components/CommentCardVisual';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { clientCache } from '../utils/clientCache';
 
@@ -58,7 +61,6 @@ type MainTab =
   | 'avatar'
   | 'banner'
   | 'frame'
-  | 'aura'
   | 'comment_card'
   | 'booster'
   | 'inventory';
@@ -67,74 +69,72 @@ type InventorySubTab =
   | 'avatar'
   | 'banner'
   | 'frame'
-  | 'aura'
   | 'comment_card'
   | 'title'
   | 'badge';
 
-const CATEGORY_LABELS: Record<StoreItem['type'], string> = {
+type CommentCardFilter = 'all' | 'emoji' | 'symbol' | 'art' | 'fx';
+
+const CATEGORY_LABELS: Partial<Record<StoreItem['type'], string>> = {
   avatar: 'صورة حساب',
   banner: 'غلاف ملف',
   frame: 'إطار هندسي',
-  aura: 'هالة طاقة',
   comment_card: 'بطاقة نقاش',
   booster: 'معزز تكتيكي',
   title: 'لقب',
   badge: 'شارة',
 };
 
-const FRAME_SHAPE_LABELS: Record<string, string> = {
-  circle: 'دائري',
-  square: 'مربع',
-  squircle: 'منحني',
-  hexagon: 'سداسي',
-  octagon: 'ثماني',
-  triangle: 'ثلاثي',
-  rhombus: 'معين',
-};
-
-// Standardized geometric avatar frame component with optional Energy Aura
+// Standardized geometric avatar frame component with layered gradient bezel
 export const GeometricAvatar = ({
   avatarUrl,
   frame,
-  aura,
   size = 'w-16 h-16',
 }: {
   avatarUrl: string;
   frame?: StoreItem | null;
-  aura?: StoreItem | null;
   size?: string;
 }) => {
   const shapeClass = getAvatarShapeClass(frame?.avatarShape);
+  const isPolygon = ['hexagon', 'octagon', 'triangle', 'rhombus'].includes(
+    frame?.avatarShape || ''
+  );
+  const isTriangle = frame?.avatarShape === 'triangle';
 
   return (
     <div className={`relative ${size} flex items-center justify-center select-none shrink-0`}>
-      {aura && (
-        <div
-          className={`absolute -inset-2.5 rounded-full pointer-events-none z-0 opacity-90 transition-all duration-300 ${aura.auraStyle || ''} bg-gradient-to-tr ${aura.auraGradient || 'from-purple-500/40 to-amber-500/40'} blur-[4px]`}
-        />
-      )}
-
       {!frame ? (
         <div className="relative z-10 w-full h-full rounded-full overflow-hidden border-2 border-neutral-800 bg-neutral-950 shadow-inner">
           <img
             src={avatarUrl}
             alt="صورة الحساب"
-            className="w-full h-full object-cover"
+            className="w-full h-full object-cover object-[center_18%]"
             referrerPolicy="no-referrer"
           />
         </div>
-      ) : ['hexagon', 'octagon', 'triangle', 'rhombus'].includes(frame.avatarShape || '') ? (
-        <div className="relative z-10 w-full h-full flex items-center justify-center">
+      ) : isPolygon ? (
+        <div className={`relative z-10 w-full h-full ${frame.frameGlow || ''}`}>
           <div
-            className={`absolute inset-0 ${shapeClass} ${frame.frameStyle || 'bg-purple-500'} flex items-center justify-center p-[3px] shadow-lg`}
+            className={`w-full h-full ${shapeClass} ${frame.frameGradient || 'bg-gradient-to-br from-amber-300 via-purple-500 to-indigo-600'} relative flex items-center justify-center`}
           >
-            <div className={`w-full h-full ${shapeClass} bg-black p-[2px]`}>
-              <div className={`w-full h-full ${shapeClass} overflow-hidden bg-neutral-950`}>
+            <div
+              className={`w-full h-full ${shapeClass} bg-[#06060a] flex items-center justify-center ${
+                isTriangle
+                  ? 'scale-[0.86] origin-[50%_66.7%]'
+                  : 'scale-[0.89] origin-center'
+              }`}
+            >
+              <div
+                className={`w-full h-full ${shapeClass} overflow-hidden bg-neutral-950 ${
+                  isTriangle
+                    ? 'scale-[0.93] origin-[50%_66.7%]'
+                    : 'scale-[0.94] origin-center'
+                }`}
+              >
                 <img
                   src={avatarUrl}
                   alt="صورة الحساب"
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-cover object-[center_18%]"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -142,20 +142,21 @@ export const GeometricAvatar = ({
           </div>
         </div>
       ) : (
-        <div className="relative z-10 w-full h-full flex items-center justify-center">
+        <div className={`relative z-10 w-full h-full ${frame.frameGlow || ''}`}>
           <div
-            className={`w-full h-full ${shapeClass} overflow-hidden border-2 border-black relative bg-neutral-950 shadow-md`}
+            className={`w-full h-full ${shapeClass} ${frame.frameGradient || 'bg-gradient-to-br from-amber-300 via-purple-500 to-indigo-600'} p-[3.5px] shadow-lg`}
           >
-            <img
-              src={avatarUrl}
-              alt="صورة الحساب"
-              className="w-full h-full object-cover"
-              referrerPolicy="no-referrer"
-            />
+            <div className={`w-full h-full ${shapeClass} bg-[#06060a] p-[2px]`}>
+              <div className={`w-full h-full ${shapeClass} overflow-hidden bg-neutral-950`}>
+                <img
+                  src={avatarUrl}
+                  alt="صورة الحساب"
+                  className="w-full h-full object-cover object-[center_18%]"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+            </div>
           </div>
-          <div
-            className={`absolute inset-[-3.5px] ${shapeClass} pointer-events-none ring-[3px] ring-offset-1 ring-offset-black ${frame.frameStyle}`}
-          />
         </div>
       )}
     </div>
@@ -167,48 +168,66 @@ export default function StoreView({ onBack }: StoreViewProps) {
   const display = useDeviceDisplay();
 
   const coins = userData?.coins || 0;
-  const userLevel = userData?.level || 1;
+  const userLevel = Math.min(MAX_ACCOUNT_LEVEL, Math.max(1, Number(userData?.level || 1)));
   const purchasedItems: string[] = userData?.purchasedItems || [];
 
   // Active equips
   const equippedBannerId = userData?.equippedBanner || null;
   const equippedAvatarId = userData?.equippedAvatar || null;
   const equippedFrameId = userData?.equippedFrame || null;
-  const equippedAuraId = userData?.equippedAura || null;
   const equippedCommentCardId = userData?.equippedCommentCard || null;
   const equippedTitleId = userData?.equippedTitle || null;
   const equippedBadgeId = userData?.equippedBadge || null;
 
   const [activeTab, setActiveTab] = useState<MainTab>('seasonal');
   const [inventorySubTab, setInventorySubTab] = useState<InventorySubTab>('avatar');
+  const [commentCardFilter, setCommentCardFilter] = useState<CommentCardFilter>('all');
   const [purchasing, setPurchasing] = useState<string | null>(null);
   const isPurchasingRef = useRef(false);
 
   // Seasonal Dynamic Store State (hydrate synchronously from clientCache to avoid loading flicker)
   const [seasonalItems, setSeasonalItems] = useState<StoreItem[]>(() => {
-    const cached = clientCache.get<any>('client_store_seasonal_v1');
+    const cached = clientCache.get<any>('client_store_seasonal_v2');
     return cached ? evaluateSeasonalStoreItems(cached) : [];
   });
   const [seasonLabel, setSeasonLabel] = useState<string>(() => {
-    const cached = clientCache.get<any>('client_store_seasonal_v1');
+    const cached = clientCache.get<any>('client_store_seasonal_v2');
     return cached?.seasonLabel || 'الموسم الحالي';
   });
   const [loadingSeasonal, setLoadingSeasonal] = useState<boolean>(() => {
-    const cached = clientCache.get<any>('client_store_seasonal_v1');
+    const cached = clientCache.get<any>('client_store_seasonal_v2');
     return !(cached && evaluateSeasonalStoreItems(cached).length > 0);
   });
   const [seasonalError, setSeasonalError] = useState<boolean>(false);
   const [refreshingStore, setRefreshingStore] = useState<boolean>(false);
   const [seasonalSubFilter, setSeasonalSubFilter] = useState<'all' | 'avatar' | 'banner' | 'special'>('all');
 
-  // Search & Simple Sort
+  // Search & Icon Sort Popover
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<'default' | 'price_asc' | 'price_desc' | 'level_asc'>('default');
+  const [sortBy, setSortBy] = useState<
+    'default' | 'popularity_desc' | 'price_asc' | 'price_desc' | 'level_asc'
+  >('default');
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  const sortMenuRef = useRef<HTMLDivElement>(null);
+  const previewSectionRef = useRef<HTMLElement>(null);
+  const [displayLimit, setDisplayLimit] = useState(40);
 
   // Preview + Detail Inspection + Fullscreen Image Lightbox
   const [previewItem, setPreviewItem] = useState<StoreItem | null>(null);
   const [detailItem, setDetailItem] = useState<StoreItem | null>(null);
   const [lightboxSrc, setLightboxSrc] = useState<{ src: string; caption?: string } | null>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (sortMenuRef.current && !sortMenuRef.current.contains(e.target as Node)) {
+        setSortMenuOpen(false);
+      }
+    };
+    if (sortMenuOpen) {
+      document.addEventListener('mousedown', handleOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [sortMenuOpen]);
 
   // Toast feedback
   const [storeNotice, setStoreNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -227,7 +246,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
   };
 
   const fetchSeasonalStore = useCallback(async (forceBypass = false) => {
-    const cacheKey = 'client_store_seasonal_v1';
+    const cacheKey = 'client_store_seasonal_v2';
     setSeasonalError(false);
 
     if (!forceBypass) {
@@ -286,11 +305,15 @@ export default function StoreView({ onBack }: StoreViewProps) {
     fetchSeasonalStore(false);
   }, [fetchSeasonalStore]);
 
-  // Combined catalog
+  // Combined catalog (excluding any legacy aura entries)
   const allCatalogItems = useMemo(() => {
     const map = new Map<string, StoreItem>();
-    STORE_ITEMS_SORTED.forEach((item) => map.set(item.id, item));
-    seasonalItems.forEach((item) => map.set(item.id, item));
+    STORE_ITEMS_SORTED.forEach((item) => {
+      if (item.type !== 'aura') map.set(item.id, item);
+    });
+    seasonalItems.forEach((item) => {
+      if (item.type !== 'aura') map.set(item.id, item);
+    });
     return Array.from(map.values());
   }, [seasonalItems]);
 
@@ -298,6 +321,27 @@ export default function StoreView({ onBack }: StoreViewProps) {
   const flashDeals = useMemo(() => {
     return getDailyFlashDeals(allCatalogItems);
   }, [allCatalogItems]);
+
+  // Top current-season trending showcase for Seasonal overview
+  const featuredSeasonal = useMemo(() => {
+    const fromSeason = seasonalItems.filter(
+      (i) => i.type === 'avatar' || i.type === 'banner'
+    );
+    const pool =
+      fromSeason.length > 0
+        ? fromSeason
+        : allCatalogItems.filter(
+            (i) => i.valuationGrade === 'SSS+' && (i.type === 'avatar' || i.type === 'banner')
+          );
+    return [...pool]
+      .sort((a, b) => b.popularityIndex - a.popularityIndex || b.price - a.price)
+      .slice(0, 4);
+  }, [seasonalItems, allCatalogItems]);
+
+  // Reset pagination when filters/tab change
+  useEffect(() => {
+    setDisplayLimit(40);
+  }, [activeTab, seasonalSubFilter, commentCardFilter, inventorySubTab, searchQuery, sortBy]);
 
   // Check ownership or unlock status
   const isItemOwnedOrUnlocked = useCallback(
@@ -316,7 +360,6 @@ export default function StoreView({ onBack }: StoreViewProps) {
         equippedAvatarId,
         equippedBannerId,
         equippedFrameId,
-        equippedAuraId,
         equippedCommentCardId,
         equippedTitleId,
         equippedBadgeId,
@@ -326,7 +369,6 @@ export default function StoreView({ onBack }: StoreViewProps) {
       equippedAvatarId,
       equippedBannerId,
       equippedFrameId,
-      equippedAuraId,
       equippedCommentCardId,
       equippedTitleId,
       equippedBadgeId,
@@ -354,17 +396,22 @@ export default function StoreView({ onBack }: StoreViewProps) {
     let baseList: StoreItem[] = [];
 
     if (activeTab === 'seasonal') {
-      baseList = seasonalItems.length > 0 ? [...seasonalItems] : allCatalogItems.slice(0, 18);
+      baseList = seasonalItems.length > 0 ? [...seasonalItems] : allCatalogItems.slice(0, 20);
       if (seasonalSubFilter === 'avatar') baseList = baseList.filter((i) => i.type === 'avatar');
       else if (seasonalSubFilter === 'banner') baseList = baseList.filter((i) => i.type === 'banner');
       else if (seasonalSubFilter === 'special')
         baseList = baseList.filter(
-          (i) => i.type === 'frame' || i.type === 'aura' || i.type === 'comment_card'
+          (i) => i.type === 'frame' || i.type === 'comment_card'
         );
     } else if (activeTab === 'inventory') {
       baseList = allCatalogItems.filter(
         (i) => i.type === inventorySubTab && isItemOwnedOrUnlocked(i)
       );
+    } else if (activeTab === 'comment_card') {
+      baseList = allCatalogItems.filter((i) => i.type === 'comment_card');
+      if (commentCardFilter !== 'all') {
+        baseList = baseList.filter((i) => (i.commentCardKind || 'fx') === commentCardFilter);
+      }
     } else {
       baseList = allCatalogItems.filter((i) => i.type === activeTab);
     }
@@ -379,6 +426,11 @@ export default function StoreView({ onBack }: StoreViewProps) {
       );
     }
 
+    if (sortBy === 'popularity_desc') {
+      return [...baseList].sort(
+        (a, b) => b.popularityIndex - a.popularityIndex || b.price - a.price
+      );
+    }
     if (sortBy === 'price_asc') {
       return [...baseList].sort((a, b) => getEffectivePrice(a).price - getEffectivePrice(b).price);
     }
@@ -400,12 +452,18 @@ export default function StoreView({ onBack }: StoreViewProps) {
     seasonalItems,
     allCatalogItems,
     seasonalSubFilter,
+    commentCardFilter,
     inventorySubTab,
     searchQuery,
     sortBy,
     isItemOwnedOrUnlocked,
     getEffectivePrice,
   ]);
+
+  const visibleItems = useMemo(
+    () => filteredItems.slice(0, displayLimit),
+    [filteredItems, displayLimit]
+  );
 
   // Live profile banner preview
   const previewData = useMemo(() => {
@@ -421,10 +479,6 @@ export default function StoreView({ onBack }: StoreViewProps) {
       previewItem?.type === 'frame'
         ? previewItem
         : allCatalogItems.find((i) => i.id === equippedFrameId) || null;
-    const mockAura =
-      previewItem?.type === 'aura'
-        ? previewItem
-        : allCatalogItems.find((i) => i.id === equippedAuraId) || null;
     const mockCommentCard =
       previewItem?.type === 'comment_card'
         ? previewItem
@@ -446,7 +500,6 @@ export default function StoreView({ onBack }: StoreViewProps) {
         'https://api.dicebear.com/7.x/avataaars/svg?seed=Felix',
       bannerObj: mockBanner,
       frameObj: mockFrame,
-      auraObj: mockAura,
       commentCardObj: mockCommentCard,
       titleObj: mockTitle,
       badgeObj: mockBadge,
@@ -457,7 +510,6 @@ export default function StoreView({ onBack }: StoreViewProps) {
     equippedBannerId,
     equippedAvatarId,
     equippedFrameId,
-    equippedAuraId,
     equippedCommentCardId,
     equippedTitleId,
     equippedBadgeId,
@@ -524,8 +576,6 @@ export default function StoreView({ onBack }: StoreViewProps) {
         ? 'equippedAvatar'
         : item.type === 'frame'
         ? 'equippedFrame'
-        : item.type === 'aura'
-        ? 'equippedAura'
         : item.type === 'comment_card'
         ? 'equippedCommentCard'
         : item.type === 'title'
@@ -633,6 +683,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
         body: `أهدى إليك ${userData?.displayName || user.displayName || 'صديقك'} عنصر "${giftModalItem.name}". تفقد حقيبتك الآن.`,
         type: 'reward',
         linkTo: 'store',
+        metadata: { isStoreGift: true },
       });
 
       showToast(
@@ -652,53 +703,52 @@ export default function StoreView({ onBack }: StoreViewProps) {
   };
 
   const renderItemVisual = (item: StoreItem, large = false) => {
-    if (item.type === 'frame' || item.type === 'aura') {
-      // Matches ProfileView avatar scale (w-20 h-20) with ample stage padding so outer aura glows never clip
+    if (item.type === 'frame') {
+      const stageAvatarUrl = previewData.avatarUrl;
       return (
         <div
-          className={`w-full ${large ? 'h-48 p-6' : 'h-36 p-4'} bg-[#0a0a0f] flex items-center justify-center relative overflow-hidden`}
+          className={`w-full ${large ? 'h-56 p-6' : 'h-48 px-4 pt-5 pb-12'} bg-[#08080e] flex items-center justify-center relative overflow-hidden`}
         >
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06)_0%,transparent_65%)] pointer-events-none" />
           <GeometricAvatar
-            avatarUrl={
-              userData?.photoURL || 'https://api.dicebear.com/7.x/avataaars/svg?seed=Otaku'
-            }
-            frame={item.type === 'frame' ? item : undefined}
-            aura={item.type === 'aura' ? item : undefined}
-            size={large ? 'w-24 h-24' : 'w-20 h-20'}
+            avatarUrl={stageAvatarUrl}
+            frame={item}
+            size={large ? 'w-32 h-32' : 'w-24 h-24'}
           />
         </div>
       );
     }
 
     if (item.type === 'comment_card') {
-      // Wide discussion comment box proportions without text truncation
       return (
         <div
-          className={`w-full ${large ? 'p-5 min-h-[132px]' : 'min-h-[124px] p-3.5'} bg-[#0a0a0f] flex items-center justify-center overflow-hidden`}
+          className={`w-full ${large ? 'p-5 min-h-[156px]' : 'min-h-[172px] px-3 pt-9 pb-12'} bg-[#09090e] flex items-center justify-center overflow-hidden`}
         >
           <div
-            className={`w-full rounded-xl p-3.5 ${item.commentCardStyle || 'bg-neutral-900 border border-neutral-800'}`}
+            className={`relative overflow-hidden w-full rounded-xl p-3.5 ${item.commentCardStyle || 'bg-neutral-900 border border-neutral-800'}`}
           >
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <span className="text-xs font-bold text-white truncate">
-                {userData?.displayName || 'عضو'}
-              </span>
-              {item.commentCardBadge && (
-                <span className="text-[11px] font-bold text-amber-300 shrink-0">
-                  {item.commentCardBadge}
+            <CommentCardDecorLayer card={item} />
+            <div className="relative z-10">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="text-xs font-bold text-white truncate">
+                  {userData?.displayName || 'عضو'}
                 </span>
-              )}
+                {item.commentCardBadge && (
+                  <span className="text-[11px] font-bold text-amber-300 shrink-0">
+                    {item.commentCardBadge}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-neutral-200 leading-relaxed">
+                {large ? item.desc : 'مثال لمظهر تعليقك داخل صفحات النقاشات والأنمي'}
+              </p>
             </div>
-            <p className="text-xs text-neutral-200 leading-relaxed">
-              {large ? item.desc : 'مثال لمظهر تعليقك داخل صفحات النقاشات والأنمي'}
-            </p>
           </div>
         </div>
       );
     }
 
     if (item.type === 'banner' && item.img) {
-      // Horizontal profile cover proportions (21:9) filled completely edge-to-edge without letterbox gaps
       return (
         <div
           onClick={
@@ -706,12 +756,14 @@ export default function StoreView({ onBack }: StoreViewProps) {
               ? () => setLightboxSrc({ src: item.img!, caption: item.name })
               : undefined
           }
-          className={`theme-keep-dark w-full aspect-[21/9] ${large ? 'min-h-[170px] sm:min-h-[200px] cursor-zoom-in' : 'min-h-[112px]'} bg-neutral-950 relative overflow-hidden`}
+          className={`theme-keep-dark w-full aspect-[16/9] ${large ? 'cursor-zoom-in' : ''} bg-neutral-950 relative overflow-hidden`}
         >
           <img
             src={item.img}
             alt={item.name}
-            className={`w-full h-full object-cover object-center transition-transform duration-300 ${!large ? 'group-hover:scale-[1.03]' : ''} ${item.imageStyle || ''}`}
+            loading="lazy"
+            decoding="async"
+            className={`w-full h-full object-cover object-center transition-transform duration-300 ${!large ? 'group-hover:scale-[1.04]' : ''} ${item.imageStyle || ''}`}
             referrerPolicy="no-referrer"
           />
         </div>
@@ -719,51 +771,23 @@ export default function StoreView({ onBack }: StoreViewProps) {
     }
 
     if (item.type === 'avatar' && item.img) {
-      if (large) {
-        // Detail view shows complete uncropped image with click-to-zoom lightbox
-        return (
-          <div
-            onClick={() => setLightboxSrc({ src: item.img!, caption: item.name })}
-            className="theme-keep-dark w-full h-64 bg-neutral-950 relative overflow-hidden flex items-center justify-center p-3 cursor-zoom-in"
-          >
-            <img
-              src={item.img}
-              alt=""
-              aria-hidden="true"
-              className="absolute inset-0 w-full h-full object-cover blur-2xl scale-110 opacity-30 pointer-events-none"
-              referrerPolicy="no-referrer"
-            />
-            <img
-              src={item.img}
-              alt={item.name}
-              className="relative z-10 max-h-full max-w-full w-auto h-auto rounded-xl object-contain shadow-2xl"
-              referrerPolicy="no-referrer"
-            />
-          </div>
-        );
-      }
-      // Grid card mirrors ProfileView circular w-20 h-20 avatar size & upper-body framing
       return (
-        <div className="theme-keep-dark w-full h-36 bg-[#0a0a0f] relative overflow-hidden flex items-center justify-center p-3">
+        <div
+          onClick={
+            large
+              ? () => setLightboxSrc({ src: item.img!, caption: item.name })
+              : undefined
+          }
+          className={`theme-keep-dark w-full ${large ? 'h-72 sm:h-80 cursor-zoom-in' : 'aspect-[4/5]'} bg-neutral-950 relative overflow-hidden`}
+        >
           <img
             src={item.img}
-            alt=""
-            aria-hidden="true"
+            alt={item.name}
             loading="lazy"
             decoding="async"
-            className="absolute inset-0 w-full h-full object-cover blur-2xl scale-110 opacity-25 pointer-events-none"
+            className={`w-full h-full object-cover object-[center_18%] transition-transform duration-300 ${!large ? 'group-hover:scale-[1.04]' : ''} ${item.imageStyle || ''}`}
             referrerPolicy="no-referrer"
           />
-          <div className="relative z-10 w-20 h-20 rounded-full overflow-hidden ring-2 ring-white/20 shadow-xl bg-neutral-950 shrink-0 transition-transform duration-300 group-hover:scale-105">
-            <img
-              src={item.img}
-              alt={item.name}
-              loading="lazy"
-              decoding="async"
-              className="w-full h-full object-cover object-[center_18%]"
-              referrerPolicy="no-referrer"
-            />
-          </div>
         </div>
       );
     }
@@ -776,14 +800,14 @@ export default function StoreView({ onBack }: StoreViewProps) {
               ? () => setLightboxSrc({ src: item.img!, caption: item.name })
               : undefined
           }
-          className={`theme-keep-dark w-full ${large ? 'h-56 p-3 cursor-zoom-in' : 'h-36 p-2'} bg-neutral-950 relative overflow-hidden flex items-center justify-center`}
+          className={`theme-keep-dark w-full ${large ? 'h-60 cursor-zoom-in' : 'aspect-[4/5]'} bg-neutral-950 relative overflow-hidden`}
         >
           <img
             src={item.img}
             alt={item.name}
             loading="lazy"
             decoding="async"
-            className="max-h-full max-w-full w-auto h-auto object-contain transition-transform duration-300 group-hover:scale-[1.03]"
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
             referrerPolicy="no-referrer"
           />
         </div>
@@ -794,7 +818,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
       const IconComp = item.icon || Sparkles;
       return (
         <div
-          className={`w-full ${large ? 'h-40 p-5' : 'h-32 p-3.5'} bg-[#0a0a0f] flex items-center justify-center`}
+          className={`w-full ${large ? 'h-40 p-5' : 'h-44 px-3.5 pt-8 pb-12'} bg-[#0a0a0f] flex items-center justify-center`}
         >
           <div className="w-full rounded-xl bg-white/[0.03] border border-white/[0.08] px-3 py-2.5 flex items-center justify-center gap-2 min-w-0">
             <IconComp size={15} className={`${item.color || 'text-amber-400'} shrink-0`} />
@@ -812,7 +836,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
     const IconComp = item.icon || (item.type === 'booster' ? Zap : Sparkles);
     return (
       <div
-        className={`w-full ${large ? 'h-40' : 'h-32'} bg-[#0a0a0f] flex items-center justify-center`}
+        className={`w-full ${large ? 'h-40' : 'h-44 pb-10 pt-5'} bg-[#0a0a0f] flex items-center justify-center`}
       >
         <div
           className={`w-14 h-14 rounded-2xl ${item.bg || 'bg-white/[0.04]'} border ${item.border || 'border-white/10'} flex items-center justify-center`}
@@ -823,21 +847,11 @@ export default function StoreView({ onBack }: StoreViewProps) {
     );
   };
 
-  const getItemSubtitle = (item: StoreItem) => {
-    if (item.animeOrigin) return item.animeOrigin;
-    if (item.type === 'frame' && item.avatarShape) {
-      return `إطار ${FRAME_SHAPE_LABELS[item.avatarShape] || 'دائري'}`;
-    }
-    if (item.type === 'booster') return 'معزز فوري';
-    return CATEGORY_LABELS[item.type] || '';
-  };
-
   const TABS: { id: MainTab; label: string }[] = [
     { id: 'seasonal', label: 'الموسم' },
     { id: 'avatar', label: 'الصور' },
     { id: 'banner', label: 'الأغلفة' },
     { id: 'frame', label: 'الإطارات' },
-    { id: 'aura', label: 'الهالات' },
     { id: 'comment_card', label: 'البطاقات' },
     { id: 'booster', label: 'المعززات' },
     { id: 'inventory', label: 'حقيبتي' },
@@ -847,7 +861,6 @@ export default function StoreView({ onBack }: StoreViewProps) {
     { id: 'avatar', label: 'الصور' },
     { id: 'banner', label: 'الأغلفة' },
     { id: 'frame', label: 'الإطارات' },
-    { id: 'aura', label: 'الهالات' },
     { id: 'comment_card', label: 'البطاقات' },
     { id: 'title', label: 'الألقاب' },
     { id: 'badge', label: 'الشارات' },
@@ -913,32 +926,21 @@ export default function StoreView({ onBack }: StoreViewProps) {
                 </span>
               </>
             )}
-            <div className="flex items-center gap-1 sm:gap-1.5 text-amber-400 font-mono font-bold text-xs sm:text-sm tabular-nums whitespace-nowrap">
+            <div className="flex items-center gap-1.5 sm:gap-2 text-amber-400 font-mono font-bold text-xs sm:text-sm tabular-nums whitespace-nowrap">
               <Coins size={14} />
               <span>{coins.toLocaleString()}</span>
             </div>
-            <button
-              onClick={() => {
-                setActiveTab(activeTab === 'inventory' ? 'seasonal' : 'inventory');
-                setPreviewItem(null);
-              }}
-              className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 border ${
-                activeTab === 'inventory'
-                  ? 'bg-white text-black border-white'
-                  : 'bg-white/[0.04] text-neutral-200 border-white/[0.08] hover:bg-white/[0.08]'
-              }`}
-            >
-              <Backpack size={14} />
-              <span>الحقيبة</span>
-            </button>
           </div>
         </div>
       </header>
 
       <main className="max-w-6xl mx-auto px-3 sm:px-6 pt-5 space-y-6">
-        {/* Compact Identity Preview Banner */}
-        <section className="theme-keep-dark rounded-2xl overflow-hidden border border-white/[0.08] bg-[#101015]">
-          <div className="h-24 sm:h-28 relative overflow-hidden">
+        {/* Enhanced Live Profile Preview Card */}
+        <section
+          ref={previewSectionRef}
+          className="theme-keep-dark rounded-2xl overflow-hidden border border-white/[0.08] bg-[#101015] shadow-lg"
+        >
+          <div className="min-h-[144px] sm:min-h-[172px] relative overflow-hidden flex flex-col justify-end">
             {previewData.bannerUrl ? (
               <img
                 src={previewData.bannerUrl}
@@ -947,35 +949,45 @@ export default function StoreView({ onBack }: StoreViewProps) {
                 className={`absolute inset-0 w-full h-full object-cover object-center transition-all duration-300 ${previewData.bannerObj?.imageStyle || ''}`}
               />
             ) : (
-              <div className="absolute inset-0 bg-gradient-to-l from-neutral-900 via-[#12121a] to-neutral-950" />
+              <div className="absolute inset-0 bg-gradient-to-l from-neutral-900 via-[#151520] to-neutral-950" />
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/20" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-black/15" />
 
-            <div className="relative z-10 h-full px-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5 min-w-0">
-                <GeometricAvatar
-                  avatarUrl={previewData.avatarUrl}
-                  frame={previewData.frameObj}
-                  aura={previewData.auraObj}
-                  size="w-14 h-14"
-                />
-                <div className="min-w-0 space-y-0.5">
+            <div className="relative z-10 p-4 sm:p-5 flex items-end justify-between gap-3">
+              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                <div className="relative shrink-0">
+                  <GeometricAvatar
+                    avatarUrl={previewData.avatarUrl}
+                    frame={previewData.frameObj}
+                    size="w-16 h-16 sm:w-20 sm:h-20"
+                  />
+                  <span className="absolute -bottom-1 -right-1 z-30 bg-gradient-to-tr from-[#9333ea] to-[#ec4899] text-white font-black text-[10px] w-6 h-6 rounded-full flex items-center justify-center border-2 border-black font-mono tabular-nums">
+                    {userLevel}
+                  </span>
+                </div>
+                <div className="min-w-0 space-y-1">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <h2
                       className={`text-sm sm:text-base font-bold truncate ${previewData.titleObj ? previewData.titleObj.color : 'text-white'}`}
                     >
-                      {userData?.displayName || 'عضو أوتاكو MOD'}
+                      {userData?.displayName || 'عضو اوتاكو MOD'}
                     </h2>
                     {previewData.titleObj?.icon && (
-                      <previewData.titleObj.icon size={13} className="shrink-0" />
+                      <previewData.titleObj.icon size={14} className="shrink-0" />
                     )}
                   </div>
-                  <div className="flex items-center gap-2 text-xs text-neutral-400 truncate">
-                    <span className="font-mono">@{userData?.username || 'otaku'}</span>
+                  <div className="flex items-center gap-2 text-xs text-neutral-300 truncate">
+                    <span className="font-mono text-neutral-400">@{userData?.username || 'otaku'}</span>
+                    {previewData.titleObj && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-neutral-200 truncate">{previewData.titleObj.name}</span>
+                      </>
+                    )}
                     {previewData.badgeObj && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className={previewData.badgeObj.color}>
+                        <span className={`${previewData.badgeObj.color} truncate`}>
                           {previewData.badgeObj.name}
                         </span>
                       </>
@@ -987,55 +999,106 @@ export default function StoreView({ onBack }: StoreViewProps) {
               {previewItem && (
                 <button
                   onClick={() => setPreviewItem(null)}
-                  className="min-h-[36px] px-3 rounded-xl bg-black/75 hover:bg-black text-xs font-bold text-neutral-200 border border-white/15 flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+                  className="w-9 h-9 rounded-full bg-black/75 hover:bg-black text-neutral-200 border border-white/15 flex items-center justify-center transition cursor-pointer shrink-0"
+                  title="إلغاء المعاينة"
+                  aria-label="إلغاء المعاينة"
                 >
-                  <X size={13} />
-                  <span>إلغاء المعاينة</span>
+                  <X size={15} />
                 </button>
               )}
             </div>
           </div>
 
           {previewItem && (
-            <div className="px-4 py-2.5 bg-white/[0.03] border-t border-white/[0.06] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-xs text-neutral-300 min-w-0">
+            <div className="px-4 py-2.5 bg-white/[0.03] border-t border-white/[0.06] flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2 text-xs text-neutral-200 min-w-0">
                 <Eye size={14} className="text-amber-400 shrink-0" />
-                <span className="truncate">معاينة حالية: {previewItem.name}</span>
+                <span className="truncate font-semibold">{previewItem.name}</span>
+                {previewItem.animeOrigin && (
+                  <span className="text-neutral-500 hidden sm:inline truncate">
+                    · {previewItem.animeOrigin}
+                  </span>
+                )}
               </div>
-              <button
-                onClick={() => setDetailItem(previewItem)}
-                className="text-xs font-bold text-amber-400 hover:text-amber-300 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                التفاصيل
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {isItemOwnedOrUnlocked(previewItem) ? (
+                  <button
+                    onClick={() => handleEquipToggle(previewItem, isItemEquipped(previewItem))}
+                    className={`min-h-[34px] px-3 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                      isItemEquipped(previewItem)
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                        : 'bg-white text-black hover:bg-neutral-200'
+                    }`}
+                  >
+                    {isItemEquipped(previewItem) ? 'إلغاء' : 'تجهيز'}
+                  </button>
+                ) : (
+                  <button
+                    disabled={
+                      coins < getEffectivePrice(previewItem).price ||
+                      Boolean(previewItem.minLevel && userLevel < previewItem.minLevel) ||
+                      purchasing !== null
+                    }
+                    onClick={() => handlePurchase(previewItem)}
+                    className={`min-h-[34px] px-3 rounded-lg text-xs font-bold font-mono tabular-nums flex items-center gap-1.5 transition whitespace-nowrap ${
+                      coins >= getEffectivePrice(previewItem).price &&
+                      !(previewItem.minLevel && userLevel < previewItem.minLevel)
+                        ? 'bg-amber-400 text-black hover:bg-amber-300 cursor-pointer'
+                        : 'bg-white/[0.06] text-neutral-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {previewItem.minLevel && userLevel < previewItem.minLevel ? (
+                      <>
+                        <Lock size={12} />
+                        <span>LV {previewItem.minLevel}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Coins size={12} />
+                        <span>{getEffectivePrice(previewItem).price.toLocaleString()}</span>
+                      </>
+                    )}
+                  </button>
+                )}
+                <button
+                  onClick={() => setDetailItem(previewItem)}
+                  className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-bold text-neutral-200 whitespace-nowrap cursor-pointer"
+                >
+                  التفاصيل
+                </button>
+              </div>
             </div>
           )}
 
-          {previewItem?.type === 'comment_card' && previewData.commentCardObj && (
-            <div className="p-3 bg-black/40 border-t border-white/[0.06]">
-              <div
-                className={`p-3 rounded-xl ${previewData.commentCardObj.commentCardStyle || 'bg-neutral-900 border border-neutral-800'}`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                    <MessageSquare size={12} className="text-neutral-300" />
-                    <span>{userData?.displayName || 'عضو'}</span>
-                  </span>
-                  {previewData.commentCardObj.commentCardBadge && (
-                    <span className="text-[11px] font-bold text-amber-300">
-                      {previewData.commentCardObj.commentCardBadge}
-                    </span>
-                  )}
+          {(previewItem?.type === 'comment_card' || (!previewItem && activeTab === 'comment_card')) &&
+            previewData.commentCardObj && (
+              <div className="p-3 bg-black/40 border-t border-white/[0.06]">
+                <div
+                  className={`relative overflow-hidden p-3.5 rounded-xl ${previewData.commentCardObj.commentCardStyle || 'bg-neutral-900 border border-neutral-800'}`}
+                >
+                  <CommentCardDecorLayer card={previewData.commentCardObj} />
+                  <div className="relative z-10">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                        <MessageSquare size={12} className="text-neutral-300" />
+                        <span>{userData?.displayName || 'عضو'}</span>
+                      </span>
+                      {previewData.commentCardObj.commentCardBadge && (
+                        <span className="text-[11px] font-bold text-amber-300">
+                          {previewData.commentCardObj.commentCardBadge}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-neutral-200">
+                      معاينة لشكل تعليقك عند تفعيل هذه البطاقة في النقاشات.
+                    </p>
+                  </div>
                 </div>
-                <p className="text-xs text-neutral-200">
-                  معاينة لشكل تعليقك عند تفعيل هذه البطاقة في النقاشات.
-                </p>
               </div>
-            </div>
-          )}
+            )}
         </section>
 
-        {/* Category Navigation + Search & Sort */}
+        {/* Category Navigation + Search & Icon Sort */}
         <section className="space-y-3">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
             {TABS.map((tab) => {
@@ -1059,7 +1122,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
             })}
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="flex items-center gap-2">
             <div className="relative flex-1">
               <Search
                 size={15}
@@ -1083,32 +1146,65 @@ export default function StoreView({ onBack }: StoreViewProps) {
               )}
             </div>
 
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
-              className="min-h-[42px] bg-[#101015] border border-white/[0.08] rounded-xl px-3.5 text-xs font-semibold text-neutral-200 outline-none cursor-pointer"
-            >
-              <option value="default">الترتيب الافتراضي</option>
-              <option value="price_asc">السعر: من الأقل</option>
-              <option value="price_desc">السعر: من الأعلى</option>
-              <option value="level_asc">المستوى المطلوب</option>
-            </select>
+            <div className="relative shrink-0" ref={sortMenuRef}>
+              <button
+                type="button"
+                onClick={() => setSortMenuOpen((v) => !v)}
+                aria-label="ترتيب العناصر"
+                title="ترتيب العناصر"
+                className={`w-[42px] h-[42px] rounded-xl border flex items-center justify-center transition cursor-pointer ${
+                  sortBy !== 'default' || sortMenuOpen
+                    ? 'bg-white text-black border-white'
+                    : 'bg-[#101015] text-neutral-300 border-white/[0.08] hover:border-white/25 hover:text-white'
+                }`}
+              >
+                <ArrowUpDown size={17} />
+              </button>
+
+              {sortMenuOpen && (
+                <div className="absolute left-0 top-full mt-2 w-48 rounded-2xl bg-[#12121a] border border-white/15 shadow-2xl p-1.5 z-50 space-y-0.5">
+                  {[
+                    { id: 'default', label: 'الترتيب الافتراضي' },
+                    { id: 'popularity_desc', label: 'الأعلى شعبية وقيمة' },
+                    { id: 'price_asc', label: 'السعر: من الأقل' },
+                    { id: 'price_desc', label: 'السعر: من الأعلى' },
+                    { id: 'level_asc', label: 'المستوى المطلوب' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      onClick={() => {
+                        setSortBy(opt.id as any);
+                        setSortMenuOpen(false);
+                      }}
+                      className={`w-full text-right px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
+                        sortBy === opt.id
+                          ? 'bg-white/15 text-white'
+                          : 'text-neutral-300 hover:bg-white/[0.06] hover:text-white'
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      {sortBy === opt.id && <Check size={13} className="text-amber-400 shrink-0" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Contextual Sub-filters */}
           {activeTab === 'seasonal' && userLevel >= 5 && (
-            <div className="flex items-center justify-between gap-3 flex-wrap pt-1">
+            <div className="flex items-center justify-between gap-3 flex-wrap pt-0.5">
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 {[
                   { id: 'all', label: 'الكل' },
-                  { id: 'avatar', label: 'الشخصيات' },
-                  { id: 'banner', label: 'الأغلفة' },
-                  { id: 'special', label: 'التأثيرات' },
+                  { id: 'avatar', label: 'شخصيات الموسم' },
+                  { id: 'banner', label: 'أغلفة الموسم' },
+                  { id: 'special', label: 'إطارات وبطاقات' },
                 ].map((sf) => (
                   <button
                     key={sf.id}
                     onClick={() => setSeasonalSubFilter(sf.id as any)}
-                    className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                       seasonalSubFilter === sf.id
                         ? 'bg-white/15 text-white'
                         : 'text-neutral-400 hover:text-neutral-200'
@@ -1118,9 +1214,33 @@ export default function StoreView({ onBack }: StoreViewProps) {
                   </button>
                 ))}
               </div>
-              <span className="text-xs text-neutral-500 whitespace-nowrap">
+              <span className="text-xs text-neutral-500 whitespace-nowrap tabular-nums">
                 {seasonLabel} · {filteredItems.length} عنصر
               </span>
+            </div>
+          )}
+
+          {activeTab === 'comment_card' && userLevel >= 5 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+              {[
+                { id: 'all', label: 'الكل' },
+                { id: 'emoji', label: 'إيموجي' },
+                { id: 'symbol', label: 'رموز' },
+                { id: 'art', label: 'رسومات' },
+                { id: 'fx', label: 'تأثيرات' },
+              ].map((cf) => (
+                <button
+                  key={cf.id}
+                  onClick={() => setCommentCardFilter(cf.id as CommentCardFilter)}
+                  className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                    commentCardFilter === cf.id
+                      ? 'bg-white/15 text-white'
+                      : 'text-neutral-400 hover:text-neutral-200'
+                  }`}
+                >
+                  {cf.label}
+                </button>
+              ))}
             </div>
           )}
 
@@ -1130,7 +1250,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
                 <button
                   key={sub.id}
                   onClick={() => setInventorySubTab(sub.id)}
-                  className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                     inventorySubTab === sub.id
                       ? 'bg-white/15 text-white'
                       : 'text-neutral-400 hover:text-neutral-200'
@@ -1177,7 +1297,14 @@ export default function StoreView({ onBack }: StoreViewProps) {
                   <h2 className="text-sm font-bold text-white">تخفيضات اليوم</h2>
                   <span className="text-xs text-neutral-500">تتجدد يومياً</span>
                 </div>
-                <div className={`grid gap-3 ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-4'}`}>
+                <div
+                  className={`grid gap-3 ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-4'}`}
+                  style={
+                    display.isBookPosture
+                      ? { gap: 'var(--fold-hinge-gap, 20px)' }
+                      : undefined
+                  }
+                >
                   {flashDeals.map(({ item, originalPrice, discountedPrice, discountPercent }) => {
                     const owned = isItemOwnedOrUnlocked(item);
                     const locked = Boolean(item.minLevel && userLevel < item.minLevel);
@@ -1188,11 +1315,15 @@ export default function StoreView({ onBack }: StoreViewProps) {
                           setPreviewItem(item);
                           setDetailItem(item);
                         }}
-                        className="rounded-2xl bg-[#101015] border border-amber-500/20 hover:border-amber-400/50 p-3 flex flex-col justify-between gap-2.5 cursor-pointer transition"
+                        className="rounded-2xl bg-[#101015] border border-amber-500/20 hover:border-amber-400/50 p-3 flex flex-col justify-between gap-2.5 cursor-pointer transition hover:-translate-y-0.5"
                       >
                         <div className="flex items-center justify-between text-xs font-bold">
-                          <span className="text-rose-400 font-mono tabular-nums">-{discountPercent}%</span>
-                          <span className="text-neutral-500 truncate max-w-[65%]">{CATEGORY_LABELS[item.type]}</span>
+                          <span className="text-rose-400 font-mono tabular-nums">
+                            -{discountPercent}%
+                          </span>
+                          <span className="text-neutral-500 truncate max-w-[65%]">
+                            {CATEGORY_LABELS[item.type]}
+                          </span>
                         </div>
                         <div className="flex items-center gap-2.5 min-w-0">
                           {item.img ? (
@@ -1200,33 +1331,33 @@ export default function StoreView({ onBack }: StoreViewProps) {
                               <img
                                 src={item.img}
                                 alt={item.name}
-                                className="w-16 h-9 rounded-lg object-cover object-center shrink-0 bg-neutral-950 border border-white/10"
+                                className="w-16 h-10 rounded-lg object-cover object-center shrink-0 bg-neutral-950 border border-white/10"
                                 referrerPolicy="no-referrer"
                               />
                             ) : (
                               <img
                                 src={item.img}
                                 alt={item.name}
-                                className={`w-10 h-10 shrink-0 bg-neutral-900 ${
-                                  item.type === 'avatar'
-                                    ? 'rounded-full object-cover object-[center_18%] border border-white/15'
-                                    : 'rounded-lg object-cover'
-                                }`}
+                                className="w-11 h-11 rounded-xl object-cover object-[center_18%] shrink-0 bg-neutral-900 border border-white/10"
                                 referrerPolicy="no-referrer"
                               />
                             )
                           ) : (
-                            <div className="w-10 h-10 rounded-lg bg-white/[0.04] flex items-center justify-center shrink-0">
+                            <div className="w-11 h-11 rounded-xl bg-white/[0.04] flex items-center justify-center shrink-0">
                               <Zap size={16} className="text-amber-400" />
                             </div>
                           )}
-                          <h3 className="text-xs font-bold text-white truncate">{item.name}</h3>
+                          <div className="min-w-0">
+                            <h3 className="text-xs font-bold text-white truncate">{item.name}</h3>
+                            <p className={`text-[11px] truncate ${GRADE_META[item.valuationGrade].textClass}`}>
+                              {GRADE_META[item.valuationGrade].labelAr}
+                            </p>
+                          </div>
                         </div>
                         <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">
-                          <div className="flex items-center gap-1.5 font-mono tabular-nums text-xs">
-                            <span className="text-amber-400 font-bold">{discountedPrice}</span>
-                            <span className="text-neutral-600 line-through text-[11px]">{originalPrice}</span>
-                          </div>
+                          <span className="text-neutral-500 line-through font-mono tabular-nums text-[11px]">
+                            {originalPrice.toLocaleString()}
+                          </span>
                           {owned ? (
                             <span className="text-xs font-bold text-emerald-400">مملوك</span>
                           ) : (
@@ -1236,13 +1367,23 @@ export default function StoreView({ onBack }: StoreViewProps) {
                                 e.stopPropagation();
                                 handlePurchase(item);
                               }}
-                              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition whitespace-nowrap ${
+                              className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold font-mono tabular-nums flex items-center gap-1 transition whitespace-nowrap ${
                                 coins >= discountedPrice && !locked
                                   ? 'bg-amber-400 text-black hover:bg-amber-300 cursor-pointer'
                                   : 'bg-neutral-800 text-neutral-500 cursor-not-allowed'
                               }`}
                             >
-                              شراء
+                              {locked ? (
+                                <>
+                                  <Lock size={11} />
+                                  <span>LV {item.minLevel}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Coins size={12} />
+                                  <span>{discountedPrice.toLocaleString()}</span>
+                                </>
+                              )}
                             </button>
                           )}
                         </div>
@@ -1252,6 +1393,82 @@ export default function StoreView({ onBack }: StoreViewProps) {
                 </div>
               </section>
             )}
+
+            {/* Featured Current-Season Highlights Row */}
+            {activeTab === 'seasonal' &&
+              featuredSeasonal.length > 0 &&
+              !searchQuery.trim() && (
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-bold text-white">أبرز نجوم {seasonLabel}</h2>
+                      <p className="text-xs text-neutral-500">
+                        أكثر شخصيات وأعمال الموسم الحالي طلباً وتميزاً
+                      </p>
+                    </div>
+                  </div>
+                  <div
+                    className={`grid gap-3 ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-4'}`}
+                    style={
+                      display.isBookPosture
+                        ? { gap: 'var(--fold-hinge-gap, 20px)' }
+                        : undefined
+                    }
+                  >
+                    {featuredSeasonal.map((item) => {
+                      const owned = isItemOwnedOrUnlocked(item);
+                      const levelLock = Boolean(item.minLevel && userLevel < item.minLevel);
+                      return (
+                        <div
+                          key={`legend_${item.id}`}
+                          onClick={() => {
+                            setPreviewItem(item);
+                            setDetailItem(item);
+                          }}
+                          className="relative rounded-2xl bg-[#101015] border border-white/[0.09] hover:border-amber-400/50 overflow-hidden aspect-[4/3] cursor-pointer group transition hover:-translate-y-0.5"
+                        >
+                          {item.img && (
+                            <img
+                              src={item.img}
+                              alt={item.name}
+                              loading="lazy"
+                              className="w-full h-full object-cover object-[center_18%] transition-transform duration-300 group-hover:scale-[1.04]"
+                              referrerPolicy="no-referrer"
+                            />
+                          )}
+                          {item.minLevel && (
+                            <span
+                              className={`absolute top-2 right-2 z-20 px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold tabular-nums backdrop-blur-md border flex items-center gap-1 ${
+                                levelLock
+                                  ? 'bg-black/80 border-rose-500/35 text-rose-300'
+                                  : 'bg-black/75 border-white/15 text-neutral-200'
+                              }`}
+                            >
+                              {levelLock && <Lock size={9} />}
+                              <span>LV {item.minLevel}</span>
+                            </span>
+                          )}
+                          <div className="absolute inset-x-0 bottom-0 z-20 pt-9 pb-2 px-2.5 bg-gradient-to-t from-black/95 via-black/70 to-transparent flex items-end justify-between gap-2">
+                            <h3 className="text-xs font-bold text-white truncate min-w-0 drop-shadow">
+                              {item.name}
+                            </h3>
+                            {owned ? (
+                              <span className="text-[11px] font-bold text-emerald-400 shrink-0">
+                                مملوك
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-mono tabular-nums font-bold text-amber-400 flex items-center gap-1 shrink-0">
+                                <Coins size={11} />
+                                {item.price.toLocaleString()}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
 
             {/* Booster Active Balance Strip */}
             {activeTab === 'booster' && (
@@ -1306,88 +1523,116 @@ export default function StoreView({ onBack }: StoreViewProps) {
                 )}
               </div>
             ) : (
-              <section
-                className={`grid gap-3.5 sm:gap-4 ${
-                  display.isCoverScreen
-                    ? 'grid-cols-1'
-                    : activeTab === 'banner' ||
-                        activeTab === 'comment_card' ||
-                        (activeTab === 'seasonal' && seasonalSubFilter === 'banner') ||
-                        (activeTab === 'inventory' &&
-                          (inventorySubTab === 'banner' || inventorySubTab === 'comment_card'))
-                      ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-                      : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
-                }`}
-              >
-                {filteredItems.map((item) => {
-                  const owned = isItemOwnedOrUnlocked(item);
-                  const equipped = isItemEquipped(item);
-                  const levelLock = Boolean(item.minLevel && userLevel < item.minLevel);
-                  const { price: effectivePrice, originalPrice } = getEffectivePrice(item);
-                  const subtitle = getItemSubtitle(item);
-                  const isWideItem = item.type === 'banner' || item.type === 'comment_card';
-                  const spanWideInMixedGrid =
-                    !display.isCoverScreen &&
-                    activeTab === 'seasonal' &&
-                    seasonalSubFilter !== 'banner' &&
-                    isWideItem;
+              <div className="space-y-5">
+                {activeTab !== 'inventory' && activeTab !== 'booster' && (
+                  <div className="flex items-center justify-between text-xs text-neutral-500">
+                    <span>
+                      {activeTab === 'seasonal'
+                        ? `إصدارات ${seasonLabel}`
+                        : `قسم ${TABS.find((t) => t.id === activeTab)?.label || ''}`}
+                    </span>
+                    <span className="tabular-nums font-mono">
+                      عرض {visibleItems.length} من {filteredItems.length}
+                    </span>
+                  </div>
+                )}
 
-                  return (
-                    <article
-                      key={item.id}
-                      onClick={() => {
-                        setPreviewItem(item);
-                        setDetailItem(item);
-                      }}
-                      className={`rounded-2xl bg-[#101015] border transition overflow-hidden flex flex-col justify-between cursor-pointer group ${
-                        spanWideInMixedGrid ? 'col-span-2' : ''
-                      } ${
-                        equipped
-                          ? 'border-emerald-500/45'
-                          : 'border-white/[0.07] hover:border-white/20'
-                      }`}
-                    >
-                      <div className="relative">
+                <section
+                  className={`grid gap-3 sm:gap-3.5 ${
+                    display.isCoverScreen
+                      ? 'grid-cols-1'
+                      : activeTab === 'banner' ||
+                          activeTab === 'comment_card' ||
+                          (activeTab === 'seasonal' && seasonalSubFilter === 'banner') ||
+                          (activeTab === 'inventory' &&
+                            (inventorySubTab === 'banner' || inventorySubTab === 'comment_card'))
+                        ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+                        : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
+                  }`}
+                  style={
+                    display.isBookPosture
+                      ? { gap: 'var(--fold-hinge-gap, 20px)' }
+                      : undefined
+                  }
+                >
+                  {visibleItems.map((item) => {
+                    const owned = isItemOwnedOrUnlocked(item);
+                    const equipped = isItemEquipped(item);
+                    const levelLock = Boolean(item.minLevel && userLevel < item.minLevel);
+                    const { price: effectivePrice } = getEffectivePrice(item);
+                    const isWideItem = item.type === 'banner' || item.type === 'comment_card';
+                    const spanWideInMixedGrid =
+                      !display.isCoverScreen &&
+                      activeTab === 'seasonal' &&
+                      seasonalSubFilter !== 'banner' &&
+                      isWideItem;
+
+                    return (
+                      <article
+                        key={item.id}
+                        onClick={() => {
+                          setPreviewItem(item);
+                          setDetailItem(item);
+                        }}
+                        className={`relative rounded-2xl bg-[#101015] border transition duration-200 overflow-hidden cursor-pointer group hover:-translate-y-0.5 ${
+                          spanWideInMixedGrid ? 'col-span-2' : ''
+                        } ${
+                          equipped
+                            ? 'border-emerald-500/55 ring-1 ring-emerald-500/20'
+                            : 'border-white/[0.08] hover:border-white/25'
+                        }`}
+                      >
                         {renderItemVisual(item)}
-                        {equipped && (
-                          <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/80 text-emerald-400 text-[11px] font-bold flex items-center gap-1">
-                            <Check size={11} />
-                            مجهّز
+
+                        {/* Top-right corner: Required Level badge */}
+                        {item.minLevel && (
+                          <span
+                            className={`absolute top-2.5 right-2.5 z-20 px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold tabular-nums backdrop-blur-md border flex items-center gap-1 ${
+                              levelLock
+                                ? 'bg-black/80 border-rose-500/40 text-rose-300'
+                                : 'bg-black/75 border-white/15 text-neutral-200'
+                            }`}
+                          >
+                            {levelLock && <Lock size={9} />}
+                            <span>LV {item.minLevel}</span>
                           </span>
                         )}
-                      </div>
 
-                      <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
-                        <div className="space-y-0.5 min-w-0">
+                        {/* Top-left corner: Quick Preview + Equipped status */}
+                        <div className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5">
+                          {equipped && (
+                            <span className="px-2 py-0.5 rounded-lg bg-black/80 border border-emerald-500/35 text-emerald-400 text-[10px] font-bold flex items-center gap-1 backdrop-blur-md">
+                              <Check size={10} />
+                              <span>مجهّز</span>
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewItem(item);
+                              previewSectionRef.current?.scrollIntoView({
+                                behavior: 'smooth',
+                                block: 'nearest',
+                              });
+                            }}
+                            aria-label={`معاينة ${item.name}`}
+                            title="معاينة على حسابك"
+                            className="w-8 h-8 rounded-full bg-black/70 hover:bg-black text-white/85 hover:text-amber-300 border border-white/15 flex items-center justify-center backdrop-blur-md transition cursor-pointer opacity-90 sm:opacity-0 sm:group-hover:opacity-100"
+                          >
+                            <Eye size={13} />
+                          </button>
+                        </div>
+
+                        {/* Bottom gradient overlay: Name only on right + Unified Price/Action button on left */}
+                        <div className="absolute inset-x-0 bottom-0 z-20 pt-10 pb-2.5 px-2.5 bg-gradient-to-t from-black/95 via-black/75 to-transparent flex items-end justify-between gap-2">
                           <h3
-                            className={`text-sm font-bold truncate ${
+                            className={`text-xs sm:text-[13px] font-bold truncate min-w-0 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] ${
                               item.color && !item.img ? item.color : 'text-white'
                             }`}
                           >
                             {item.name}
                           </h3>
-                          <p className="text-xs text-neutral-400 truncate">
-                            {subtitle}
-                            {levelLock ? ` · مستوى ${item.minLevel}` : ''}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-white/[0.06]">
-                          <div className="text-xs font-mono tabular-nums font-bold">
-                            {owned ? (
-                              <span className="text-neutral-400 font-sans">مملوك</span>
-                            ) : (
-                              <div className="flex items-center gap-1 text-amber-400">
-                                <Coins size={12} className="shrink-0" />
-                                <span>{effectivePrice}</span>
-                                {originalPrice && (
-                                  <span className="text-neutral-600 line-through text-[11px]">
-                                    {originalPrice}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </div>
 
                           {owned ? (
                             <button
@@ -1395,10 +1640,10 @@ export default function StoreView({ onBack }: StoreViewProps) {
                                 e.stopPropagation();
                                 handleEquipToggle(item, equipped);
                               }}
-                              className={`min-h-[36px] px-3 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                              className={`min-h-[30px] px-2.5 rounded-xl text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
                                 equipped
-                                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25'
-                                  : 'bg-white text-black hover:bg-neutral-200'
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 hover:bg-emerald-500/30 backdrop-blur-md'
+                                  : 'bg-white text-black hover:bg-neutral-200 shadow-md'
                               }`}
                             >
                               {equipped ? 'إلغاء' : 'تجهيز'}
@@ -1410,30 +1655,39 @@ export default function StoreView({ onBack }: StoreViewProps) {
                                 e.stopPropagation();
                                 handlePurchase(item);
                               }}
-                              className={`min-h-[36px] px-3 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 flex items-center justify-center gap-1 ${
+                              className={`min-h-[30px] px-2.5 rounded-xl text-[11px] font-bold font-mono tabular-nums transition whitespace-nowrap shrink-0 flex items-center justify-center gap-1 shadow-md ${
                                 coins >= effectivePrice && !levelLock
                                   ? 'bg-amber-400 text-black hover:bg-amber-300 cursor-pointer'
-                                  : 'bg-white/[0.05] text-neutral-500 cursor-not-allowed'
+                                  : 'bg-black/75 border border-white/10 text-neutral-400 backdrop-blur-md cursor-not-allowed'
                               }`}
                             >
                               {purchasing === item.id ? (
-                                <RefreshCw size={12} className="animate-spin" />
-                              ) : levelLock ? (
-                                <>
-                                  <Lock size={11} />
-                                  <span>LV {item.minLevel}</span>
-                                </>
+                                <RefreshCw size={11} className="animate-spin" />
                               ) : (
-                                <span>{item.type === 'booster' ? 'تفعيل' : 'شراء'}</span>
+                                <>
+                                  <Coins size={11} className="shrink-0" />
+                                  <span>{effectivePrice.toLocaleString()}</span>
+                                </>
                               )}
                             </button>
                           )}
                         </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </section>
+                      </article>
+                    );
+                  })}
+                </section>
+
+                {filteredItems.length > displayLimit && (
+                  <div className="flex justify-center pt-2">
+                    <button
+                      onClick={() => setDisplayLimit((prev) => prev + 40)}
+                      className="min-h-[44px] px-6 rounded-xl bg-[#101015] hover:bg-white/[0.06] border border-white/10 text-xs font-bold text-neutral-200 transition cursor-pointer tabular-nums"
+                    >
+                      عرض المزيد (+{Math.min(40, filteredItems.length - displayLimit)})
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
           </>
         )}
@@ -1477,15 +1731,50 @@ export default function StoreView({ onBack }: StoreViewProps) {
                     {!isItemOwnedOrUnlocked(detailItem) && (
                       <div className="flex items-center gap-1 text-amber-400 font-mono tabular-nums font-bold text-sm shrink-0">
                         <Coins size={14} />
-                        <span>{getEffectivePrice(detailItem).price}</span>
+                        <span>{getEffectivePrice(detailItem).price.toLocaleString()}</span>
+                        {getEffectivePrice(detailItem).originalPrice && (
+                          <span className="text-neutral-500 line-through text-xs">
+                            {getEffectivePrice(detailItem).originalPrice?.toLocaleString()}
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>
                   <p className="text-xs text-neutral-400">
-                    {CATEGORY_LABELS[detailItem.type]}
-                    {detailItem.animeOrigin ? ` · ${detailItem.animeOrigin}` : ''}
-                    {detailItem.minLevel ? ` · يتطلب المستوى ${detailItem.minLevel}` : ''}
+                    <span>{CATEGORY_LABELS[detailItem.type]}</span>
+                    {detailItem.animeOrigin ? (
+                      <>
+                        <span aria-hidden="true"> · </span>
+                        <span>{detailItem.animeOrigin}</span>
+                      </>
+                    ) : null}
+                    <span aria-hidden="true"> · </span>
+                    <span className={GRADE_META[detailItem.valuationGrade].textClass}>
+                      {GRADE_META[detailItem.valuationGrade].labelAr}
+                    </span>
                   </p>
+                </div>
+
+                {/* Valuation Metrics Strip */}
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl bg-white/[0.03] border border-white/[0.06] py-2 px-2">
+                    <div className="text-[11px] text-neutral-500">الشعبية</div>
+                    <div className="text-xs font-mono tabular-nums font-bold text-white mt-0.5">
+                      {detailItem.popularityIndex}%
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white/[0.03] border border-white/[0.06] py-2 px-2">
+                    <div className="text-[11px] text-neutral-500">المستوى</div>
+                    <div className="text-xs font-mono tabular-nums font-bold text-white mt-0.5">
+                      {detailItem.minLevel || 1}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white/[0.03] border border-white/[0.06] py-2 px-2">
+                    <div className="text-[11px] text-neutral-500">التصنيف</div>
+                    <div className={`text-xs font-bold mt-0.5 ${GRADE_META[detailItem.valuationGrade].textClass}`}>
+                      {detailItem.valuationGrade}
+                    </div>
+                  </div>
                 </div>
 
                 {detailItem.desc && (
@@ -1514,7 +1803,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
                         purchasing !== null
                       }
                       onClick={() => handlePurchase(detailItem)}
-                      className={`flex-1 min-h-[44px] rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 ${
+                      className={`flex-1 min-h-[44px] rounded-xl text-sm font-bold font-mono tabular-nums transition flex items-center justify-center gap-2 ${
                         coins >= getEffectivePrice(detailItem).price &&
                         !(detailItem.minLevel && userLevel < detailItem.minLevel)
                           ? 'bg-amber-400 text-black hover:bg-amber-300 cursor-pointer'
@@ -1524,13 +1813,35 @@ export default function StoreView({ onBack }: StoreViewProps) {
                       {purchasing === detailItem.id ? (
                         <RefreshCw size={15} className="animate-spin" />
                       ) : detailItem.minLevel && userLevel < detailItem.minLevel ? (
-                        <span>يتطلب المستوى {detailItem.minLevel}</span>
+                        <>
+                          <Lock size={14} />
+                          <span>LV {detailItem.minLevel}</span>
+                        </>
                       ) : (
-                        <span>
-                          {detailItem.type === 'booster' ? 'تفعيل الآن' : 'شراء العنصر'} (
-                          {getEffectivePrice(detailItem).price})
-                        </span>
+                        <>
+                          <Coins size={15} />
+                          <span>{getEffectivePrice(detailItem).price.toLocaleString()}</span>
+                        </>
                       )}
+                    </button>
+                  )}
+
+                  {detailItem.type !== 'booster' && (
+                    <button
+                      onClick={() => {
+                        setPreviewItem(detailItem);
+                        setDetailItem(null);
+                        previewSectionRef.current?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'nearest',
+                        });
+                      }}
+                      title="معاينة على حسابك"
+                      aria-label="معاينة على حسابك"
+                      className="min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-neutral-200 border border-white/10 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                    >
+                      <Eye size={15} />
+                      <span>معاينة</span>
                     </button>
                   )}
 

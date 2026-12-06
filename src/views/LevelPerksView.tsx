@@ -16,10 +16,12 @@ import {
   Ticket,
   CheckCircle2,
   ShoppingBag,
+  Infinity as InfinityIcon,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { STORE_ITEMS } from '../data/storeItems';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { getRankBand, MAX_ACCOUNT_LEVEL } from '../utils/progressionEngine';
 
 interface LevelPerksViewProps {
   onBack: () => void;
@@ -29,9 +31,10 @@ interface LevelPerksViewProps {
 export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerksViewProps) {
   const { userData } = useAuth();
   const display = useDeviceDisplay();
-  const currentLevel = userData?.level || 1;
+  const currentLevel = Math.min(MAX_ACCOUNT_LEVEL, Math.max(1, Number(userData?.level || 1)));
+  const rankBand = useMemo(() => getRankBand(currentLevel), [currentLevel]);
 
-  // Ascending roadmap: Level 1 -> Level 100
+  // Roadmap from Level 1 up to the Level 100 cap
   const perksRoadmap = useMemo(() => {
     const roadmap: {
       level: number;
@@ -39,7 +42,7 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
       isMilestone: boolean;
     }[] = [];
 
-    for (let lvl = 1; lvl <= 100; lvl++) {
+    for (let lvl = 1; lvl <= MAX_ACCOUNT_LEVEL; lvl++) {
       const perks: { text: string; icon: any; color: string }[] = [];
 
       const unlockedStoreItems = STORE_ITEMS.filter((it) => it.minLevel === lvl);
@@ -60,7 +63,7 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
 
       if (lvl === 1) {
         perks.push({
-          text: 'فتح أطوار أركيد الأوتاكو الـ 6 (مبارزة البطاقات، المحقق، عين الشارينغان، البرق، المصفوفة، وغارة الزعيم)',
+          text: 'فتح أطوار أركيد الأوتاكو الـ 6، المتابعة والتقييم، ورحلة البداية للمكافآت الفورية',
           icon: Gamepad2,
           color: 'text-purple-400',
         });
@@ -93,14 +96,23 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
         perks.push({ text: 'وسام قائد الفيلق الأسطوري في غارة الزعيم التعاوني', icon: Star, color: 'text-yellow-400' });
       }
 
-      const isUnlockLevel = [5, 7, 10, 20, 25, 30, 40, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100].includes(lvl);
+      if (lvl === 100) {
+        perks.push({
+          text: 'بلوغ قمة المستوى 100 · فتح صناديق الهيبة المستمرة (+120 كوينز · +60 Mod) مع كل 2,000 XP إضافي',
+          icon: InfinityIcon,
+          color: 'text-rose-400',
+        });
+      }
+
+      const isUnlockLevel =
+        [5, 7, 10, 20, 25, 30, 40, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100].includes(lvl);
 
       if (perks.length > 0) {
         roadmap.push({ level: lvl, perks, isMilestone: lvl % 10 === 0 || isUnlockLevel });
       }
     }
 
-    return roadmap; // 1 -> 100
+    return roadmap;
   }, []);
 
   const unlockedNodesCount = perksRoadmap.filter((item) => currentLevel >= item.level).length;
@@ -116,32 +128,32 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
         className="px-4 pb-3 shrink-0 sticky top-0 bg-[#07070b]/90 backdrop-blur-xl z-20 border-b border-white/[0.06]"
       >
         <div className="flex items-center justify-between pt-2">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onBack}
-            className="w-11 h-11 rounded-xl bg-[#111118] flex items-center justify-center border border-white/10 hover:bg-[#191923] transition cursor-pointer"
-            aria-label="رجوع"
-          >
-            <ChevronRight size={20} className="text-white" />
-          </button>
-          <div>
-            <h1 className="text-lg font-black text-white flex items-center gap-2">
-              <Target size={18} className="text-blue-400" />
-              <span>الامتيازات والمستويات</span>
-            </h1>
-            <p className="text-xs text-neutral-400">من المستوى 1 حتى المستوى 100</p>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={onBack}
+              className="w-11 h-11 rounded-xl bg-[#111118] flex items-center justify-center border border-white/10 hover:bg-[#191923] transition cursor-pointer"
+              aria-label="رجوع"
+            >
+              <ChevronRight size={20} className="text-white" />
+            </button>
+            <div>
+              <h1 className="text-lg font-black text-white flex items-center gap-2">
+                <Target size={18} className="text-blue-400" />
+                <span>الامتيازات والمستويات</span>
+              </h1>
+              <p className="text-xs text-neutral-400">من المستوى 1 إلى القمة (المستوى 100) · مكافآت بلا حدود</p>
+            </div>
           </div>
-        </div>
 
-        {onNavigateToStore && (
-          <button
-            onClick={onNavigateToStore}
-            className="min-h-[40px] px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-neutral-200 flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <ShoppingBag size={14} className="text-amber-400" />
-            <span>المتجر</span>
-          </button>
-        )}
+          {onNavigateToStore && (
+            <button
+              onClick={onNavigateToStore}
+              className="min-h-[44px] px-3.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-neutral-200 flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <ShoppingBag size={14} className="text-amber-400" />
+              <span>المتجر</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -151,16 +163,21 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
           <Sparkles className="absolute -left-4 -bottom-4 text-blue-500/15 w-28 h-28 rotate-12 pointer-events-none" />
           <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <span className="text-xs font-bold text-blue-300 block mb-1">مستواك الحالي</span>
-              <h2 className="text-2xl font-black text-white">المستوى {currentLevel}</h2>
+              <span className={`text-xs font-bold block mb-1 ${rankBand.accentClass}`}>
+                الرتبة الحالية · {rankBand.title}
+              </span>
+              <h2 className="text-2xl font-black text-white tabular-nums">
+                المستوى {currentLevel}
+                {currentLevel >= MAX_ACCOUNT_LEVEL ? ' (الحد الأقصى)' : ''}
+              </h2>
               <p className="text-xs text-neutral-300 mt-1">
                 {nextPerk
                   ? `المحطة القادمة: المستوى ${nextPerk.level} (${nextPerk.perks[0]?.text})`
-                  : 'أحسنت! وصلت إلى قمة المسار المفتوح.'}
+                  : 'وصلت لقمة المستوى 100! تستمر المواسم الشهرية وصناديق الهيبة والمكافآت بلا حدود.'}
               </p>
             </div>
             <div className="bg-black/45 border border-white/10 rounded-xl px-4 py-2.5 text-center shrink-0">
-              <span className="text-lg font-black text-blue-400 font-mono block">
+              <span className="text-lg font-black text-blue-400 font-mono tabular-nums block">
                 {unlockedNodesCount} / {perksRoadmap.length}
               </span>
               <span className="text-[11px] font-bold text-neutral-400">محطة مفتوحة</span>
@@ -168,7 +185,7 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
           </div>
         </div>
 
-        {/* Ascending Timeline: Level 1 -> Level 100 */}
+        {/* Ascending Unbounded Timeline */}
         <div className="border-r-2 border-white/10 space-y-5 pr-6 relative">
           <div
             className="absolute top-0 right-0 w-0.5 bg-gradient-to-b from-blue-500 to-cyan-400 -mr-[1px] transition-all duration-700"
@@ -194,7 +211,7 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
               >
                 {/* Level Node on Timeline */}
                 <div
-                  className={`absolute top-5 -right-[39px] w-7 h-7 rounded-lg flex items-center justify-center font-mono font-black text-xs ring-4 ring-[#07070b] z-10 ${
+                  className={`absolute top-5 -right-[39px] min-w-[28px] px-1 h-7 rounded-lg flex items-center justify-center font-mono font-black text-[11px] ring-4 ring-[#07070b] z-10 ${
                     isUnlocked
                       ? 'bg-blue-600 text-white'
                       : isNext
@@ -208,7 +225,7 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
                 <div className="flex items-center justify-between gap-2 mb-3 border-b border-white/[0.06] pb-2.5">
                   <div className="flex items-center gap-2">
                     <h3
-                      className={`font-black text-base ${
+                      className={`font-black text-base tabular-nums ${
                         isUnlocked ? (item.isMilestone ? 'text-amber-400' : 'text-white') : 'text-neutral-300'
                       }`}
                     >

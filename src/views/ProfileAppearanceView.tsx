@@ -10,7 +10,6 @@ import {
   MessageSquare,
   CheckCircle2,
   ShoppingBag,
-  Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../firebase';
@@ -22,6 +21,7 @@ import {
   isBadgeUnlocked,
   isTitleUnlocked,
 } from '../data/storeItems';
+import { CommentCardDecorLayer } from '../components/CommentCardVisual';
 
 interface ProfileAppearanceViewProps {
   onBack: () => void;
@@ -41,7 +41,6 @@ export default function ProfileAppearanceView({
       banner: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedBanner),
       avatar: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedAvatar),
       frame: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedFrame),
-      aura: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedAura),
       commentCard: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedCommentCard),
       title: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedTitle),
       badge: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedBadge),
@@ -67,7 +66,6 @@ export default function ProfileAppearanceView({
 
   const ownedAvatars = ownedItems.filter((i) => i.type === 'avatar');
   const ownedFrames = ownedItems.filter((i) => i.type === 'frame');
-  const ownedAuras = ownedItems.filter((i) => i.type === 'aura');
   const ownedBanners = ownedItems.filter((i) => i.type === 'banner');
   const ownedCommentCards = ownedItems.filter((i) => i.type === 'comment_card');
 
@@ -102,7 +100,7 @@ export default function ProfileAppearanceView({
 
   const tabs = [
     { id: 'layout' as const, label: 'التخطيط والغلاف', icon: LayoutGrid },
-    { id: 'avatar' as const, label: 'الصورة والإطار والهالة', icon: ImageIcon },
+    { id: 'avatar' as const, label: 'الصورة والإطار', icon: ImageIcon },
     { id: 'badges' as const, label: 'الألقاب والأوسمة', icon: Trophy },
     { id: 'cards' as const, label: 'بطاقات التعليق', icon: MessageSquare },
   ];
@@ -178,11 +176,6 @@ export default function ProfileAppearanceView({
             }`}
           >
             <div className="relative mb-2">
-              {equipped.aura && (
-                <div
-                  className={`absolute -inset-2 ${avatarShapeClass} pointer-events-none opacity-90 ${equipped.aura.auraStyle || ''} bg-gradient-to-tr ${equipped.aura.auraGradient || 'from-purple-500/40 to-amber-500/40'} blur-[4px]`}
-                />
-              )}
               <div className={`${avatarSizePreviewClass} ${avatarShapeClass} border-4 border-[#0d0d13] bg-black overflow-hidden relative z-10 transition-all duration-300`}>
                 <img
                   src={avatarImg}
@@ -223,12 +216,15 @@ export default function ProfileAppearanceView({
 
               {activeTab === 'cards' && (
                 <div
-                  className={`mt-2 p-2.5 rounded-xl border text-xs text-neutral-200 max-w-sm ${
+                  className={`relative overflow-hidden mt-2 p-2.5 rounded-xl border text-xs text-neutral-200 max-w-sm ${
                     equipped.commentCard?.commentCardStyle || 'bg-black/60 border-white/10'
                   }`}
                 >
-                  <span className="text-[11px] text-neutral-400 block mb-0.5">معاينة بطاقة التعليق:</span>
-                  أفضل حلقة هذا الموسم بدون منازع!
+                  {equipped.commentCard && <CommentCardDecorLayer card={equipped.commentCard} />}
+                  <div className="relative z-10">
+                    <span className="text-[11px] text-neutral-400 block mb-0.5">معاينة بطاقة التعليق:</span>
+                    أفضل حلقة هذا الموسم بدون منازع!
+                  </div>
                 </div>
               )}
             </div>
@@ -409,7 +405,7 @@ export default function ProfileAppearanceView({
           </div>
         )}
 
-        {/* Tab 2: Avatars, Frames, Auras */}
+        {/* Tab 2: Avatars & Frames */}
         {activeTab === 'avatar' && (
           <div className="space-y-4">
             {/* Avatars */}
@@ -479,47 +475,6 @@ export default function ProfileAppearanceView({
                     >
                       <div className={`w-6 h-6 rounded-full ${item.frameStyle}`} />
                       <span className="text-[11px] font-bold truncate max-w-full">{item.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Auras */}
-            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 space-y-3">
-              <h2 className="text-sm font-black text-white flex items-center gap-1.5">
-                <Sparkles size={16} className="text-purple-400" />
-                <span>الهالات المضيئة ({ownedAuras.length})</span>
-              </h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                <button
-                  onClick={() => updateField({ equippedAura: null }, 'equippedAura')}
-                  className={`min-h-[54px] p-2.5 rounded-xl border text-xs font-black cursor-pointer transition ${
-                    !userData?.equippedAura
-                      ? 'border-purple-500 bg-purple-500/15 text-purple-300'
-                      : 'border-white/[0.08] bg-[#08080c] text-neutral-400'
-                  }`}
-                >
-                  الافتراضية
-                </button>
-                {ownedAuras.map((item) => {
-                  const active = userData?.equippedAura === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => updateField({ equippedAura: item.id }, 'equippedAura')}
-                      className={`min-h-[54px] p-2.5 rounded-xl border flex items-center gap-2 cursor-pointer transition ${
-                        active
-                          ? 'border-purple-500 bg-purple-500/15 text-white'
-                          : 'border-white/[0.08] bg-[#08080c] text-neutral-300'
-                      }`}
-                    >
-                      <span
-                        className={`w-5 h-5 rounded-full shrink-0 bg-gradient-to-tr ${
-                          item.auraGradient || 'from-purple-500 to-amber-500'
-                        }`}
-                      />
-                      <span className="text-xs font-bold truncate">{item.name}</span>
                     </button>
                   );
                 })}
@@ -634,15 +589,16 @@ export default function ProfileAppearanceView({
                   <button
                     key={item.id}
                     onClick={() => updateField({ equippedCommentCard: item.id }, 'equippedCommentCard')}
-                    className={`min-h-[56px] px-4 rounded-xl border text-right flex items-center justify-between gap-2 cursor-pointer transition ${
+                    className={`relative overflow-hidden min-h-[56px] px-4 rounded-xl border text-right flex items-center justify-between gap-2 cursor-pointer transition ${
                       item.commentCardStyle || 'bg-[#08080c]'
                     } ${active ? 'ring-2 ring-sky-500 border-sky-400' : 'border-white/10'}`}
                   >
-                    <div className="min-w-0">
+                    <CommentCardDecorLayer card={item} />
+                    <div className="min-w-0 relative z-10">
                       <div className="text-xs font-black text-white truncate">{item.name}</div>
                       <div className="text-[11px] text-neutral-300 truncate">{item.desc}</div>
                     </div>
-                    {active && <CheckCircle2 size={16} className="text-sky-400 shrink-0" />}
+                    {active && <CheckCircle2 size={16} className="text-sky-400 shrink-0 relative z-10" />}
                   </button>
                 );
               })}

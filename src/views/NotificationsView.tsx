@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   ChevronRight,
   Bell,
+  BellRing,
   Trash2,
   Check,
   MessageSquare,
@@ -14,13 +15,38 @@ import {
   Loader2,
   ChevronDown,
   ChevronUp,
-  Swords
+  Swords,
+  BookOpen,
+  Download,
+  Gift,
+  Tv,
+  Settings2,
+  ExternalLink,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { notificationsService, AppNotification } from '../services/notificationsService';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
+import {
+  notificationsService,
+  resolveNotificationTarget,
+  AppNotification,
+} from '../services/notificationsService';
 import { useAuth } from '../contexts/AuthContext';
 import { formatArabicDistanceToNow } from '../utils/dateFormatter';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
+import {
+  checkSystemPermissionsStatus,
+  requestSystemNotificationsPermission,
+  openSystemAppSettings,
+  sendTestSystemNotification,
+  type UnifiedPermissionStatus,
+} from '../utils/systemPermissions';
+import {
+  getNotificationPreferences,
+  setNotificationPreferences,
+  NOTIFICATION_PREFS_CHANGED_EVENT,
+  type NotificationPreferences,
+} from '../utils/appPreferences';
 
 interface NotificationsViewProps {
   onBack: () => void;
@@ -36,6 +62,62 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
   const [activeCategory, setActiveCategory] = useState<NotificationCategory>('all');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+
+  const [osPermStatus, setOsPermStatus] = useState<UnifiedPermissionStatus>('default');
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(() =>
+    getNotificationPreferences(),
+  );
+  const [systemActionBusy, setSystemActionBusy] = useState(false);
+  const [systemNotice, setSystemNotice] = useState<{
+    tone: 'ok' | 'warn';
+    text: string;
+  } | null>(null);
+
+  const syncSystemStatus = useCallback(async () => {
+    const summary = await checkSystemPermissionsStatus();
+    setOsPermStatus(summary.notifications);
+    setNotifPrefs(getNotificationPreferences());
+  }, []);
+
+  useEffect(() => {
+    void syncSystemStatus();
+
+    const handlePrefsChanged = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail) setNotifPrefs(detail);
+      else setNotifPrefs(getNotificationPreferences());
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncSystemStatus();
+      }
+    };
+
+    window.addEventListener(NOTIFICATION_PREFS_CHANGED_EVENT, handlePrefsChanged);
+    window.addEventListener('focus', handleVisibility);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    let removed = false;
+    let resumeHandle: { remove: () => Promise<void> } | null = null;
+    if (Capacitor.isNativePlatform()) {
+      CapacitorApp.addListener('resume', () => {
+        void syncSystemStatus();
+      })
+        .then((h) => {
+          if (removed) h.remove().catch(() => {});
+          else resumeHandle = h;
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      removed = true;
+      window.removeEventListener(NOTIFICATION_PREFS_CHANGED_EVENT, handlePrefsChanged);
+      window.removeEventListener('focus', handleVisibility);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      resumeHandle?.remove().catch(() => {});
+    };
+  }, [syncSystemStatus]);
 
   const toggleExpand = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
@@ -80,6 +162,59 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleEnableSystemNotifications = async () => {
+    if (systemActionBusy) return;
+    setSystemActionBusy(true);
+    setSystemNotice(null);
+    try {
+      const nextStatus = await requestSystemNotificationsPermission();
+      setOsPermStatus(nextStatus);
+      if (nextStatus === 'granted') {
+        const updated = setNotificationPreferences({ systemEnabled: true });
+        setNotifPrefs(updated);
+        setSystemNotice({
+          tone: 'ok',
+          text: 'تم تفعيل إشعارات النظام بنجاح! ستصلك التنبيهات حتى خارج التطبيق.',
+        });
+      } else if (nextStatus === 'denied') {
+        setSystemNotice({
+          tone: 'warn',
+          text: Capacitor.isNativePlatform()
+            ? 'الإذن مرفوض في إعدادات الجهاز؛ اضغط "فتح إعدادات النظام" لتفعيله.'
+            : 'الإذن محظور في المتصفح؛ فعّل الإشعارات من إعدادات الموقع بجانب شريط العنوان.',
+        });
+      }
+    } finally {
+      setSystemActionBusy(false);
+    }
+  };
+
+  const handleTestSystemNotification = async () => {
+    if (systemActionBusy) return;
+    setSystemActionBusy(true);
+    setSystemNotice(null);
+    try {
+      const res = await sendTestSystemNotification();
+      setOsPermStatus(res.status);
+      setSystemNotice({
+        tone: res.ok ? 'ok' : 'warn',
+        text: res.message,
+      });
+    } finally {
+      setSystemActionBusy(false);
+    }
+  };
+
+  const handleOpenOsSettings = () => {
+    const opened = openSystemAppSettings('notifications');
+    setSystemNotice({
+      tone: opened ? 'ok' : 'warn',
+      text: opened
+        ? 'تم فتح إعدادات إشعارات التطبيق بالنظام؛ عد بعد التفعيل.'
+        : 'افتح إعدادات المتصفح أو الهاتف لتفعيل إذن الإشعارات لهذا التطبيق.',
+    });
   };
 
   const handleMarkAsRead = async (n: AppNotification) => {
@@ -136,44 +271,9 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
       await handleMarkAsRead(n);
     }
 
-    if (!n.linkTo) return;
-
-    if (n.linkTo === 'rewards') {
-      onNavigate?.('rewards');
-    } else if (n.linkTo.startsWith('arena_room:')) {
-      const code = n.linkTo.split(':')[1] || '';
-      onNavigate?.('games', { initialTab: 'games', initialRoomCode: code });
-    } else if (n.linkTo === 'games') {
-      onNavigate?.('games');
-    } else if (n.linkTo === 'tournaments') {
-      onNavigate?.('tournaments');
-    } else if (n.linkTo === 'suggestions_hub') {
-      onNavigate?.('suggestions_hub');
-    } else if (n.linkTo === 'leaderboard') {
-      onNavigate?.('leaderboard');
-    } else if (n.linkTo.startsWith('comment_view')) {
-      const parts = n.linkTo.split(':');
-      const animeId = parts[1] || n.metadata?.animeId;
-      const commentId = parts[2] || n.metadata?.commentId;
-      if (animeId) {
-        onNavigate?.('anime_comments', { animeId, focusCommentId: commentId });
-      }
-    } else if (n.linkTo.startsWith('anime_details')) {
-      const parts = n.linkTo.split(':');
-      const animeId = parts[1] || n.metadata?.animeId;
-      if (animeId) {
-        onNavigate?.('anime_details', { id: animeId });
-      }
-    } else if (n.linkTo.startsWith('watch_episode')) {
-      const parts = n.linkTo.split(':');
-      const animeId = parts[1] || n.metadata?.animeId;
-      const epNum = parts[2] || '1';
-      if (animeId) {
-        onNavigate?.('anime_details', { id: animeId, autoplayEpisode: Number(epNum) });
-      }
-    } else {
-      onNavigate?.('home');
-    }
+    const target = resolveNotificationTarget(n.linkTo, n.metadata);
+    if (!target) return;
+    onNavigate?.(target.route, target.params);
   };
 
   const getIcon = (type: string, titleText: string) => {
@@ -186,6 +286,14 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
         return <Trophy size={15} className="text-amber-400" />;
       case 'episode':
         return <Play size={15} className="text-[#FF1744] fill-current" />;
+      case 'anime':
+        return <Tv size={15} className="text-rose-400" />;
+      case 'manga':
+        return <BookOpen size={15} className="text-purple-400" />;
+      case 'download':
+        return <Download size={15} className="text-emerald-400" />;
+      case 'reward':
+        return <Gift size={15} className="text-amber-400" />;
       case 'social':
         return <MessageSquare size={15} className="text-emerald-400" />;
       case 'system':
@@ -197,23 +305,29 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
 
   const unreadCount = notifications.filter((n) => !n.read && !(n as any).isGlobal).length;
 
+  const isEpisodeOrManga = (n: AppNotification) =>
+    n.type === 'episode' || n.type === 'anime' || n.type === 'manga';
+
+  const isSystemType = (n: AppNotification) =>
+    n.type === 'system' ||
+    n.type === 'tournament' ||
+    n.type === 'reward' ||
+    n.type === 'download' ||
+    Boolean((n as any).isGlobal);
+
   const filteredNotifications = notifications.filter((n) => {
     if (activeCategory === 'all') return true;
     if (activeCategory === 'social') return n.type === 'social';
-    if (activeCategory === 'episodes') return n.type === 'episode';
-    if (activeCategory === 'system')
-      return n.type === 'system' || n.type === 'tournament' || (n as any).isGlobal;
+    if (activeCategory === 'episodes') return isEpisodeOrManga(n);
+    if (activeCategory === 'system') return isSystemType(n);
     return true;
   });
 
   const getCategoryCount = (cat: NotificationCategory) => {
     if (cat === 'all') return notifications.length;
     if (cat === 'social') return notifications.filter((n) => n.type === 'social').length;
-    if (cat === 'episodes') return notifications.filter((n) => n.type === 'episode').length;
-    if (cat === 'system')
-      return notifications.filter(
-        (n) => n.type === 'system' || n.type === 'tournament' || (n as any).isGlobal
-      ).length;
+    if (cat === 'episodes') return notifications.filter(isEpisodeOrManga).length;
+    if (cat === 'system') return notifications.filter(isSystemType).length;
     return 0;
   };
 
@@ -227,46 +341,58 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
         innerMaxWidthClass="max-w-4xl mx-auto"
         cutoutOptions={{ minLeftZonePx: 94, minRightZonePx: 112, compactMinLeftPx: 76, compactMinRightPx: 92 }}
         leftContent={
-          user && notifications.length > 0 ? (
-            <div className="flex items-center gap-1.5">
-              {unreadCount > 0 && (
-                <button
-                  onClick={handleMarkAllAsRead}
-                  title="قراءة الكل"
-                  className="bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-[11px] sm:text-xs font-bold text-zinc-200 hover:text-white transition py-2 px-2.5 sm:px-3.5 rounded-xl flex items-center gap-1 active:scale-95 cursor-pointer whitespace-nowrap"
-                >
-                  <CheckCircle size={13} className="text-emerald-400 shrink-0" />
-                  <span>قراءة الكل</span>
-                </button>
-              )}
-              {notifications.some((n) => !(n as any).isGlobal) && !confirmClearAll && (
-                <button
-                  onClick={() => setConfirmClearAll(true)}
-                  title="مسح الكل"
-                  className="text-[11px] sm:text-xs font-bold text-zinc-400 hover:text-red-400 transition px-2 py-2 rounded-xl hover:bg-zinc-900 cursor-pointer whitespace-nowrap"
-                >
-                  <Trash2 size={14} className="sm:hidden" />
-                  <span className="hidden sm:inline">مسح الكل</span>
-                </button>
-              )}
-              {confirmClearAll && (
-                <div className="flex items-center gap-1 bg-zinc-900 border border-red-500/30 rounded-xl p-1">
+          <div className="flex items-center gap-1.5">
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('account_settings', { focusSection: 'notifications' })}
+                title="إعدادات الإشعارات"
+                className="w-9 h-9 bg-zinc-900 hover:bg-zinc-800 border border-white/10 rounded-xl text-zinc-300 hover:text-white transition flex items-center justify-center cursor-pointer active:scale-95 shrink-0"
+              >
+                <Settings2 size={16} />
+              </button>
+            )}
+            {user && notifications.length > 0 && (
+              <>
+                {unreadCount > 0 && (
                   <button
-                    onClick={handleClearAll}
-                    className="px-2 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-bold cursor-pointer"
+                    onClick={handleMarkAllAsRead}
+                    title="قراءة الكل"
+                    className="bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-[11px] sm:text-xs font-bold text-zinc-200 hover:text-white transition py-2 px-2.5 sm:px-3.5 rounded-xl flex items-center gap-1 active:scale-95 cursor-pointer whitespace-nowrap"
                   >
-                    حذف
+                    <CheckCircle size={13} className="text-emerald-400 shrink-0" />
+                    <span>قراءة الكل</span>
                   </button>
+                )}
+                {notifications.some((n) => !(n as any).isGlobal) && !confirmClearAll && (
                   <button
-                    onClick={() => setConfirmClearAll(false)}
-                    className="px-1.5 py-1 rounded-lg text-zinc-400 hover:text-white text-[11px] font-bold cursor-pointer"
+                    onClick={() => setConfirmClearAll(true)}
+                    title="مسح الكل"
+                    className="text-[11px] sm:text-xs font-bold text-zinc-400 hover:text-red-400 transition px-2 py-2 rounded-xl hover:bg-zinc-900 cursor-pointer whitespace-nowrap"
                   >
-                    إلغاء
+                    <Trash2 size={14} className="sm:hidden" />
+                    <span className="hidden sm:inline">مسح الكل</span>
                   </button>
-                </div>
-              )}
-            </div>
-          ) : null
+                )}
+                {confirmClearAll && (
+                  <div className="flex items-center gap-1 bg-zinc-900 border border-red-500/30 rounded-xl p-1">
+                    <button
+                      onClick={handleClearAll}
+                      className="px-2 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      حذف
+                    </button>
+                    <button
+                      onClick={() => setConfirmClearAll(false)}
+                      className="px-1.5 py-1 rounded-lg text-zinc-400 hover:text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      إلغاء
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         }
         rightContent={
           <div className="flex items-center gap-2 min-w-0">
@@ -290,13 +416,124 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
       />
 
       <div className="max-w-4xl mx-auto px-4">
+        {/* System Notifications Quick Control Bar */}
+        <div className="mb-4 rounded-2xl border border-white/10 bg-zinc-950/80 p-3.5 sm:p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                  osPermStatus === 'granted' && notifPrefs.systemEnabled
+                    ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-400'
+                    : osPermStatus === 'denied'
+                    ? 'bg-rose-500/12 border-rose-500/30 text-rose-400'
+                    : 'bg-amber-500/12 border-amber-500/30 text-amber-400'
+                }`}
+              >
+                <BellRing size={18} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-black text-white">
+                  {osPermStatus === 'unsupported'
+                    ? 'إشعارات النظام غير متاحة على هذا المتصفح'
+                    : osPermStatus === 'denied'
+                    ? 'إشعارات النظام محظورة من الجهاز أو المتصفح'
+                    : osPermStatus === 'default'
+                    ? 'فعّل إشعارات النظام لتنبيهك خارج التطبيق'
+                    : !notifPrefs.systemEnabled
+                    ? 'إشعارات النظام موقوفة من إعدادات التطبيق'
+                    : 'إشعارات النظام مفعّلة ونشطة'}
+                </div>
+                <div className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
+                  {osPermStatus === 'granted' && notifPrefs.systemEnabled
+                    ? 'تصلك تنبيهات الحلقات والفصول والردود واكتمال التنزيلات حتى خارج التطبيق.'
+                    : 'تنبيهات فورية للحلقات الجديدة، فصول المانجا المفضلة، والردود على تعليقاتك.'}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {osPermStatus === 'default' && (
+                <button
+                  type="button"
+                  onClick={handleEnableSystemNotifications}
+                  disabled={systemActionBusy}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-[#FF1744] hover:bg-rose-600 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  {systemActionBusy ? <Loader2 size={14} className="animate-spin" /> : <BellRing size={14} />}
+                  <span>تفعيل الآن</span>
+                </button>
+              )}
+
+              {osPermStatus === 'denied' && (
+                <button
+                  type="button"
+                  onClick={handleOpenOsSettings}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <ExternalLink size={13} />
+                  <span>فتح إعدادات النظام</span>
+                </button>
+              )}
+
+              {osPermStatus === 'granted' && !notifPrefs.systemEnabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const updated = setNotificationPreferences({ systemEnabled: true });
+                    setNotifPrefs(updated);
+                    setSystemNotice({ tone: 'ok', text: 'تم إعادة تشغيل إشعارات النظام.' });
+                  }}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <BellRing size={14} />
+                  <span>تشغيل الإشعارات</span>
+                </button>
+              )}
+
+              {osPermStatus === 'granted' && notifPrefs.systemEnabled && (
+                <button
+                  type="button"
+                  onClick={handleTestSystemNotification}
+                  disabled={systemActionBusy}
+                  className="min-h-[38px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                >
+                  {systemActionBusy ? <Loader2 size={13} className="animate-spin" /> : <Bell size={13} className="text-emerald-400" />}
+                  <span>تجربة إشعار</span>
+                </button>
+              )}
+
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('account_settings', { focusSection: 'notifications' })}
+                  className="min-h-[38px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-300 hover:text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Settings2 size={13} />
+                  <span>التفضيلات</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {systemNotice && (
+            <div
+              className={`rounded-xl px-3 py-2 text-[11px] font-bold border ${
+                systemNotice.tone === 'ok'
+                  ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+                  : 'bg-amber-500/10 border-amber-500/25 text-amber-300'
+              }`}
+            >
+              {systemNotice.text}
+            </div>
+          )}
+        </div>
 
         {/* Segmented Category Filter Controls */}
         <div className="flex items-center gap-1.5 p-1 bg-zinc-950 border border-white/10 rounded-xl mb-5 overflow-x-auto hide-scrollbar">
           {[
             { id: 'all', label: 'الكل', count: getCategoryCount('all') },
             { id: 'social', label: 'التفاعلات', count: getCategoryCount('social') },
-            { id: 'episodes', label: 'الحلقات', count: getCategoryCount('episodes') },
+            { id: 'episodes', label: 'الحلقات والفصول', count: getCategoryCount('episodes') },
             { id: 'system', label: 'النظام', count: getCategoryCount('system') }
           ].map((tab) => {
             const isSelected = activeCategory === tab.id;

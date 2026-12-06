@@ -209,9 +209,9 @@ export function createApiExpressApp(): express.Express {
   app.get('/manifest.json', (req: Request, res: Response) => {
     res.setHeader('Content-Type', 'application/json');
     res.send({
-      name: 'أوتاكو MOD - Otaku Hub',
-      short_name: 'أوتاكو MOD',
-      description: 'منصة أوتاكو MOD المتكاملة لمتابعة الأنمي والمانجا والمانهوا والمنافسات اليومية',
+      name: 'اوتاكو MOD - منصة الأنمي والمانجا',
+      short_name: 'اوتاكو MOD',
+      description: 'منصة اوتاكو MOD المتكاملة لمتابعة مواسم الأنمي والمانجا والمانهوا والمنافسات اليومية',
       start_url: '/',
       display: 'standalone',
       background_color: '#0a0a0c',

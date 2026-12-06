@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, useMotionValue, animate, type AnimationPlaybackControls } from 'motion/react';
-import { Star, ChevronLeft, ChevronRight, Film } from 'lucide-react';
+import { Star, ChevronLeft, ChevronRight, Film, ArrowUpLeft } from 'lucide-react';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { LongPressCopy } from './LongPressCopy';
 import type { BannerStyle } from '../types/platformConfig';
@@ -184,7 +184,6 @@ export default function CinematicHeroBanner({
   const [containerWidth, setContainerWidth] = useState<number>(0);
 
   const viewportRef = useRef<HTMLDivElement>(null);
-  const thumbRailRef = useRef<HTMLDivElement>(null);
   const containerWidthRef = useRef<number>(0);
   const dragPreventClickRef = useRef(false);
   const animControlsRef = useRef<AnimationPlaybackControls | null>(null);
@@ -279,22 +278,6 @@ export default function CinematicHeroBanner({
       trackX.set(getTrackXForPos(padCount, w));
     }
   }, [count, bannerStyle, padCount, getTrackXForPos, stopActiveAnimation, trackX]);
-
-  useEffect(() => {
-    if (bannerStyle !== 'spotlight' || !thumbRailRef.current) return;
-    const rail = thumbRailRef.current;
-    const activeThumb = rail.children[displayIdx] as HTMLElement | undefined;
-    if (!activeThumb) return;
-
-    const railRect = rail.getBoundingClientRect();
-    const thumbRect = activeThumb.getBoundingClientRect();
-    const delta =
-      thumbRect.left - railRect.left - (railRect.width / 2 - thumbRect.width / 2);
-    rail.scrollBy({
-      left: delta,
-      behavior: prefersReducedMotion ? 'auto' : 'smooth',
-    });
-  }, [bannerStyle, displayIdx, prefersReducedMotion]);
 
   const animateToTrackPos = useCallback(
     (requestedPos: number, instant = false) => {
@@ -558,19 +541,22 @@ export default function CinematicHeroBanner({
     );
   };
 
-  // Inner top clearance when banner bleeds behind floating mobile Home controls
+  // Inner top clearance when banner bleeds behind floating mobile Home / Manga controls
   const homeOverlayTopPad =
     isHomeMode && !useSideRail
       ? 'pt-[calc(var(--cutout-band-top,2.75rem)+0.85rem)]'
-      : 'pt-6 sm:pt-7';
+      : 'pt-[calc(var(--safe-top,0px)+1.5rem)] sm:pt-[calc(var(--safe-top,0px)+2rem)]';
 
-  const topControlScrim =
-    isHomeMode && !useSideRail ? (
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-24 z-10 bg-gradient-to-b from-black/60 via-black/22 to-transparent"
-      />
-    ) : null;
+  const topControlScrim = (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-x-0 top-0 z-10 bg-gradient-to-b ${
+        isHomeMode && !useSideRail
+          ? 'h-24 from-black/60 via-black/22 to-transparent'
+          : 'h-16 from-black/45 via-black/15 to-transparent'
+      }`}
+    />
+  );
 
   // ===========================================================================
   // STYLE 1: CLASSIC FULL-BLEED CINEMA STAGE (LARGEST / TALLEST SHOWCASE)
@@ -582,7 +568,7 @@ export default function CinematicHeroBanner({
         ref={viewportRef}
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
-        className="relative overflow-hidden w-full select-none touch-pan-y group/banner bg-[#09090d]"
+        className="theme-keep-dark relative overflow-hidden w-full select-none touch-pan-y group/banner bg-[#09090d]"
       >
         <motion.div
           {...trackDragProps}
@@ -694,7 +680,7 @@ export default function CinematicHeroBanner({
       <section
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
-        className="w-full select-none bg-[#09090d]"
+        className="theme-keep-dark w-full select-none bg-[#09090d]"
       >
         <div
           ref={viewportRef}
@@ -837,9 +823,9 @@ export default function CinematicHeroBanner({
       <section
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
-        className={`relative w-full overflow-hidden ${homeOverlayTopPad} pb-3 select-none bg-[#09090d]`}
+        className={`theme-keep-dark relative w-full overflow-hidden ${homeOverlayTopPad} pb-3 select-none bg-[#09090d]`}
       >
-        {/* Full-Bleed Atmospheric Anime Cover Backdrop Behind Peek Deck */}
+        {/* Full-Bleed Atmospheric Cover Backdrop Reaching top: 0 Behind Floating Header Controls */}
         {activeBackdrop && (
           <div className="absolute inset-0 pointer-events-none overflow-hidden">
             <img
@@ -847,9 +833,9 @@ export default function CinematicHeroBanner({
               alt=""
               decoding="async"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover scale-110 blur-xl saturate-125 opacity-35 transition-opacity duration-500"
+              className="w-full h-full object-cover object-[center_20%] scale-110 blur-lg saturate-125 opacity-60 transition-opacity duration-500"
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/85" />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/15 to-black/90" />
           </div>
         )}
 
@@ -958,161 +944,200 @@ export default function CinematicHeroBanner({
   }
 
   // ===========================================================================
-  // STYLE 4: SPOTLIGHT FULL-BLEED CINEMA STAGE + VERTICAL 3:4 COVER RAIL
-  // - Full-bleed top-0 panoramic stage sized distinctively from Classic & Split
-  // - Interactive crisp vertical 3:4 cover strip below for instant switching
+  // STYLE 4: ARCHITECTURAL GALLERY STAGE + INTEGRATED COVER STRIP DOCK
+  // - Distinct two-part editorial showcase (Framed 16:9 / 16:10 Gallery Window
+  //   with studio art-mount fallback + crisp info column + integrated bottom cover strip)
+  // - Full-bleed atmospheric backdrop spans from top: 0 behind the floating top bar
   // ===========================================================================
+  const activeSpotlightItem = visibleItems[displayIdx] || visibleItems[0];
+  const activeSpotlightBackdrop = getBackdropSrc(activeSpotlightItem);
+  const activeSpotlightMeta = buildMetaParts(activeSpotlightItem);
+
   return (
     <section
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      className="w-full space-y-3 select-none"
+      className="theme-keep-dark relative w-full overflow-hidden bg-[#09090d] select-none"
+      dir="rtl"
     >
-      <div
-        ref={viewportRef}
-        className="theme-keep-dark relative w-full overflow-hidden bg-[#0b0b10] shadow-2xl touch-pan-y group/banner"
-      >
-        <motion.div
-          {...trackDragProps}
-          className={`flex w-full will-change-transform ${
-            hasMultiple ? 'cursor-grab active:cursor-grabbing' : ''
-          }`}
-          dir="ltr"
-        >
-          {trackItems.map((item, rawIdx) => {
-            const logicalIdx = hasMultiple
-              ? (((rawIdx - padCount) % count) + count) % count
-              : 0;
-            const isNear =
-              !hasMultiple ||
-              logicalIdx === displayIdx ||
-              (logicalIdx + 1) % count === displayIdx ||
-              (displayIdx + 1) % count === logicalIdx;
-            const metaParts = buildMetaParts(item);
+      {/* Full-Bleed Top-to-Bottom Atmospheric Backdrop Behind Floating Header & Gallery */}
+      {activeSpotlightBackdrop && (
+        <div className="absolute inset-0 pointer-events-none overflow-hidden">
+          <img
+            src={activeSpotlightBackdrop}
+            alt=""
+            decoding="async"
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover object-[center_20%] scale-110 blur-xl saturate-125 opacity-55 transition-opacity duration-500"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-[#09090d]/45 to-[#060608]/95" />
+          <div
+            className={`absolute inset-0 opacity-25 ${
+              isManga
+                ? 'bg-[radial-gradient(ellipse_at_top_left,rgba(245,158,11,0.45),transparent_58%)]'
+                : 'bg-[radial-gradient(ellipse_at_top_left,rgba(255,23,68,0.45),transparent_58%)]'
+            }`}
+          />
+        </div>
+      )}
 
-            return (
-              <div
-                key={`spotlight-${item._id}-${rawIdx}`}
-                onClick={() => {
-                  if (dragPreventClickRef.current) return;
-                  onItemClick(item);
-                }}
-                dir="rtl"
-                className={`w-full flex-[0_0_100%] cursor-pointer relative overflow-hidden ${
-                  display.isCoverScreen
-                    ? 'h-[260px]'
-                    : 'h-[375px] sm:h-[345px] md:h-[390px] lg:h-[425px]'
+      {topControlScrim}
+
+      {/* Architectural Gallery Showcase Area */}
+      <div
+        className={`relative z-10 max-w-7xl mx-auto px-3.5 sm:px-6 md:px-10 ${homeOverlayTopPad} pb-3.5 sm:pb-5`}
+      >
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 sm:gap-5 md:gap-8 items-center">
+          {/* Framed Panoramic Gallery Window (Top on Mobile, Left/End in RTL Desktop) */}
+          <div className="md:col-span-7 md:order-2">
+            <div
+              ref={viewportRef}
+              className={`relative w-full overflow-hidden rounded-2xl border border-white/20 bg-neutral-950 shadow-[0_22px_55px_rgba(0,0,0,0.85)] touch-pan-y group/banner ${
+                display.isCoverScreen ? 'aspect-[16/10]' : 'aspect-[16/9] sm:aspect-[16/10]'
+              }`}
+            >
+              <motion.div
+                {...trackDragProps}
+                className={`flex h-full w-full will-change-transform ${
+                  hasMultiple ? 'cursor-grab active:cursor-grabbing' : ''
+                }`}
+                dir="ltr"
+              >
+                {trackItems.map((item, rawIdx) => {
+                  const logicalIdx = hasMultiple
+                    ? (((rawIdx - padCount) % count) + count) % count
+                    : 0;
+                  const isNear =
+                    !hasMultiple ||
+                    logicalIdx === displayIdx ||
+                    (logicalIdx + 1) % count === displayIdx ||
+                    (displayIdx + 1) % count === logicalIdx;
+                  const slideLoading: 'eager' | 'lazy' = isNear ? 'eager' : 'lazy';
+                  const slideFetchPriority: 'high' | 'auto' =
+                    logicalIdx === displayIdx ? 'high' : 'auto';
+                  const wide = hasGenuineWideBanner(item);
+                  const posterSrc = getPosterSrc(item);
+                  const wideSrc = wide ? item.bannerUrl || posterSrc : posterSrc;
+
+                  return (
+                    <div
+                      key={`spotlight-frame-${item._id}-${rawIdx}`}
+                      onClick={() => {
+                        if (dragPreventClickRef.current) return;
+                        onItemClick(item);
+                      }}
+                      dir="rtl"
+                      className="w-full h-full flex-[0_0_100%] cursor-pointer relative overflow-hidden bg-neutral-950"
+                    >
+                      {wide ? (
+                        <BannerImage
+                          src={wideSrc}
+                          alt={item.title}
+                          fallbackTitle={item.title}
+                          loading={slideLoading}
+                          fetchPriority={slideFetchPriority}
+                          className="w-full h-full object-cover object-center brightness-105 saturate-105 pointer-events-none select-none"
+                        />
+                      ) : (
+                        /* Studio Art Mount for Vertical Posters inside Panoramic Gallery Window */
+                        <div className="relative w-full h-full flex items-center justify-center overflow-hidden">
+                          <BannerImage
+                            src={posterSrc}
+                            alt=""
+                            loading={slideLoading}
+                            fetchPriority="low"
+                            className="absolute inset-0 w-full h-full object-cover object-[center_20%] blur-md scale-110 brightness-50 saturate-125 pointer-events-none select-none"
+                          />
+                          <div className="relative z-10 h-[88%] aspect-[2/3] rounded-xl overflow-hidden border border-white/25 shadow-[0_16px_38px_rgba(0,0,0,0.85)] bg-neutral-900">
+                            <BannerImage
+                              src={posterSrc}
+                              alt={item.title}
+                              fallbackTitle={item.title}
+                              loading={slideLoading}
+                              fetchPriority={slideFetchPriority}
+                              className="w-full h-full object-cover object-[center_18%] pointer-events-none select-none"
+                            />
+                          </div>
+                        </div>
+                      )}
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/45 to-transparent" />
+                    </div>
+                  );
+                })}
+              </motion.div>
+
+              {renderDesktopArrows('right-2.5 left-2.5')}
+            </div>
+          </div>
+
+          {/* Clean Editorial Details Column (Below Gallery Window on Mobile, Right/Start in RTL Desktop) */}
+          <div
+            className="md:col-span-5 md:order-1 text-right space-y-1.5 sm:space-y-2.5"
+            style={{ textShadow: '0 2px 12px rgba(0,0,0,0.9), 0 1px 4px rgba(0,0,0,0.85)' }}
+          >
+            <p
+              className={`text-[11px] sm:text-xs font-bold tracking-wide tabular-nums ${
+                isManga ? 'text-amber-300' : 'text-rose-300'
+              }`}
+            >
+              {renderKickerText(activeSpotlightItem, displayIdx)}
+            </p>
+
+            <h2
+              onClick={() => onItemClick(activeSpotlightItem)}
+              className="text-lg sm:text-2xl md:text-3xl lg:text-[2.15rem] font-black text-white leading-[1.18] line-clamp-2 [text-wrap:balance] cursor-pointer hover:text-neutral-200 transition-colors"
+            >
+              <LongPressCopy text={activeSpotlightItem.title}>
+                {activeSpotlightItem.title}
+              </LongPressCopy>
+            </h2>
+
+            <div className="flex items-center flex-wrap gap-x-2 gap-y-1 text-xs sm:text-[13px] text-neutral-100 font-semibold tabular-nums">
+              {activeSpotlightItem.rating && activeSpotlightItem.rating > 0 ? (
+                <span className="inline-flex items-center gap-1 text-yellow-400 font-bold">
+                  <Star size={13} fill="currentColor" />
+                  {Number(activeSpotlightItem.rating).toFixed(1)}
+                </span>
+              ) : null}
+              {activeSpotlightMeta.map((part, pIdx) => (
+                <React.Fragment key={pIdx}>
+                  {(pIdx > 0 || (activeSpotlightItem.rating && activeSpotlightItem.rating > 0)) && (
+                    <span className="text-neutral-300" aria-hidden="true">
+                      ·
+                    </span>
+                  )}
+                  <span className="truncate max-w-[160px] sm:max-w-xs">{part}</span>
+                </React.Fragment>
+              ))}
+            </div>
+
+            {activeSpotlightItem.status && (
+              <p className="hidden sm:block text-xs text-neutral-300 font-medium">
+                {activeSpotlightItem.status}
+              </p>
+            )}
+
+            <div className="pt-1 hidden md:flex items-center">
+              <button
+                type="button"
+                onClick={() => onItemClick(activeSpotlightItem)}
+                className={`min-h-[44px] inline-flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-black transition active:scale-[0.98] cursor-pointer border ${
+                  isManga
+                    ? 'bg-amber-400 hover:bg-amber-300 text-black border-amber-300/60 shadow-lg shadow-amber-500/20'
+                    : 'bg-[#FF1744] hover:bg-rose-500 text-white border-rose-400/40 shadow-lg shadow-[#FF1744]/25'
                 }`}
               >
-                <UniformCinemaArtwork
-                  item={item}
-                  loading={isNear ? 'eager' : 'lazy'}
-                  fetchPriority={logicalIdx === displayIdx ? 'high' : 'auto'}
-                />
-
-                {topControlScrim}
-
-                <div
-                  className="absolute inset-x-0 bottom-0 z-10 pt-12 p-4 sm:p-7 md:p-8 bg-gradient-to-t from-black/88 via-black/45 to-transparent flex items-end pointer-events-none"
-                  style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
-                >
-                  <div className="max-w-7xl mx-auto w-full">
-                    <div className="max-w-2xl space-y-1.5">
-                      <p
-                        className={`text-[11px] sm:text-xs font-bold tabular-nums ${
-                          isManga ? 'text-amber-300' : 'text-rose-300'
-                        }`}
-                      >
-                        {renderKickerText(item, logicalIdx)}
-                      </p>
-
-                      <h2 className="pointer-events-auto text-lg sm:text-2xl md:text-3xl font-black text-white leading-snug line-clamp-2 [text-wrap:balance] drop-shadow">
-                        <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
-                      </h2>
-
-                      <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs text-neutral-100 font-semibold tabular-nums">
-                        {item.rating && item.rating > 0 ? (
-                          <span className="inline-flex items-center gap-1 text-yellow-400 font-bold">
-                            <Star size={12} fill="currentColor" />
-                            {Number(item.rating).toFixed(1)}
-                          </span>
-                        ) : null}
-                        {metaParts.map((part, pIdx) => (
-                          <React.Fragment key={pIdx}>
-                            {(pIdx > 0 || (item.rating && item.rating > 0)) && (
-                              <span className="text-neutral-300" aria-hidden="true">
-                                ·
-                              </span>
-                            )}
-                            <span className="truncate max-w-[160px] sm:max-w-xs">{part}</span>
-                          </React.Fragment>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </motion.div>
-
-        {renderDesktopArrows('right-3 left-3')}
+                <span>{isManga ? 'قراءة العمل' : 'مشاهدة الآن'}</span>
+                <ArrowUpLeft size={15} />
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
-      {/* Crisp Vertical 3:4 Cover Strip */}
       {hasMultiple && (
-        <div className="max-w-7xl mx-auto px-3.5 md:px-6">
-          <div
-            ref={thumbRailRef}
-            className="flex items-center justify-start sm:justify-center gap-2 sm:gap-2.5 overflow-x-auto hide-scrollbar pb-0.5"
-          >
-            {visibleItems.map((item, idx) => {
-              const isSelected = idx === displayIdx;
-              return (
-                <button
-                  key={`spot-thumb-${item._id}-${idx}`}
-                  type="button"
-                  aria-label={item.title}
-                  onClick={() => {
-                    if (isSelected) {
-                      onItemClick(item);
-                    } else {
-                      jumpToSlide(idx);
-                    }
-                  }}
-                  className={`theme-keep-dark relative w-[66px] sm:w-[78px] aspect-[3/4] rounded-xl overflow-hidden shrink-0 cursor-pointer transition-all duration-300 border bg-neutral-900 ${
-                    isSelected
-                      ? isManga
-                        ? 'border-amber-400 opacity-100 scale-[1.03] shadow-lg shadow-amber-500/20'
-                        : 'border-[#FF1744] opacity-100 scale-[1.03] shadow-lg shadow-[#FF1744]/20'
-                      : 'border-white/10 opacity-85 hover:opacity-100'
-                  }`}
-                >
-                  <BannerImage
-                    src={getPosterSrc(item)}
-                    alt={item.title}
-                    className="w-full h-full object-cover object-[center_18%]"
-                  />
-
-                  {isSelected && (
-                    <motion.span
-                      key={`thumb-prog-${displayIdx}-${isPaused || isDragging ? 'p' : 'r'}`}
-                      initial={{ scaleX: isPaused || isDragging ? 0.35 : 0 }}
-                      animate={{ scaleX: isPaused || isDragging ? 0.35 : 1 }}
-                      transition={
-                        isPaused || isDragging
-                          ? { duration: 0.15 }
-                          : { duration: durationSec, ease: 'linear' }
-                      }
-                      className={`absolute bottom-0 inset-x-0 h-[3px] origin-right ${
-                        isManga ? 'bg-amber-400' : 'bg-[#FF1744]'
-                      }`}
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+        <div className="relative z-10 flex justify-center pb-2.5">
+          {renderProgressBars()}
         </div>
       )}
     </section>

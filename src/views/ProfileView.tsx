@@ -14,6 +14,7 @@ import { isStaffEmail } from '../services/moderationService';
 import { doc, getDoc, getDocFromServer } from 'firebase/firestore';
 import { db } from '../firebase';
 import { DYNAMIC_ACHIEVEMENTS, CATEGORY_LABELS } from '../data/dynamicAchievements';
+import { MAX_ACCOUNT_LEVEL, getRequiredXpForLevel, getRankBand } from '../utils/progressionEngine';
 import PullToRefresh from '../components/PullToRefresh';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
@@ -176,9 +177,11 @@ export default function ProfileView({
     return computeMangaStats(mangaEntries, userData);
   }, [mangaEntries, userData]);
 
-  const currentLevel = userData?.level || 1;
-  const nextLevel = currentLevel + 1;
-  const xpNeededForNext = Math.floor(Math.pow(currentLevel, 1.5) * 500) + 500;
+  const currentLevel = Math.min(MAX_ACCOUNT_LEVEL, Math.max(1, Number(userData?.level || 1)));
+  const isMaxLevel = currentLevel >= MAX_ACCOUNT_LEVEL;
+  const nextLevel = isMaxLevel ? MAX_ACCOUNT_LEVEL : currentLevel + 1;
+  const rankBand = useMemo(() => getRankBand(currentLevel), [currentLevel]);
+  const xpNeededForNext = getRequiredXpForLevel(currentLevel);
   const levelProgress = useMemo(() => {
     return Math.min(100, Math.max(0, ((userData?.xp || 0) / xpNeededForNext) * 100));
   }, [userData?.xp, xpNeededForNext]);
@@ -296,7 +299,7 @@ export default function ProfileView({
               <User size={30} />
             </div>
             <div className="space-y-1.5">
-              <h1 className="text-lg font-black text-white">حسابك الشخصي في أوتاكو MOD</h1>
+              <h1 className="text-lg font-black text-white">حسابك الشخصي في اوتاكو MOD</h1>
               <p className="text-xs text-neutral-400 leading-relaxed">
                 سجل دخولك لحفظ قوائم الأنمي والمانجا سحابياً، مزامنة تقدمك، وتخصيص مظهر ملفك الشخصي.
               </p>
@@ -545,11 +548,13 @@ export default function ProfileView({
               </div>
             )}
             <div className="flex items-center justify-between text-[11px] font-bold mb-1.5">
-              <span className="text-purple-300 font-mono">LV {currentLevel}</span>
+              <span className="text-purple-300 font-mono">LV {currentLevel} · <span className={`font-sans ${rankBand.accentClass}`}>{rankBand.title}</span></span>
               <span className="text-neutral-300 font-mono tabular-nums">
                 {userData?.xp || 0} / {xpNeededForNext} XP
               </span>
-              <span className="text-pink-400 font-mono">LV {nextLevel}</span>
+              <span className="text-pink-400 font-mono">
+                {isMaxLevel ? 'صندوق الهيبة' : `LV ${nextLevel}`}
+              </span>
             </div>
             <div className="h-2 w-full bg-neutral-900 rounded-full overflow-hidden">
               <div
