@@ -35,19 +35,31 @@ export default function CutoutHeaderBar({
     ...cutoutOptions,
   });
 
-  const isFlankCenter = !display.isWideOrUnfolded && barGeo.mode === 'flank-center';
+  const isFlankCenter = !display.isWideOrUnfolded && !display.isLandscapePhone && barGeo.mode === 'flank-center';
   const hasLeftContent = Boolean(leftContent);
+  const resolvedMaxWidthClass =
+    innerMaxWidthClass === 'max-w-7xl mx-auto'
+      ? 'app-shell-container'
+      : innerMaxWidthClass;
 
   return (
     <header
       style={{
-        paddingTop: `${barGeo.headerTopPx}px`,
-        paddingLeft: `${barGeo.paddingLeftPx}px`,
-        paddingRight: `${barGeo.paddingRightPx}px`,
+        paddingTop: display.isTv
+          ? 'calc(var(--safe-top, 0px) + var(--tv-overscan-y, 12px))'
+          : display.isShortLandscape
+          ? 'max(6px, var(--safe-top, 0px))'
+          : `${barGeo.headerTopPx}px`,
+        paddingLeft: display.isTv
+          ? 'calc(var(--safe-left, 0px) + var(--tv-overscan-x, 24px))'
+          : `${barGeo.paddingLeftPx}px`,
+        paddingRight: display.isTv
+          ? 'calc(var(--safe-right, 0px) + var(--tv-overscan-x, 24px))'
+          : `${barGeo.paddingRightPx}px`,
       }}
-      className={`${sticky ? 'sticky top-0' : ''} pb-2 ${className}`}
+      className={`${sticky ? 'sticky top-0' : ''} ${display.isShortLandscape ? 'pb-1.5' : 'pb-2'} ${className}`}
     >
-      <div className={innerMaxWidthClass}>
+      <div className={resolvedMaxWidthClass}>
         {isFlankCenter ? (
           <div
             dir="rtl"
@@ -85,7 +97,11 @@ export default function CutoutHeaderBar({
           <div
             dir="ltr"
             className={`flex flex-nowrap items-center justify-between gap-2 ${
-              barGeo.isCompact ? 'min-h-[38px]' : 'min-h-[42px]'
+              display.isShortLandscape
+                ? 'min-h-[34px]'
+                : barGeo.isCompact
+                ? 'min-h-[38px]'
+                : 'min-h-[42px]'
             }`}
           >
             {hasLeftContent && (

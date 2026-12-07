@@ -190,3 +190,97 @@ export function shouldAllowNotificationByType(
   }
   return true;
 }
+
+export type DeviceDisplayOverride = 'auto' | 'phone' | 'tablet' | 'desktop' | 'tv';
+export type NavBarBehaviorMode = 'adaptive' | 'always-visible' | 'auto-hide';
+export type TvOverscanMode = 'auto' | 'none' | 'compact' | 'standard';
+export type TvFocusMode = 'auto' | 'always' | 'off';
+
+export interface DisplayPreferences {
+  deviceOverride: DeviceDisplayOverride;
+  navBarBehavior: NavBarBehaviorMode;
+  tvOverscan: TvOverscanMode;
+  tvFocusMode: TvFocusMode;
+}
+
+const DISPLAY_PREFS_KEY = 'otaku_mod_display_prefs_v1';
+export const DISPLAY_PREFS_CHANGED_EVENT = 'otaku:display-prefs-changed';
+
+export const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = {
+  deviceOverride: 'auto',
+  navBarBehavior: 'always-visible',
+  tvOverscan: 'auto',
+  tvFocusMode: 'auto',
+};
+
+export function getDisplayPreferences(): DisplayPreferences {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return { ...DEFAULT_DISPLAY_PREFERENCES };
+    }
+    const raw = localStorage.getItem(DISPLAY_PREFS_KEY);
+    if (!raw) return { ...DEFAULT_DISPLAY_PREFERENCES };
+    const parsed = JSON.parse(raw);
+
+    const deviceOverride: DeviceDisplayOverride =
+      parsed?.deviceOverride === 'phone' ||
+      parsed?.deviceOverride === 'tablet' ||
+      parsed?.deviceOverride === 'desktop' ||
+      parsed?.deviceOverride === 'tv' ||
+      parsed?.deviceOverride === 'auto'
+        ? parsed.deviceOverride
+        : DEFAULT_DISPLAY_PREFERENCES.deviceOverride;
+
+    const navBarBehavior: NavBarBehaviorMode =
+      parsed?.navBarBehavior === 'always-visible' ||
+      parsed?.navBarBehavior === 'auto-hide' ||
+      parsed?.navBarBehavior === 'adaptive'
+        ? parsed.navBarBehavior
+        : DEFAULT_DISPLAY_PREFERENCES.navBarBehavior;
+
+    const tvOverscan: TvOverscanMode =
+      parsed?.tvOverscan === 'none' ||
+      parsed?.tvOverscan === 'compact' ||
+      parsed?.tvOverscan === 'standard' ||
+      parsed?.tvOverscan === 'auto'
+        ? parsed.tvOverscan
+        : DEFAULT_DISPLAY_PREFERENCES.tvOverscan;
+
+    const tvFocusMode: TvFocusMode =
+      parsed?.tvFocusMode === 'always' ||
+      parsed?.tvFocusMode === 'off' ||
+      parsed?.tvFocusMode === 'auto'
+        ? parsed.tvFocusMode
+        : DEFAULT_DISPLAY_PREFERENCES.tvFocusMode;
+
+    return {
+      deviceOverride,
+      navBarBehavior,
+      tvOverscan,
+      tvFocusMode,
+    };
+  } catch {
+    return { ...DEFAULT_DISPLAY_PREFERENCES };
+  }
+}
+
+export function setDisplayPreferences(
+  patch: Partial<DisplayPreferences>,
+): DisplayPreferences {
+  const next: DisplayPreferences = {
+    ...getDisplayPreferences(),
+    ...patch,
+  };
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(DISPLAY_PREFS_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(DISPLAY_PREFS_CHANGED_EVENT, { detail: next }));
+  }
+  return next;
+}
+

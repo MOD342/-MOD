@@ -46,11 +46,11 @@ async function executeGraphQL(query: string, variables: Record<string, any>, cac
           "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0",
         },
         body: JSON.stringify({ query, variables }),
-        signal: AbortSignal.timeout(7000),
+        signal: AbortSignal.timeout(4800),
       });
 
       if (res.status === 429) {
-        await new Promise((r) => setTimeout(r, 900 * attempt));
+        await new Promise((r) => setTimeout(r, 650 * attempt));
         continue;
       }
 
@@ -69,7 +69,7 @@ async function executeGraphQL(query: string, variables: Record<string, any>, cac
         if (fallback !== null) return fallback;
         throw err;
       }
-      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => setTimeout(r, 150));
     }
   }
   return null;
@@ -1263,8 +1263,8 @@ export const anilistService = {
       }
     `;
 
-    for (let round = 0; round < 2 && frontierMap.size > 0; round++) {
-      if (Date.now() - traversalStart > 2000 || related.length >= 40) break;
+    for (let round = 0; round < 1 && frontierMap.size > 0; round++) {
+      if (Date.now() - traversalStart > 850 || related.length >= 25) break;
 
       const batchEntries = Array.from(frontierMap.entries()).slice(0, 30);
       const batchIds = batchEntries.map(([fid]) => fid);

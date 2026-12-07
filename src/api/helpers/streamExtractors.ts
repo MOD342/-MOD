@@ -405,7 +405,7 @@ export async function extractDirectStream(
               Accept: "text/html,application/xhtml+xml,*/*",
             },
           },
-          4500,
+          4000,
         );
         if (vnxResp.ok) {
           const vnxHtml = await vnxResp.text();
@@ -459,7 +459,7 @@ export async function extractDirectStream(
           const pageResp = await fetchWithTimeout(
             iframeUrl,
             { headers: { "User-Agent": STREAM_UA, Referer: `${origin}/` } },
-            4500,
+            3200,
           );
           if (pageResp.ok) {
             const pageHtml = await pageResp.text();
@@ -479,7 +479,7 @@ export async function extractDirectStream(
                   Referer: iframeUrl,
                 },
               },
-              5000,
+              3500,
             );
 
             if (partialResp.ok) {
@@ -703,7 +703,7 @@ export async function extractDirectStream(
     const response = await fetchWithTimeout(
       targetUrl,
       { headers, method: "GET" },
-      4500,
+      3500,
     );
     const frameBlockedByHeaders = isFramingBlockedByHeaders(response.headers);
     if (!response.ok) {

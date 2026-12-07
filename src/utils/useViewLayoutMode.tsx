@@ -63,15 +63,23 @@ export function useGlobalLayoutMode(): [GlobalViewLayoutMode, () => void] {
   return [mode, cycleLayoutMode];
 }
 
-export function getLayoutGridClasses(mode: GlobalViewLayoutMode, isCoverScreen = false): string {
+export function getLayoutGridClasses(
+  mode: GlobalViewLayoutMode,
+  isCoverScreen = false,
+  isShortLandscape = false,
+): string {
   if (mode === 'list') {
-    return 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-1.5 sm:gap-2';
+    return `grid ${
+      isShortLandscape ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-2'
+    } lg:grid-cols-3 2xl:grid-cols-4 gap-1.5 sm:gap-2`;
   }
   if (mode === 'grid2') {
-    return 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-0 border-t border-r border-white/10';
+    return `grid ${
+      isShortLandscape ? 'grid-cols-3' : 'grid-cols-2'
+    } sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-0 border-t border-r border-white/10`;
   }
   return `${
-    isCoverScreen ? 'grid-cols-2' : 'grid-cols-3'
+    isCoverScreen ? 'grid-cols-2' : isShortLandscape ? 'grid-cols-4' : 'grid-cols-3'
   } grid sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8 gap-0 border-t border-r border-white/10`;
 }
 

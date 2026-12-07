@@ -151,7 +151,10 @@ export default function CinematicHeroBanner({
 }: CinematicHeroBannerProps) {
   const display = useDeviceDisplay();
   const useSideRail =
-    display.isWideOrUnfolded && !display.isTabletopPosture && !display.isCoverScreen;
+    !display.isTv &&
+    !display.isTabletopPosture &&
+    !display.isCoverScreen &&
+    (display.isWideOrUnfolded || display.isLandscapePhone);
 
   const clampedLimit = Math.min(10, Math.max(1, Number(limit) || 5));
   const visibleItems = items.slice(0, clampedLimit);
@@ -211,18 +214,21 @@ export default function CinematicHeroBanner({
           centerOffset: 0,
         };
       }
-      const cardWidth =
-        safeW < 520
-          ? Math.min(272, Math.round(safeW * 0.72))
-          : safeW < 900
-          ? 296
-          : 324;
+      const cardWidth = display.isShortLandscape
+        ? 172
+        : safeW < 520
+        ? Math.min(272, Math.round(safeW * 0.72))
+        : safeW < 900
+        ? 296
+        : display.isTv || display.isLargeDisplay
+        ? 360
+        : 324;
       const gap = safeW < 520 ? 12 : 18;
       const itemStep = cardWidth + gap;
       const centerOffset = (safeW - cardWidth) / 2;
       return { cardWidth, gap, itemStep, centerOffset };
     },
-    [isPeekCarousel],
+    [isPeekCarousel, display.isShortLandscape, display.isTv, display.isLargeDisplay],
   );
 
   const getTrackXForPos = useCallback(
@@ -519,13 +525,17 @@ export default function CinematicHeroBanner({
 
   const renderDesktopArrows = (insetClass = 'right-4 left-4') => {
     if (!hasMultiple) return null;
+    const visibilityClass =
+      display.isTv || display.isRemoteMode
+        ? 'flex opacity-85 hover:opacity-100 focus:opacity-100'
+        : 'hidden md:flex opacity-0 group-hover/banner:opacity-100 focus-visible:opacity-100';
     return (
       <>
         <button
           type="button"
           onClick={goPrev}
           aria-label="الشريحة السابقة"
-          className={`hidden md:flex absolute ${insetClass.split(' ')[0]} top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/75 hover:bg-black/95 border border-white/15 text-white items-center justify-center opacity-0 group-hover/banner:opacity-100 focus-visible:opacity-100 transition-opacity duration-200 cursor-pointer`}
+          className={`${visibilityClass} absolute ${insetClass.split(' ')[0]} top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/75 hover:bg-black/95 border border-white/15 text-white items-center justify-center transition-opacity duration-200 cursor-pointer`}
         >
           <ChevronRight size={20} />
         </button>
@@ -533,7 +543,7 @@ export default function CinematicHeroBanner({
           type="button"
           onClick={goNext}
           aria-label="الشريحة التالية"
-          className={`hidden md:flex absolute ${insetClass.split(' ')[1]} top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/75 hover:bg-black/95 border border-white/15 text-white items-center justify-center opacity-0 group-hover/banner:opacity-100 focus-visible:opacity-100 transition-opacity duration-200 cursor-pointer`}
+          className={`${visibilityClass} absolute ${insetClass.split(' ')[1]} top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/75 hover:bg-black/95 border border-white/15 text-white items-center justify-center transition-opacity duration-200 cursor-pointer`}
         >
           <ChevronLeft size={20} />
         </button>
@@ -543,8 +553,10 @@ export default function CinematicHeroBanner({
 
   // Inner top clearance when banner bleeds behind floating mobile Home / Manga controls
   const homeOverlayTopPad =
-    isHomeMode && !useSideRail
+    isHomeMode && !useSideRail && !display.isTv
       ? 'pt-[calc(var(--cutout-band-top,2.75rem)+0.85rem)]'
+      : display.isShortLandscape
+      ? 'pt-3'
       : 'pt-[calc(var(--safe-top,0px)+1.5rem)] sm:pt-[calc(var(--safe-top,0px)+2rem)]';
 
   const topControlScrim = (
@@ -599,9 +611,15 @@ export default function CinematicHeroBanner({
                   onItemClick(item);
                 }}
                 dir="rtl"
+                tabIndex={logicalIdx === displayIdx ? 0 : -1}
+                data-tv-focusable="true"
                 className={`theme-keep-dark w-full flex-[0_0_100%] cursor-pointer relative overflow-hidden ${
                   display.isCoverScreen
-                    ? 'h-[340px]'
+                    ? 'h-[325px]'
+                    : display.isShortLandscape
+                    ? 'h-[235px]'
+                    : display.isTv || display.isLargeDisplay
+                    ? 'h-[500px] lg:h-[570px] xl:h-[600px]'
                     : isHomeMode && !useSideRail
                     ? 'h-[500px] sm:h-[440px] md:h-[490px] lg:h-[540px]'
                     : 'h-[450px] sm:h-[410px] md:h-[455px] lg:h-[495px]'
@@ -715,9 +733,15 @@ export default function CinematicHeroBanner({
                     onItemClick(item);
                   }}
                   dir="rtl"
+                  tabIndex={logicalIdx === displayIdx ? 0 : -1}
+                  data-tv-focusable="true"
                   className={`w-full flex-[0_0_100%] cursor-pointer relative overflow-hidden flex items-end ${
                     display.isCoverScreen
-                      ? 'min-h-[255px]'
+                      ? 'min-h-[250px]'
+                      : display.isShortLandscape
+                      ? 'min-h-[215px]'
+                      : display.isTv || display.isLargeDisplay
+                      ? 'min-h-[380px] lg:min-h-[420px]'
                       : 'min-h-[305px] sm:min-h-[315px] md:min-h-[340px] lg:min-h-[360px]'
                   }`}
                 >
@@ -841,7 +865,7 @@ export default function CinematicHeroBanner({
 
         {topControlScrim}
 
-        <div className="relative z-10 max-w-7xl mx-auto space-y-2.5">
+        <div className="relative z-10 app-shell-container space-y-2.5">
           <div
             ref={viewportRef}
             className="relative overflow-hidden touch-pan-y group/banner py-1.5"
@@ -985,7 +1009,7 @@ export default function CinematicHeroBanner({
 
       {/* Architectural Gallery Showcase Area */}
       <div
-        className={`relative z-10 max-w-7xl mx-auto px-3.5 sm:px-6 md:px-10 ${homeOverlayTopPad} pb-3.5 sm:pb-5`}
+        className={`relative z-10 app-shell-container px-3.5 sm:px-6 md:px-10 ${homeOverlayTopPad} pb-3.5 sm:pb-5`}
       >
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 sm:gap-5 md:gap-8 items-center">
           {/* Framed Panoramic Gallery Window (Top on Mobile, Left/End in RTL Desktop) */}

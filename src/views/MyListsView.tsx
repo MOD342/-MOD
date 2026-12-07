@@ -419,11 +419,14 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
               minTotalRowWidth: 220,
               rowHeight: 38,
             });
-            const isFlankCenter = !display.isWideOrUnfolded && barGeo.mode === 'flank-center';
+            const isFlankCenter =
+              !display.isWideOrUnfolded &&
+              !display.isLandscapePhone &&
+              barGeo.mode === 'flank-center';
             return (
           <div
             style={{ paddingTop: `${barGeo.headerTopPx}px` }}
-            className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 pb-2.5 space-y-2"
+            className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 pb-2.5 space-y-2 tv-overscan-px"
           >
             <div
               dir="ltr"
@@ -441,7 +444,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                   <button
                     type="button"
                     onClick={() => setLibraryTab('anime')}
-                    className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
+                    className={`min-h-[40px] px-3 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
                       libraryTab === 'anime' ? 'bg-purple-600 text-white shadow' : 'text-neutral-400 hover:text-white'
                     }`}
                   >
@@ -451,8 +454,8 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                   <button
                     type="button"
                     onClick={() => setLibraryTab('manga')}
-                    className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                      libraryTab === 'manga' ? 'bg-amber-500 text-black shadow' : 'text-neutral-400 hover:text-white'
+                    className={`min-h-[40px] px-3 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
+                      libraryTab === 'manga' ? 'bg-amber-400 text-black shadow' : 'text-neutral-400 hover:text-white'
                     }`}
                   >
                     <BookOpen size={13} />
@@ -533,7 +536,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                       setActiveListId(list.id);
                       setConfirmDeleteListId(null);
                     }}
-                    className={`px-3 py-1.5 text-[11px] font-bold rounded-lg whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 border ${
+                    className={`min-h-[40px] px-3 py-1.5 text-[11px] font-bold rounded-xl whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 border ${
                       isSelected ? list.activeClass : list.inactiveClass
                     }`}
                   >
@@ -562,7 +565,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                         setActiveListId(list.id);
                         setConfirmDeleteListId(null);
                       }}
-                      className={`px-3 py-1.5 text-[11px] font-bold rounded-lg whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 border ${
+                      className={`min-h-[40px] px-3 py-1.5 text-[11px] font-bold rounded-xl whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 border ${
                         isSelected ? colorOpt.activeClass : colorOpt.inactiveClass
                       }`}
                     >
@@ -577,7 +580,9 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
               <button
                 type="button"
                 onClick={openCreateListEditor}
-                className="px-3 py-1.5 text-[11px] font-black rounded-lg whitespace-nowrap flex items-center gap-1 bg-neutral-900/70 text-neutral-300 hover:text-white hover:border-purple-500/50 border border-dashed border-neutral-700 shrink-0 cursor-pointer transition"
+                className={`min-h-[40px] px-3 py-1.5 text-[11px] font-black rounded-xl whitespace-nowrap flex items-center gap-1 bg-neutral-900/70 text-neutral-300 hover:text-white border border-dashed border-neutral-700 shrink-0 cursor-pointer transition ${
+                  libraryTab === 'manga' ? 'hover:border-amber-400/60' : 'hover:border-purple-500/60'
+                }`}
               >
                 <Plus size={12} /> قائمة جديدة
               </button>
@@ -600,7 +605,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                     <button
                       type="button"
                       onClick={() => openEditListEditor(selectedCustomList)}
-                      className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-200 hover:text-white text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+                      className="min-h-[38px] px-3 py-1 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-200 hover:text-white text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
                     >
                       <Pencil size={12} />
                       <span>تعديل</span>
@@ -610,7 +615,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                         <button
                           type="button"
                           onClick={() => void handleDeleteList(selectedCustomList.id)}
-                          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-black flex items-center gap-1 transition cursor-pointer"
+                          className="min-h-[38px] px-3 py-1 rounded-xl bg-red-600 hover:bg-red-500 text-white text-[11px] font-black flex items-center gap-1 transition cursor-pointer"
                         >
                           <Check size={12} />
                           <span>تأكيد الحذف</span>
@@ -618,7 +623,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteListId(null)}
-                          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+                          className="min-h-[38px] px-3 py-1 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
                         >
                           <X size={12} />
                           <span>إلغاء</span>
@@ -628,7 +633,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteListId(selectedCustomList.id)}
-                        className="min-h-[32px] px-2.5 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-400 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+                        className="min-h-[38px] px-3 py-1 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-400 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
                       >
                         <Trash2 size={12} />
                         <span>حذف</span>
@@ -650,7 +655,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-black text-white flex items-center gap-1.5">
-                      <Palette size={14} className="text-purple-400" />
+                      <Palette size={14} className={libraryTab === 'manga' ? 'text-amber-400' : 'text-purple-400'} />
                       <span>{editingListId ? 'تعديل القائمة المخصصة' : 'إنشاء قائمة مخصصة جديدة'}</span>
                     </span>
                     <button
@@ -659,10 +664,10 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                         setShowListEditor(false);
                         setEditingListId(null);
                       }}
-                      className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/10 text-neutral-400 hover:text-white flex items-center justify-center cursor-pointer"
+                      className="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/10 text-neutral-400 hover:text-white flex items-center justify-center cursor-pointer"
                       aria-label="إغلاق"
                     >
-                      <X size={14} />
+                      <X size={15} />
                     </button>
                   </div>
 
@@ -673,14 +678,20 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                       value={listNameInput}
                       onChange={(e) => setListNameInput(e.target.value)}
                       maxLength={100}
-                      className="flex-1 bg-black/50 border border-neutral-700 rounded-xl px-3 py-2 text-xs text-white focus:border-purple-500 outline-none"
+                      className={`flex-1 min-h-[42px] bg-black/50 border border-neutral-700 rounded-xl px-3 py-2 text-xs text-white outline-none ${
+                        libraryTab === 'manga' ? 'focus:border-amber-400' : 'focus:border-purple-500'
+                      }`}
                       autoFocus
                     />
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="submit"
                         disabled={!listNameInput.trim() || savingList}
-                        className="bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white px-4 py-2 rounded-xl font-black text-xs cursor-pointer transition"
+                        className={`min-h-[42px] px-4 py-2 rounded-xl font-black text-xs cursor-pointer transition disabled:opacity-40 ${
+                          libraryTab === 'manga'
+                            ? 'bg-amber-400 hover:bg-amber-300 text-black'
+                            : 'bg-purple-600 hover:bg-purple-500 text-white'
+                        }`}
                       >
                         {editingListId ? 'حفظ التعديل' : 'إنشاء'}
                       </button>
@@ -690,7 +701,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                           setShowListEditor(false);
                           setEditingListId(null);
                         }}
-                        className="bg-neutral-800 hover:bg-neutral-700 text-neutral-200 px-3 py-2 rounded-xl font-bold text-xs cursor-pointer transition"
+                        className="min-h-[42px] bg-neutral-800 hover:bg-neutral-700 text-neutral-200 px-3 py-2 rounded-xl font-bold text-xs cursor-pointer transition"
                       >
                         إلغاء
                       </button>
@@ -728,9 +739,9 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
             );
           })()}
 
-          <div className={isListMode ? 'p-2 md:p-4' : 'p-0 md:p-4'}>
+          <div className={`${isListMode ? 'p-2 md:p-4' : 'p-0 md:p-4'} tv-overscan-px`}>
             {loading ? (
-              <div className={getLayoutGridClasses(layoutMode)}>
+              <div className={getLayoutGridClasses(layoutMode, display.isCoverScreen, display.isShortLandscape)}>
                 {[...Array(14)].map((_, i) => (
                   <div
                     key={i}
@@ -741,7 +752,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                 ))}
               </div>
             ) : currentDisplayEntries.length > 0 ? (
-              <div className={getLayoutGridClasses(layoutMode)}>
+              <div className={getLayoutGridClasses(layoutMode, display.isCoverScreen, display.isShortLandscape)}>
                 {currentDisplayEntries.map((anime: any, idx) => {
                   const isManga = libraryTab === 'manga';
                   const cleanTitle = cleanAnimeTitle(anime.title || (isManga ? 'Manga' : 'Anime'));
@@ -775,7 +786,9 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                         onMouseEnter={() => {
                           if (!isManga) clientCache.prefetchDetails(targetId);
                         }}
-                        className="cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-purple-500/60 rounded-xl transition-all overflow-hidden relative shadow-md min-h-[124px] sm:min-h-[132px]"
+                        className={`cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 rounded-xl transition-all overflow-hidden relative shadow-md min-h-[124px] sm:min-h-[132px] ${
+                          isManga ? 'hover:border-amber-400/60' : 'hover:border-purple-500/60'
+                        }`}
                       >
                         <div className="w-24 sm:w-28 shrink-0 bg-neutral-950 relative border-l border-white/10 overflow-hidden">
                           <img
@@ -788,13 +801,15 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                                 e.currentTarget.src = FALLBACK_POSTER_DATA_URL;
                               }
                             }}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            className="w-full h-full object-cover object-[center_18%] group-hover:scale-105 transition-transform duration-300"
                           />
                         </div>
 
                         <div className="flex-1 min-w-0 flex flex-col justify-center items-start text-right gap-1.5 p-2.5 sm:p-3">
                           <h3
-                            className="w-full font-black text-sm sm:text-base text-white group-hover:text-purple-400 transition-colors line-clamp-1 leading-snug text-right"
+                            className={`w-full font-black text-sm sm:text-base text-white transition-colors line-clamp-1 leading-snug text-right ${
+                              isManga ? 'group-hover:text-amber-400' : 'group-hover:text-purple-400'
+                            }`}
                             dir="auto"
                           >
                             <LongPressCopy text={cleanTitle}>{cleanTitle}</LongPressCopy>
@@ -838,9 +853,9 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                         <button
                           title="حذف من المكتبة"
                           onClick={(e) => removeEntry(anime.id, e)}
-                          className="w-9 h-9 self-center rounded-xl bg-neutral-800/80 flex items-center justify-center text-red-400 hover:bg-red-500 hover:text-white transition-colors shrink-0 ml-2.5 cursor-pointer"
+                          className="w-11 h-11 min-w-[44px] min-h-[44px] self-center rounded-xl bg-neutral-800/80 flex items-center justify-center text-red-400 hover:bg-red-500 hover:text-white transition-colors shrink-0 ml-2.5 cursor-pointer"
                         >
-                          <Trash2 size={15} />
+                          <Trash2 size={16} />
                         </button>
                       </div>
                     );
@@ -853,7 +868,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                       onMouseEnter={() => {
                         if (!isManga) clientCache.prefetchDetails(targetId);
                       }}
-                      className="theme-keep-dark cursor-pointer group relative aspect-[3/4] overflow-hidden bg-neutral-950 border-b border-l border-white/10"
+                      className="theme-keep-dark cursor-pointer group relative aspect-[3/4] overflow-hidden bg-neutral-950 border-b border-l border-white/10 md:border md:rounded-2xl"
                     >
                       <img
                         src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
@@ -865,7 +880,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                             e.currentTarget.src = FALLBACK_POSTER_DATA_URL;
                           }
                         }}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        className="w-full h-full object-cover object-[center_18%] group-hover:scale-105 transition-transform duration-500"
                       />
 
                       <div className="absolute top-1.5 inset-x-1.5 z-10 flex items-center justify-between gap-1" dir="ltr">
@@ -884,9 +899,9 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                         <button
                           title="حذف من المكتبة"
                           onClick={(e) => removeEntry(anime.id, e)}
-                          className="w-6 h-6 rounded-md bg-black/80 backdrop-blur-md flex items-center justify-center text-red-400 hover:bg-red-500 hover:text-white transition-colors cursor-pointer border border-white/10"
+                          className="w-8 h-8 rounded-lg bg-black/80 backdrop-blur-md flex items-center justify-center text-red-400 hover:bg-red-500 hover:text-white transition-colors cursor-pointer border border-white/15"
                         >
-                          <Trash2 size={11} />
+                          <Trash2 size={13} />
                         </button>
                       </div>
 
@@ -902,7 +917,9 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                         <h3
                           className={`pointer-events-auto font-black ${
                             isLargeGrid ? 'text-xs sm:text-sm' : 'text-[10px] sm:text-xs'
-                          } text-white group-hover:text-purple-400 transition-colors line-clamp-2 text-center leading-tight`}
+                          } text-white transition-colors line-clamp-2 text-center leading-tight ${
+                            isManga ? 'group-hover:text-amber-400' : 'group-hover:text-purple-400'
+                          }`}
                           dir="auto"
                         >
                           <LongPressCopy text={cleanTitle}>{cleanTitle}</LongPressCopy>
@@ -934,7 +951,11 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                 {fetchError && (
                   <button
                     onClick={() => void loadData(true)}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black transition cursor-pointer"
+                    className={`min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+                      libraryTab === 'manga'
+                        ? 'bg-amber-400 hover:bg-amber-300 text-black'
+                        : 'bg-purple-600 hover:bg-purple-500 text-white'
+                    }`}
                   >
                     <span>إعادة المحاولة</span>
                   </button>

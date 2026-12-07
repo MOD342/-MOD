@@ -515,7 +515,7 @@ export default function CommunityView({ onAnimeClick, onNavigate }: CommunityVie
                   <button
                     onClick={() => onNavigate('games')}
                     title="ساحة الألعاب والتحديات"
-                    className="h-9 px-2.5 rounded-xl bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/25 flex items-center gap-1.5 text-[11px] font-black transition cursor-pointer active:scale-95"
+                    className="min-h-[42px] px-3 rounded-xl bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/25 flex items-center gap-1.5 text-xs font-black transition cursor-pointer active:scale-95"
                   >
                     <Gamepad2 size={15} />
                     <span className="hidden sm:inline">الألعاب</span>
@@ -523,7 +523,7 @@ export default function CommunityView({ onAnimeClick, onNavigate }: CommunityVie
                   <button
                     onClick={() => onNavigate('leaderboard')}
                     title="لوحة المتصدرين"
-                    className="h-9 px-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/25 flex items-center gap-1.5 text-[11px] font-black transition cursor-pointer active:scale-95"
+                    className="min-h-[42px] px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/25 flex items-center gap-1.5 text-xs font-black transition cursor-pointer active:scale-95"
                   >
                     <Trophy size={15} />
                     <span className="hidden sm:inline">المتصدرين</span>
@@ -552,7 +552,7 @@ export default function CommunityView({ onAnimeClick, onNavigate }: CommunityVie
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id as any)}
-                  className={`py-2 px-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  className={`min-h-[42px] py-2 px-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                     isActive
                       ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md'
                       : 'text-neutral-400 hover:text-white hover:bg-white/5'
@@ -582,7 +582,7 @@ export default function CommunityView({ onAnimeClick, onNavigate }: CommunityVie
                     <button
                       key={mood.id}
                       onClick={() => setSelectedMood(mood.id)}
-                      className={`p-3 rounded-2xl border text-right transition-all cursor-pointer flex flex-col justify-between gap-2 relative overflow-hidden ${
+                      className={`min-h-[92px] p-3 rounded-2xl border text-right transition-all cursor-pointer flex flex-col justify-between gap-2 relative overflow-hidden ${
                         isSelected
                           ? `bg-gradient-to-br ${mood.accent} shadow-lg scale-[1.01]`
                           : 'bg-[#12141c] border-white/5 text-neutral-400 hover:border-white/15 hover:text-white'
@@ -597,9 +597,7 @@ export default function CommunityView({ onAnimeClick, onNavigate }: CommunityVie
                           <Icon size={16} />
                         </div>
                         {isSelected && (
-                          <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-white/10 text-white">
-                            نشط
-                          </span>
+                          <span className="w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.85)] shrink-0" aria-hidden="true" />
                         )}
                       </div>
                       <div>

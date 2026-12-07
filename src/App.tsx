@@ -22,6 +22,7 @@ import {
 } from './types/platformConfig';
 import { consumePendingDiagnosticsTab } from './utils/errorTelemetry';
 import { lazyWithRetry } from './utils/lazyWithRetry';
+import { VIEW_IMPORTERS, preloadViewChunk, warmupCoreViewChunks } from './utils/viewPreloader';
 import { ViewportPortal } from './components/ViewportPortal';
 import { SwipeableToastItem } from './components/SwipeableToastItem';
 import { applyViewportAndCutoutMetrics } from './utils/viewportMetrics';
@@ -37,39 +38,38 @@ import {
   type HomeMode,
 } from './utils/appPreferences';
 
-const ExploreView = lazyWithRetry(() => import('./views/ExploreView'), 'ExploreView');
-const CommunityView = lazyWithRetry(() => import('./views/CommunityView'), 'CommunityView');
-const MyListsView = lazyWithRetry(() => import('./views/MyListsView'), 'MyListsView');
-const ProfileView = lazyWithRetry(() => import('./views/ProfileView'), 'ProfileView');
-const AccountSecurityView = lazyWithRetry(() => import('./views/AccountSecurityView'), 'AccountSecurityView');
-const ProfileAppearanceView = lazyWithRetry(() => import('./views/ProfileAppearanceView'), 'ProfileAppearanceView');
-const AnimeDetailsView = lazyWithRetry(() => import('./views/AnimeDetailsView'), 'AnimeDetailsView');
-const AnimeCommentsView = lazyWithRetry(() => import('./views/AnimeCommentsView'), 'AnimeCommentsView');
-const WatchView = lazyWithRetry(() => import('./views/WatchView'), 'WatchView');
-const AdminDashboardView = lazyWithRetry(() => import('./views/AdminDashboardView'), 'AdminDashboardView');
-const ScheduleView = lazyWithRetry(() => import('./views/ScheduleView'), 'ScheduleView');
-const StoreView = lazyWithRetry(() => import('./views/StoreView'), 'StoreView');
-const RecentEpisodesView = lazyWithRetry(() => import('./views/RecentEpisodesView'), 'RecentEpisodesView');
-const CurrentSeasonView = lazyWithRetry(() => import('./views/CurrentSeasonView'), 'CurrentSeasonView');
-const CatalogCollectionView = lazyWithRetry(() => import('./views/CatalogCollectionView'), 'CatalogCollectionView');
-const DownloadsView = lazyWithRetry(() => import('./views/DownloadsView'), 'DownloadsView');
-const LevelPerksView = lazyWithRetry(() => import('./views/LevelPerksView'), 'LevelPerksView');
-const FavoritesView = lazyWithRetry(() => import('./views/FavoritesView'), 'FavoritesView');
-const RewardsView = lazyWithRetry(() => import('./views/RewardsView'), 'RewardsView');
-const NotificationsView = lazyWithRetry(() => import('./views/NotificationsView'), 'NotificationsView');
-const AiChatView = lazyWithRetry(() => import('./views/AiChatView'), 'AiChatView');
-const AdSupportView = lazyWithRetry(() => import('./views/AdSupportView'), 'AdSupportView');
-const SupportPortalView = lazyWithRetry(() => import('./views/SupportPortalView'), 'SupportPortalView');
-const OtakuArenaHubView = lazyWithRetry(() => import('./views/OtakuArenaHubView'), 'OtakuArenaHubView');
-const MangaHubView = lazyWithRetry(() => import('./views/MangaHubView'), 'MangaHubView');
-const MangaDetailsView = lazyWithRetry(() => import('./views/MangaDetailsView'), 'MangaDetailsView');
-const MangaReaderView = lazyWithRetry(() => import('./views/MangaReaderView'), 'MangaReaderView');
-const MoreView = lazyWithRetry(() => import('./views/MoreView'), 'MoreView');
-const HistoryView = lazyWithRetry(() => import('./views/HistoryView'), 'HistoryView');
-const DiagnosticsView = lazyWithRetry(() => import('./views/DiagnosticsView'), 'DiagnosticsView');
-const OnboardingView = lazyWithRetry(() => import('./components/OnboardingView'), 'OnboardingView');
-const PermissionPromptModal = lazyWithRetry(() => import('./components/PermissionPromptModal'), 'PermissionPromptModal');
-const LegalAboutView = lazyWithRetry(() => import('./views/LegalAboutView'), 'LegalAboutView');
+const ExploreView = lazyWithRetry(VIEW_IMPORTERS.ExploreView, 'ExploreView');
+const CommunityView = lazyWithRetry(VIEW_IMPORTERS.CommunityView, 'CommunityView');
+const MyListsView = lazyWithRetry(VIEW_IMPORTERS.MyListsView, 'MyListsView');
+const ProfileView = lazyWithRetry(VIEW_IMPORTERS.ProfileView, 'ProfileView');
+const AccountSecurityView = lazyWithRetry(VIEW_IMPORTERS.AccountSecurityView, 'AccountSecurityView');
+const ProfileAppearanceView = lazyWithRetry(VIEW_IMPORTERS.ProfileAppearanceView, 'ProfileAppearanceView');
+const AnimeDetailsView = lazyWithRetry(VIEW_IMPORTERS.AnimeDetailsView, 'AnimeDetailsView');
+const AnimeCommentsView = lazyWithRetry(VIEW_IMPORTERS.AnimeCommentsView, 'AnimeCommentsView');
+const WatchView = lazyWithRetry(VIEW_IMPORTERS.WatchView, 'WatchView');
+const AdminDashboardView = lazyWithRetry(VIEW_IMPORTERS.AdminDashboardView, 'AdminDashboardView');
+const ScheduleView = lazyWithRetry(VIEW_IMPORTERS.ScheduleView, 'ScheduleView');
+const StoreView = lazyWithRetry(VIEW_IMPORTERS.StoreView, 'StoreView');
+const RecentEpisodesView = lazyWithRetry(VIEW_IMPORTERS.RecentEpisodesView, 'RecentEpisodesView');
+const CurrentSeasonView = lazyWithRetry(VIEW_IMPORTERS.CurrentSeasonView, 'CurrentSeasonView');
+const CatalogCollectionView = lazyWithRetry(VIEW_IMPORTERS.CatalogCollectionView, 'CatalogCollectionView');
+const DownloadsView = lazyWithRetry(VIEW_IMPORTERS.DownloadsView, 'DownloadsView');
+const LevelPerksView = lazyWithRetry(VIEW_IMPORTERS.LevelPerksView, 'LevelPerksView');
+const FavoritesView = lazyWithRetry(VIEW_IMPORTERS.FavoritesView, 'FavoritesView');
+const RewardsView = lazyWithRetry(VIEW_IMPORTERS.RewardsView, 'RewardsView');
+const NotificationsView = lazyWithRetry(VIEW_IMPORTERS.NotificationsView, 'NotificationsView');
+const AiChatView = lazyWithRetry(VIEW_IMPORTERS.AiChatView, 'AiChatView');
+const SupportPortalView = lazyWithRetry(VIEW_IMPORTERS.SupportPortalView, 'SupportPortalView');
+const OtakuArenaHubView = lazyWithRetry(VIEW_IMPORTERS.OtakuArenaHubView, 'OtakuArenaHubView');
+const MangaHubView = lazyWithRetry(VIEW_IMPORTERS.MangaHubView, 'MangaHubView');
+const MangaDetailsView = lazyWithRetry(VIEW_IMPORTERS.MangaDetailsView, 'MangaDetailsView');
+const MangaReaderView = lazyWithRetry(VIEW_IMPORTERS.MangaReaderView, 'MangaReaderView');
+const MoreView = lazyWithRetry(VIEW_IMPORTERS.MoreView, 'MoreView');
+const HistoryView = lazyWithRetry(VIEW_IMPORTERS.HistoryView, 'HistoryView');
+const DiagnosticsView = lazyWithRetry(VIEW_IMPORTERS.DiagnosticsView, 'DiagnosticsView');
+const OnboardingView = lazyWithRetry(VIEW_IMPORTERS.OnboardingView, 'OnboardingView');
+const PermissionPromptModal = lazyWithRetry(VIEW_IMPORTERS.PermissionPromptModal, 'PermissionPromptModal');
+const LegalAboutView = lazyWithRetry(VIEW_IMPORTERS.LegalAboutView, 'LegalAboutView');
 
 import { MascotLoadingScreen, MascotOfflineScreen } from './components/MascotScreens';
 
@@ -132,6 +132,8 @@ const FULLSCREEN_VIEW_NAMES = new Set([
   'legal_view',
 ]);
 
+const BASE_TAB_NAMES = new Set(['home', 'watch', 'community', 'lists', 'more']);
+
 export default function App() {
   const { banInfo, user, userRole, loading } = useAuth();
   const isAdmin = userRole === 'owner' || userRole === 'admin' || userRole === 'moderator' || isStaffEmail(user?.email) || isStaffEmail(auth.currentUser?.email);
@@ -140,6 +142,8 @@ export default function App() {
   const [askPermissions, setAskPermissions] = useState(false);
   const [onboardingDone, setOnboardingDone] = useState<boolean>(isOnboardingCompleted);
   const [homeMode, setHomeMode] = useState<HomeMode>(getDefaultHomeMode);
+  const [hasVisitedAnimeHome, setHasVisitedAnimeHome] = useState<boolean>(() => getDefaultHomeMode() === 'anime');
+  const [hasVisitedMangaHome, setHasVisitedMangaHome] = useState<boolean>(() => getDefaultHomeMode() === 'manga');
   const [dualHomeConfig, setDualHomeConfig] = useState<DualHomeConfig>(DEFAULT_DUAL_HOME_CONFIG);
   const [viewStack, setViewStack] = useState<StackEntry[]>(() => {
     if (typeof window !== 'undefined') {
@@ -153,6 +157,8 @@ export default function App() {
     }
     return [createStackEntry('home')];
   });
+  const [visitedBaseTabs, setVisitedBaseTabs] = useState<StackEntry[]>(() => [viewStack[0]]);
+  const visitedBaseTabsRef = useRef<StackEntry[]>(visitedBaseTabs);
   const [activeToasts, setActiveToasts] = useState<any[]>([]);
 
   const dismissToast = useCallback((toastId: string) => {
@@ -487,6 +493,7 @@ export default function App() {
 
     const warmTimer = setTimeout(runHealthWarmup, 1400);
     window.addEventListener('otaku:api-url-changed', runHealthWarmup);
+    warmupCoreViewChunks();
 
     return () => {
       if (timer) clearTimeout(timer);
@@ -598,6 +605,10 @@ export default function App() {
   }, [viewStack]);
 
   useEffect(() => {
+    visitedBaseTabsRef.current = visitedBaseTabs;
+  }, [visitedBaseTabs]);
+
+  useEffect(() => {
     const uid = currentView?.uid;
     if (!uid) return;
     if (prevTopUidRef.current === uid) return;
@@ -605,13 +616,13 @@ export default function App() {
 
     const savedY = scrollPositionsRef.current.get(uid);
     const targetY = typeof savedY === 'number' ? savedY : 0;
+    if (targetY === 0) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    window.scrollTo(0, targetY);
     const raf = requestAnimationFrame(() => {
       window.scrollTo({ top: targetY, behavior: 'auto' });
-      if (targetY > 0) {
-        setTimeout(() => {
-          window.scrollTo({ top: targetY, behavior: 'auto' });
-        }, 40);
-      }
     });
     return () => cancelAnimationFrame(raf);
   }, [currentView?.uid]);
@@ -723,7 +734,18 @@ export default function App() {
     } catch {}
   }, []);
 
+  const getOrCreateBaseTab = (tab: string): StackEntry => {
+    const existing = visitedBaseTabsRef.current.find((e) => e.name === tab);
+    if (existing) return existing;
+    const created = createStackEntry(tab);
+    const nextTabs = [...visitedBaseTabsRef.current, created];
+    visitedBaseTabsRef.current = nextTabs;
+    setVisitedBaseTabs(nextTabs);
+    return created;
+  };
+
   const navigateTo = (viewName: string, props?: any, options?: { replaceTop?: boolean }) => {
+    preloadViewChunk(viewName);
     const activeTop = viewStackRef.current[viewStackRef.current.length - 1];
     if (activeTop && !options?.replaceTop && typeof window !== 'undefined') {
       scrollPositionsRef.current.set(activeTop.uid, window.scrollY || 0);
@@ -749,24 +771,32 @@ export default function App() {
       scrollPositionsRef.current.delete(prevTop.uid);
     }
     if (viewStackRef.current.length > 1) {
+      const nextTop = viewStackRef.current[viewStackRef.current.length - 2];
+      if (nextTop && BASE_TAB_NAMES.has(nextTop.name) && activeTabRef.current !== nextTop.name) {
+        setActiveTab(nextTop.name);
+      }
       setViewStack(prev => prev.slice(0, -1));
     } else if (activeTabRef.current !== 'home' || prevTop?.name !== 'home') {
       setActiveTab('home');
-      setViewStack([createStackEntry('home')]);
+      setViewStack([getOrCreateBaseTab('home')]);
     }
   };
 
   const handleTabChange = (tab: string) => {
+    preloadViewChunk(tab);
     const activeTop = viewStackRef.current[viewStackRef.current.length - 1];
     if (activeTop && typeof window !== 'undefined') {
       scrollPositionsRef.current.set(activeTop.uid, window.scrollY || 0);
     }
+    if (activeTop?.name === tab && viewStackRef.current.length === 1) {
+      if (typeof window !== 'undefined' && window.scrollY > 0) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return;
+    }
     setActiveTab(tab);
-    setViewStack(prev => {
-      const existingIdx = prev.findIndex(e => e.name === tab && prev.length === 1);
-      if (existingIdx >= 0) return prev;
-      return [createStackEntry(tab)];
-    });
+    const targetEntry = BASE_TAB_NAMES.has(tab) ? getOrCreateBaseTab(tab) : createStackEntry(tab);
+    setViewStack([targetEntry]);
     if (!Capacitor.isNativePlatform()) {
       try {
         window.history.pushState({ view: tab, depth: 0 }, '');
@@ -799,6 +829,10 @@ export default function App() {
       if (viewStackRef.current.length > 1) {
         const popped = viewStackRef.current[viewStackRef.current.length - 1];
         if (popped) scrollPositionsRef.current.delete(popped.uid);
+        const nextTop = viewStackRef.current[viewStackRef.current.length - 2];
+        if (nextTop && BASE_TAB_NAMES.has(nextTop.name) && activeTabRef.current !== nextTop.name) {
+          setActiveTab(nextTop.name);
+        }
         setViewStack(prev => prev.slice(0, -1));
         return true;
       }
@@ -807,7 +841,7 @@ export default function App() {
       const curTopName = viewStackRef.current[0]?.name;
       if (activeTabRef.current !== 'home' || (curTopName && curTopName !== 'home')) {
         setActiveTab('home');
-        setViewStack([createStackEntry('home')]);
+        setViewStack([getOrCreateBaseTab('home')]);
         return true;
       }
 
@@ -895,7 +929,7 @@ export default function App() {
             setHomeMode(chosenHome);
             setOnboardingDone(true);
             setActiveTab('home');
-            setViewStack([createStackEntry('home')]);
+            setViewStack([getOrCreateBaseTab('home')]);
             if (typeof window !== 'undefined') {
               const prompted = localStorage.getItem('mod_permissions_prompted');
               if (prompted !== 'true') {
@@ -951,40 +985,53 @@ export default function App() {
     ? 'manga'
     : homeMode;
 
+  useEffect(() => {
+    if (effectiveHomeMode === 'manga') {
+      setHasVisitedMangaHome(true);
+    } else {
+      setHasVisitedAnimeHome(true);
+    }
+  }, [effectiveHomeMode]);
+
   const renderEntryView = (entry: StackEntry) => {
     switch (entry.name) {
       case 'home':
         return (
           <div className="w-full">
-            {effectiveHomeMode === 'manga' ? (
-              <Suspense fallback={<ViewFallback />}>
-                <MangaHubView
-                  isHomeMode
+            {(effectiveHomeMode === 'manga' || hasVisitedMangaHome) && (
+              <div className={effectiveHomeMode === 'manga' ? 'block' : 'hidden'}>
+                <Suspense fallback={<ViewFallback />}>
+                  <MangaHubView
+                    isHomeMode
+                    onMangaClick={(id) => navigateTo('manga_details', { id })}
+                    onReadMangaChapter={(params) => navigateTo('manga_reader', params)}
+                    onOpenSearch={(params) => {
+                      setActiveTab('watch');
+                      navigateTo('watch', { initialMediaKind: 'manga', ...params });
+                    }}
+                  />
+                </Suspense>
+              </div>
+            )}
+            {(effectiveHomeMode === 'anime' || hasVisitedAnimeHome) && (
+              <div className={effectiveHomeMode === 'anime' ? 'block' : 'hidden'}>
+                <HomeView
+                  onAnimeClick={(id, epNum) => navigateTo('anime_details', { id, autoplayEpisode: epNum })}
                   onMangaClick={(id) => navigateTo('manga_details', { id })}
+                  onNavigateToMangaHub={() => setHomeMode('manga')}
                   onReadMangaChapter={(params) => navigateTo('manga_reader', params)}
-                  onOpenSearch={(params) => {
+                  onSearchCategory={(cat) => {
                     setActiveTab('watch');
-                    navigateTo('watch', { initialMediaKind: 'manga', ...params });
+                    navigateTo('watch', { initialGenre: cat, initialMediaKind: 'anime' });
                   }}
+                  onNavigateToSchedule={(day) => navigateTo('schedule', { initialDay: day })}
+                  onNavigateToRecent={() => navigateTo('recent_episodes')}
+                  onNavigateToSeason={() => navigateTo('current_season')}
+                  onNavigateToMovies={() => navigateTo('anime_movies')}
+                  onNavigateToTopAnime={() => navigateTo('top_anime')}
+                  onNavigateToDubbed={() => navigateTo('dubbed_anime')}
                 />
-              </Suspense>
-            ) : (
-              <HomeView
-                onAnimeClick={(id, epNum) => navigateTo('anime_details', { id, autoplayEpisode: epNum })}
-                onMangaClick={(id) => navigateTo('manga_details', { id })}
-                onNavigateToMangaHub={() => setHomeMode('manga')}
-                onReadMangaChapter={(params) => navigateTo('manga_reader', params)}
-                onSearchCategory={(cat) => {
-                  setActiveTab('watch');
-                  navigateTo('watch', { initialGenre: cat, initialMediaKind: 'anime' });
-                }}
-                onNavigateToSchedule={(day) => navigateTo('schedule', { initialDay: day })}
-                onNavigateToRecent={() => navigateTo('recent_episodes')}
-                onNavigateToSeason={() => navigateTo('current_season')}
-                onNavigateToMovies={() => navigateTo('anime_movies')}
-                onNavigateToTopAnime={() => navigateTo('top_anime')}
-                onNavigateToDubbed={() => navigateTo('dubbed_anime')}
-              />
+              </div>
             )}
           </div>
         );
@@ -1219,10 +1266,7 @@ export default function App() {
         return (
           <DownloadsView
             onBack={goBack}
-            onExplore={() => {
-              setActiveTab('watch');
-              setViewStack([createStackEntry('watch')]);
-            }}
+            onExplore={() => handleTabChange('watch')}
             onOpenAnime={(id) => navigateTo('anime_details', { id })}
             onOpenManga={(id) => navigateTo('manga_details', { id })}
             onOpenOfflineChapter={async (item) => {
@@ -1353,7 +1397,12 @@ export default function App() {
   // Do not show AppLayout (top/bottom navs) if we are in fullscreen views like profile, details or watch
   const isFullScreenView = FULLSCREEN_VIEW_NAMES.has(currentView.name);
   const fullScreenEntries = viewStack.filter((e) => FULLSCREEN_VIEW_NAMES.has(e.name));
-  const layoutEntries = viewStack.filter((e) => !FULLSCREEN_VIEW_NAMES.has(e.name));
+  const layoutStackEntries = viewStack.filter((e) => !FULLSCREEN_VIEW_NAMES.has(e.name));
+  const visitedUids = new Set(visitedBaseTabs.map((e) => e.uid));
+  const layoutEntries = [
+    ...visitedBaseTabs,
+    ...layoutStackEntries.filter((e) => !visitedUids.has(e.uid)),
+  ];
   const keptFullScreenUids = new Set<string>();
   let nonMediaKept = 0;
   for (let i = fullScreenEntries.length - 1; i >= 0; i--) {
@@ -1428,7 +1477,7 @@ export default function App() {
                   paddingLeft: 'var(--safe-left, 0px)',
                   paddingRight: 'var(--safe-right, 0px)',
                 }}
-                className="h-full w-full bg-black min-h-[var(--vv-height,100dvh)] relative"
+                className="h-full w-full bg-black min-h-[100dvh] relative"
               >
                 <ViewErrorBoundary
                   viewName={entry.name}

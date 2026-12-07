@@ -88,30 +88,33 @@ export default function MangaDetailsView({
   const downloadQueue = useDownloadQueue();
 
   const [manga, setManga] = useState<any>(() =>
-    clientCache.get(`client_manga_details_v9_${mangaId}`),
+    clientCache.get(`client_manga_details_v10_${mangaId}`),
   );
   const [chapters, setChapters] = useState<any[]>(() => {
-    const cached = clientCache.get(`client_manga_chapters_v9_${mangaId}`);
+    const cached = clientCache.get(`client_manga_chapters_v10_${mangaId}`);
     return Array.isArray(cached) && cached.length > 0 ? cached : [];
   });
-  const [loading, setLoading] = useState(() => !clientCache.get(`client_manga_details_v9_${mangaId}`));
+  const [loading, setLoading] = useState(() => !clientCache.get(`client_manga_details_v10_${mangaId}`));
   const [chaptersLoading, setChaptersLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'info' | 'chapters' | 'comments'>('info');
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
 
-  useEffect(() => {
-    setIsDescriptionExpanded(false);
-  }, [mangaId]);
   const [chapterQuery, setChapterQuery] = useState('');
+  const [chapterLangFilter, setChapterLangFilter] = useState<'all' | 'ar' | 'en'>('all');
   const [sortDesc, setSortDesc] = useState(true);
   const [chapterPageIdx, setChapterPageIdx] = useState(0);
   const CHAPTERS_CHUNK_SIZE = 100;
 
   useEffect(() => {
+    setIsDescriptionExpanded(false);
+    setChapterLangFilter('all');
+  }, [mangaId]);
+
+  useEffect(() => {
     setChapterPageIdx(0);
-  }, [mangaId, sortDesc, chapterQuery]);
+  }, [mangaId, sortDesc, chapterQuery, chapterLangFilter]);
 
   const [userEntry, setUserEntry] = useState<MangaEntry | null>(null);
   const [customLists, setCustomLists] = useState<CustomList[]>([]);
@@ -177,7 +180,7 @@ export default function MangaDetailsView({
             setManga((prev: any) => {
               if (!prev) return prev;
               const next = { ...prev, description: translatedText };
-              clientCache.set(`client_manga_details_v9_${mangaId}`, next, 6 * 60 * 60 * 1000);
+              clientCache.set(`client_manga_details_v10_${mangaId}`, next, 6 * 60 * 60 * 1000);
               return next;
             });
           }
@@ -196,16 +199,18 @@ export default function MangaDetailsView({
     async (forceBypass = false) => {
       fetchGenRef.current += 1;
       const gen = fetchGenRef.current;
-      const detailsCacheKey = `client_manga_details_v9_${mangaId}`;
-      const chaptersCacheKey = `client_manga_chapters_v9_${mangaId}`;
+      const detailsCacheKey = `client_manga_details_v10_${mangaId}`;
+      const chaptersCacheKey = `client_manga_chapters_v10_${mangaId}`;
 
-      // Clean up legacy v5/v7/v8 client caches for this manga if present
+      // Clean up legacy v5/v7/v8/v9 client caches for this manga if present
       clientCache.delete(`client_manga_details_v5_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v5_${mangaId}`);
       clientCache.delete(`client_manga_details_v7_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v7_${mangaId}`);
       clientCache.delete(`client_manga_details_v8_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v8_${mangaId}`);
+      clientCache.delete(`client_manga_details_v9_${mangaId}`);
+      clientCache.delete(`client_manga_chapters_v9_${mangaId}`);
 
       if (forceBypass) {
         clientCache.delete(detailsCacheKey);
@@ -290,8 +295,8 @@ export default function MangaDetailsView({
       setLoadError(true);
       return;
     }
-    const cachedDetails = clientCache.get<any>(`client_manga_details_v9_${cleanId}`);
-    const cachedChapters = clientCache.get<any[]>(`client_manga_chapters_v9_${cleanId}`);
+    const cachedDetails = clientCache.get<any>(`client_manga_details_v10_${cleanId}`);
+    const cachedChapters = clientCache.get<any[]>(`client_manga_chapters_v10_${cleanId}`);
     setManga(cachedDetails && String(cachedDetails.title || '').trim() ? cachedDetails : null);
     setChapters(Array.isArray(cachedChapters) && cachedChapters.length > 0 ? cachedChapters : []);
     void fetchAll(false);
@@ -326,8 +331,22 @@ export default function MangaDetailsView({
     );
   }, [chapters]);
 
+  const arChaptersCount = useMemo(
+    () => ascSortedChapters.filter((c) => c?.language !== 'en').length,
+    [ascSortedChapters],
+  );
+  const enChaptersCount = useMemo(
+    () => ascSortedChapters.filter((c) => c?.language === 'en').length,
+    [ascSortedChapters],
+  );
+
   const displayedChapters = useMemo(() => {
     let list = [...ascSortedChapters];
+    if (chapterLangFilter === 'ar') {
+      list = list.filter((c) => c?.language !== 'en');
+    } else if (chapterLangFilter === 'en') {
+      list = list.filter((c) => c?.language === 'en');
+    }
     if (sortDesc) list.reverse();
     if (chapterQuery.trim()) {
       const q = chapterQuery.trim().toLowerCase();
@@ -338,7 +357,7 @@ export default function MangaDetailsView({
       );
     }
     return list;
-  }, [ascSortedChapters, sortDesc, chapterQuery]);
+  }, [ascSortedChapters, chapterLangFilter, sortDesc, chapterQuery]);
 
   const offlineMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -567,7 +586,7 @@ export default function MangaDetailsView({
   if (loading && !manga) {
     return (
       <div className="bg-black min-h-screen flex flex-col items-center justify-center gap-3 text-neutral-400" dir="rtl">
-        <Loader2 className="animate-spin text-[#FF1744]" size={38} />
+        <Loader2 className="animate-spin text-amber-400" size={38} />
         <span className="text-xs font-bold">جاري تحميل بيانات العمل...</span>
       </div>
     );
@@ -581,15 +600,25 @@ export default function MangaDetailsView({
           <h2 className="text-base font-black text-white">تعذر تحميل تفاصيل العمل</h2>
           <p className="text-xs text-neutral-400">تحقق من اتصالك بالإنترنت ثم أعد المحاولة</p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
           <button
             type="button"
             onClick={() => void fetchAll(true)}
-            className="min-h-[44px] inline-flex items-center gap-2 px-4 rounded-xl bg-[#FF1744] text-white text-xs font-black cursor-pointer"
+            className="min-h-[44px] inline-flex items-center gap-2 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-black text-xs font-black cursor-pointer"
           >
             <RefreshCw size={14} />
             <span>إعادة المحاولة</span>
           </button>
+          {onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('watch', { initialMediaKind: 'manga', initialOrigin: 'ALL' })}
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-neutral-900 border border-white/10 text-amber-300 text-xs font-black cursor-pointer"
+            >
+              <Search size={14} />
+              <span>البحث في الكتالوج</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onBack}
@@ -610,7 +639,7 @@ export default function MangaDetailsView({
 
   return (
     <PullToRefresh onRefresh={() => fetchAll(true)}>
-      <div className="bg-black min-h-[var(--vv-height,100dvh)] pb-24 text-white font-sans" dir="rtl">
+      <div className="bg-black min-h-[100dvh] pb-24 text-white font-sans" dir="rtl">
         {/* Top Floating Controls */}
         {(() => {
           const barGeo = computeCutoutBarGeometry(display, {
@@ -621,7 +650,10 @@ export default function MangaDetailsView({
             minTotalRowWidth: 120,
             rowHeight: 40,
           });
-          const isFlankCenter = !display.isWideOrUnfolded && barGeo.mode === 'flank-center';
+          const isFlankCenter =
+            !display.isWideOrUnfolded &&
+            !display.isLandscapePhone &&
+            barGeo.mode === 'flank-center';
           const btnCls = barGeo.isCompact
             ? 'min-w-[36px] min-h-[36px] w-9 h-9'
             : 'min-w-[40px] min-h-[40px] w-10 h-10';
@@ -696,11 +728,12 @@ export default function MangaDetailsView({
               decoding="async"
               fetchPriority="high"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
+              className={`w-full h-full object-cover ${manga.bannerUrl ? 'object-center' : 'object-[center_18%]'}`}
             />
           )}
 
-          <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/80 via-black/35 to-transparent pointer-events-none z-10" />
+          <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/70 via-black/25 to-transparent pointer-events-none z-10" />
+          <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none z-10" />
 
           <div
             className="absolute bottom-5 inset-x-4 max-w-6xl mx-auto z-20 flex items-end gap-4 md:gap-6 pointer-events-none"
@@ -715,7 +748,7 @@ export default function MangaDetailsView({
                 }
               }}
               aria-label="تكبير غلاف العمل"
-              className="w-24 sm:w-28 md:w-32 aspect-[3/4] rounded-2xl overflow-hidden border border-white/15 hover:border-white/40 bg-neutral-900 shadow-2xl shrink-0 pointer-events-auto cursor-zoom-in transition"
+              className="w-24 sm:w-28 md:w-32 aspect-[3/4] rounded-2xl overflow-hidden border border-white/20 hover:border-amber-400/70 bg-neutral-900 shadow-2xl shrink-0 pointer-events-auto cursor-zoom-in transition"
             >
               {manga.posterUrl ? (
                 <img
@@ -724,7 +757,7 @@ export default function MangaDetailsView({
                   decoding="async"
                   fetchPriority="high"
                   referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-cover object-[center_18%]"
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-neutral-600">
@@ -735,7 +768,7 @@ export default function MangaDetailsView({
 
             <div className="flex-1 min-w-0 space-y-1.5 text-right">
               <div className="flex items-center flex-wrap gap-1.5 text-xs font-bold text-neutral-300 tabular-nums">
-                <span className="text-[#FF1744] font-black">{manga.originLabel || 'مانجا'}</span>
+                <span className="text-amber-400 font-black">{manga.originLabel || 'مانجا'}</span>
                 {manga.rating > 0 && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -804,7 +837,7 @@ export default function MangaDetailsView({
                   offlineItemId: offlineMap.get(resumeChapter.id),
                 })
               }
-              className="flex-1 min-w-[180px] min-h-[48px] px-5 rounded-xl bg-[#FF1744] hover:bg-red-600 disabled:opacity-40 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-red-600/20 transition cursor-pointer"
+              className="flex-1 min-w-[180px] min-h-[48px] px-5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 disabled:opacity-40 text-black font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition cursor-pointer"
             >
               <BookOpen size={18} />
               <span>
@@ -821,7 +854,11 @@ export default function MangaDetailsView({
             <button
               type="button"
               onClick={() => (user ? setShowListModal(true) : signIn())}
-              className="min-h-[48px] px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-white text-xs font-black flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
+              className={`min-h-[48px] px-4 rounded-xl border text-xs font-black flex items-center gap-2 transition cursor-pointer whitespace-nowrap ${
+                isSaved
+                  ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-300'
+                  : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-white'
+              }`}
             >
               {isSaved ? <Check size={16} className="text-emerald-400" /> : <Plus size={16} />}
               <span>{currentStatusLabel}</span>
@@ -833,7 +870,7 @@ export default function MangaDetailsView({
                 onClick={() => setShowBatchModal(true)}
                 className="min-h-[48px] px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-xs font-black flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
               >
-                <Download size={16} />
+                <Download size={16} className="text-amber-400" />
                 <span>تنزيل عدة فصول</span>
               </button>
             )}
@@ -863,7 +900,7 @@ export default function MangaDetailsView({
                 onClick={() => setActiveTab(t.id as any)}
                 className={`min-h-[44px] px-3 rounded-lg text-xs font-black transition cursor-pointer tabular-nums whitespace-nowrap ${
                   activeTab === t.id
-                    ? 'bg-[#FF1744] text-white'
+                    ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-black shadow-md shadow-amber-500/15'
                     : 'text-neutral-400 hover:text-white'
                 }`}
               >
@@ -875,6 +912,53 @@ export default function MangaDetailsView({
           {/* Info Tab */}
           {activeTab === 'info' && (
             <div className="space-y-5">
+              {/* Scannable Quick Stats Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-3 flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-yellow-500/10 border border-yellow-500/25 flex items-center justify-center text-yellow-400 shrink-0">
+                    <Star size={16} fill="currentColor" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold text-neutral-400">التقييم العام</div>
+                    <div className="text-sm font-black text-white tabular-nums">
+                      {manga.rating > 0 ? Number(manga.rating).toFixed(1) : 'غير متوفر'}
+                    </div>
+                  </div>
+                </div>
+                <div className="bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-3 flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400 shrink-0">
+                    <BookOpen size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold text-neutral-400">عدد الفصول</div>
+                    <div className="text-sm font-black text-white tabular-nums">
+                      {manga.chaptersCount || chapters.length || '—'}
+                    </div>
+                  </div>
+                </div>
+                <div className="bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-3 flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-400 shrink-0">
+                    <CheckCircle2 size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold text-neutral-400">الحالة</div>
+                    <div className="text-xs sm:text-sm font-black text-white truncate">
+                      {manga.status || 'غير محدد'}
+                    </div>
+                  </div>
+                </div>
+                <div className="bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-3 flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/25 flex items-center justify-center text-sky-400 shrink-0">
+                    <List size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold text-neutral-400">النوع</div>
+                    <div className="text-xs sm:text-sm font-black text-white truncate">
+                      {manga.originLabel || 'مانجا'}
+                    </div>
+                  </div>
+                </div>
+              </div>
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <div className="lg:col-span-8 bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-4 sm:p-5 space-y-3">
                   <h2 className="text-sm font-black text-white">القصة</h2>
@@ -952,7 +1036,7 @@ export default function MangaDetailsView({
                     </div>
                     <div className="flex-1 space-y-2">
                       <div
-                        className="flex items-center gap-0.5"
+                        className="flex items-center flex-wrap gap-0.5"
                         onMouseLeave={() => setHoverRating(0)}
                       >
                         {[...Array(10)].map((_, idx) => {
@@ -964,7 +1048,7 @@ export default function MangaDetailsView({
                               type="button"
                               onMouseEnter={() => setHoverRating(val)}
                               onClick={() => void handleRate(val)}
-                              className="p-0.5 cursor-pointer"
+                              className="min-w-[26px] min-h-[36px] flex items-center justify-center cursor-pointer"
                               aria-label={`تقييم ${val} من 10`}
                             >
                               <Star
@@ -1005,7 +1089,7 @@ export default function MangaDetailsView({
                             loading="lazy"
                             decoding="async"
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            className="w-full h-full object-cover object-[center_18%] group-hover:scale-105 transition-transform duration-300"
                           />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-neutral-600">
@@ -1048,7 +1132,7 @@ export default function MangaDetailsView({
                             loading="lazy"
                             decoding="async"
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            className="w-full h-full object-cover object-[center_18%] group-hover:scale-105 transition-transform duration-300"
                           />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-neutral-600">
@@ -1086,7 +1170,7 @@ export default function MangaDetailsView({
                       value={chapterQuery}
                       onChange={(e) => setChapterQuery(e.target.value)}
                       placeholder="ابحث برقم الفصل أو عنوانه..."
-                      className="w-full min-h-[44px] bg-[#0f0f13] border border-neutral-800 rounded-xl pr-9 pl-3 text-xs font-bold text-white placeholder-neutral-500 focus:outline-none focus:border-[#FF1744]"
+                      className="w-full min-h-[44px] bg-[#0f0f13] border border-neutral-800 rounded-xl pr-9 pl-3 text-xs font-bold text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400"
                     />
                   </div>
                   <div className="flex items-center gap-2">
@@ -1098,7 +1182,7 @@ export default function MangaDetailsView({
                       aria-label="تحديث قائمة الفصول"
                       className="min-h-[44px] px-3 rounded-xl bg-[#0f0f13] hover:bg-neutral-800 border border-neutral-800 text-xs font-black text-neutral-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
                     >
-                      <RefreshCw size={14} className={chaptersLoading ? 'animate-spin text-[#FF1744]' : ''} />
+                      <RefreshCw size={14} className={chaptersLoading ? 'animate-spin text-amber-400' : ''} />
                       <span>تحديث</span>
                     </button>
                     <button
@@ -1112,12 +1196,35 @@ export default function MangaDetailsView({
                     <button
                       type="button"
                       onClick={() => setShowBatchModal(true)}
-                      className="min-h-[44px] px-4 rounded-xl bg-[#FF1744] hover:bg-red-600 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      className="min-h-[44px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
                       <Download size={14} />
                       <span>تنزيل متعدد</span>
                     </button>
                   </div>
+                </div>
+              )}
+
+              {arChaptersCount > 0 && enChaptersCount > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { id: 'all' as const, label: `الكل (${chapters.length})` },
+                    { id: 'ar' as const, label: `عربي (${arChaptersCount})` },
+                    { id: 'en' as const, label: `إنجليزي (${enChaptersCount})` },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setChapterLangFilter(opt.id)}
+                      className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-black transition cursor-pointer tabular-nums whitespace-nowrap ${
+                        chapterLangFilter === opt.id
+                          ? 'bg-amber-400 border-amber-400 text-black shadow-md shadow-amber-500/15'
+                          : 'bg-[#0f0f13] border-neutral-800 text-neutral-300 hover:border-neutral-600 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
               )}
 
@@ -1136,18 +1243,33 @@ export default function MangaDetailsView({
                   </p>
                   <button
                     type="button"
-                    onClick={() => (chapterQuery.trim() ? setChapterQuery('') : void fetchAll(true))}
+                    onClick={() => {
+                      if (chapterQuery.trim()) setChapterQuery('');
+                      else if (chapterLangFilter !== 'all') setChapterLangFilter('all');
+                      else void fetchAll(true);
+                    }}
                     className="min-h-[44px] px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-black text-white inline-flex items-center gap-2 cursor-pointer transition"
                   >
                     <RefreshCw size={14} />
-                    <span>{chapterQuery.trim() ? 'مسح البحث' : 'تحديث الفصول'}</span>
+                    <span>
+                      {chapterQuery.trim()
+                        ? 'مسح البحث'
+                        : chapterLangFilter !== 'all'
+                          ? 'عرض كل اللغات'
+                          : 'تحديث الفصول'}
+                    </span>
                   </button>
                 </div>
               ) : (
                 <>
-                  {chapters.length > 0 && chapters.every((c) => c?.language === 'en') && (
+                  {arChaptersCount === 0 && enChaptersCount > 0 && (
                     <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-3.5 py-2.5 text-xs font-bold text-amber-200">
                       لا تتوفر فصول مترجمة للعربية لهذا العمل من المصادر الحالية؛ يتم عرض الفصول الإنجليزية المتاحة.
+                    </div>
+                  )}
+                  {arChaptersCount > 0 && enChaptersCount > 0 && (
+                    <div className="bg-sky-500/10 border border-sky-500/30 rounded-xl px-3.5 py-2.5 text-xs font-bold text-sky-200">
+                      تم دمج الفصول الإنجليزية لتعويض الفصول الناقصة أو الأحدث غير المترجمة بعد.
                     </div>
                   )}
                   {(() => {
@@ -1176,9 +1298,9 @@ export default function MangaDetailsView({
                                   key={`ch-chunk-${chunkIdx}`}
                                   type="button"
                                   onClick={() => setChapterPageIdx(chunkIdx)}
-                                  className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-black shrink-0 transition cursor-pointer whitespace-nowrap tabular-nums ${
+                                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border text-xs font-black shrink-0 transition cursor-pointer whitespace-nowrap tabular-nums ${
                                     isActiveChunk
-                                      ? 'bg-[#FF1744] border-[#FF1744] text-white shadow-md shadow-red-600/20'
+                                      ? 'bg-amber-400 border-amber-400 text-black shadow-md shadow-amber-500/15'
                                       : 'bg-[#0f0f13] border-neutral-800 text-neutral-300 hover:border-neutral-600 hover:text-white'
                                   }`}
                                 >
@@ -1191,12 +1313,24 @@ export default function MangaDetailsView({
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
                           {visibleChapters.map((ch) => {
                             const read = isChapterRead(ch.num);
+                            const isCurrentResume =
+                              effectiveLastReadChapter !== undefined &&
+                              Number(ch.chapterNumber) === effectiveLastReadChapter;
                             const offlineId = offlineMap.get(ch.id);
+                            const cleanChapterTitle =
+                              ch.title &&
+                              !String(ch.title).trim().match(/^(?:chapter|ch\.?|الفصل)?\s*\d+(?:\.\d+)?$/i)
+                                ? String(ch.title).trim()
+                                : '';
                             return (
                               <div
                                 key={ch.id}
-                                className={`cv-row bg-[#0f0f13] border rounded-xl p-3 flex items-center justify-between gap-2 transition ${
-                                  read ? 'border-emerald-500/30 opacity-85' : 'border-neutral-800 hover:border-[#FF1744]/50'
+                                className={`cv-row border rounded-xl p-3 flex items-center justify-between gap-2 transition ${
+                                  isCurrentResume
+                                    ? 'bg-amber-500/10 border-amber-400/70'
+                                    : read
+                                    ? 'bg-[#0f0f13] border-emerald-500/30 opacity-85'
+                                    : 'bg-[#0f0f13] border-neutral-800 hover:border-amber-400/50'
                                 }`}
                               >
                                 <button
@@ -1206,19 +1340,34 @@ export default function MangaDetailsView({
                                       manga,
                                       chapter: ch,
                                       chapters: ascSortedChapters,
+                                      initialPage: isCurrentResume ? effectiveLastReadPage : 1,
                                       offlineItemId: offlineId,
                                     })
                                   }
                                   className="flex-1 min-w-0 text-right min-h-[44px] flex flex-col justify-center cursor-pointer"
                                 >
                                   <div className="flex items-center gap-2">
-                                    <span className="text-sm font-black text-white tabular-nums truncate">
+                                    <span
+                                      className={`text-sm font-black tabular-nums truncate ${
+                                        isCurrentResume ? 'text-amber-300' : 'text-white'
+                                      }`}
+                                    >
                                       الفصل {ch.num}
                                     </span>
-                                    {read && (
+                                    {isCurrentResume && (
+                                      <span className="text-[10px] font-black text-amber-300 shrink-0">
+                                        · آخر قراءة
+                                      </span>
+                                    )}
+                                    {read && !isCurrentResume && (
                                       <CheckCircle2 size={14} className="text-emerald-400 shrink-0" />
                                     )}
                                   </div>
+                                  {cleanChapterTitle && (
+                                    <span className="text-[11px] font-bold text-neutral-300 truncate">
+                                      {cleanChapterTitle}
+                                    </span>
+                                  )}
                                   <span className="text-[11px] text-neutral-400 truncate tabular-nums">
                                     {ch.languageLabel || (ch.language === 'en' ? 'إنجليزي' : 'عربي')}
                                     {Number(ch.pagesCount) > 0 ? ` · ${ch.pagesCount} صفحة` : ''}
@@ -1233,7 +1382,7 @@ export default function MangaDetailsView({
                                     onNavigateDownloads();
                                   }}
                                   aria-label={`تنزيل الفصل ${ch.num}`}
-                                  className="min-w-[44px] min-h-[44px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition"
+                                  className="min-w-[44px] min-h-[44px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-amber-300 flex items-center justify-center shrink-0 cursor-pointer transition"
                                 >
                                   <Download size={16} />
                                 </button>
@@ -1261,22 +1410,22 @@ export default function MangaDetailsView({
                   value={newComment}
                   onChange={(e) => setNewComment(e.target.value)}
                   placeholder={user ? 'شارك رأيك أو نظرياتك حول هذا العمل...' : 'سجل دخولك لكتابة تعليق...'}
-                  className="w-full bg-black/50 border border-neutral-800 rounded-xl p-3 text-xs sm:text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[#FF1744] resize-none"
+                  className="w-full bg-black/50 border border-neutral-800 rounded-xl p-3 text-xs sm:text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400 resize-none"
                 />
                 <div className="flex items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 text-xs text-neutral-300 font-bold cursor-pointer select-none min-h-[40px]">
+                  <label className="flex items-center gap-2 text-xs text-neutral-300 font-bold cursor-pointer select-none min-h-[44px]">
                     <input
                       type="checkbox"
                       checked={isSpoiler}
                       onChange={(e) => setIsSpoiler(e.target.checked)}
-                      className="rounded accent-[#FF1744]"
+                      className="rounded accent-amber-400"
                     />
                     <span>يحتوي على حرق أحداث</span>
                   </label>
                   <button
                     type="submit"
                     disabled={submittingComment || !newComment.trim()}
-                    className="min-h-[44px] px-5 rounded-xl bg-[#FF1744] hover:bg-red-600 disabled:opacity-40 text-white text-xs font-black flex items-center gap-2 cursor-pointer"
+                    className="min-h-[44px] px-5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-black text-xs font-black flex items-center gap-2 cursor-pointer"
                   >
                     <Send size={14} />
                     <span>إرسال</span>
@@ -1286,7 +1435,7 @@ export default function MangaDetailsView({
 
               {commentsLoading ? (
                 <div className="py-10 flex justify-center">
-                  <Loader2 className="animate-spin text-[#FF1744]" size={24} />
+                  <Loader2 className="animate-spin text-amber-400" size={24} />
                 </div>
               ) : topLevelComments.length === 0 ? (
                 <div className="bg-[#0f0f13] border border-neutral-800 rounded-2xl p-8 text-center text-xs text-neutral-400 font-bold">
@@ -1337,7 +1486,8 @@ export default function MangaDetailsView({
                     <button
                       type="button"
                       onClick={() => setShowListModal(false)}
-                      className="min-w-[40px] min-h-[40px] rounded-xl bg-neutral-900 flex items-center justify-center text-neutral-400 cursor-pointer"
+                      aria-label="إغلاق"
+                      className="min-w-[44px] min-h-[44px] rounded-xl bg-neutral-900 flex items-center justify-center text-neutral-400 hover:text-white cursor-pointer"
                     >
                       <X size={18} />
                     </button>
@@ -1353,12 +1503,12 @@ export default function MangaDetailsView({
                           onClick={() => void handleSelectListStatus(l.id)}
                           className={`w-full min-h-[46px] px-4 rounded-xl border flex items-center justify-between text-xs font-black transition cursor-pointer ${
                             active
-                              ? 'bg-[#FF1744]/15 border-[#FF1744] text-white'
+                              ? 'bg-amber-500/15 border-amber-400 text-amber-300'
                               : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:bg-neutral-800'
                           }`}
                         >
                           <span>{l.label}</span>
-                          {active && <Check size={16} className="text-[#FF1744]" />}
+                          {active && <Check size={16} className="text-amber-400" />}
                         </button>
                       );
                     })}
@@ -1398,11 +1548,11 @@ export default function MangaDetailsView({
                       value={newListName}
                       onChange={(e) => setNewListName(e.target.value)}
                       placeholder="إنشاء قائمة جديدة..."
-                      className="flex-1 min-h-[44px] bg-black/50 border border-neutral-800 rounded-xl px-3 text-xs text-white focus:outline-none focus:border-[#FF1744]"
+                      className="flex-1 min-h-[44px] bg-black/50 border border-neutral-800 rounded-xl px-3 text-xs text-white focus:outline-none focus:border-amber-400"
                     />
                     <button
                       type="submit"
-                      className="min-h-[44px] px-4 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-black cursor-pointer"
+                      className="min-h-[44px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-black cursor-pointer"
                     >
                       إنشاء
                     </button>

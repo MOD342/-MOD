@@ -1,4 +1,14 @@
-import { Store, UserCircle, PlaySquare, Swords, Crown, Home, Bookmark, MoreHorizontal, Shuffle, Bell, Bot } from 'lucide-react';
+import {
+  UserCircle,
+  PlaySquare,
+  Crown,
+  Home,
+  Bookmark,
+  MoreHorizontal,
+  Shuffle,
+  Bell,
+  Bot,
+} from 'lucide-react';
 import { ReactNode, useState, useEffect, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import NotificationsModal from './NotificationsModal';
@@ -8,6 +18,7 @@ import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import type { HomeMode } from '../utils/appPreferences';
 import { isEphemeralSelfActivityNotification } from '../services/notificationsService';
+import { preloadViewChunk } from '../utils/viewPreloader';
 
 export function AppLayout({
   children,
@@ -33,9 +44,14 @@ export function AppLayout({
   const lastScrollYRef = useRef(0);
   const [unreadNotifsCount, setUnreadNotifsCount] = useState(0);
 
-  // Use ergonomic Side Navigation Rail on tablets, unfolded foldables (book mode), and desktop
-  // Keep bottom thumb bar on phones, narrow foldable cover screens, and tabletop fold posture
-  const useSideRail = display.isWideOrUnfolded && !display.isTabletopPosture && !display.isCoverScreen;
+  const navBehavior = display.displayPrefs?.navBarBehavior || 'always-visible';
+  const isTvBar = display.isTv;
+  // Use Side Rail on tablets, unfolded foldables (book mode), desktop/laptop, and rotated phones (so bottom dock doesn't steal scarce vertical space)
+  const useSideRail =
+    !isTvBar &&
+    !display.isTabletopPosture &&
+    !display.isCoverScreen &&
+    (display.isWideOrUnfolded || display.isLandscapePhone);
 
   useEffect(() => {
     if (!user || !auth.currentUser || auth.currentUser.uid !== user.id) {
@@ -68,14 +84,18 @@ export function AppLayout({
   }, [user]);
 
   useEffect(() => {
-    if (useSideRail) {
+    // TV bar, Side Rail, 'always-visible', and 'adaptive' keep all bars & buttons permanently visible
+    // Only auto-hide bottom dock/top buttons on portrait phones when user explicitly selects 'auto-hide'
+    const allowAutoHide = !isTvBar && !useSideRail && navBehavior === 'auto-hide';
+    if (!allowAutoHide) {
       setShowNav(true);
       return;
     }
+    lastScrollYRef.current = window.scrollY || 0;
     const handleScroll = () => {
-      const currentScrollY = window.scrollY;
+      const currentScrollY = window.scrollY || document.documentElement.scrollTop || 0;
       if (Math.abs(currentScrollY - lastScrollYRef.current) < 14) return;
-      if (currentScrollY > lastScrollYRef.current && currentScrollY > 80) {
+      if (currentScrollY > lastScrollYRef.current && currentScrollY > 96) {
         setShowNav(false);
       } else {
         setShowNav(true);
@@ -85,7 +105,7 @@ export function AppLayout({
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
-  }, [useSideRail]);
+  }, [isTvBar, useSideRail, navBehavior]);
 
   const handleRandomAnime = () => {
     onNavigateTo('anime_details', { id: 'random', t: Date.now() });
@@ -99,33 +119,186 @@ export function AppLayout({
     { id: 'more', icon: MoreHorizontal, label: 'المزيد' },
   ];
 
+  const isCompactSideRail = display.isLandscapePhone;
+
   return (
     <div
-      className={`min-h-[var(--vv-height,100dvh)] w-full bg-black text-neutral-200 font-sans relative ${
-        useSideRail
-          ? 'pb-10 pt-0 pr-[76px] xl:pr-56'
+      className={`min-h-[100dvh] w-full bg-black text-neutral-200 font-sans relative ${
+        isTvBar
+          ? 'pb-12'
+          : useSideRail
+          ? isCompactSideRail
+            ? 'pb-6 pt-0 pr-[64px]'
+            : 'pb-10 pt-0 pr-[76px] xl:pr-56'
           : 'pb-24 pt-0'
       }`}
       style={{
-        paddingLeft: 'var(--safe-left, 0px)',
-        paddingBottom: useSideRail
-          ? 'calc(var(--safe-bottom, 0px) + 2rem)'
+        paddingLeft: isTvBar
+          ? 'calc(var(--safe-left, 0px) + var(--tv-overscan-x, 0px))'
+          : 'var(--safe-left, 0px)',
+        paddingRight: isTvBar
+          ? 'calc(var(--safe-right, 0px) + var(--tv-overscan-x, 0px))'
+          : undefined,
+        paddingBottom: isTvBar
+          ? 'calc(var(--safe-bottom, 0px) + var(--tv-overscan-y, 0px) + 2rem)'
+          : useSideRail
+          ? 'calc(var(--safe-bottom, 0px) + 1.5rem)'
           : 'calc(var(--safe-bottom, 0px) + 5.75rem)',
       }}
       dir="rtl"
     >
-      {/* Side Navigation Rail for Tablets, Unfolded Foldables & Desktop (RTL Start/Right Edge) */}
+      {/* Dedicated Smart TV 10-Foot Top Focus Navigation Bar */}
+      {isTvBar && (
+        <header
+          aria-label="شريط التنقل الرئيسي للتلفاز"
+          style={{
+            paddingTop: 'calc(var(--safe-top, 0px) + var(--tv-overscan-y, 16px))',
+            paddingLeft: 'calc(var(--safe-left, 0px) + var(--tv-overscan-x, 28px))',
+            paddingRight: 'calc(var(--safe-right, 0px) + var(--tv-overscan-x, 28px))',
+          }}
+          className="sticky top-0 z-50 w-full bg-[#07070b]/95 backdrop-blur-xl border-b border-white/10 pb-3 shadow-2xl"
+        >
+          <div className="app-shell-container flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeTab !== 'home') setActiveTab('home');
+                  if (canToggleHomeMode) onToggleHomeMode?.();
+                }}
+                className="min-h-[48px] px-4 py-2 rounded-2xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 transition cursor-pointer flex items-center gap-2 shrink-0"
+              >
+                <span
+                  className={`text-base font-black whitespace-nowrap text-transparent bg-clip-text ${
+                    homeMode === 'manga'
+                      ? 'bg-gradient-to-l from-amber-300 via-orange-400 to-[#FF1744]'
+                      : 'bg-gradient-to-l from-blue-400 via-indigo-400 to-[#FF1744]'
+                  }`}
+                >
+                  اوتاكو MOD
+                </span>
+              </button>
+
+              <nav className="flex items-center gap-2">
+                {navItems.map((tab) => {
+                  const Icon = tab.icon;
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onPointerDown={() => preloadViewChunk(tab.id)}
+                      onMouseEnter={() => preloadViewChunk(tab.id)}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`min-h-[48px] px-4 py-2 rounded-2xl flex items-center gap-2 text-sm font-black transition cursor-pointer whitespace-nowrap ${
+                        isActive
+                          ? 'bg-[#FF1744] text-white shadow-[0_0_24px_rgba(255,23,68,0.4)]'
+                          : 'bg-white/[0.03] text-neutral-300 hover:text-white hover:bg-white/[0.08] border border-white/5'
+                      }`}
+                    >
+                      <Icon size={18} strokeWidth={isActive ? 2.4 : 2} className="shrink-0" />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onPointerDown={() => preloadViewChunk('anime_details')}
+                onMouseEnter={() => preloadViewChunk('anime_details')}
+                onClick={handleRandomAnime}
+                title="أنمي عشوائي"
+                className="min-h-[48px] px-3.5 py-2 rounded-2xl bg-amber-500/12 hover:bg-amber-500/20 border border-amber-500/25 text-amber-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              >
+                <Shuffle size={17} />
+                <span>عشوائي</span>
+              </button>
+
+              <button
+                type="button"
+                onPointerDown={() => preloadViewChunk('ai_chat')}
+                onMouseEnter={() => preloadViewChunk('ai_chat')}
+                onClick={() => window.dispatchEvent(new Event('open-ai-chat'))}
+                title="مود (MOD)"
+                className="min-h-[48px] px-3.5 py-2 rounded-2xl bg-rose-500/12 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              >
+                <Bot size={17} />
+                <span>MOD</span>
+              </button>
+
+              {user && (
+                <button
+                  type="button"
+                  onPointerDown={() => preloadViewChunk('notifications')}
+                  onMouseEnter={() => preloadViewChunk('notifications')}
+                  onClick={() => onNavigateTo('notifications')}
+                  aria-label="الإشعارات"
+                  className="min-h-[48px] min-w-[48px] px-3 rounded-2xl bg-blue-500/12 hover:bg-blue-500/20 border border-blue-500/25 text-blue-300 flex items-center justify-center relative transition cursor-pointer"
+                >
+                  <Bell size={18} />
+                  {unreadNotifsCount > 0 && (
+                    <span className="absolute -top-1 -left-1 bg-red-600 text-white text-[10px] font-black min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center border border-black tabular-nums">
+                      {unreadNotifsCount > 99 ? '99+' : unreadNotifsCount}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onPointerDown={() => user && preloadViewChunk('profile')}
+                onMouseEnter={() => user && preloadViewChunk('profile')}
+                onClick={() => (user ? onNavigateTo('profile') : signIn('login'))}
+                className="min-h-[48px] px-3.5 py-1.5 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 flex items-center gap-2 transition cursor-pointer"
+              >
+                {user ? (
+                  user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt="Profile"
+                      className="w-8 h-8 rounded-full object-cover border border-purple-500/40 shrink-0"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-purple-600 flex items-center justify-center font-black text-xs text-white shrink-0">
+                      {user.displayName ? user.displayName.charAt(0).toUpperCase() : 'U'}
+                    </div>
+                  )
+                ) : (
+                  <UserCircle size={20} className="text-[#FF1744] shrink-0" />
+                )}
+                <span className="text-xs font-black text-white max-w-[130px] truncate">
+                  {user ? user.displayName || 'حسابي' : 'دخول'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </header>
+      )}
+
+      {/* Side Navigation Rail for Tablets, Unfolded Foldables, Laptop, Desktop & Rotated Landscape Phones */}
       {useSideRail && (
         <aside
           aria-label="التنقل الرئيسي"
           style={{
-            paddingTop: 'calc(var(--safe-top, 0px) + 1rem)',
-            paddingBottom: 'calc(var(--safe-bottom, 0px) + 1rem)',
+            paddingTop: isCompactSideRail
+              ? 'calc(var(--safe-top, 0px) + 0.5rem)'
+              : 'calc(var(--safe-top, 0px) + 1rem)',
+            paddingBottom: isCompactSideRail
+              ? 'calc(var(--safe-bottom, 0px) + 0.5rem)'
+              : 'calc(var(--safe-bottom, 0px) + 1rem)',
             paddingRight: 'var(--safe-right, 0px)',
           }}
-          className="fixed top-0 right-0 bottom-0 w-[76px] xl:w-56 bg-[#07070b]/[0.97] border-l border-white/10 z-50 flex flex-col justify-between px-2.5 xl:px-3.5 select-none shadow-2xl"
+          className={`fixed top-0 right-0 bottom-0 ${
+            isCompactSideRail
+              ? 'w-[64px] px-1.5'
+              : 'w-[76px] xl:w-56 px-2.5 xl:px-3.5'
+          } bg-[#07070b]/[0.97] border-l border-white/10 z-50 flex flex-col justify-between select-none shadow-2xl overflow-y-auto hide-scrollbar`}
         >
-          <div className="space-y-4">
+          <div className={isCompactSideRail ? 'space-y-2' : 'space-y-4'}>
             {/* Brand / Mode Switcher */}
             <button
               type="button"
@@ -140,10 +313,14 @@ export function AppLayout({
                     : 'التبديل إلى رئيسية الأنمي'
                   : 'اوتاكو MOD'
               }
-              className="w-full flex items-center justify-center xl:justify-start gap-2 px-3 py-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/10 transition cursor-pointer"
+              className={`w-full flex items-center justify-center ${
+                isCompactSideRail ? 'px-1.5 py-2' : 'xl:justify-start gap-2 px-3 py-2.5'
+              } rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/10 transition cursor-pointer`}
             >
               <span
-                className={`text-sm font-black truncate hidden xl:inline-block leading-normal py-0.5 text-transparent bg-clip-text transition-all ${
+                className={`text-sm font-black truncate hidden ${
+                  isCompactSideRail ? '' : 'xl:inline-block'
+                } leading-normal py-0.5 text-transparent bg-clip-text transition-all ${
                   homeMode === 'manga'
                     ? 'bg-gradient-to-l from-amber-300 via-orange-400 to-[#FF1744]'
                     : 'bg-gradient-to-l from-blue-400 via-indigo-400 to-[#FF1744]'
@@ -152,7 +329,9 @@ export function AppLayout({
                 اوتاكو MOD
               </span>
               <span
-                className={`text-xs font-black xl:hidden inline-block leading-normal py-0.5 text-transparent bg-clip-text ${
+                className={`text-[11px] font-black ${
+                  isCompactSideRail ? 'inline-block' : 'xl:hidden inline-block'
+                } leading-normal py-0.5 text-transparent bg-clip-text ${
                   homeMode === 'manga'
                     ? 'bg-gradient-to-l from-amber-300 via-orange-400 to-[#FF1744]'
                     : 'bg-gradient-to-l from-blue-400 via-indigo-400 to-[#FF1744]'
@@ -165,8 +344,12 @@ export function AppLayout({
             {/* Profile Quick Entry */}
             <button
               type="button"
+              onPointerDown={() => user && preloadViewChunk('profile')}
+              onMouseEnter={() => user && preloadViewChunk('profile')}
               onClick={() => (user ? onNavigateTo('profile') : signIn('login'))}
-              className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-white/5 transition cursor-pointer justify-center xl:justify-start"
+              className={`w-full flex items-center gap-3 ${
+                isCompactSideRail ? 'p-1.5 justify-center' : 'p-2 justify-center xl:justify-start'
+              } rounded-xl hover:bg-white/5 transition cursor-pointer`}
               title={user ? 'الملف الشخصي' : 'تسجيل الدخول'}
             >
               {user ? (
@@ -174,40 +357,48 @@ export function AppLayout({
                   <img
                     src={user.photoURL}
                     alt="Profile"
-                    className="w-9 h-9 rounded-full object-cover border border-purple-500/40 shrink-0"
+                    className={`${isCompactSideRail ? 'w-8 h-8' : 'w-9 h-9'} rounded-full object-cover border border-purple-500/40 shrink-0`}
                     referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-blue-600 to-purple-600 flex items-center justify-center font-black text-xs text-white shrink-0">
+                  <div className={`${isCompactSideRail ? 'w-8 h-8' : 'w-9 h-9'} rounded-full bg-gradient-to-tr from-blue-600 to-purple-600 flex items-center justify-center font-black text-xs text-white shrink-0`}>
                     {user.displayName ? user.displayName.charAt(0).toUpperCase() : 'U'}
                   </div>
                 )
               ) : (
-                <div className="w-9 h-9 rounded-full bg-[#FF1744]/15 border border-[#FF1744]/30 flex items-center justify-center text-[#FF1744] shrink-0">
-                  <UserCircle size={20} />
+                <div className={`${isCompactSideRail ? 'w-8 h-8' : 'w-9 h-9'} rounded-full bg-[#FF1744]/15 border border-[#FF1744]/30 flex items-center justify-center text-[#FF1744] shrink-0`}>
+                  <UserCircle size={isCompactSideRail ? 18 : 20} />
                 </div>
               )}
-              <div className="hidden xl:flex flex-col items-start min-w-0">
-                <span className="text-xs font-black text-white truncate max-w-[125px]">
-                  {user ? user.displayName || 'الملف الشخصي' : 'حسابي'}
-                </span>
-                <span className="text-[10px] text-neutral-400 truncate max-w-[125px]">
-                  {user ? 'عرض الملف الشخصي' : 'تسجيل الدخول'}
-                </span>
-              </div>
+              {!isCompactSideRail && (
+                <div className="hidden xl:flex flex-col items-start min-w-0">
+                  <span className="text-xs font-black text-white truncate max-w-[125px]">
+                    {user ? user.displayName || 'الملف الشخصي' : 'حسابي'}
+                  </span>
+                  <span className="text-[10px] text-neutral-400 truncate max-w-[125px]">
+                    {user ? 'عرض الملف الشخصي' : 'تسجيل الدخول'}
+                  </span>
+                </div>
+              )}
             </button>
 
             {/* Primary Navigation Links */}
-            <nav className="flex flex-col gap-1.5">
+            <nav className={`flex flex-col ${isCompactSideRail ? 'gap-1' : 'gap-1.5'}`}>
               {navItems.map((tab) => {
                 const Icon = tab.icon;
                 const isActive = activeTab === tab.id;
                 return (
                   <button
                     key={tab.id}
+                    onPointerDown={() => preloadViewChunk(tab.id)}
+                    onMouseEnter={() => preloadViewChunk(tab.id)}
                     onClick={() => setActiveTab(tab.id)}
                     title={tab.label}
-                    className={`w-full min-h-[44px] flex items-center gap-3 px-3 py-2.5 rounded-xl transition cursor-pointer justify-center xl:justify-start ${
+                    className={`w-full ${
+                      isCompactSideRail
+                        ? 'min-h-[38px] px-2 py-1.5 justify-center'
+                        : 'min-h-[44px] px-3 py-2.5 justify-center xl:justify-start'
+                    } flex items-center gap-3 rounded-xl transition cursor-pointer ${
                       isActive
                         ? 'bg-[#FF1744]/15 text-white border border-[#FF1744]/35 font-black'
                         : 'text-neutral-400 hover:text-white hover:bg-white/5 font-bold border border-transparent'
@@ -215,10 +406,12 @@ export function AppLayout({
                   >
                     <Icon
                       strokeWidth={isActive ? 2.4 : 2}
-                      size={20}
+                      size={isCompactSideRail ? 18 : 20}
                       className={isActive ? 'text-[#FF1744] shrink-0' : 'shrink-0'}
                     />
-                    <span className="hidden xl:inline text-xs whitespace-nowrap">{tab.label}</span>
+                    {!isCompactSideRail && (
+                      <span className="hidden xl:inline text-xs whitespace-nowrap">{tab.label}</span>
+                    )}
                   </button>
                 );
               })}
@@ -226,48 +419,66 @@ export function AppLayout({
           </div>
 
           {/* Utility Triggers */}
-          <div className="flex flex-col gap-1.5 border-t border-white/10 pt-3">
+          <div className={`flex flex-col ${isCompactSideRail ? 'gap-1 pt-2' : 'gap-1.5 pt-3'} border-t border-white/10`}>
             <button
+              onPointerDown={() => preloadViewChunk('anime_details')}
+              onMouseEnter={() => preloadViewChunk('anime_details')}
               onClick={handleRandomAnime}
               title="أنمي عشوائي"
-              className="w-full min-h-[44px] flex items-center gap-3 px-3 py-2 rounded-xl text-orange-400 hover:bg-orange-500/10 transition cursor-pointer justify-center xl:justify-start"
+              className={`w-full ${
+                isCompactSideRail ? 'min-h-[36px] px-2 py-1.5 justify-center' : 'min-h-[44px] px-3 py-2 justify-center xl:justify-start'
+              } flex items-center gap-3 rounded-xl text-orange-400 hover:bg-orange-500/10 transition cursor-pointer`}
             >
-              <Shuffle size={18} className="shrink-0" />
-              <span className="hidden xl:inline text-xs font-bold whitespace-nowrap">أنمي عشوائي</span>
+              <Shuffle size={isCompactSideRail ? 16 : 18} className="shrink-0" />
+              {!isCompactSideRail && (
+                <span className="hidden xl:inline text-xs font-bold whitespace-nowrap">أنمي عشوائي</span>
+              )}
             </button>
 
             {user && (
               <button
+                onPointerDown={() => preloadViewChunk('notifications')}
+                onMouseEnter={() => preloadViewChunk('notifications')}
                 onClick={() => onNavigateTo('notifications')}
                 title="الإشعارات"
-                className="w-full min-h-[44px] flex items-center gap-3 px-3 py-2 rounded-xl text-blue-400 hover:bg-blue-500/10 transition cursor-pointer relative justify-center xl:justify-start"
+                className={`w-full ${
+                  isCompactSideRail ? 'min-h-[36px] px-2 py-1.5 justify-center' : 'min-h-[44px] px-3 py-2 justify-center xl:justify-start'
+                } flex items-center gap-3 rounded-xl text-blue-400 hover:bg-blue-500/10 transition cursor-pointer relative`}
               >
                 <div className="relative shrink-0">
-                  <Bell size={18} />
+                  <Bell size={isCompactSideRail ? 16 : 18} />
                   {unreadNotifsCount > 0 && (
                     <span className="absolute -top-1.5 -left-1.5 bg-red-600 text-white text-[10px] font-black min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center border border-black tabular-nums">
                       {unreadNotifsCount > 99 ? '99+' : unreadNotifsCount}
                     </span>
                   )}
                 </div>
-                <span className="hidden xl:inline text-xs font-bold whitespace-nowrap">الإشعارات</span>
+                {!isCompactSideRail && (
+                  <span className="hidden xl:inline text-xs font-bold whitespace-nowrap">الإشعارات</span>
+                )}
               </button>
             )}
 
             <button
+              onPointerDown={() => preloadViewChunk('ai_chat')}
+              onMouseEnter={() => preloadViewChunk('ai_chat')}
               onClick={() => window.dispatchEvent(new Event('open-ai-chat'))}
               title="مود (MOD)"
-              className="w-full min-h-[44px] flex items-center gap-3 px-3 py-2 rounded-xl text-rose-400 hover:bg-rose-500/10 transition cursor-pointer justify-center xl:justify-start"
+              className={`w-full ${
+                isCompactSideRail ? 'min-h-[36px] px-2 py-1.5 justify-center' : 'min-h-[44px] px-3 py-2 justify-center xl:justify-start'
+              } flex items-center gap-3 rounded-xl text-rose-400 hover:bg-rose-500/10 transition cursor-pointer`}
             >
-              <Bot size={18} className="shrink-0" />
-              <span className="hidden xl:inline text-xs font-bold whitespace-nowrap">مود (MOD)</span>
+              <Bot size={isCompactSideRail ? 16 : 18} className="shrink-0" />
+              {!isCompactSideRail && (
+                <span className="hidden xl:inline text-xs font-bold whitespace-nowrap">مود (MOD)</span>
+              )}
             </button>
           </div>
         </aside>
       )}
 
-      {/* Camera-Cutout Aligned Floating Buttons for Phones & Cover Screens on Home (Flush Top / Exact Below Wide Notch) */}
-      {!useSideRail && activeTab === 'home' && (() => {
+      {/* Camera-Cutout Aligned Floating Buttons for Portrait Phones & Cover Screens on Home */}
+      {!isTvBar && !useSideRail && activeTab === 'home' && (() => {
         const barGeo = computeCutoutBarGeometry(display, {
           minLeftZonePx: 108,
           minRightZonePx: 112,
@@ -293,8 +504,12 @@ export function AppLayout({
               paddingLeft: `${barGeo.paddingLeftPx}px`,
               paddingRight: `${barGeo.paddingRightPx}px`,
             }}
-            className={`theme-keep-dark fixed top-0 left-0 right-0 w-full z-50 bg-transparent border-0 shadow-none pointer-events-none transition-all duration-200 ${
-              showNav ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0'
+            className={`theme-keep-dark fixed top-0 left-0 right-0 w-full z-50 bg-transparent border-0 shadow-none pointer-events-none ${
+              navBehavior === 'auto-hide'
+                ? `transition-all duration-200 ${
+                    showNav ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 [&_*]:pointer-events-none'
+                  }`
+                : ''
             }`}
           >
             <div
@@ -310,6 +525,7 @@ export function AppLayout({
               >
                 <button
                   type="button"
+                  onPointerDown={() => preloadViewChunk('ai_chat')}
                   onClick={() => window.dispatchEvent(new Event('open-ai-chat'))}
                   aria-label="مود (MOD)"
                   title="مود (MOD)"
@@ -319,6 +535,7 @@ export function AppLayout({
                 </button>
                 <button
                   type="button"
+                  onPointerDown={() => preloadViewChunk('anime_details')}
                   onClick={handleRandomAnime}
                   aria-label="أنمي عشوائي"
                   title="أنمي عشوائي"
@@ -329,6 +546,7 @@ export function AppLayout({
                 {user && (
                   <button
                     type="button"
+                    onPointerDown={() => preloadViewChunk('notifications')}
                     onClick={() => onNavigateTo('notifications')}
                     aria-label="الإشعارات"
                     title="الإشعارات"
@@ -366,6 +584,7 @@ export function AppLayout({
                 >
                   <button
                     type="button"
+                    onPointerDown={() => preloadViewChunk('profile')}
                     onClick={() => onNavigateTo('profile')}
                     aria-label={user ? 'الملف الشخصي' : 'حسابي وتسجيل الدخول'}
                     title={user ? 'الملف الشخصي' : 'حسابي وتسجيل الدخول'}
@@ -438,10 +657,12 @@ export function AppLayout({
         className="w-full h-full mt-0"
         style={{
           paddingTop:
-            useSideRail && activeTab !== 'home'
-              ? 'var(--cutout-header-top, var(--safe-top, 0px))'
+            !isTvBar && useSideRail && activeTab !== 'home'
+              ? isCompactSideRail
+                ? 'var(--safe-top, 0px)'
+                : 'var(--cutout-header-top, var(--safe-top, 0px))'
               : '0px',
-          paddingRight: useSideRail ? '0px' : 'var(--safe-right, 0px)',
+          paddingRight: useSideRail || isTvBar ? '0px' : 'var(--safe-right, 0px)',
         }}
       >
         {children}
@@ -457,12 +678,16 @@ export function AppLayout({
         />
       )}
 
-      {/* Thumb-Zone Floating Bottom Nav for Phones, Cover Screens & Tabletop Posture */}
-      {!useSideRail && (
+      {/* Thumb-Zone Floating Bottom Nav for Portrait Phones, Cover Screens & Tabletop Posture */}
+      {!isTvBar && !useSideRail && (
         <div
           style={{ bottom: 'calc(var(--safe-bottom, 0px) + 0.75rem)' }}
-          className={`app-bottom-dock fixed left-0 right-0 mx-auto w-[calc(100%-1.5rem)] max-w-[440px] bg-[#07070b]/[0.97] border border-white/10 rounded-2xl py-1.5 px-2 shadow-[0_10px_36px_rgba(0,0,0,0.85)] z-50 transition-all duration-200 ${
-            showNav ? 'translate-y-0 opacity-100' : 'translate-y-24 opacity-0 pointer-events-none'
+          className={`app-bottom-dock fixed left-0 right-0 mx-auto w-[calc(100%-1.5rem)] max-w-[440px] bg-[#07070b]/[0.97] border border-white/10 rounded-2xl py-1.5 px-2 shadow-[0_10px_36px_rgba(0,0,0,0.85)] z-50 ${
+            navBehavior === 'auto-hide'
+              ? `transition-all duration-200 ${
+                  showNav ? 'translate-y-0 opacity-100' : 'translate-y-24 opacity-0 pointer-events-none'
+                }`
+              : ''
           }`}
         >
           <div className="flex justify-between items-center w-full">
@@ -472,6 +697,8 @@ export function AppLayout({
               return (
                 <button
                   key={tab.id}
+                  onPointerDown={() => preloadViewChunk(tab.id)}
+                  onMouseEnter={() => preloadViewChunk(tab.id)}
                   onClick={() => setActiveTab(tab.id)}
                   className={`flex flex-col items-center justify-center min-h-[44px] py-1 px-1 rounded-xl transition-all duration-200 flex-1 cursor-pointer ${
                     isActive
@@ -496,3 +723,4 @@ export function AppLayout({
     </div>
   );
 }
+

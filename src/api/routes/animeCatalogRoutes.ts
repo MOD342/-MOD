@@ -277,10 +277,12 @@ router.get(
             .replace(/\[Written by MAL Rewrite\]/gi, "")
             .replace(/\(Source:.*?\)/gi, "")
             .trim();
-          const translated = await raceTimeout(translateToArabic(cleanedDesc), 2200, "");
+          const translated = await raceTimeout(translateToArabic(cleanedDesc), 900, "");
           if (translated && /[\u0600-\u06FF]/.test(translated)) {
             cached.description = translated;
             await serverCache.set(`anime-details-v14-${id}`, cached, 12 * 60 * 60 * 1000);
+          } else {
+            translateDescriptionInBackground(req.params.id, cached.description);
           }
         }
         return res.json({ success: true, resolvedId: cached._id || id, data: cached });
@@ -307,8 +309,8 @@ router.get(
         return undefined;
       };
 
-      const scraperSearchTimeout = isRandomRequest ? 3500 : 6000;
-      const scraperDetailsTimeout = isRandomRequest ? 4500 : 8000;
+      const scraperSearchTimeout = isRandomRequest ? 2800 : 4200;
+      const scraperDetailsTimeout = isRandomRequest ? 3500 : 5500;
 
       const isAlPrefixed = /^al-(\d+)$/i.test(id);
       let matchedOkanimeSlug =
@@ -329,8 +331,25 @@ router.get(
       if (titleHint) pushCandidateTitle(titleHint);
       if (slugHint) pushCandidateTitle(slugHint.replace(/-/g, " "));
 
+      // Start scraping OkAnime immediately in parallel when we already have a slugHint or titleHint
+      let parallelScrapePromise: Promise<any> | null = null;
+      if (slugHint && !/^\d+$/.test(slugHint) && !/^al-\d+$/i.test(slugHint)) {
+        const detailKey = `route_scrape_v2:${slugHint}:s${requestedSeasonNum || "auto"}`;
+        parallelScrapePromise =
+          inFlightAnimeDetails.get(detailKey) ||
+          raceTimeout(
+            scraper.getAnimeDetails(slugHint, requestedSeasonNum),
+            scraperDetailsTimeout,
+            null,
+          ).catch(() => null);
+      }
+      const parallelSlugSearchPromise =
+        !slugHint && titleHint && (isAlPrefixed || /^\d+$/.test(id))
+          ? raceTimeout(scraper.searchAnime(titleHint).catch(() => null), scraperSearchTimeout, null)
+          : null;
+
       if (isAlPrefixed || /^\d+$/.test(id)) {
-        // 1. Fetch rich metadata from AniList (fast ~250ms, no rate limit) with Jikan full enrichment fallback
+        // 1. Fetch rich metadata from AniList (fast ~250ms, no rate limit) with bounded Jikan fallback
         let aniRes = alIdHint > 0 && !isAlPrefixed
           ? await anilistService.getAnimeFullDetails(`al-${alIdHint}`).catch(() => null)
           : await anilistService.getAnimeFullDetails(id).catch(() => null);
@@ -351,8 +370,8 @@ router.get(
           }
         }
         const effectiveMalLookup = !isAlPrefixed ? id : (catalogData?.mal_id && /^\d+$/.test(String(catalogData.mal_id)) ? String(catalogData.mal_id) : "");
-        if (effectiveMalLookup && (!catalogData || (characters.length === 0 && related.length === 0 && jikanRecommendations.length === 0) || related.length === 0)) {
-          const jEnrich = await fetchJikanFullEnrichment(effectiveMalLookup).catch(() => null);
+        if (effectiveMalLookup && (!catalogData || (characters.length === 0 && related.length === 0 && jikanRecommendations.length === 0))) {
+          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(effectiveMalLookup).catch(() => null), 2800, null);
           if (jEnrich) {
             if (!catalogData && jEnrich.anime && (!titleHint || hintsShareRoot(titleHint, jEnrich.anime))) {
               catalogData = jEnrich.anime;
@@ -379,19 +398,29 @@ router.get(
 
           if (!slugHint) {
             const catalogIsMovie = String(catalogData.type || "").toUpperCase() === "MOVIE";
-            const slugResults = await Promise.all(
-              candidateTitles.slice(0, 3).map((cand) =>
-                raceTimeout(scraper.searchAnime(cand).catch(() => null), scraperSearchTimeout, null),
-              ),
-            );
-            const validMatch = slugResults.find((matchedSlug) => {
-              if (!matchedSlug) return false;
-              const slugLooksLikeMovie = /(?:^|-)movie(?:$|-)|(?:^|-)film(?:$|-)/i.test(matchedSlug);
-              return !(slugLooksLikeMovie && !catalogIsMovie);
-            });
-            if (validMatch) {
-              animelekId = validMatch;
-              matchedOkanimeSlug = validMatch;
+            const preSearchedSlug = parallelSlugSearchPromise ? await parallelSlugSearchPromise : null;
+            const slugMatchesMovieMismatch =
+              preSearchedSlug &&
+              /(?:^|-)movie(?:$|-)|(?:^|-)film(?:$|-)/i.test(preSearchedSlug) &&
+              !catalogIsMovie;
+            if (preSearchedSlug && !slugMatchesMovieMismatch) {
+              animelekId = preSearchedSlug;
+              matchedOkanimeSlug = preSearchedSlug;
+            } else {
+              const slugResults = await Promise.all(
+                candidateTitles.slice(0, 3).map((cand) =>
+                  raceTimeout(scraper.searchAnime(cand).catch(() => null), scraperSearchTimeout, null),
+                ),
+              );
+              const validMatch = slugResults.find((matchedSlug) => {
+                if (!matchedSlug) return false;
+                const slugLooksLikeMovie = /(?:^|-)movie(?:$|-)|(?:^|-)film(?:$|-)/i.test(matchedSlug);
+                return !(slugLooksLikeMovie && !catalogIsMovie);
+              });
+              if (validMatch) {
+                animelekId = validMatch;
+                matchedOkanimeSlug = validMatch;
+              }
             }
           }
         }
@@ -454,13 +483,15 @@ router.get(
       let data: any = null;
       const isDirectDubbedSource = animelekId.startsWith("spf__") || animelekId.startsWith("egy__");
       try {
-        if (animelekId && animelekId !== "random" && !/^\d+$/.test(animelekId) && !/^al-\d+$/i.test(animelekId)) {
+        if (parallelScrapePromise && animelekId === slugHint) {
+          data = await parallelScrapePromise;
+        } else if (animelekId && animelekId !== "random" && !/^\d+$/.test(animelekId) && !/^al-\d+$/i.test(animelekId)) {
           const detailKey = `route_scrape_v2:${animelekId}:s${requestedSeasonNum || "auto"}`;
           let p = inFlightAnimeDetails.get(detailKey);
           if (!p) {
             p = raceTimeout(
               scraper.getAnimeDetails(animelekId, requestedSeasonNum),
-              isDirectDubbedSource ? 9500 : scraperDetailsTimeout,
+              isDirectDubbedSource ? 7000 : scraperDetailsTimeout,
               null
             ).finally(() => inFlightAnimeDetails.delete(detailKey));
             inFlightAnimeDetails.set(detailKey, p);
@@ -494,7 +525,7 @@ router.get(
       if (needsMultiSourceBackfill) {
         const multiData = await raceTimeout(
           scraper.getFallbackAnimeDetailsFromSources(candidateTitles, requestedSeasonNum).catch(() => null),
-          12_000,
+          6000,
           null
         );
         if (multiData && Array.isArray(multiData.episodes) && multiData.episodes.length > scrapedEpsCount) {
@@ -538,8 +569,8 @@ router.get(
             catalogData.sourceManga = aniRes.sourceManga;
           }
         }
-        if (!catalogData || related.length === 0 || (characters.length === 0 && jikanRecommendations.length === 0)) {
-          const jEnrich = await fetchJikanFullEnrichment(String(catalogData?.mal_id || cleanQueryTitle)).catch(() => null);
+        if (!catalogData || (characters.length === 0 && related.length === 0 && jikanRecommendations.length === 0)) {
+          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(String(catalogData?.mal_id || cleanQueryTitle)).catch(() => null), 2800, null);
           if (jEnrich) {
             if (!catalogData && jEnrich.anime) catalogData = jEnrich.anime;
             if (characters.length === 0 && jEnrich.characters.length > 0) characters = jEnrich.characters;
@@ -838,7 +869,7 @@ router.get(
           try {
             const fastTranslate = await Promise.race([
               translateToArabic(data.description),
-              new Promise<null>((resolve) => setTimeout(() => resolve(null), 2200)),
+              new Promise<null>((resolve) => setTimeout(() => resolve(null), 950)),
             ]);
             if (fastTranslate && /[\u0600-\u06FF]/.test(fastTranslate)) {
               data.description = fastTranslate;

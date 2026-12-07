@@ -911,6 +911,76 @@ export function getAnimeSlugHint(id: string | number): { okanimeSlug?: string; t
   return null;
 }
 
+export interface MangaHintInfo {
+  title?: string;
+  englishTitle?: string;
+  romajiTitle?: string;
+  mangadexId?: string;
+  chaptersCount?: number;
+  synonyms?: string[];
+}
+
+const MANGA_HINTS_STORAGE_KEY = 'otaku_manga_hints_v1';
+const mangaHintsMap = new Map<string, MangaHintInfo>();
+
+export function rememberMangaHint(id: string | number, hint: MangaHintInfo): void {
+  const key = String(id || '').trim();
+  if (!key || (!hint?.title && !hint?.englishTitle && !hint?.romajiTitle && !hint?.mangadexId)) return;
+  const prev = mangaHintsMap.get(key);
+  const merged: MangaHintInfo = {
+    title: hint.title?.trim() || prev?.title,
+    englishTitle: hint.englishTitle?.trim() || prev?.englishTitle,
+    romajiTitle: hint.romajiTitle?.trim() || prev?.romajiTitle,
+    mangadexId: hint.mangadexId?.trim() || prev?.mangadexId,
+    chaptersCount: hint.chaptersCount || prev?.chaptersCount,
+    synonyms: Array.isArray(hint.synonyms) && hint.synonyms.length > 0 ? hint.synonyms.slice(0, 6) : prev?.synonyms,
+  };
+  mangaHintsMap.set(key, merged);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(MANGA_HINTS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      const entries = Object.entries(parsed && typeof parsed === 'object' ? parsed : {}).slice(-59);
+      const nextObj = Object.fromEntries([...entries, [key, merged]]);
+      localStorage.setItem(MANGA_HINTS_STORAGE_KEY, JSON.stringify(nextObj));
+    }
+  } catch {}
+}
+
+export function rememberMangaHintsBatch(items: any[]): void {
+  if (!Array.isArray(items) || items.length === 0) return;
+  for (const item of items.slice(0, 60)) {
+    const id = item?._id || item?.id || item?.mangaId;
+    if (!id) continue;
+    mangaHintsMap.set(String(id), {
+      title: item?.title,
+      englishTitle: item?.englishTitle || item?.title,
+      romajiTitle: item?.romajiTitle,
+      mangadexId: item?.mangadexId,
+      chaptersCount: Number(item?.chaptersCount || 0) || undefined,
+      synonyms: Array.isArray(item?.synonyms) ? item.synonyms.slice(0, 6) : undefined,
+    });
+  }
+}
+
+export function getMangaHint(id: string | number): MangaHintInfo | null {
+  const key = String(id || '').trim();
+  if (!key) return null;
+  const mem = mangaHintsMap.get(key);
+  if (mem) return mem;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(MANGA_HINTS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && parsed[key]) {
+        mangaHintsMap.set(key, parsed[key]);
+        return parsed[key];
+      }
+    }
+  } catch {}
+  return null;
+}
+
 function animeMatchesTitleHint(data: any, hintTitle?: string): boolean {
   if (!hintTitle || hintTitle.trim().length < 2) return true;
   if (!data) return false;
@@ -974,6 +1044,14 @@ function compactAnimeForCloud(anime: any): Record<string, any> {
   return sanitizeFirestoreData(sanitized);
 }
 
+function canShowAnimeImmediately(data: any): boolean {
+  if (!data || !String(data.title || '').trim()) return false;
+  const st = String(data.status || '');
+  if (/قادم|upcoming|not_yet_released/i.test(st)) return true;
+  const eps: any[] = Array.isArray(data.episodes) ? data.episodes : [];
+  return eps.length > 0;
+}
+
 export async function getAnimeDetailsWithCloud(
   id: string,
   options?: {
@@ -992,9 +1070,9 @@ export async function getAnimeDetailsWithCloud(
 
   if (!force) {
     const ramHit = ramGet<any>(localKey);
-    if (ramHit?.data && !isAnimeDetailsIncomplete(ramHit.data) && animeMatchesTitleHint(ramHit.data, slugHintForValidation?.title)) {
+    if (ramHit?.data && canShowAnimeImmediately(ramHit.data) && animeMatchesTitleHint(ramHit.data, slugHintForValidation?.title)) {
       options?.onData?.(ramHit.data, 'ram');
-      if (Date.now() < ramHit.freshUntil) {
+      if (Date.now() < ramHit.freshUntil && !isAnimeDetailsIncomplete(ramHit.data)) {
         return ramHit.data;
       }
       void syncAnimeBackground(id, docId, localKey, options?.onData);
@@ -1002,9 +1080,9 @@ export async function getAnimeDetailsWithCloud(
     }
 
     const idbHit = await idbGet<any>(localKey);
-    if (idbHit?.data && !isAnimeDetailsIncomplete(idbHit.data) && animeMatchesTitleHint(idbHit.data, slugHintForValidation?.title)) {
+    if (idbHit?.data && canShowAnimeImmediately(idbHit.data) && animeMatchesTitleHint(idbHit.data, slugHintForValidation?.title)) {
       options?.onData?.(idbHit.data, 'idb');
-      if (Date.now() < idbHit.freshUntil) {
+      if (Date.now() < idbHit.freshUntil && !isAnimeDetailsIncomplete(idbHit.data)) {
         return idbHit.data;
       }
       void syncAnimeBackground(id, docId, localKey, options?.onData);
@@ -1023,7 +1101,7 @@ export async function getAnimeDetailsWithCloud(
   const run = (async (): Promise<any | null> => {
     let cloudDoc: any = null;
     if (!force) {
-      cloudDoc = await safeCloudGetFast('catalog_anime', docId, 320);
+      cloudDoc = await safeCloudGetFast('catalog_anime', docId, 240);
       if (cloudDoc && cloudDoc.data && String(cloudDoc.data.title || '').trim().length > 0) {
         const assembled = await reassembleAnimeFromCloudDoc(docId, cloudDoc);
         if (assembled) {
@@ -1032,29 +1110,28 @@ export async function getAnimeDetailsWithCloud(
           const staleUntil = Number(cloudDoc.staleUntil) || now + 7 * 24 * 3600 * 1000;
           const matchesTitle = animeMatchesTitleHint(assembled, slugHintForValidation?.title);
           const isValidComplete = !isAnimeDetailsIncomplete(assembled) && matchesTitle;
-          if (isValidComplete) {
-            await idbSet({
-              key: localKey,
-              data: assembled,
-              freshUntil,
-              staleUntil,
-              contentHash: String(cloudDoc.contentHash || ''),
-              updatedAt: now,
-            });
+          const canShow = canShowAnimeImmediately(assembled) && matchesTitle;
+          if (canShow) {
+            if (isValidComplete) {
+              await idbSet({
+                key: localKey,
+                data: assembled,
+                freshUntil,
+                staleUntil,
+                contentHash: String(cloudDoc.contentHash || ''),
+                updatedAt: now,
+              });
+            }
             options?.onData?.(assembled, 'cloud');
-            if (now < freshUntil && Number(cloudDoc.failReports || 0) === 0) {
+            if (isValidComplete && now < freshUntil && Number(cloudDoc.failReports || 0) === 0) {
               return assembled;
             }
-            void fetchLiveAnimeAndSync(id, docId, localKey, cloudDoc, force, options?.onData);
+            void fetchLiveAnimeAndSync(id, docId, localKey, cloudDoc, !isValidComplete, options?.onData);
             return assembled;
           }
-          // Pre-v9, mismatched title, or incomplete episodes cache -> fetch fresh live immediately
+          // Missing episodes or mismatched title -> fetch fresh live immediately
           const liveFresh = await fetchLiveAnimeAndSync(id, docId, localKey, cloudDoc, true, options?.onData);
           if (liveFresh) return liveFresh;
-          if (matchesTitle) {
-            options?.onData?.(assembled, 'cloud');
-            return assembled;
-          }
         }
       }
     }
@@ -1315,31 +1392,15 @@ export async function updateCachedAnimeSynopsis(rawId: string, translatedDesc: s
 // ============================================================================
 // Domain 3: Unified Manga & Chapters (`catalog_manga`)
 // ============================================================================
-const MANGA_CLOUD_SCHEMA_VERSION = 6;
-const MANGA_LOCAL_KEY_PREFIX = 'manga_v9:';
+const MANGA_CLOUD_SCHEMA_VERSION = 7;
+const MANGA_LOCAL_KEY_PREFIX = 'manga_v10:';
 
 function isMangaCacheIncomplete(details: any, chapters: any[], cloudData?: any): boolean {
   if (!Array.isArray(chapters) || chapters.length === 0) return true;
   if (!details?.description) return true;
-  if (
-    !Array.isArray(details?.authors) &&
-    !Array.isArray(details?.characters) &&
-    !Array.isArray(details?.related)
-  ) {
-    return true;
-  }
-  const allMetaEmpty =
-    (!Array.isArray(details?.authors) || details.authors.length === 0) &&
-    (!Array.isArray(details?.characters) || details.characters.length === 0) &&
-    (!Array.isArray(details?.related) || details.related.length === 0);
-  if (allMetaEmpty) return true;
   if (cloudData && Number(cloudData?.schemaVersion || 0) < MANGA_CLOUD_SCHEMA_VERSION) {
     return true;
   }
-  // Refresh legacy caches that mixed Arabic + English chapters or only stored English when Arabic exists
-  const hasAr = chapters.some((c) => c?.language === 'ar');
-  const hasEn = chapters.some((c) => c?.language === 'en');
-  if (hasAr && hasEn) return true;
   const expected = Number(details?.chaptersCount || 0);
   if (expected >= 15 && chapters.length < Math.floor(expected * 0.72)) {
     return true;
@@ -1413,7 +1474,7 @@ export async function getMangaWithCloud(
 
   let cloudDoc: any = null;
   if (!force) {
-    cloudDoc = await safeCloudGetFast('catalog_manga', docId, 320);
+    cloudDoc = await safeCloudGetFast('catalog_manga', docId, 240);
     if (cloudDoc?.data?.details) {
       const details = cloudDoc.data.details;
       const chapters = Array.isArray(cloudDoc.data.chapters) ? cloudDoc.data.chapters : [];
@@ -1438,11 +1499,15 @@ export async function getMangaWithCloud(
         if (!incomplete && now < freshUntil && Number(cloudDoc.failReports || 0) === 0) {
           return { details, chapters };
         }
+        // Serve cloud chapters immediately and refresh stale/incomplete entries in background
+        const safeKnownDetails = incomplete ? { ...details, mangadexId: undefined } : details;
+        void fetchLiveMangaAndSync(mangaId, docId, localKey, cloudDoc, incomplete, options, safeKnownDetails);
+        return { details, chapters };
       } else {
         options?.onDetails?.(details, 'cloud');
       }
 
-      // If details arrived from cloud but chapters missing, stale, or incomplete -> fetch live (re-resolving details/UUID when incomplete)
+      // Details arrived from cloud but chapters missing -> await live fetch
       const safeKnownDetails = incomplete ? undefined : details;
       return await fetchLiveMangaAndSync(mangaId, docId, localKey, cloudDoc, incomplete || force, options, safeKnownDetails);
     }
@@ -1467,14 +1532,25 @@ async function fetchLiveMangaAndSync(
   try {
     let details = knownDetails || null;
     const isUuidId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(mangaId));
+    const mangaHint = getMangaHint(mangaId);
 
-    // When mangaId is already a MangaDex UUID and details aren't cached, fire details & chapters in parallel
+    // Fire chapters & details IN PARALLEL whenever we have a UUID OR a cached card hint!
     let parallelChPromise: Promise<any> | null = null;
-    if ((!details || force) && isUuidId) {
+    if ((!details || force) && (isUuidId || mangaHint?.title || mangaHint?.englishTitle || mangaHint?.mangadexId)) {
       const preQs = new URLSearchParams({
         mangaId: String(mangaId),
-        mangadexId: String(mangaId),
+        title: String(mangaHint?.englishTitle || mangaHint?.title || ''),
       });
+      if (isUuidId) preQs.set('mangadexId', String(mangaId));
+      else if (mangaHint?.mangadexId) preQs.set('mangadexId', String(mangaHint.mangadexId));
+      if (mangaHint?.romajiTitle) preQs.set('altTitle', String(mangaHint.romajiTitle));
+      if (mangaHint?.chaptersCount) preQs.set('expectedChapters', String(mangaHint.chaptersCount));
+      if (Array.isArray(mangaHint?.synonyms) && mangaHint.synonyms.length > 0) {
+        const usableSyns = mangaHint.synonyms
+          .filter((s: any) => typeof s === 'string' && /[a-zA-Z0-9\u0600-\u06FF]/.test(s))
+          .slice(0, 6);
+        if (usableSyns.length > 0) preQs.set('synonyms', usableSyns.join('||'));
+      }
       if (force) {
         preQs.set('refresh', '1');
         preQs.set('_t', String(Date.now()));
@@ -1484,6 +1560,12 @@ async function fetchLiveMangaAndSync(
         force ? { cache: 'no-store' } : undefined,
       )
         .then((r) => safeParseJsonResponse(r))
+        .then((json) => {
+          if (json?.success && Array.isArray(json.chapters) && json.chapters.length > 0) {
+            options?.onChapters?.(json.chapters, json.mangadexId || mangaHint?.mangadexId, 'live');
+          }
+          return json;
+        })
         .catch(() => null);
     }
 
@@ -1513,6 +1595,7 @@ async function fetchLiveMangaAndSync(
       });
       if (details.mangadexId) qs.set('mangadexId', String(details.mangadexId));
       if (details.romajiTitle) qs.set('altTitle', String(details.romajiTitle));
+      if (Number(details.chaptersCount || 0) > 0) qs.set('expectedChapters', String(details.chaptersCount));
       if (Array.isArray(details.synonyms) && details.synonyms.length > 0) {
         const usableSyns = details.synonyms
           .filter((s: any) => typeof s === 'string' && /[a-zA-Z0-9\u0600-\u06FF]/.test(s))
@@ -1619,7 +1702,9 @@ export async function getMangaChaptersOnlyWithCloud(
     mangaId,
     title: String(manga.englishTitle || manga.title || ''),
   });
+  if (manga.mangadexId) qs.set('mangadexId', String(manga.mangadexId));
   if (manga.romajiTitle) qs.set('altTitle', String(manga.romajiTitle));
+  if (Number(manga.chaptersCount || 0) > 0) qs.set('expectedChapters', String(manga.chaptersCount));
   if (Array.isArray(manga.synonyms) && manga.synonyms.length > 0) {
     const usableSyns = manga.synonyms
       .filter((s: any) => typeof s === 'string' && /[a-zA-Z0-9\u0600-\u06FF]/.test(s))
@@ -1946,7 +2031,7 @@ async function fetchLiveServersDeduped(
 
   const task = (async () => {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const abortTimer = controller ? setTimeout(() => controller.abort(), 13000) : null;
+    const abortTimer = controller ? setTimeout(() => controller.abort(), 8500) : null;
     try {
       const res = await fetch('/api/anime/servers', {
         method: 'POST',
@@ -2113,7 +2198,7 @@ export async function extractStreamWithCache(
   if (!sharedPromise) {
     sharedPromise = (async () => {
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), 8500) : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 6500) : null;
       try {
         const res = await fetch(resolveApiUrl('/api/anime/extract'), {
           method: 'POST',
@@ -2479,6 +2564,9 @@ export const cloudCatalogService = {
   resolveCanonicalId,
   rememberAnimeSlugHint,
   getAnimeSlugHint,
+  rememberMangaHint,
+  rememberMangaHintsBatch,
+  getMangaHint,
   peekBundleRam,
   getBundleWithCloud,
   getAnimeDetailsWithCloud,

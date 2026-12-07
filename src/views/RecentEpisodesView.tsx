@@ -126,7 +126,10 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
           compactMinRightPx: 92,
           rowHeight: 40,
         });
-        const isFlankCenter = !display.isWideOrUnfolded && barGeo.mode === 'flank-center';
+        const isFlankCenter =
+          !display.isWideOrUnfolded &&
+          !display.isLandscapePhone &&
+          barGeo.mode === 'flank-center';
         return (
           <div
             style={{
@@ -134,7 +137,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
               paddingLeft: `${barGeo.paddingLeftPx}px`,
               paddingRight: `${barGeo.paddingRightPx}px`,
             }}
-            className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 pb-2 max-w-7xl mx-auto"
+            className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 pb-2 max-w-7xl mx-auto tv-overscan-px"
           >
             {isFlankCenter ? (
               <div dir="rtl" className="min-h-[40px] text-right leading-snug after:content-[''] after:block after:clear-both pt-0.5">
@@ -203,6 +206,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                 <div dir="rtl" className="flex-1 flex items-center justify-start gap-2 min-w-0">
                   <button
                     onClick={onBack}
+                    data-tv-back="true"
                     className="w-9 h-9 flex items-center justify-center bg-neutral-900 rounded-xl hover:bg-neutral-800 transition text-neutral-300 hover:text-white cursor-pointer shrink-0"
                     aria-label="الرجوع"
                   >
@@ -226,8 +230,8 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
       })()}
       
       {/* عرض الحلقات حسب الوضع المختار */}
-      <div className={`${isListMode ? 'p-2 md:p-4' : 'p-0 md:p-4'} max-w-7xl mx-auto`}>
-        <div className={getLayoutGridClasses(layoutMode)}>
+      <div className={`${isListMode ? 'p-2 md:p-4' : 'p-0 md:p-4'} max-w-7xl mx-auto tv-overscan-px`}>
+        <div className={getLayoutGridClasses(layoutMode, display.isCoverScreen, display.isShortLandscape)}>
           {loading ? (
             [...Array(18)].map((_, i) => (
               <div

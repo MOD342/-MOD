@@ -179,12 +179,12 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
   ];
 
   return (
-    <div className="pb-24 pt-0 px-3.5 md:px-6 space-y-4 max-w-5xl mx-auto font-sans text-right" dir="rtl" id="container_more_view">
+    <div className="pb-24 pt-0 px-3.5 md:px-6 space-y-4 max-w-6xl mx-auto font-sans text-right" dir="rtl" id="container_more_view">
       
       {/* شريط عنوان مدمج وأنيق */}
       <CutoutHeaderBar
         className="sticky top-0 z-20 bg-black/95 backdrop-blur-md border-b border-white/5 -mx-3.5 md:-mx-6"
-        innerMaxWidthClass="max-w-5xl mx-auto"
+        innerMaxWidthClass="max-w-6xl mx-auto"
         cutoutOptions={{ minLeftZonePx: 36, minRightZonePx: 88, compactMinLeftPx: 30, compactMinRightPx: 74 }}
         rightContent={
           <div className="flex items-center gap-2 min-w-0">
@@ -301,7 +301,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
             <button
               id="btn_sign_in_more"
               onClick={() => signIn('login')}
-              className="shrink-0 bg-[#FF1744] hover:bg-red-600 text-white font-bold py-2 px-4 rounded-xl transition cursor-pointer text-xs"
+              className="shrink-0 min-h-[44px] bg-[#FF1744] hover:bg-red-600 text-white font-bold py-2 px-5 rounded-xl transition cursor-pointer text-xs"
             >
               دخول
             </button>
@@ -367,7 +367,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
 
       {/* الأقسام والأزرار المدمجة بدون فراغات وبعناوين من كلمة أو كلمتين */}
       <div
-        className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start"
+        className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start"
         style={display.isBookPosture ? { gap: 'var(--fold-hinge-gap, 24px)' } : undefined}
       >
         {categories.map((cat, catIdx) => {
@@ -385,7 +385,15 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
                 <span>{cat.title}</span>
               </h4>
 
-              <div className={`grid ${display.isCoverScreen ? 'grid-cols-2' : 'grid-cols-3'} gap-1.5 sm:gap-2`}>
+              <div
+                className={`grid ${
+                  display.isCoverScreen
+                    ? 'grid-cols-2'
+                    : display.isShortLandscape
+                    ? 'grid-cols-4'
+                    : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-3'
+                } gap-2`}
+              >
                 {visibleItems.map((item) => (
                   <button
                     key={item.id}
@@ -396,10 +404,10 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
                         onNavigate(item.id);
                       }
                     }}
-                    className="group min-h-[76px] bg-[#18181f] hover:bg-[#202029] border border-white/5 hover:border-[#FF1744]/40 rounded-xl py-2.5 px-1.5 flex flex-col items-center justify-center gap-1.5 transition-colors active:scale-95 cursor-pointer"
+                    className="group min-h-[82px] bg-[#18181f] hover:bg-[#202029] border border-white/5 hover:border-[#FF1744]/40 rounded-xl py-2.5 px-2 flex flex-col items-center justify-center gap-1.5 transition-colors active:scale-95 cursor-pointer"
                     id={`btn_more_menu_${item.id}`}
                   >
-                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${item.bg} group-hover:scale-105 transition-transform`}>
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${item.bg} group-hover:scale-105 transition-transform`}>
                       <item.icon className={item.color} size={18} />
                     </div>
                     <span className="text-white font-semibold text-[11px] sm:text-xs group-hover:text-[#FF1744] transition-colors truncate max-w-full">
@@ -417,7 +425,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
       {user && (
         <button 
           onClick={handleLogout}
-          className="w-full bg-red-500/10 hover:bg-red-500/15 text-[#FF1744] border border-red-500/20 py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 font-bold transition-all text-xs cursor-pointer"
+          className="w-full min-h-[46px] bg-red-500/10 hover:bg-red-500/15 text-[#FF1744] border border-red-500/20 py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 font-bold transition-all text-xs cursor-pointer"
           id="btn_logout_more"
         >
           <LogOut size={15} /> 

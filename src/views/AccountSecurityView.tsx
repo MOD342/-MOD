@@ -40,6 +40,7 @@ import { isStaffEmail } from '../services/moderationService';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import ThemeModeSelector from '../components/ThemeModeSelector';
 import DefaultHomeSelector from '../components/DefaultHomeSelector';
+import DisplayDeviceControls from '../components/DisplayDeviceControls';
 import {
   getDataSaverEnabled,
   setDataSaverEnabled,
@@ -523,6 +524,8 @@ export default function AccountSecurityView({
                 reopenOnboarding();
               }}
             />
+
+            <DisplayDeviceControls />
 
             {/* Performance & Storage */}
             <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-3.5">

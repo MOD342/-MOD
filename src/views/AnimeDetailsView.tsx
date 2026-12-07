@@ -219,13 +219,26 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   const [randomLoading, setRandomLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [appRating, setAppRating] = useState<{score: number, count: number}>({score: 0, count: 0});
+  const display = useDeviceDisplay();
   const [showListModal, setShowListModal] = useState(false);
   const [showDetailsNav, setShowDetailsNav] = useState(true);
   const lastScrollYDetailsRef = React.useRef(0);
 
+  const navBehavior = display.displayPrefs?.navBarBehavior || 'always-visible';
+  const allowScrollHideDetailsNav =
+    navBehavior === 'auto-hide' &&
+    !display.isTv &&
+    !display.isWideOrUnfolded &&
+    !display.isLandscapePhone;
+
   useEffect(() => {
+    if (!allowScrollHideDetailsNav) {
+      setShowDetailsNav(true);
+      return;
+    }
+    lastScrollYDetailsRef.current = window.scrollY || 0;
     const handleScroll = () => {
-      const currentScrollY = window.scrollY;
+      const currentScrollY = window.scrollY || document.documentElement.scrollTop || 0;
       const prevY = lastScrollYDetailsRef.current;
       if (Math.abs(currentScrollY - prevY) < 12) return;
 
@@ -239,7 +252,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
+  }, [allowScrollHideDetailsNav]);
 
   const consumedAutoplayRef = React.useRef<string | null>(null);
 
@@ -257,7 +270,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     }
   }, [id, anime, autoplayEpisode, onWatch]);
   
-  const display = useDeviceDisplay();
   const [userEntry, setUserEntry] = useState<AnimeEntry | null>(null);
   const [customLists, setCustomLists] = useState<CustomList[]>([]);
   const [newListName, setNewListName] = useState('');
@@ -362,7 +374,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   const translatingSynopsisRef = React.useRef<string | null>(null);
 
   useEffect(() => {
-    if (activeTab !== 'episodes' || !anime || activeSeasonEpisodes.length === 0) return;
+    if (!anime || activeSeasonEpisodes.length === 0) return;
     const seasonKey = `${anime._id || anime.malId || 'anime'}_s${selectedSeasonNum}`;
     if (prefetchedSeasonKeyRef.current === seasonKey) return;
     prefetchedSeasonKeyRef.current = seasonKey;
@@ -386,9 +398,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         seasonNumber: firstEp?.seasonNumber || selectedSeasonNum || 1,
         episodeNum: firstEp?.num,
       });
-    }, 120);
+    }, 80);
     return () => window.clearTimeout(timer);
-  }, [activeTab, anime?._id, anime?.malId, selectedSeasonNum, activeSeasonEpisodes.length]);
+  }, [anime?._id, anime?.malId, selectedSeasonNum, activeSeasonEpisodes.length]);
 
   const translateSynopsisIfNeeded = useCallback((dataObj: any, generation: number) => {
     if (!dataObj || !needsSynopsisArabicTranslation(dataObj.description)) return;
@@ -1291,7 +1303,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           minTotalRowWidth: 160,
           rowHeight: 40,
         });
-        const isFlankCenter = !display.isWideOrUnfolded && barGeo.mode === 'flank-center';
+        const isFlankCenter =
+          !display.isWideOrUnfolded &&
+          !display.isLandscapePhone &&
+          barGeo.mode === 'flank-center';
         const isCompact = barGeo.isCompact;
         const btnCls = isCompact
           ? 'min-w-[36px] min-h-[36px] w-9 h-9'
@@ -1304,8 +1319,12 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               paddingLeft: `${barGeo.paddingLeftPx}px`,
               paddingRight: `${barGeo.paddingRightPx}px`,
             }}
-            className={`theme-keep-dark fixed top-0 right-0 left-0 max-w-7xl mx-auto flex items-center justify-between z-[60] top-bar pointer-events-none transition-all duration-300 ${
-              showDetailsNav ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0'
+            className={`theme-keep-dark fixed top-0 right-0 left-0 max-w-7xl mx-auto flex items-center justify-between z-[60] top-bar pointer-events-none ${
+              allowScrollHideDetailsNav
+                ? `transition-all duration-300 ${
+                    showDetailsNav ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 [&_*]:pointer-events-none'
+                  }`
+                : ''
             }`}
           >
             {/* Physical Left: Random + Favorite */}
@@ -1417,7 +1436,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="bg-black min-h-[var(--vv-height,100dvh)] pb-24"
+      className="bg-black min-h-[100dvh] pb-24"
     >
 
       {/* Header Image */}

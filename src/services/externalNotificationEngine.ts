@@ -477,11 +477,11 @@ export function initExternalDiscoveryNotifications(options: {
 
               for (const ep of alertsToSend) {
                 if (disposed) break;
-                const metadata = {
-                  animeId: ep.animeId,
-                  okanimeSlug: ep.okanimeSlug,
-                  title: ep.animeTitle,
-                  episodeNumber: ep.episodeNumber,
+                const metadata: Record<string, any> = {
+                  ...(ep.animeId ? { animeId: ep.animeId } : {}),
+                  ...(ep.okanimeSlug ? { okanimeSlug: ep.okanimeSlug } : {}),
+                  ...(ep.animeTitle ? { title: ep.animeTitle } : {}),
+                  ...(ep.episodeNumber !== undefined ? { episodeNumber: ep.episodeNumber } : {}),
                 };
 
                 if (uid) {
@@ -584,10 +584,10 @@ export function initExternalDiscoveryNotifications(options: {
 
               for (const m of mangaAlerts) {
                 if (disposed) break;
-                const metadata = {
-                  mangaId: m.mangaId,
-                  title: m.animeTitle,
-                  chapterNumber: m.chapterNumber,
+                const metadata: Record<string, any> = {
+                  ...(m.mangaId ? { mangaId: m.mangaId } : {}),
+                  ...(m.animeTitle ? { title: m.animeTitle } : {}),
+                  ...(m.chapterNumber !== undefined ? { chapterNumber: m.chapterNumber } : {}),
                 };
 
                 if (uid) {

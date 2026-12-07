@@ -252,15 +252,25 @@ export default function MangaHubView({
   };
 
   const applyHubPayload = useCallback((d: any) => {
-    setTrending(Array.isArray(d?.trending) ? d.trending : []);
-    setLatest(Array.isArray(d?.latest) ? d.latest : []);
-    setTopRated(Array.isArray(d?.topRated) ? d.topRated : []);
-    setCompleted(Array.isArray(d?.completed) ? d.completed : []);
-    setActionFantasy(Array.isArray(d?.actionFantasy) ? d.actionFantasy : []);
-    setRomanceDrama(Array.isArray(d?.romanceDrama) ? d.romanceDrama : []);
-    setManhwaKr(Array.isArray(d?.manhwaKr) ? d.manhwaKr : []);
-    setMangaJp(Array.isArray(d?.mangaJp) ? d.mangaJp : []);
-    setManhuaCn(Array.isArray(d?.manhuaCn) ? d.manhuaCn : []);
+    const t = Array.isArray(d?.trending) ? d.trending : [];
+    const l = Array.isArray(d?.latest) ? d.latest : [];
+    const tr = Array.isArray(d?.topRated) ? d.topRated : [];
+    const c = Array.isArray(d?.completed) ? d.completed : [];
+    const af = Array.isArray(d?.actionFantasy) ? d.actionFantasy : [];
+    const rd = Array.isArray(d?.romanceDrama) ? d.romanceDrama : [];
+    const kr = Array.isArray(d?.manhwaKr) ? d.manhwaKr : [];
+    const jp = Array.isArray(d?.mangaJp) ? d.mangaJp : [];
+    const cn = Array.isArray(d?.manhuaCn) ? d.manhuaCn : [];
+    cloudCatalogService.rememberMangaHintsBatch([...t, ...l, ...tr, ...c, ...af, ...rd, ...kr, ...jp, ...cn]);
+    setTrending(t);
+    setLatest(l);
+    setTopRated(tr);
+    setCompleted(c);
+    setActionFantasy(af);
+    setRomanceDrama(rd);
+    setManhwaKr(kr);
+    setMangaJp(jp);
+    setManhuaCn(cn);
     setHasNextPage(Boolean(d?.hasNextPage));
     setPage(1);
   }, []);
@@ -420,14 +430,26 @@ export default function MangaHubView({
             compactMinRightPx: 88,
             rowHeight: 40,
           });
-          const isFlankCenter = !display.isWideOrUnfolded && barGeo.mode === 'flank-center';
+          const isFlankCenter =
+            !display.isWideOrUnfolded && !display.isLandscapePhone && barGeo.mode === 'flank-center';
+          if (display.isTv && !onBack) {
+            return null;
+          }
           return (
             <header
               style={{
-                paddingTop: `${barGeo.headerTopPx}px`,
+                paddingTop: display.isTv
+                  ? 'calc(var(--safe-top, 0px) + var(--tv-overscan-y, 12px))'
+                  : display.isShortLandscape
+                  ? 'max(6px, var(--safe-top, 0px))'
+                  : `${barGeo.headerTopPx}px`,
                 paddingBottom: '8px',
-                paddingLeft: `${barGeo.paddingLeftPx}px`,
-                paddingRight: `${barGeo.paddingRightPx}px`,
+                paddingLeft: display.isTv
+                  ? 'calc(var(--safe-left, 0px) + var(--tv-overscan-x, 24px))'
+                  : `${barGeo.paddingLeftPx}px`,
+                paddingRight: display.isTv
+                  ? 'calc(var(--safe-right, 0px) + var(--tv-overscan-x, 24px))'
+                  : `${barGeo.paddingRightPx}px`,
               }}
               className={
                 hasTopBanner
@@ -536,7 +558,7 @@ export default function MangaHubView({
                 />
               ))}
             </div>
-            <div className={getLayoutGridClasses(layoutMode)}>
+            <div className={getLayoutGridClasses(layoutMode, display.isCoverScreen, display.isShortLandscape)}>
               {[...Array(10)].map((_, i) => (
                 <div
                   key={i}
@@ -626,7 +648,7 @@ export default function MangaHubView({
                       }
                       aria-label="بحث في المانجا والمانهوا"
                       title="بحث وتصنيفات المانجا والمانهوا"
-                      className="min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-amber-400 hover:text-amber-300 flex items-center justify-center gap-1.5 text-xs font-black transition cursor-pointer"
+                      className="min-w-[44px] min-h-[44px] px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-amber-400 hover:text-amber-300 flex items-center justify-center gap-1.5 text-xs font-black transition cursor-pointer"
                     >
                       <Search size={15} />
                       {!display.isCoverScreen && <span className="hidden sm:inline">بحث</span>}
@@ -650,7 +672,8 @@ export default function MangaHubView({
                 >
                   <div className="flex justify-between items-center mb-3">
                     <div className="flex items-center gap-2">
-                      <h2 className="text-white font-black text-base md:text-lg border-r-4 border-amber-400 pr-2 flex items-center gap-2">
+                      <span className="w-1 h-5 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
+                      <h2 className="text-white font-black text-base md:text-lg flex items-center gap-2">
                         <span>استمر في القراءة</span>
                         <span className="text-[11px] bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono tabular-nums">
                           {readingHistory.length}
@@ -660,7 +683,7 @@ export default function MangaHubView({
                     <button
                       type="button"
                       onClick={handleClearReadingHistory}
-                      className="min-h-[36px] text-[11px] text-neutral-400 hover:text-red-400 flex items-center gap-1 transition cursor-pointer"
+                      className="min-h-[40px] px-2.5 rounded-xl text-[11px] font-bold text-neutral-400 hover:text-red-400 hover:bg-red-500/10 flex items-center gap-1.5 transition cursor-pointer"
                     >
                       <Trash2 size={13} />
                       <span>مسح السجل</span>
@@ -704,7 +727,7 @@ export default function MangaHubView({
                             }
                           }}
                           className={`snap-start theme-keep-dark cursor-pointer ${
-                            display.isCoverScreen ? 'w-[162px]' : 'w-[185px] sm:w-[215px] md:w-[240px] lg:w-[260px]'
+                            display.isCoverScreen ? 'w-[162px]' : 'w-[192px] sm:w-[222px] md:w-[248px] lg:w-[268px]'
                           } flex-shrink-0 group relative rounded-2xl overflow-hidden border border-neutral-800 hover:border-amber-400/70 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[16/9] bg-neutral-900 shadow-lg`}
                         >
                           {item.posterUrl ? (
@@ -713,7 +736,7 @@ export default function MangaHubView({
                               referrerPolicy="no-referrer"
                               loading="lazy"
                               decoding="async"
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              className="w-full h-full object-cover object-[center_18%] group-hover:scale-105 transition-transform duration-300"
                               alt={item.title}
                             />
                           ) : (
@@ -727,18 +750,18 @@ export default function MangaHubView({
                             onPointerDown={(e) => e.stopPropagation()}
                             title="إزالة من استمر في القراءة"
                             aria-label="إزالة من استمر في القراءة"
-                            className="absolute top-2 left-2 z-20 w-7 h-7 rounded-full bg-black/80 hover:bg-red-600 text-neutral-200 hover:text-white border border-white/20 flex items-center justify-center opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+                            className="absolute top-2 left-2 z-20 w-8 h-8 rounded-full bg-black/80 hover:bg-red-600 text-neutral-200 hover:text-white border border-white/20 flex items-center justify-center opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
                           >
-                            <X size={13} strokeWidth={2.5} />
+                            <X size={14} strokeWidth={2.5} />
                           </button>
 
-                          <span className="absolute top-2 right-2 z-10 pointer-events-none bg-amber-500 text-black px-2 py-0.5 rounded-lg text-[10px] font-black shadow flex items-center gap-1 tabular-nums">
+                          <span className="absolute top-2 right-2 z-10 pointer-events-none bg-amber-400 text-black px-2 py-0.5 rounded-lg text-[10px] font-black shadow flex items-center gap-1 tabular-nums">
                             <BookOpen size={10} />
                             الفصل {item.chapterNum || 1}
                           </span>
 
                           <div
-                            className="absolute bottom-1 inset-x-0 pt-5 pb-1.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex items-center justify-between gap-2"
+                            className="absolute bottom-1.5 inset-x-0 pt-6 pb-1.5 px-2.5 bg-gradient-to-t from-black/90 via-black/50 to-transparent flex items-center justify-between gap-2"
                             style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                           >
                             <h3 className="font-bold text-xs md:text-sm text-white group-hover:text-amber-300 transition-colors truncate flex-1">
@@ -750,7 +773,7 @@ export default function MangaHubView({
                             </span>
                           </div>
 
-                          <div className="absolute bottom-0 inset-x-0 h-1 bg-white/20 overflow-hidden">
+                          <div className="absolute bottom-0 inset-x-0 h-1.5 bg-white/15 overflow-hidden">
                             <div
                               className="h-full bg-gradient-to-r from-amber-400 to-orange-500"
                               style={{ width: `${pct}%` }}
@@ -768,7 +791,8 @@ export default function MangaHubView({
             {mangaSec.trending && trending.length > 0 && (
               <section className="px-3.5 md:px-6 max-w-7xl mx-auto space-y-3">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-white font-black text-base md:text-lg border-r-4 border-orange-500 pr-2 flex items-center gap-2">
+                  <h2 className="text-white font-black text-base md:text-lg flex items-center gap-2">
+                    <span className="w-1 h-5 rounded-full bg-orange-500 shrink-0" aria-hidden="true" />
                     <span>الأكثر رواجاً الآن</span>
                     <Flame size={17} className="text-orange-500" />
                   </h2>
@@ -776,7 +800,7 @@ export default function MangaHubView({
                     <button
                       type="button"
                       onClick={() => onOpenSearch({ origin })}
-                      className="text-xs text-neutral-400 hover:text-amber-300 font-bold flex items-center gap-0.5 transition cursor-pointer"
+                      className="min-h-[40px] px-2 text-xs text-neutral-400 hover:text-amber-300 font-bold flex items-center gap-0.5 transition cursor-pointer"
                     >
                       <span>عرض الكل</span>
                       <ChevronLeft size={14} />
@@ -803,7 +827,7 @@ export default function MangaHubView({
                             loading="lazy"
                             decoding="async"
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            className="w-full h-full object-cover object-[center_18%] group-hover:scale-105 transition-transform duration-300"
                           />
                         ) : (
                           <div className="w-full h-full bg-gradient-to-br from-neutral-900 to-neutral-800 flex items-center justify-center text-neutral-600">
@@ -825,21 +849,23 @@ export default function MangaHubView({
                           #{rank}
                         </span>
 
-                        {item.rating > 0 && (
-                          <span className="absolute top-2 left-2 bg-black/85 text-yellow-400 px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-0.5 border border-white/15 tabular-nums">
-                            <Star size={10} fill="currentColor" />
-                            {Number(item.rating).toFixed(1)}
-                          </span>
-                        )}
-
                         <div
-                          className="absolute inset-x-0 bottom-0 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-center"
+                          className="absolute inset-x-0 bottom-0 pt-7 pb-2.5 px-2.5 bg-gradient-to-t from-black/90 via-black/50 to-transparent text-center"
                           style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                         >
-                          <span className="text-[10px] text-amber-300 font-bold block">
-                            {item.originLabel || 'مانجا'}
-                          </span>
-                          <h3 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-300 transition-colors line-clamp-1 truncate">
+                          <div className="text-[10px] font-bold flex items-center justify-center gap-1 tabular-nums text-neutral-200">
+                            <span className="text-amber-300">{item.originLabel || 'مانجا'}</span>
+                            {item.rating > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-yellow-400 inline-flex items-center gap-0.5">
+                                  <Star size={9} fill="currentColor" />
+                                  {Number(item.rating).toFixed(1)}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <h3 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-300 transition-colors line-clamp-1 truncate mt-0.5">
                             <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
                           </h3>
                         </div>
@@ -853,28 +879,32 @@ export default function MangaHubView({
             {/* 4.5 Quick Genre & Origin Discovery Cards */}
             <section className="px-3.5 md:px-6 max-w-7xl mx-auto">
               <div className="flex items-center justify-between mb-2.5">
-                <h2 className="text-white font-black text-sm md:text-base border-r-4 border-amber-400 pr-2 flex items-center gap-2">
+                <h2 className="text-white font-black text-sm md:text-base flex items-center gap-2">
+                  <span className="w-1 h-4 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
                   <Compass size={16} className="text-amber-400" />
                   <span>تصفح حسب التصنيف</span>
                 </h2>
               </div>
               <div className="flex gap-2.5 overflow-x-auto pb-1 hide-scrollbar snap-x snap-proximity">
                 {[
-                  { label: 'مانهوا كورية', sub: 'ويبتون ملون', gradient: 'from-sky-600/30 to-indigo-900/40 border-sky-500/30 text-sky-200', action: () => setOrigin('KR') },
-                  { label: 'مانجا يابانية', sub: 'كلاسيكيات وأسبوعيات', gradient: 'from-rose-600/30 to-red-900/40 border-rose-500/30 text-rose-200', action: () => setOrigin('JP') },
-                  { label: 'مانها صينية', sub: 'فنون قتالية وزراعة', gradient: 'from-emerald-600/30 to-teal-900/40 border-emerald-500/30 text-emerald-200', action: () => setOrigin('CN') },
-                  { label: 'أكشن وقتال', sub: 'إثارة متواصلة', gradient: 'from-orange-600/30 to-amber-900/40 border-orange-500/30 text-orange-200', action: () => onOpenSearch?.({ origin, genre: 'أكشن' }) },
-                  { label: 'إيسيكاي وتجسد', sub: 'عوالم خيالية', gradient: 'from-purple-600/30 to-violet-900/40 border-purple-500/30 text-purple-200', action: () => onOpenSearch?.({ origin, genre: 'إيسيكاي' }) },
-                  { label: 'رومانسي ودراما', sub: 'قصص مشوقة', gradient: 'from-pink-600/30 to-rose-900/40 border-pink-500/30 text-pink-200', action: () => onOpenSearch?.({ origin, genre: 'رومانسي' }) },
+                  { label: 'مانهوا كورية', sub: 'ويبتون ملون', gradient: 'from-sky-600/25 to-indigo-950/60 border-sky-500/30 text-sky-200', action: () => setOrigin('KR') },
+                  { label: 'مانجا يابانية', sub: 'كلاسيكيات وأسبوعيات', gradient: 'from-rose-600/25 to-red-950/60 border-rose-500/30 text-rose-200', action: () => setOrigin('JP') },
+                  { label: 'مانها صينية', sub: 'فنون قتالية وزراعة', gradient: 'from-emerald-600/25 to-teal-950/60 border-emerald-500/30 text-emerald-200', action: () => setOrigin('CN') },
+                  { label: 'أكشن وقتال', sub: 'إثارة متواصلة', gradient: 'from-orange-600/25 to-amber-950/60 border-orange-500/30 text-orange-200', action: () => onOpenSearch?.({ origin, genre: 'أكشن' }) },
+                  { label: 'إيسيكاي وتجسد', sub: 'عوالم خيالية', gradient: 'from-purple-600/25 to-violet-950/60 border-purple-500/30 text-purple-200', action: () => onOpenSearch?.({ origin, genre: 'إيسيكاي' }) },
+                  { label: 'رومانسي ودراما', sub: 'قصص مشوقة', gradient: 'from-pink-600/25 to-rose-950/60 border-pink-500/30 text-pink-200', action: () => onOpenSearch?.({ origin, genre: 'رومانسي' }) },
                 ].map((card) => (
                   <button
                     key={card.label}
                     type="button"
                     onClick={card.action}
-                    className={`snap-start shrink-0 min-w-[138px] sm:min-w-[156px] min-h-[58px] px-3.5 py-2.5 rounded-2xl bg-gradient-to-br ${card.gradient} border text-right transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer flex flex-col justify-center`}
+                    className={`theme-keep-dark snap-start shrink-0 min-w-[144px] sm:min-w-[162px] min-h-[58px] px-3.5 py-2.5 rounded-2xl bg-gradient-to-br ${card.gradient} border text-right transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer flex items-center justify-between gap-2`}
                   >
-                    <span className="text-xs font-black text-white">{card.label}</span>
-                    <span className="text-[10px] opacity-85 font-bold mt-0.5">{card.sub}</span>
+                    <div className="flex flex-col justify-center min-w-0">
+                      <span className="text-xs font-black text-white truncate">{card.label}</span>
+                      <span className="text-[10px] opacity-85 font-bold mt-0.5 truncate">{card.sub}</span>
+                    </div>
+                    <ChevronLeft size={14} className="shrink-0 opacity-75" />
                   </button>
                 ))}
               </div>
@@ -958,7 +988,8 @@ export default function MangaHubView({
               .map((shelf) => (
                 <section key={shelf.id} className="cv-auto px-3.5 md:px-6 max-w-7xl mx-auto space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className={`text-white font-black text-base md:text-lg border-r-4 ${shelf.borderColor} pr-2 flex items-center gap-2`}>
+                    <h2 className="text-white font-black text-base md:text-lg flex items-center gap-2">
+                      <span className={`w-1 h-5 rounded-full shrink-0 ${shelf.borderColor.replace('border-', 'bg-')}`} aria-hidden="true" />
                       <span>{shelf.title}</span>
                       {shelf.icon}
                     </h2>
@@ -966,7 +997,7 @@ export default function MangaHubView({
                       <button
                         type="button"
                         onClick={shelf.onSeeAll}
-                        className="text-xs text-neutral-400 hover:text-amber-300 font-bold flex items-center gap-0.5 transition cursor-pointer shrink-0"
+                        className="min-h-[40px] px-2 text-xs text-neutral-400 hover:text-amber-300 font-bold flex items-center gap-0.5 transition cursor-pointer shrink-0"
                       >
                         <span>عرض الكل</span>
                         <ChevronLeft size={14} />
@@ -981,7 +1012,13 @@ export default function MangaHubView({
                         type="button"
                         onClick={() => onMangaClick(String(item._id))}
                         className={`snap-start theme-keep-dark ${
-                          display.isCoverScreen ? 'w-[122px]' : 'w-[140px] sm:w-[162px] md:w-[180px] lg:w-[196px]'
+                          display.isCoverScreen
+                            ? 'w-[122px]'
+                            : display.isShortLandscape
+                            ? 'w-[132px]'
+                            : display.isTv || display.isLargeDisplay
+                            ? 'w-[172px] sm:w-[196px] lg:w-[224px] xl:w-[244px]'
+                            : 'w-[140px] sm:w-[162px] md:w-[180px] lg:w-[196px]'
                         } shrink-0 text-right group cursor-pointer relative aspect-[3/4] rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-amber-400/60 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] shadow-lg`}
                       >
                         {item.posterUrl ? (
@@ -991,7 +1028,7 @@ export default function MangaHubView({
                             loading="lazy"
                             decoding="async"
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            className="w-full h-full object-cover object-[center_18%] group-hover:scale-105 transition-transform duration-300"
                           />
                         ) : (
                           <div className="w-full h-full bg-gradient-to-br from-neutral-900 to-neutral-800 flex items-center justify-center text-neutral-600">
@@ -999,26 +1036,29 @@ export default function MangaHubView({
                           </div>
                         )}
 
-                        <span className="absolute top-2 right-2 bg-black/85 text-amber-300 px-2 py-0.5 rounded-lg text-[10px] font-black border border-white/15">
-                          {shelf.badgeText || item.originLabel || 'مانجا'}
-                        </span>
-
-                        {item.rating > 0 && (
-                          <span className="absolute top-2 left-2 bg-black/85 text-yellow-400 px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-0.5 border border-white/15 tabular-nums">
-                            <Star size={10} fill="currentColor" />
-                            {Number(item.rating).toFixed(1)}
-                          </span>
-                        )}
-
                         <div
-                          className="absolute inset-x-0 bottom-0 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-center"
+                          className="absolute inset-x-0 bottom-0 pt-7 pb-2.5 px-2.5 bg-gradient-to-t from-black/90 via-black/50 to-transparent text-center"
                           style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                         >
-                          <span className="text-[10px] text-neutral-300 font-bold block tabular-nums">
-                            {item.originLabel || 'مانجا'}
-                            {item.chaptersCount ? ` · ${item.chaptersCount} فصل` : item.status ? ` · ${item.status}` : ''}
-                          </span>
-                          <h3 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-300 transition-colors line-clamp-1 truncate">
+                          <div className="text-[10px] text-neutral-200 font-bold flex items-center justify-center gap-1 tabular-nums truncate">
+                            <span className="text-amber-300">{item.originLabel || 'مانجا'}</span>
+                            {item.rating > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-yellow-400 inline-flex items-center gap-0.5">
+                                  <Star size={9} fill="currentColor" />
+                                  {Number(item.rating).toFixed(1)}
+                                </span>
+                              </>
+                            )}
+                            {item.chaptersCount ? (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{item.chaptersCount} فصل</span>
+                              </>
+                            ) : null}
+                          </div>
+                          <h3 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-300 transition-colors line-clamp-1 truncate mt-0.5">
                             <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
                           </h3>
                         </div>
@@ -1033,7 +1073,8 @@ export default function MangaHubView({
               <section className="space-y-3.5 max-w-7xl mx-auto">
                 <div className="px-3.5 md:px-6 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-white font-black text-base md:text-lg border-r-4 border-emerald-400 pr-2 flex items-center gap-2">
+                    <h2 className="text-white font-black text-base md:text-lg flex items-center gap-2">
+                      <span className="w-1 h-5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
                       <Layers size={17} className="text-emerald-400" />
                       <span>أحدث التحديثات والإصدارات</span>
                     </h2>
@@ -1051,10 +1092,10 @@ export default function MangaHubView({
                           key={genre}
                           type="button"
                           onClick={() => setSelectedGenre(genre)}
-                          className={`snap-start min-h-[34px] px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition cursor-pointer border ${
+                          className={`snap-start min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer border ${
                             active
-                              ? 'bg-white text-black border-white'
-                              : 'bg-neutral-900/75 border-neutral-800 text-neutral-400 hover:text-white'
+                              ? 'bg-amber-400 text-black border-amber-400 shadow-md shadow-amber-500/20'
+                              : 'bg-neutral-900/75 border-neutral-800 text-neutral-300 hover:text-white'
                           }`}
                         >
                           {genre}
@@ -1091,7 +1132,7 @@ export default function MangaHubView({
                   </div>
                 ) : (
                   <div className={isListMode ? 'px-3 md:px-6' : 'px-0 md:px-6'}>
-                    <div className={getLayoutGridClasses(layoutMode, display.isCoverScreen)}>
+                    <div className={getLayoutGridClasses(layoutMode, display.isCoverScreen, display.isShortLandscape)}>
                       {filteredLatest.map((item, idx) => {
                         if (isListMode) {
                           return (
@@ -1109,7 +1150,7 @@ export default function MangaHubView({
                                     loading="lazy"
                                     decoding="async"
                                     referrerPolicy="no-referrer"
-                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                    className="w-full h-full object-cover object-[center_18%] group-hover:scale-105 transition-transform duration-300"
                                   />
                                 ) : (
                                   <BookOpen size={22} className="text-neutral-600" />
@@ -1158,7 +1199,7 @@ export default function MangaHubView({
                             key={`latest-grid-${item._id}-${idx}`}
                             type="button"
                             onClick={() => onMangaClick(String(item._id))}
-                            className="cv-auto theme-keep-dark cursor-pointer group relative aspect-[3/4] w-full bg-neutral-950 border-b border-l border-white/10 text-right overflow-hidden"
+                            className="cv-auto theme-keep-dark cursor-pointer group relative aspect-[3/4] w-full bg-neutral-950 border-b border-l border-white/10 md:border md:rounded-2xl text-right overflow-hidden"
                           >
                             {item.posterUrl ? (
                               <img
@@ -1167,7 +1208,7 @@ export default function MangaHubView({
                                 loading="lazy"
                                 decoding="async"
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                className="w-full h-full object-cover object-[center_18%] group-hover:scale-105 transition-transform duration-300"
                               />
                             ) : (
                               <div className="w-full h-full bg-gradient-to-br from-neutral-900 to-neutral-800 flex items-center justify-center text-neutral-600">

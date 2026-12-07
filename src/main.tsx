@@ -20,6 +20,7 @@ import {
 } from './utils/apiUrl';
 import { installExternalNavigationBridge } from './utils/externalNavigation';
 import { initViewportAndCutoutTracking } from './utils/viewportMetrics';
+import { initTvRemoteNavigation } from './utils/tvRemoteNavigation';
 
 export { isRunningInAPKOrExternalShell };
 
@@ -30,6 +31,7 @@ try {
   initGlobalErrorTelemetry();
   installExternalNavigationBridge();
   initViewportAndCutoutTracking();
+  initTvRemoteNavigation();
 } catch {}
 
 if (typeof document !== 'undefined') {
@@ -159,13 +161,9 @@ function isEmptyApiJsonPayload(apiRelativePath: string, parsedJson: any): boolea
 function isIncompleteAnimeDetailsResponse(apiRelativePath: string, parsedJson: any): boolean {
   if (!apiRelativePath.startsWith('/api/anime/details/')) return false;
   const d = parsedJson?.data;
-  if (!d || typeof d !== 'object') return true;
+  if (!d || typeof d !== 'object' || !String(d.title || '').trim()) return true;
   if (d.isDubbed || /قادم|upcoming|not_yet_released/i.test(String(d.status || ''))) return false;
-  const noChars = !Array.isArray(d.characters) || d.characters.length === 0;
-  const noRel = !Array.isArray(d.related) || d.related.length === 0;
-  const noRecs = !Array.isArray(d.jikanRecommendations) || d.jikanRecommendations.length === 0;
-  const fewGenres = !Array.isArray(d.genres) || d.genres.length <= 2;
-  return noChars && noRel && noRecs && fewGenres;
+  return !Array.isArray(d.episodes) || d.episodes.length === 0;
 }
 
 // معترض الشبكة الهجين لتطبيق الـ APK: يوجه طلبات /api إلى VITE_API_URL أو المضيف الثابت مع CapacitorHttp وطبقة بديلة تلقائية
@@ -245,16 +243,16 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
     const isLongCatalogEndpoint =
       isMangaEndpoint || rawPathname.startsWith('/api/anime/details/');
     const timeoutMs = isNonFallbackResolveEndpoint
-      ? 11000
+      ? 7500
       : isMangaEndpoint
-      ? 15000
+      ? 10000
       : isAiChatEndpoint
-      ? 20000
-      : isLongCatalogEndpoint
       ? 18000
+      : isLongCatalogEndpoint
+      ? 10000
       : isServersEndpoint
-      ? 13500
-      : 9000;
+      ? 7500
+      : 6500;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -298,7 +296,7 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
           !resolvedUrlLabel.startsWith(window.location.origin),
       );
 
-      const maxAttempts = isMangaEndpoint ? 2 : 1;
+      const maxAttempts = 1;
       let res: Response | null = null;
       let contentType = '';
       let lastFetchErr: any = null;
@@ -307,21 +305,12 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
         try {
           res = await originalFetch(resolvedInput, fetchOptions);
           contentType = res.headers.get('content-type') || '';
-          const shouldRetry =
-            isMangaEndpoint &&
-            attempt < maxAttempts - 1 &&
-            (res.status >= 500 || res.status === 429 || !contentType.includes('application/json'));
-          if (!shouldRetry) {
-            lastFetchErr = null;
-            break;
-          }
+          lastFetchErr = null;
+          break;
         } catch (fetchErr: any) {
           lastFetchErr = fetchErr;
-          if (!isMangaEndpoint || attempt >= maxAttempts - 1 || controller.signal.aborted) {
-            throw fetchErr;
-          }
+          throw fetchErr;
         }
-        await new Promise((r) => setTimeout(r, 350));
       }
 
       if (lastFetchErr || !res) {
@@ -488,7 +477,7 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       const workerController = new AbortController();
       const workerTimer = setTimeout(
         () => workerController.abort(),
-        isNonFallbackResolveEndpoint || isServersEndpoint ? 8000 : 9500,
+        isNonFallbackResolveEndpoint || isServersEndpoint ? 5500 : 6500,
       );
       try {
         const workerOpts = buildSafeOptions(

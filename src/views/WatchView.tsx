@@ -49,6 +49,7 @@ import { downloadManagerService } from '../services/downloadManagerService';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import { isDeadLegacyHostUrl, normalizeArabicHostName } from '../utils/arabicSourcesEdge';
+import { REMOTE_ACTION_EVENT, type RemoteActionDetail } from '../utils/tvRemoteNavigation';
 
 interface WatchViewProps {
   onBack: () => void;
@@ -219,7 +220,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         if (!isCancelled && activeEpisodeKeyRef.current === epScopeKey) {
           setLoadingServers(false);
         }
-      }, 14500);
+      }, 9000);
 
       const serverLookup = {
         url: episode.id || episode.link || '',
@@ -679,7 +680,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       if (activeEpisodeKeyRef.current === epScopeKey) {
         setLoadingServers(false);
       }
-    }, 14500);
+    }, 9000);
     void cloudCatalogService
       .getEpisodeServersWithCloud(lookupParams, { forceRefresh: true })
       .then((list) => {
@@ -1560,7 +1561,167 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   };
 
   const { prevEpisode, nextEpisode } = getAdjacentEpisodes();
-  const isSplitWatchLayout = !display.isTabletopPosture && (display.isBookPosture || display.isDesktop || display.viewportWidth >= 1024);
+  const isSplitWatchLayout =
+    !display.isTabletopPosture &&
+    !display.isLandscapePhone &&
+    (display.isBookPosture || display.isDesktop || display.viewportWidth >= 1024);
+
+  // Smart TV Remote & Keyboard Playback Controls
+  useEffect(() => {
+    const togglePlayerFullscreen = () => {
+      const fsEl =
+        document.fullscreenElement ||
+        (document as any).webkitFullscreenElement ||
+        (document as any).mozFullScreenElement;
+      if (fsEl || isPlayerFullscreen) {
+        void exitAnyFullscreenAndOrientation();
+        return;
+      }
+      const target = playerContainerRef.current || videoRef.current;
+      if (!target) return;
+      try {
+        if (target.requestFullscreen) {
+          void target.requestFullscreen();
+        } else if ((target as any).webkitRequestFullscreen) {
+          (target as any).webkitRequestFullscreen();
+        }
+        setIsPlayerFullscreen(true);
+      } catch {
+        setIsPlayerFullscreen(true);
+      }
+    };
+
+    const seekVideoBy = (deltaSeconds: number) => {
+      const videoEl = videoRef.current;
+      if (!videoEl || !Number.isFinite(videoEl.duration || 0)) return;
+      try {
+        const nextTime = Math.max(0, Math.min(videoEl.duration || Number.MAX_SAFE_INTEGER, (videoEl.currentTime || 0) + deltaSeconds));
+        videoEl.currentTime = nextTime;
+      } catch {}
+    };
+
+    const onRemoteAction = (ev: Event) => {
+      const detail = (ev as CustomEvent<RemoteActionDetail>).detail;
+      if (!detail) return;
+      const { action } = detail;
+
+      if (qualityPickerMode !== null) {
+        if (action === 'back') {
+          ev.preventDefault();
+          setQualityPickerMode(null);
+        }
+        return;
+      }
+
+      if (action === 'back') {
+        ev.preventDefault();
+        const fsEl =
+          document.fullscreenElement ||
+          (document as any).webkitFullscreenElement ||
+          (document as any).mozFullScreenElement;
+        if (fsEl || isPlayerFullscreen) {
+          void exitAnyFullscreenAndOrientation();
+        } else {
+          handleSafeBack();
+        }
+        return;
+      }
+
+      const videoEl = videoRef.current;
+      if (action === 'play-pause' && videoEl) {
+        ev.preventDefault();
+        if (videoEl.paused) void videoEl.play().catch(() => {});
+        else videoEl.pause();
+        return;
+      }
+      if (action === 'play' && videoEl) {
+        ev.preventDefault();
+        void videoEl.play().catch(() => {});
+        return;
+      }
+      if ((action === 'pause' || action === 'stop') && videoEl) {
+        ev.preventDefault();
+        videoEl.pause();
+        return;
+      }
+      if (action === 'seek-forward' && videoEl) {
+        ev.preventDefault();
+        seekVideoBy(10);
+        return;
+      }
+      if (action === 'seek-backward' && videoEl) {
+        ev.preventDefault();
+        seekVideoBy(-10);
+        return;
+      }
+      if (action === 'next' && nextEpisode) {
+        ev.preventDefault();
+        setEpisode(nextEpisode);
+        if (onEpisodeSelect) onEpisodeSelect(nextEpisode);
+        return;
+      }
+      if (action === 'prev' && prevEpisode) {
+        ev.preventDefault();
+        setEpisode(prevEpisode);
+        if (onEpisodeSelect) onEpisodeSelect(prevEpisode);
+        return;
+      }
+      if (
+        (action === 'left' || action === 'right') &&
+        videoEl &&
+        (isPlayerFullscreen || document.activeElement === videoEl || playerContainerRef.current?.contains(document.activeElement))
+      ) {
+        ev.preventDefault();
+        seekVideoBy(action === 'right' ? 10 : -10);
+      }
+    };
+
+    const onPlayerKeyDown = (e: KeyboardEvent) => {
+      if (qualityPickerMode !== null) return;
+      const active = document.activeElement as HTMLElement | null;
+      const tag = active?.tagName?.toLowerCase() || '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || active?.isContentEditable) return;
+
+      const videoEl = videoRef.current;
+      const key = e.key.toLowerCase();
+      if (key === 'k' && videoEl) {
+        e.preventDefault();
+        if (videoEl.paused) void videoEl.play().catch(() => {});
+        else videoEl.pause();
+      } else if (e.key === ' ' && videoEl && tag !== 'button' && tag !== 'a') {
+        e.preventDefault();
+        if (videoEl.paused) void videoEl.play().catch(() => {});
+        else videoEl.pause();
+      } else if (key === 'm' && videoEl) {
+        e.preventDefault();
+        videoEl.muted = !videoEl.muted;
+      } else if (key === 'f' && (videoEl || playerContainerRef.current)) {
+        e.preventDefault();
+        togglePlayerFullscreen();
+      } else if (key === 'j' && videoEl) {
+        e.preventDefault();
+        seekVideoBy(-10);
+      } else if (key === 'l' && videoEl) {
+        e.preventDefault();
+        seekVideoBy(10);
+      }
+    };
+
+    window.addEventListener(REMOTE_ACTION_EVENT, onRemoteAction as EventListener);
+    window.addEventListener('keydown', onPlayerKeyDown);
+    return () => {
+      window.removeEventListener(REMOTE_ACTION_EVENT, onRemoteAction as EventListener);
+      window.removeEventListener('keydown', onPlayerKeyDown);
+    };
+  }, [
+    qualityPickerMode,
+    isPlayerFullscreen,
+    exitAnyFullscreenAndOrientation,
+    handleSafeBack,
+    nextEpisode,
+    prevEpisode,
+    onEpisodeSelect,
+  ]);
 
   return (
     <motion.div
@@ -1570,7 +1731,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       transition={{ duration: 0.2 }}
       className={`bg-[#050505] min-h-[var(--vv-height,100dvh)] ${
         isSplitWatchLayout
-          ? 'grid grid-cols-12 items-start max-w-[1600px] mx-auto px-4 lg:px-6 pt-4 pb-10'
+          ? 'grid grid-cols-12 items-start app-shell-container mx-auto px-4 lg:px-6 pt-4 pb-10 tv-overscan-px tv-overscan-py'
           : 'flex flex-col'
       }`}
       style={
@@ -1597,7 +1758,10 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           minTotalRowWidth: 160,
           rowHeight: 40,
         });
-        const isFlankCenter = !isSplitWatchLayout && watchBarGeo.mode === 'flank-center';
+        const isFlankCenter =
+          !isSplitWatchLayout &&
+          !display.isLandscapePhone &&
+          watchBarGeo.mode === 'flank-center';
         const showWatchCutoutBar =
           !isPlayerFullscreen &&
           !isSplitWatchLayout &&
@@ -1611,6 +1775,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         return (
         <div
           ref={playerContainerRef}
+          data-tv-trap-arrows={isPlayerFullscreen && Boolean(extractedStream) ? 'true' : undefined}
           className={
             isPlayerFullscreen
               ? 'fixed inset-0 z-[9999] w-screen h-[100dvh] bg-black flex items-center justify-center'
@@ -1676,6 +1841,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                   <div dir="rtl" className="text-right">
                     <button
                       type="button"
+                      data-tv-back="true"
                       onClick={(e) => {
                         e.stopPropagation();
                         handleSafeBack();
@@ -1723,6 +1889,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                   <div dir="rtl" className="flex-1 flex items-center justify-start gap-2 min-w-0">
                     <button
                       type="button"
+                      data-tv-back="true"
                       onClick={(e) => {
                         e.stopPropagation();
                         handleSafeBack();
@@ -2608,6 +2775,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           onClick={() => setQualityPickerMode(null)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
             className="w-full sm:max-w-md bg-[#101014] border-t sm:border border-neutral-800 rounded-t-2xl sm:rounded-2xl p-4 sm:p-5 shadow-2xl space-y-4"
             style={{ paddingBottom: 'calc(1rem + var(--safe-bottom, 0px))' }}
             onClick={(e) => e.stopPropagation()}

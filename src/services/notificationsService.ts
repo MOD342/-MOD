@@ -210,6 +210,33 @@ let globalNotifsPromise: Promise<AppNotification[]> | null = null;
 const userNotifsCache = new Map<string, { data: AppNotification[]; expireAt: number }>();
 const userNotifsPromises = new Map<string, Promise<AppNotification[]>>();
 
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  if (!val || typeof val !== 'object') return false;
+  const proto = Object.getPrototypeOf(val);
+  return proto === Object.prototype || proto === null;
+}
+
+function sanitizeFirestoreData(value: unknown): any {
+  if (value === undefined) return undefined;
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => sanitizeFirestoreData(item))
+      .filter((item) => item !== undefined);
+  }
+  if (isPlainObject(value)) {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v === undefined) continue;
+      const sanitized = sanitizeFirestoreData(v);
+      if (sanitized !== undefined) {
+        clean[k] = sanitized;
+      }
+    }
+    return clean;
+  }
+  return value;
+}
+
 export const notificationsService = {
   getGlobalNotifications: async (): Promise<AppNotification[]> => {
     const now = Date.now();
@@ -321,12 +348,7 @@ export const notificationsService = {
     if (!auth.currentUser) return;
     try {
       const dRef = doc(collection(db, 'globalNotifications'));
-      const cleanNotif: any = {};
-      (Object.keys(notif) as Array<keyof typeof notif>).forEach(key => {
-        if (notif[key] !== undefined) {
-          cleanNotif[key] = notif[key];
-        }
-      });
+      const cleanNotif = sanitizeFirestoreData(notif) || {};
       await setDoc(dRef, {
         ...cleanNotif,
         createdAt: serverTimestamp()
@@ -344,6 +366,7 @@ export const notificationsService = {
 
   // Create a user-specific notification (self-activity / coins / XP / watch-read confirmations become ephemeral instant banners only)
   createUserNotification: async (userId: string, notif: Omit<AppNotification, 'id' | 'createdAt' | 'read'>): Promise<void> => {
+    if (!userId) return;
     try {
       if (isEphemeralSelfActivityNotification(notif)) {
         if (auth.currentUser?.uid === userId) {
@@ -360,12 +383,7 @@ export const notificationsService = {
       }
 
       const dRef = doc(collection(db, 'users', userId, 'notifications'));
-      const cleanNotif: any = {};
-      (Object.keys(notif) as Array<keyof typeof notif>).forEach(key => {
-        if (notif[key] !== undefined) {
-          cleanNotif[key] = notif[key];
-        }
-      });
+      const cleanNotif = sanitizeFirestoreData(notif) || {};
       await setDoc(dRef, {
         ...cleanNotif,
         read: false,
