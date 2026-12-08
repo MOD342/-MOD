@@ -904,6 +904,21 @@ export default function App() {
     };
   }, []);
 
+  const canToggleHomeMode = dualHomeConfig.enableAnimeHome && dualHomeConfig.enableMangaHome;
+  const effectiveHomeMode: HomeMode = !dualHomeConfig.enableMangaHome
+    ? 'anime'
+    : !dualHomeConfig.enableAnimeHome
+    ? 'manga'
+    : homeMode;
+
+  useEffect(() => {
+    if (effectiveHomeMode === 'manga') {
+      setHasVisitedMangaHome(true);
+    } else {
+      setHasVisitedAnimeHome(true);
+    }
+  }, [effectiveHomeMode]);
+
   if (showSplash) {
     return (
       <MascotLoadingScreen 
@@ -977,21 +992,6 @@ export default function App() {
       </div>
     );
   }
-
-  const canToggleHomeMode = dualHomeConfig.enableAnimeHome && dualHomeConfig.enableMangaHome;
-  const effectiveHomeMode: HomeMode = !dualHomeConfig.enableMangaHome
-    ? 'anime'
-    : !dualHomeConfig.enableAnimeHome
-    ? 'manga'
-    : homeMode;
-
-  useEffect(() => {
-    if (effectiveHomeMode === 'manga') {
-      setHasVisitedMangaHome(true);
-    } else {
-      setHasVisitedAnimeHome(true);
-    }
-  }, [effectiveHomeMode]);
 
   const renderEntryView = (entry: StackEntry) => {
     switch (entry.name) {

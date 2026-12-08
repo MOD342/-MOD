@@ -7,6 +7,7 @@ import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import {
   GENRE_TAXONOMY,
@@ -194,8 +195,6 @@ export default function ExploreView({
   const suggestAbortRef = useRef<AbortController | null>(null);
   const fetchSeqRef = useRef(0);
   const activeAbortRef = useRef<AbortController | null>(null);
-  const [headerVisible, setHeaderVisible] = useState(true);
-  const lastScrollYRef = useRef(0);
 
   const recentSearches = recentSearchMap[mediaKind] || [];
 
@@ -262,40 +261,14 @@ export default function ExploreView({
     };
   }, []);
 
-  const navBehavior = display.displayPrefs?.navBarBehavior || 'always-visible';
-  const allowScrollHideHeader =
-    navBehavior === 'auto-hide' &&
-    !display.isTv &&
-    !display.isWideOrUnfolded &&
-    !display.isLandscapePhone;
-
-  useEffect(() => {
-    if (searchFocused || showFilters || !allowScrollHideHeader) {
-      setHeaderVisible(true);
-    }
-  }, [searchFocused, showFilters, allowScrollHideHeader]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !allowScrollHideHeader) {
-      setHeaderVisible(true);
-      return;
-    }
-    lastScrollYRef.current = window.scrollY || 0;
-    const onScroll = () => {
-      const y = window.scrollY || document.documentElement.scrollTop || 0;
-      const delta = y - lastScrollYRef.current;
-      if (y <= 48 || searchFocused || showFilters) {
-        setHeaderVisible(true);
-      } else if (delta > 12 && y > 72) {
-        setHeaderVisible(false);
-      } else if (delta < -10) {
-        setHeaderVisible(true);
-      }
-      lastScrollYRef.current = y;
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [searchFocused, showFilters, allowScrollHideHeader]);
+  const {
+    anchorRef: exploreHeaderRef,
+    isAutoHideActive: autoHideExploreHeader,
+    isVisible: showExploreHeader,
+  } = useAutoHideOnPhoneScroll<HTMLDivElement>({
+    forceVisible: searchFocused || showFilters,
+    resetKey: `${mediaKind}-${mangaOrigin}`,
+  });
 
   // Live autocomplete suggestions when typing
   useEffect(() => {
@@ -607,6 +580,7 @@ export default function ExploreView({
               !display.isWideOrUnfolded && !display.isLandscapePhone && barGeo.mode === 'flank-center';
             return (
           <div
+            ref={exploreHeaderRef}
             style={{
               paddingTop: display.isTv
                 ? 'calc(var(--tv-overscan-y, 10px))'
@@ -615,9 +589,9 @@ export default function ExploreView({
                 : `${barGeo.headerTopPx}px`,
             }}
             className={`sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 pb-2 space-y-2 ${
-              allowScrollHideHeader
+              autoHideExploreHeader
                 ? `transition-[transform,opacity] duration-200 will-change-transform ${
-                    headerVisible || searchFocused || showFilters
+                    showExploreHeader
                       ? 'translate-y-0 opacity-100 pointer-events-auto'
                       : '-translate-y-full opacity-0 pointer-events-none'
                   }`

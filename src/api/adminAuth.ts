@@ -197,7 +197,7 @@ async function verifyFirebaseIdTokenWithCerts(idToken: string): Promise<{
   };
 }
 
-async function verifyFirebaseIdToken(idToken: string): Promise<{
+export async function verifyFirebaseIdToken(idToken: string): Promise<{
   uid: string;
   email?: string;
   email_verified?: boolean;

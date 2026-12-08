@@ -17,6 +17,7 @@ import ViewportPortal from '../components/ViewportPortal';
 import PullToRefresh from '../components/PullToRefresh';
 import BatchDownloadModal from '../components/BatchDownloadModal';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
 
@@ -221,38 +222,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   const [appRating, setAppRating] = useState<{score: number, count: number}>({score: 0, count: 0});
   const display = useDeviceDisplay();
   const [showListModal, setShowListModal] = useState(false);
-  const [showDetailsNav, setShowDetailsNav] = useState(true);
-  const lastScrollYDetailsRef = React.useRef(0);
-
-  const navBehavior = display.displayPrefs?.navBarBehavior || 'always-visible';
-  const allowScrollHideDetailsNav =
-    navBehavior === 'auto-hide' &&
-    !display.isTv &&
-    !display.isWideOrUnfolded &&
-    !display.isLandscapePhone;
-
-  useEffect(() => {
-    if (!allowScrollHideDetailsNav) {
-      setShowDetailsNav(true);
-      return;
-    }
-    lastScrollYDetailsRef.current = window.scrollY || 0;
-    const handleScroll = () => {
-      const currentScrollY = window.scrollY || document.documentElement.scrollTop || 0;
-      const prevY = lastScrollYDetailsRef.current;
-      if (Math.abs(currentScrollY - prevY) < 12) return;
-
-      if (currentScrollY > prevY && currentScrollY > 85) {
-        setShowDetailsNav(false);
-      } else {
-        setShowDetailsNav(true);
-      }
-      lastScrollYDetailsRef.current = currentScrollY;
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, [allowScrollHideDetailsNav]);
+  const {
+    anchorRef: detailsTopBarRef,
+    isAutoHideActive: autoHideDetailsBar,
+    isVisible: showDetailsBar,
+  } = useAutoHideOnPhoneScroll<HTMLDivElement>({ resetKey: id });
 
   const consumedAutoplayRef = React.useRef<string | null>(null);
 
@@ -1313,6 +1287,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           : 'min-w-[40px] min-h-[40px] w-10 h-10';
         return (
           <div
+            ref={detailsTopBarRef}
             dir="ltr"
             style={{
               paddingTop: `${barGeo.headerTopPx}px`,
@@ -1320,9 +1295,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               paddingRight: `${barGeo.paddingRightPx}px`,
             }}
             className={`theme-keep-dark fixed top-0 right-0 left-0 max-w-7xl mx-auto flex items-center justify-between z-[60] top-bar pointer-events-none ${
-              allowScrollHideDetailsNav
-                ? `transition-all duration-300 ${
-                    showDetailsNav ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 [&_*]:pointer-events-none'
+              autoHideDetailsBar
+                ? `transition-all duration-200 ${
+                    showDetailsBar
+                      ? 'translate-y-0 opacity-100'
+                      : '-translate-y-full opacity-0 [&_*]:pointer-events-none'
                   }`
                 : ''
             }`}

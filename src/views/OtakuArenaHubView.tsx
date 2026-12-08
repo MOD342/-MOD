@@ -72,6 +72,7 @@ import VisualAnimeGamesSpace, {
 } from '../components/VisualAnimeGamesSpace';
 import ThreeAnimeParallaxScene from '../components/ThreeAnimeParallaxScene';
 import ThreeHeaderTrophyEmblem from '../components/ThreeHeaderTrophyEmblem';
+import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 
 export type ArenaTab = 'games' | 'tournaments' | 'arena' | 'leaderboard';
 
@@ -162,6 +163,11 @@ export default function OtakuArenaHubView({
 }: OtakuArenaHubViewProps) {
   const { user, userData, signIn } = useAuth();
   const [activeTab, setActiveTab] = useState<ArenaTab>(initialTab);
+  const {
+    anchorRef: arenaHeaderRef,
+    isAutoHideActive: autoHideArenaHeader,
+    isVisible: showArenaHeader,
+  } = useAutoHideOnPhoneScroll<HTMLDivElement>({ resetKey: activeTab });
   const librarySynergy = useMemo(() => computeAnimeLibrarySynergy(userData), [userData]);
 
   // محرك التقويم الذكي غير المتداخل + صندوق تتويج البطولة السابقة
@@ -1069,7 +1075,16 @@ export default function OtakuArenaHubView({
 
       {/* 1. الشريط العلوي الموحد (الرتبة + كأس وشعار الحلبة 3D في المنتصف + الكوينز + التبويبات الـ 4) */}
       <div
-        className="sticky top-0 z-40 bg-[#06060a]/95 backdrop-blur-xl border-b border-white/5 px-3.5 pb-2 pt-1.5"
+        ref={arenaHeaderRef}
+        className={`sticky top-0 z-40 bg-[#06060a]/95 backdrop-blur-xl border-b border-white/5 px-3.5 pb-2 pt-1.5 ${
+          autoHideArenaHeader
+            ? `transition-[transform,opacity] duration-200 will-change-transform ${
+                showArenaHeader
+                  ? 'translate-y-0 opacity-100 pointer-events-auto'
+                  : '-translate-y-full opacity-0 pointer-events-none'
+              }`
+            : ''
+        }`}
         style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
       >
         <div className="max-w-5xl mx-auto flex flex-col gap-2.5 pt-1.5">

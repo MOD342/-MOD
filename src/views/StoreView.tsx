@@ -50,6 +50,7 @@ import PullToRefresh from '../components/PullToRefresh';
 import ImageLightboxModal from '../components/ImageLightboxModal';
 import { CommentCardDecorLayer } from '../components/CommentCardVisual';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { clientCache } from '../utils/clientCache';
 
 interface StoreViewProps {
@@ -211,6 +212,14 @@ export default function StoreView({ onBack }: StoreViewProps) {
   const sortMenuRef = useRef<HTMLDivElement>(null);
   const previewSectionRef = useRef<HTMLElement>(null);
   const [displayLimit, setDisplayLimit] = useState(40);
+  const {
+    anchorRef: storeHeaderRef,
+    isAutoHideActive: autoHideStoreHeader,
+    isVisible: showStoreHeader,
+  } = useAutoHideOnPhoneScroll<HTMLElement>({
+    forceVisible: sortMenuOpen,
+    resetKey: activeTab,
+  });
 
   // Preview + Detail Inspection + Fullscreen Image Lightbox
   const [previewItem, setPreviewItem] = useState<StoreItem | null>(null);
@@ -899,7 +908,16 @@ export default function StoreView({ onBack }: StoreViewProps) {
 
       {/* Clean Single-Row Sticky Header */}
       <header
-        className="sticky top-0 z-40 bg-[#060608]/90 backdrop-blur-md border-b border-white/[0.06]"
+        ref={storeHeaderRef}
+        className={`sticky top-0 z-40 bg-[#060608]/90 backdrop-blur-md border-b border-white/[0.06] ${
+          autoHideStoreHeader
+            ? `transition-[transform,opacity] duration-200 will-change-transform ${
+                showStoreHeader
+                  ? 'translate-y-0 opacity-100 pointer-events-auto'
+                  : '-translate-y-full opacity-0 pointer-events-none'
+              }`
+            : ''
+        }`}
         style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
       >
         <div className="max-w-6xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">

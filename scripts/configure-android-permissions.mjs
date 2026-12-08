@@ -1005,6 +1005,95 @@ public class MainActivity extends BridgeActivity {
   console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V4 (توافق كامل مع سياسات متجر Google Play).');
 }
 
+function findMatchingBraceEnd(source, openBraceIndex) {
+  let depth = 0;
+  let inSingleQuote = false;
+  let inDoubleQuote = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+
+  for (let i = openBraceIndex; i < source.length; i++) {
+    const ch = source[i];
+    const next = source[i + 1];
+
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
+    if (inSingleQuote) {
+      if (ch === '\\') {
+        i++;
+      } else if (ch === "'") {
+        inSingleQuote = false;
+      }
+      continue;
+    }
+    if (inDoubleQuote) {
+      if (ch === '\\') {
+        i++;
+      } else if (ch === '"') {
+        inDoubleQuote = false;
+      }
+      continue;
+    }
+
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i++;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i++;
+      continue;
+    }
+    if (ch === "'") {
+      inSingleQuote = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDoubleQuote = true;
+      continue;
+    }
+
+    if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function findGroovyBlockRange(source, blockName, searchFrom = 0) {
+  const regex = new RegExp(`(^|\\n)[ \\t]*(?:\\/\\/[^\\n]*\\n[ \\t]*)*${blockName}\\s*\\{`, 'g');
+  regex.lastIndex = searchFrom;
+  const match = regex.exec(source);
+  if (!match) return null;
+
+  const openBraceIndex = source.indexOf('{', match.index);
+  if (openBraceIndex === -1) return null;
+
+  const closeBraceIndex = findMatchingBraceEnd(source, openBraceIndex);
+  if (closeBraceIndex === -1) return null;
+
+  const blockStart = match[1] === '\n' ? match.index + 1 : match.index;
+  return {
+    start: blockStart,
+    openBraceIndex,
+    closeBraceIndex,
+    end: closeBraceIndex + 1,
+  };
+}
+
 function patchBuildGradle() {
   if (!fs.existsSync(appBuildGradlePath)) return;
   let content = fs.readFileSync(appBuildGradlePath, 'utf8');
@@ -1052,11 +1141,8 @@ function patchBuildGradle() {
         }
     }`;
 
-  if (!content.includes('ZORYX_RELEASE_SIGNING_CONFIG')) {
-    content = content.replace(/\n\s*buildTypes\s*\{/, `\n${signingConfigsBlock}\n    buildTypes {`);
-  }
-
-  const releaseBuildTypeBlock = `        // ZORYX_RELEASE_BUILD_TYPE
+  const buildTypesBlock = `    buildTypes {
+        // ZORYX_RELEASE_BUILD_TYPE
         release {
             if (signingConfigs.release.storeFile != null && signingConfigs.release.storeFile.exists()) {
                 signingConfig signingConfigs.release
@@ -1064,13 +1150,24 @@ function patchBuildGradle() {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-        }`;
+        }
+    }`;
 
-  if (!content.includes('ZORYX_RELEASE_BUILD_TYPE')) {
-    content = content.replace(
-      /\s*release\s*\{[\s\S]*?proguardFiles[^\n]*\n\s*\}/,
-      `\n${releaseBuildTypeBlock}`
-    );
+  // 1. Remove any existing signingConfigs block (including corrupted ones where minifyEnabled leaked inside)
+  const existingSigning = findGroovyBlockRange(content, 'signingConfigs');
+  if (existingSigning) {
+    content = `${content.slice(0, existingSigning.start)}${content.slice(existingSigning.end)}`.replace(/\n{3,}/g, '\n\n');
+  }
+
+  // 2. Replace buildTypes block cleanly (or append inside android { ... } if previously eaten by regex bug)
+  const existingBuildTypes = findGroovyBlockRange(content, 'buildTypes');
+  if (existingBuildTypes) {
+    content = `${content.slice(0, existingBuildTypes.start)}${signingConfigsBlock}\n${buildTypesBlock}${content.slice(existingBuildTypes.end)}`;
+  } else {
+    const androidBlock = findGroovyBlockRange(content, 'android');
+    if (androidBlock) {
+      content = `${content.slice(0, androidBlock.closeBraceIndex)}\n${signingConfigsBlock}\n${buildTypesBlock}\n${content.slice(androidBlock.closeBraceIndex)}`;
+    }
   }
 
   fs.writeFileSync(appBuildGradlePath, content, 'utf8');
@@ -1100,6 +1197,93 @@ function patchProguardRules() {
   console.log('✅ proguard-rules.pro تم تحديثه بقواعد الحفاظ على الجسر الأصلي والمصادقة.');
 }
 
+function readJdkMajorVersion(jdkHome) {
+  if (!jdkHome || !fs.existsSync(jdkHome)) return null;
+  const javaBin = path.join(jdkHome, 'bin', process.platform === 'win32' ? 'java.exe' : 'java');
+  if (!fs.existsSync(javaBin)) return null;
+  const releaseFile = path.join(jdkHome, 'release');
+  if (!fs.existsSync(releaseFile)) return null;
+  try {
+    const raw = fs.readFileSync(releaseFile, 'utf8');
+    const m = raw.match(/JAVA_VERSION="(\d+)(?:\.(\d+))?/);
+    if (!m) return null;
+    const major = Number(m[1]);
+    return Number.isFinite(major) ? major : null;
+  } catch {
+    return null;
+  }
+}
+
+function findCompatibleGradleJdk() {
+  const candidates = [];
+  const pushDir = (dir) => {
+    if (dir && typeof dir === 'string') candidates.push(dir.trim());
+  };
+  const pushChildren = (parentDir) => {
+    if (!parentDir || !fs.existsSync(parentDir)) return;
+    try {
+      for (const entry of fs.readdirSync(parentDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const full = path.join(parentDir, entry.name);
+        pushDir(full);
+        pushDir(path.join(full, 'Contents', 'Home'));
+        pushDir(path.join(full, 'jbr'));
+        pushDir(path.join(full, 'jbr', 'Contents', 'Home'));
+      }
+    } catch {}
+  };
+
+  pushDir(process.env.JAVA_HOME);
+  pushDir(process.env.JDK_HOME);
+
+  const homeDir = process.env.USERPROFILE || process.env.HOME || '';
+  if (homeDir) {
+    pushChildren(path.join(homeDir, '.jdks'));
+    pushChildren(path.join(homeDir, '.gradle', 'jdks'));
+  }
+
+  if (process.platform === 'win32') {
+    const pf = process.env.ProgramFiles || 'C:\\Program Files';
+    const localAppData = process.env.LOCALAPPDATA || '';
+    pushChildren(path.join(pf, 'Java'));
+    pushChildren(path.join(pf, 'Eclipse Adoptium'));
+    pushChildren(path.join(pf, 'Temurin'));
+    pushChildren(path.join(pf, 'Microsoft'));
+    pushChildren(path.join(pf, 'Zulu'));
+    pushChildren(path.join(pf, 'Amazon Corretto'));
+    pushChildren(path.join(pf, 'JetBrains'));
+    pushDir(path.join(pf, 'Android', 'Android Studio', 'jbr'));
+    if (localAppData) {
+      pushChildren(path.join(localAppData, 'Programs'));
+      pushChildren(path.join(localAppData, 'JetBrains', 'Toolbox', 'apps'));
+    }
+  } else if (process.platform === 'darwin') {
+    pushChildren('/Library/Java/JavaVirtualMachines');
+    if (homeDir) pushChildren(path.join(homeDir, 'Library', 'Java', 'JavaVirtualMachines'));
+    pushDir('/Applications/Android Studio.app/Contents/jbr/Contents/Home');
+  } else {
+    pushChildren('/usr/lib/jvm');
+    pushDir('/opt/android-studio/jbr');
+  }
+
+  // Gradle 8.14.3 supports JDK 17..24; Capacitor 8 + AGP 8.13 target JDK 21 (prefer 21, then 22..24, then 17..20)
+  const priority = [21, 22, 23, 24, 17, 18, 19, 20];
+  let best = null;
+  let bestRank = 999;
+
+  for (const dir of candidates) {
+    const major = readJdkMajorVersion(dir);
+    if (major === null || major < 17 || major > 24) continue;
+    const rank = priority.indexOf(major);
+    if (rank !== -1 && rank < bestRank) {
+      best = { dir, major };
+      bestRank = rank;
+      if (rank === 0) break;
+    }
+  }
+  return best;
+}
+
 function patchGradleProperties() {
   if (!fs.existsSync(gradlePropertiesPath)) return;
   let content = fs.readFileSync(gradlePropertiesPath, 'utf8');
@@ -1108,6 +1292,53 @@ function patchGradleProperties() {
   } else {
     content += '\norg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\n';
   }
+
+  const compatibleJdk = findCompatibleGradleJdk();
+  if (compatibleJdk) {
+    const normalizedJdkPath = compatibleJdk.dir.replace(/\\/g, '/');
+    if (/^org\.gradle\.java\.home=/m.test(content)) {
+      content = content.replace(/^org\.gradle\.java\.home=.*$/m, `org.gradle.java.home=${normalizedJdkPath}`);
+    } else {
+      content += `org.gradle.java.home=${normalizedJdkPath}\n`;
+    }
+
+    // Wire Gradle local java.home & Android Studio .idea/gradle.xml if present so JBR 25.0.2 isn't picked
+    const dotGradleDir = path.join(androidDir, '.gradle');
+    fs.mkdirSync(dotGradleDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dotGradleDir, 'config.properties'),
+      `java.home=${normalizedJdkPath}\n`,
+      'utf8'
+    );
+
+    const ideaGradleXml = path.join(androidDir, '.idea', 'gradle.xml');
+    if (fs.existsSync(ideaGradleXml)) {
+      let xml = fs.readFileSync(ideaGradleXml, 'utf8');
+      if (xml.includes('name="gradleJvm"')) {
+        xml = xml.replace(
+          /<option name="gradleJvm" value="[^"]*"\s*\/>/,
+          '<option name="gradleJvm" value="#GRADLE_LOCAL_JAVA_HOME" />'
+        );
+      } else if (xml.includes('<GradleProjectSettings>')) {
+        xml = xml.replace(
+          '<GradleProjectSettings>',
+          '<GradleProjectSettings>\n        <option name="gradleJvm" value="#GRADLE_LOCAL_JAVA_HOME" />'
+        );
+      }
+      fs.writeFileSync(ideaGradleXml, xml, 'utf8');
+    }
+    console.log(`✅ تم ضبط Gradle JVM على JDK ${compatibleJdk.major} المتوافق (${normalizedJdkPath}).`);
+  } else {
+    if (/^org\.gradle\.java\.home=/m.test(content)) {
+      const existingMatch = content.match(/^org\.gradle\.java\.home=(.+)$/m);
+      const existingMajor = existingMatch ? readJdkMajorVersion(existingMatch[1].trim()) : null;
+      if (existingMajor !== null && existingMajor >= 25) {
+        content = content.replace(/^org\.gradle\.java\.home=.*\r?\n?/m, '');
+      }
+    }
+    console.log('⚠️ لم يتم العثور على JDK 21 (أو 17-24) مثبّت محلياً؛ في Android Studio اختر Gradle JDK 21 من Settings > Build Tools > Gradle.');
+  }
+
   fs.writeFileSync(gradlePropertiesPath, content, 'utf8');
 }
 

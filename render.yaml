@@ -17,3 +17,11 @@ services:
         sync: false
       - key: FIREBASE_SERVICE_ACCOUNT
         sync: false
+      - key: GMAIL_USER
+        sync: false
+      - key: GMAIL_APP_PASSWORD
+        sync: false
+      - key: GMAIL_SENDER_NAME
+        value: اوتاكو MOD
+      - key: PUBLIC_APP_URL
+        sync: false

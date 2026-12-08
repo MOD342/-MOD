@@ -1,5 +1,3 @@
-import { getDisplayPreferences } from './appPreferences';
-
 export type RemoteActionType =
   | 'up'
   | 'down'
@@ -40,18 +38,15 @@ function setInputMode(mode: 'remote' | 'keyboard' | 'pointer' | 'touch'): void {
   const prev = root.dataset.inputMode;
   if (prev !== mode) {
     root.dataset.inputMode = mode;
-    const prefs = getDisplayPreferences();
     const isTvDevice = root.dataset.device === 'tv';
-    if (prefs.tvFocusMode === 'always' || (prefs.tvFocusMode === 'auto' && (isTvDevice || mode === 'remote'))) {
-      root.dataset.tvFocus = 'true';
-    } else if (prefs.tvFocusMode === 'off' || (mode === 'touch' && prefs.tvFocusMode === 'auto' && !isTvDevice)) {
-      root.dataset.tvFocus = 'false';
-    } else if (mode === 'pointer' && prefs.tvFocusMode === 'auto' && !isTvDevice) {
-      root.dataset.tvFocus = 'false';
+    root.dataset.tvFocus = isTvDevice || mode === 'remote' ? 'true' : 'false';
+    const wasRemote = prev === 'remote';
+    const isNowRemote = mode === 'remote';
+    if (wasRemote !== isNowRemote) {
+      try {
+        window.dispatchEvent(new CustomEvent(INPUT_MODE_CHANGED_EVENT, { detail: { mode } }));
+      } catch {}
     }
-    try {
-      window.dispatchEvent(new CustomEvent(INPUT_MODE_CHANGED_EVENT, { detail: { mode } }));
-    } catch {}
   }
 }
 
@@ -345,14 +340,20 @@ export function initTvRemoteNavigation(): void {
 
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     const action = resolveRemoteAction(e);
+    const isTvDevice = document.documentElement.dataset.device === 'tv';
+    const code = e.keyCode || e.which || 0;
+    const isDedicatedTvKey =
+      [19, 20, 21, 22, 23, 66, 4, 10009, 461, 65385, 424, 425, 427, 428, 403, 404, 405, 406, 457].includes(code) ||
+      /^(Select|Accept|BrowserBack|GoBack|XF86Back|ChannelUp|ChannelDown|ColorF[0-3]|Info)$/i.test(e.key || '');
+
     if (!action) {
       if (e.key === 'Tab') {
-        setInputMode('remote');
+        setInputMode(isTvDevice ? 'remote' : 'keyboard');
       }
       return;
     }
 
-    setInputMode('remote');
+    setInputMode(isTvDevice || isDedicatedTvKey ? 'remote' : 'keyboard');
 
     const active = document.activeElement as HTMLElement | null;
     const isArrow = action === 'up' || action === 'down' || action === 'left' || action === 'right';

@@ -36,6 +36,13 @@ import {
   clearEdgeCache,
 } from './utils/edgeAnimeEngine';
 
+import {
+  buildAdminCustomEmailTemplate,
+  buildSecurityAlertEmailTemplate,
+  buildWelcomeEmailTemplate,
+  sanitizeHeaderText,
+} from './services/emailTemplates';
+
 export interface WorkerEnv {
   ASSETS: { fetch(input: Request | URL | string, init?: RequestInit): Promise<Response> };
   BACKEND_API_URL?: string;
@@ -44,6 +51,10 @@ export interface WorkerEnv {
   FIREBASE_PROJECT_ID?: string;
   FIREBASE_DATABASE_ID?: string;
   EDGE_TOKEN_SECRET?: string;
+  GMAIL_USER?: string;
+  GMAIL_SENDER_NAME?: string;
+  EMAIL_WEBHOOK_URL?: string;
+  EMAIL_WEBHOOK_SECRET?: string;
 }
 
 type RoleLevel = 'owner' | 'admin' | 'moderator' | 'user';
@@ -916,6 +927,255 @@ async function handleEdgeAnimeRoutes(
   return null;
 }
 
+function isEdgeValidEmail(raw: unknown): boolean {
+  const clean = String(raw ?? '').trim();
+  if (!clean || clean.length > 254 || /[\r\n\x00-\x1f\x7f]/.test(clean)) return false;
+  return /^[^\s@<>()[\]\\,;:"']+@[^\s@<>()[\]\\,;:"']+\.[^\s@<>()[\]\\,;:"']{2,}$/.test(clean);
+}
+
+function isEdgeGuestEmail(email: string): boolean {
+  const lower = email.trim().toLowerCase();
+  return lower.endsWith('@animemod.app') && lower.startsWith('otaku_');
+}
+
+async function sendEdgeWebhookEmail(
+  env: WorkerEnv,
+  to: string,
+  payload: { subject: string; html: string; text: string },
+): Promise<{ success: boolean; configured: boolean; error?: string }> {
+  const safeWebhook = parseSafeHttpUrl(env.EMAIL_WEBHOOK_URL);
+  if (!safeWebhook) {
+    return { success: false, configured: false };
+  }
+  const secret = String(env.EMAIL_WEBHOOK_SECRET || '').trim();
+  const senderName = sanitizeHeaderText(env.GMAIL_SENDER_NAME || 'اوتاكو MOD', 80) || 'اوتاكو MOD';
+  try {
+    const resp = await fetch(safeWebhook.toString(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(secret ? { Authorization: `Bearer ${secret}` } : {}),
+      },
+      body: JSON.stringify({
+        to,
+        subject: payload.subject,
+        html: payload.html,
+        text: payload.text,
+        senderName,
+        ...(secret ? { secret } : {}),
+      }),
+    });
+    if (!resp.ok) {
+      return { success: false, configured: true, error: `Webhook HTTP ${resp.status}` };
+    }
+    return { success: true, configured: true };
+  } catch (err: any) {
+    return { success: false, configured: true, error: err?.message || 'Webhook send error' };
+  }
+}
+
+async function handleEdgeEmailRoutes(
+  request: Request,
+  url: URL,
+  env: WorkerEnv,
+): Promise<Response | null> {
+  const pathname = url.pathname;
+  if (!pathname.startsWith('/api/email/')) return null;
+
+  const method = request.method.toUpperCase();
+  const appUrl = env.PUBLIC_APP_URL || url.origin || 'https://mod.z-mod342.workers.dev';
+  const webhookUrl = parseSafeHttpUrl(env.EMAIL_WEBHOOK_URL);
+  const configured = Boolean(webhookUrl);
+  const maskedSender = env.GMAIL_USER ? String(env.GMAIL_USER).replace(/^(..).*(@.*)$/, '$1***$2') : '';
+
+  if (pathname === '/api/email/status' && method === 'GET') {
+    const auth = await resolveEdgeAdminContext(request, env);
+    if (auth.errorResponse || !auth.ctx) {
+      return auth.errorResponse!;
+    }
+    const check = checkEdgeActionAuthorization(auth.ctx, 'access_dashboard');
+    if (!check.allowed) {
+      return jsonResponse({ success: false, message: check.reason }, 403);
+    }
+    return jsonResponse({
+      success: true,
+      data: {
+        configured,
+        transport: configured ? 'webhook' : 'none',
+        maskedSenderEmail: maskedSender,
+        senderEmail:
+          auth.ctx.role === 'owner' || auth.ctx.role === 'admin'
+            ? String(env.GMAIL_USER || '').trim()
+            : maskedSender,
+        senderName: sanitizeHeaderText(env.GMAIL_SENDER_NAME || 'اوتاكو MOD', 80),
+        supportsCustomAuthLinks: false,
+      },
+    });
+  }
+
+  if (pathname === '/api/email/welcome' && method === 'POST') {
+    const authHeader = request.headers.get('authorization') || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!token) return jsonResponse({ success: false, message: 'مطلوب رمز مصادقة صالح.' }, 401);
+    let decoded: { uid: string; email: string; emailVerified: boolean };
+    try {
+      decoded = await verifyEdgeFirebaseToken(token, env);
+    } catch {
+      return jsonResponse({ success: false, message: 'جلسة المصادقة غير صالحة.' }, 401);
+    }
+    if (!decoded.email || !isEdgeValidEmail(decoded.email) || isEdgeGuestEmail(decoded.email)) {
+      return jsonResponse({ success: false, skipped: true });
+    }
+    if (!configured) {
+      return jsonResponse({ success: false, configured: false, skipped: true });
+    }
+    const body: any = await request.json().catch(() => ({}));
+    const payload = buildWelcomeEmailTemplate({
+      displayName: sanitizeHeaderText(body?.displayName, 80),
+      appUrl,
+    });
+    const sendRes = await sendEdgeWebhookEmail(env, decoded.email, payload);
+    return jsonResponse(sendRes);
+  }
+
+  if (pathname === '/api/email/verification' && method === 'POST') {
+    const authHeader = request.headers.get('authorization') || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!token) return jsonResponse({ success: false, message: 'مطلوب رمز مصادقة صالح.' }, 401);
+    try {
+      await verifyEdgeFirebaseToken(token, env);
+    } catch {
+      return jsonResponse({ success: false, message: 'جلسة المصادقة غير صالحة.' }, 401);
+    }
+    return jsonResponse({
+      success: false,
+      sentViaCustomGmail: false,
+      fallbackToFirebaseClientSdk: true,
+      configured,
+    });
+  }
+
+  if (pathname === '/api/email/password-reset' && method === 'POST') {
+    return jsonResponse({
+      success: false,
+      sentViaCustomGmail: false,
+      fallbackToFirebaseClientSdk: true,
+      configured,
+    });
+  }
+
+  if (pathname === '/api/email/security-alert' && method === 'POST') {
+    const authHeader = request.headers.get('authorization') || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!token) return jsonResponse({ success: false, message: 'مطلوب رمز مصادقة صالح.' }, 401);
+    let decoded: { uid: string; email: string; emailVerified: boolean };
+    try {
+      decoded = await verifyEdgeFirebaseToken(token, env);
+    } catch {
+      return jsonResponse({ success: false, message: 'جلسة المصادقة غير صالحة.' }, 401);
+    }
+    if (!configured || !decoded.email || !isEdgeValidEmail(decoded.email) || isEdgeGuestEmail(decoded.email)) {
+      return jsonResponse({ success: false, configured, skipped: true });
+    }
+    const body: any = await request.json().catch(() => ({}));
+    const payload = buildSecurityAlertEmailTemplate({
+      displayName: sanitizeHeaderText(body?.displayName, 80),
+      event: body?.event === 'email_changed' ? 'email_changed' : 'password_changed',
+      appUrl,
+    });
+    const sendRes = await sendEdgeWebhookEmail(env, decoded.email, payload);
+    return jsonResponse(sendRes);
+  }
+
+  if (pathname === '/api/email/test' && method === 'POST') {
+    const auth = await resolveEdgeAdminContext(request, env);
+    if (auth.errorResponse || !auth.ctx) return auth.errorResponse!;
+    const check = checkEdgeActionAuthorization(auth.ctx, 'manage_settings');
+    if (!check.allowed) return jsonResponse({ success: false, message: check.reason }, 403);
+    const body: any = await request.json().catch(() => ({}));
+    const targetEmail = String(body?.to || auth.ctx.email || '').trim();
+    if (!isEdgeValidEmail(targetEmail)) {
+      return jsonResponse({ success: false, message: 'البريد الإلكتروني غير صالح.' }, 400);
+    }
+    if (!configured) {
+      return jsonResponse(
+        {
+          success: false,
+          configured: false,
+          message:
+            'على Cloudflare Worker يلزم ربط BACKEND_API_URL (خادم Node بمتغيرات GMAIL_USER و GMAIL_APP_PASSWORD) أو إضافة EMAIL_WEBHOOK_URL.',
+        },
+        400,
+      );
+    }
+    const payload = buildAdminCustomEmailTemplate({
+      subject: 'رسالة اختبار ناجحة — بريد اوتاكو MOD المخصص',
+      title: 'تم ربط البريد الإلكتروني للتطبيق بنجاح!',
+      body: 'هذه رسالة اختبار تؤكد أن خدمة إرسال البريد الخاصة بتطبيق اوتاكو MOD تعمل بنجاح.',
+      recipientName: auth.ctx.email.split('@')[0],
+      categoryLabel: 'اختبار البريد',
+      appUrl,
+    });
+    const sendRes = await sendEdgeWebhookEmail(env, targetEmail, payload);
+    return jsonResponse(
+      {
+        ...sendRes,
+        message: sendRes.success
+          ? `تم إرسال رسالة الاختبار بنجاح إلى (${targetEmail})!`
+          : sendRes.error || 'تعذر إرسال رسالة الاختبار.',
+      },
+      sendRes.success ? 200 : 502,
+    );
+  }
+
+  if (pathname === '/api/email/admin-send' && method === 'POST') {
+    const auth = await resolveEdgeAdminContext(request, env);
+    if (auth.errorResponse || !auth.ctx) return auth.errorResponse!;
+    const check = checkEdgeActionAuthorization(auth.ctx, 'send_broadcast');
+    if (!check.allowed) return jsonResponse({ success: false, message: check.reason }, 403);
+    const body: any = await request.json().catch(() => ({}));
+    const to = String(body?.to || '').trim();
+    const subject = sanitizeHeaderText(body?.subject, 180);
+    const bodyText = String(body?.body || '').trim().slice(0, 4000);
+    if (!isEdgeValidEmail(to) || !subject || !bodyText) {
+      return jsonResponse({ success: false, message: 'بيانات البريد والمستلم مطلوبة وبصيغة صحيحة.' }, 400);
+    }
+    if (!configured) {
+      return jsonResponse(
+        {
+          success: false,
+          configured: false,
+          message:
+            'خدمة البريد غير مهيأة على الخادم بعد. اربط خادم Node مع GMAIL_USER و GMAIL_APP_PASSWORD أو أضف EMAIL_WEBHOOK_URL.',
+        },
+        400,
+      );
+    }
+    const payload = buildAdminCustomEmailTemplate({
+      subject,
+      title: sanitizeHeaderText(body?.title || subject, 180),
+      body: bodyText,
+      recipientName: sanitizeHeaderText(body?.recipientName, 80),
+      categoryLabel: sanitizeHeaderText(body?.categoryLabel || 'رسالة من الإدارة', 40),
+      ctaLabel: sanitizeHeaderText(body?.ctaLabel, 60) || undefined,
+      ctaUrl: String(body?.ctaUrl || '').trim().slice(0, 500) || undefined,
+      appUrl,
+    });
+    const sendRes = await sendEdgeWebhookEmail(env, to, payload);
+    return jsonResponse(
+      {
+        ...sendRes,
+        message: sendRes.success
+          ? `تم إرسال الرسالة البريدية بنجاح إلى (${to}).`
+          : sendRes.error || 'فشل إرسال الرسالة البريدية.',
+      },
+      sendRes.success ? 200 : 502,
+    );
+  }
+
+  return null;
+}
+
 async function proxyToBackend(
   request: Request,
   url: URL,
@@ -947,6 +1207,10 @@ async function proxyToBackend(
       const edgeAdminResp = await handleEdgeAdminRoutes(request, url.pathname, env);
       if (edgeAdminResp) return edgeAdminResp;
     }
+    if (upstream.status >= 500 && url.pathname.startsWith('/api/email/')) {
+      const edgeEmailResp = await handleEdgeEmailRoutes(edgeFallbackReq, url, env);
+      if (edgeEmailResp) return edgeEmailResp;
+    }
     if (upstream.status >= 500 || upstream.headers.get('x-hybrid-fallback') === '1') {
       const edgeAnimeResp = await handleEdgeAnimeRoutes(edgeFallbackReq, url, env);
       if (edgeAnimeResp) return edgeAnimeResp;
@@ -962,6 +1226,8 @@ async function proxyToBackend(
   } catch {
     const edgeAdminResp = await handleEdgeAdminRoutes(request, url.pathname, env);
     if (edgeAdminResp) return edgeAdminResp;
+    const edgeEmailResp = await handleEdgeEmailRoutes(edgeFallbackReq, url, env);
+    if (edgeEmailResp) return edgeEmailResp;
     const edgeAnimeResp = await handleEdgeAnimeRoutes(edgeFallbackReq, url, env);
     if (edgeAnimeResp) return edgeAnimeResp;
     return jsonResponse(
@@ -1031,6 +1297,11 @@ export default {
 
       if (pathname === '/api/ai/chat' && request.method === 'POST') {
         return handleEdgeAiChat(request, env);
+      }
+
+      if (pathname.startsWith('/api/email/')) {
+        const edgeEmailResp = await handleEdgeEmailRoutes(request, url, env);
+        if (edgeEmailResp) return edgeEmailResp;
       }
 
       if (pathname === '/api/manga/image-proxy' && request.method === 'GET') {

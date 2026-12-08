@@ -9,12 +9,13 @@ import {
   Bell,
   Bot,
 } from 'lucide-react';
-import { ReactNode, useState, useEffect, useRef } from 'react';
+import { ReactNode, useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import NotificationsModal from './NotificationsModal';
 import { db, auth } from '../firebase';
 import { collection, query, where, limit, onSnapshot } from 'firebase/firestore';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import type { HomeMode } from '../utils/appPreferences';
 import { isEphemeralSelfActivityNotification } from '../services/notificationsService';
@@ -40,11 +41,8 @@ export function AppLayout({
   const { user, signIn } = useAuth();
   const display = useDeviceDisplay();
   const [showNotifications, setShowNotifications] = useState(false);
-  const [showNav, setShowNav] = useState(true);
-  const lastScrollYRef = useRef(0);
   const [unreadNotifsCount, setUnreadNotifsCount] = useState(0);
 
-  const navBehavior = display.displayPrefs?.navBarBehavior || 'always-visible';
   const isTvBar = display.isTv;
   // Use Side Rail on tablets, unfolded foldables (book mode), desktop/laptop, and rotated phones (so bottom dock doesn't steal scarce vertical space)
   const useSideRail =
@@ -52,6 +50,15 @@ export function AppLayout({
     !display.isTabletopPosture &&
     !display.isCoverScreen &&
     (display.isWideOrUnfolded || display.isLandscapePhone);
+
+  const {
+    anchorRef: layoutAnchorRef,
+    isAutoHideActive: autoHidePhoneNav,
+    isVisible: showPhoneNav,
+  } = useAutoHideOnPhoneScroll<HTMLDivElement>({
+    enabled: !isTvBar && !useSideRail,
+    resetKey: activeTab,
+  });
 
   useEffect(() => {
     if (!user || !auth.currentUser || auth.currentUser.uid !== user.id) {
@@ -83,30 +90,6 @@ export function AppLayout({
     return () => unsub();
   }, [user]);
 
-  useEffect(() => {
-    // TV bar, Side Rail, 'always-visible', and 'adaptive' keep all bars & buttons permanently visible
-    // Only auto-hide bottom dock/top buttons on portrait phones when user explicitly selects 'auto-hide'
-    const allowAutoHide = !isTvBar && !useSideRail && navBehavior === 'auto-hide';
-    if (!allowAutoHide) {
-      setShowNav(true);
-      return;
-    }
-    lastScrollYRef.current = window.scrollY || 0;
-    const handleScroll = () => {
-      const currentScrollY = window.scrollY || document.documentElement.scrollTop || 0;
-      if (Math.abs(currentScrollY - lastScrollYRef.current) < 14) return;
-      if (currentScrollY > lastScrollYRef.current && currentScrollY > 96) {
-        setShowNav(false);
-      } else {
-        setShowNav(true);
-      }
-      lastScrollYRef.current = currentScrollY;
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, [isTvBar, useSideRail, navBehavior]);
-
   const handleRandomAnime = () => {
     onNavigateTo('anime_details', { id: 'random', t: Date.now() });
   };
@@ -123,6 +106,7 @@ export function AppLayout({
 
   return (
     <div
+      ref={layoutAnchorRef}
       className={`min-h-[100dvh] w-full bg-black text-neutral-200 font-sans relative ${
         isTvBar
           ? 'pb-12'
@@ -505,9 +489,11 @@ export function AppLayout({
               paddingRight: `${barGeo.paddingRightPx}px`,
             }}
             className={`theme-keep-dark fixed top-0 left-0 right-0 w-full z-50 bg-transparent border-0 shadow-none pointer-events-none ${
-              navBehavior === 'auto-hide'
+              autoHidePhoneNav
                 ? `transition-all duration-200 ${
-                    showNav ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 [&_*]:pointer-events-none'
+                    showPhoneNav
+                      ? 'translate-y-0 opacity-100'
+                      : '-translate-y-full opacity-0 [&_*]:pointer-events-none'
                   }`
                 : ''
             }`}
@@ -683,9 +669,9 @@ export function AppLayout({
         <div
           style={{ bottom: 'calc(var(--safe-bottom, 0px) + 0.75rem)' }}
           className={`app-bottom-dock fixed left-0 right-0 mx-auto w-[calc(100%-1.5rem)] max-w-[440px] bg-[#07070b]/[0.97] border border-white/10 rounded-2xl py-1.5 px-2 shadow-[0_10px_36px_rgba(0,0,0,0.85)] z-50 ${
-            navBehavior === 'auto-hide'
+            autoHidePhoneNav
               ? `transition-all duration-200 ${
-                  showNav ? 'translate-y-0 opacity-100' : 'translate-y-24 opacity-0 pointer-events-none'
+                  showPhoneNav ? 'translate-y-0 opacity-100' : 'translate-y-24 opacity-0 pointer-events-none'
                 }`
               : ''
           }`}

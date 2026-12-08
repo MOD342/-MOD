@@ -41,6 +41,7 @@ import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import {
   useGlobalLayoutMode,
@@ -239,6 +240,14 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
     };
   }, [user, loadData]);
 
+  const {
+    anchorRef: listsHeaderRef,
+    isAutoHideActive: autoHideListsHeader,
+    isVisible: showListsHeader,
+  } = useAutoHideOnPhoneScroll<HTMLDivElement>({
+    resetKey: libraryTab,
+  });
+
   const openCreateListEditor = () => {
     setEditingListId(null);
     setListNameInput('');
@@ -425,8 +434,17 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
               barGeo.mode === 'flank-center';
             return (
           <div
+            ref={listsHeaderRef}
             style={{ paddingTop: `${barGeo.headerTopPx}px` }}
-            className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 pb-2.5 space-y-2 tv-overscan-px"
+            className={`sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 pb-2.5 space-y-2 tv-overscan-px ${
+              autoHideListsHeader
+                ? `transition-[transform,opacity] duration-200 will-change-transform ${
+                    showListsHeader
+                      ? 'translate-y-0 opacity-100 pointer-events-auto'
+                      : '-translate-y-full opacity-0 pointer-events-none'
+                  }`
+                : ''
+            }`}
           >
             <div
               dir="ltr"

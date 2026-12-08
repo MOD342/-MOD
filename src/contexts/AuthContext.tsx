@@ -31,6 +31,7 @@ import { clientCache } from '../utils/clientCache';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { firebaseClientConfig as firebaseConfig } from '../config/firebaseRuntimeConfig';
+import { emailClientService } from '../services/emailClientService';
 
 const AuthModal = lazy(() => import('../components/AuthModal'));
 
@@ -328,7 +329,10 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
           },
           auto_select: false,
           cancel_on_tap_outside: true,
-          use_fedcm: false
+          context: 'signin',
+          ux_mode: 'popup',
+          itp_support: true,
+          use_fedcm: true
         });
 
         // Trigger One Tap floating prompt if auth modal is opened
@@ -531,6 +535,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
                 lastActiveDate: new Date().toISOString().split('T')[0]
               };
               await setDoc(userRef, newData);
+              void emailClientService.triggerWelcomeEmail(u, newData.displayName);
           } else {
               let data = snap.data() || {};
               const updates: any = {};
@@ -738,6 +743,19 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
       return { success: true, message: 'بريدك الإلكتروني مؤكد ومفعّل بالفعل!' };
     }
     try {
+      const customVerify = await emailClientService.sendCustomVerificationEmail(currentUser);
+      if (customVerify.sentViaCustomGmail) {
+        return {
+          success: true,
+          message:
+            customVerify.message ||
+            `تم إرسال رابط التأكيد إلى (${currentUser.email}). يرجى تفقد صندوق الوارد أو الرسائل غير المرغوب فيها (Spam) ثم الضغط على زر "تحقق من حالة التأكيد".`,
+        };
+      }
+      if (customVerify.message && !customVerify.sentViaCustomGmail) {
+        return { success: false, message: customVerify.message };
+      }
+
       auth.languageCode = 'ar';
       await sendEmailVerification(currentUser);
       return {
@@ -825,8 +843,12 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
       try {
         await updateEmail(currentUser, cleanEmail);
         await updateDoc(doc(db, 'users', currentUser.uid), { email: cleanEmail }).catch(() => {});
+        void emailClientService.triggerSecurityAlert(currentUser, 'email_changed');
         try {
-          await sendEmailVerification(currentUser);
+          const customVerify = await emailClientService.sendCustomVerificationEmail(currentUser);
+          if (!customVerify.sentViaCustomGmail) {
+            await sendEmailVerification(currentUser);
+          }
         } catch {}
         await refreshUserVerification();
         return {
@@ -890,6 +912,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
         await reauthenticateCurrentUser(currentPassword);
       }
       await updatePassword(currentUser, newPassword);
+      void emailClientService.triggerSecurityAlert(currentUser, 'password_changed');
       return {
         success: true,
         message: 'تم تغيير كلمة المرور الخاصة بحسابك بنجاح! ✨'
@@ -927,6 +950,22 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
       return { success: false, message: 'يرجى إدخال البريد الإلكتروني لإرسال رابط إعادة تعيين كلمة المرور.' };
     }
     try {
+      const customReset = await emailClientService.sendCustomPasswordReset(emailToReset);
+      if (customReset.sentViaCustomGmail) {
+        return {
+          success: true,
+          message:
+            customReset.message ||
+            `تم إرسال رابط استعادة وتغيير كلمة المرور إلى البريد (${emailToReset}) بنجاح!`,
+        };
+      }
+      if (!customReset.shouldFallbackToFirebaseSdk) {
+        return {
+          success: false,
+          message: customReset.message || 'تعذر إرسال رابط استعادة كلمة المرور حالياً.',
+        };
+      }
+
       auth.languageCode = 'ar';
       await sendPasswordResetEmail(auth, emailToReset);
       return {
@@ -1108,8 +1147,12 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
         await updateDoc(doc(db, 'users', userCredential.user.uid), {
           displayName: chosenName
         }).catch(() => {});
+        void emailClientService.triggerWelcomeEmail(userCredential.user, chosenName);
         try {
-          await sendEmailVerification(userCredential.user);
+          const customVerify = await emailClientService.sendCustomVerificationEmail(userCredential.user);
+          if (!customVerify.sentViaCustomGmail) {
+            await sendEmailVerification(userCredential.user);
+          }
         } catch (verifyErr) {
           console.warn('Initial verification email error:', verifyErr);
         }
@@ -1178,7 +1221,20 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
     }
     setAuthModalLoading(true);
     try {
-      await sendPasswordResetEmail(auth, authEmail.trim());
+      const cleanEmail = authEmail.trim();
+      const customReset = await emailClientService.sendCustomPasswordReset(cleanEmail);
+      if (customReset.sentViaCustomGmail) {
+        setAuthSuccess(
+          customReset.message || 'تم إرسال رابط استعادة الحساب إلى بريدك الإلكتروني بنجاح!',
+        );
+        return;
+      }
+      if (!customReset.shouldFallbackToFirebaseSdk) {
+        setAuthError(customReset.message || 'فشل إرسال البريد الإلكتروني الخاص بالاستعادة.');
+        return;
+      }
+
+      await sendPasswordResetEmail(auth, cleanEmail);
       setAuthSuccess('تم إرسال رابط استعادة الحساب إلى بريدك الإلكتروني بنجاح!');
     } catch (err: any) {
       console.error(err);

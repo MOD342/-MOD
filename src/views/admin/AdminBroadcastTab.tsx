@@ -1,15 +1,26 @@
-import React, { useState } from "react";
-import { Search, BellRing, Send, Tv, Loader2 } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Search, BellRing, Send, Tv, Loader2, Mail, CheckCircle2, AlertCircle, RefreshCw } from "lucide-react";
 
 import { useAdminDashboard } from "./AdminDashboardContext";
 import { useDeviceDisplay } from "../../hooks/useDeviceDisplay";
 import { cleanAnimeTitle } from "../../utils/animeTitleCleaner";
+import { emailClientService, type EmailServiceStatusResponse } from "../../services/emailClientService";
 
 export const AdminBroadcastTab: React.FC = () => {
   const display = useDeviceDisplay();
   const [recentPickerOpen, setRecentPickerOpen] = useState(false);
   const [loadingRecentEps, setLoadingRecentEps] = useState(false);
   const [recentEpisodesList, setRecentEpisodesList] = useState<any[]>([]);
+  const [emailStatus, setEmailStatus] = useState<EmailServiceStatusResponse | null>(null);
+  const [loadingEmailStatus, setLoadingEmailStatus] = useState(false);
+  const [testingEmail, setTestingEmail] = useState(false);
+  const [sendingCustomEmail, setSendingCustomEmail] = useState(false);
+  const [emailFeedback, setEmailFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [customEmailTo, setCustomEmailTo] = useState('');
+  const [customEmailCategory, setCustomEmailCategory] = useState('إشعار من الإدارة');
+  const [customEmailSubject, setCustomEmailSubject] = useState('');
+  const [customEmailBody, setCustomEmailBody] = useState('');
+
   const {
     workspace,
     notifTitle,
@@ -37,6 +48,65 @@ export const AdminBroadcastTab: React.FC = () => {
     handleSendNotification,
     canAccessBroadcast
   } = useAdminDashboard();
+
+  const refreshEmailStatus = async () => {
+    setLoadingEmailStatus(true);
+    try {
+      const status = await emailClientService.getAdminEmailStatus();
+      setEmailStatus(status);
+    } finally {
+      setLoadingEmailStatus(false);
+    }
+  };
+
+  useEffect(() => {
+    if (workspace === 'broadcast' && canAccessBroadcast) {
+      void refreshEmailStatus();
+    }
+  }, [workspace, canAccessBroadcast]);
+
+  const handleSendTestEmail = async () => {
+    setTestingEmail(true);
+    setEmailFeedback(null);
+    try {
+      const res = await emailClientService.sendAdminTestEmail();
+      setEmailFeedback({
+        type: res.success ? 'success' : 'error',
+        text: res.message,
+      });
+    } finally {
+      setTestingEmail(false);
+    }
+  };
+
+  const handleSendCustomEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customEmailTo.trim() || !customEmailSubject.trim() || !customEmailBody.trim()) {
+      setEmailFeedback({ type: 'error', text: 'يرجى تعبئة البريد المستلم والموضوع ونص الرسالة.' });
+      return;
+    }
+    setSendingCustomEmail(true);
+    setEmailFeedback(null);
+    try {
+      const res = await emailClientService.sendAdminCustomEmail({
+        to: customEmailTo.trim(),
+        subject: customEmailSubject.trim(),
+        title: customEmailSubject.trim(),
+        body: customEmailBody.trim(),
+        categoryLabel: customEmailCategory,
+      });
+      setEmailFeedback({
+        type: res.success ? 'success' : 'error',
+        text: res.message,
+      });
+      if (res.success) {
+        setCustomEmailSubject('');
+        setCustomEmailBody('');
+      }
+    } finally {
+      setSendingCustomEmail(false);
+    }
+  };
 
   const handleToggleRecentPicker = async () => {
     const nextOpen = !recentPickerOpen;
@@ -408,6 +478,161 @@ export const AdminBroadcastTab: React.FC = () => {
                   </p>
                 </div>
               </div>
+            </div>
+
+            {/* Dedicated App Gmail Dispatch Card */}
+            <div className={`${display.isBookPosture ? '' : 'lg:col-span-3'} bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-4`}>
+              <div className="border-b border-zinc-800/80 pb-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#FF1744]/10 border border-[#FF1744]/25 text-[#FF1744] flex items-center justify-center shrink-0">
+                    <Mail size={16} />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-black text-white">بريد التطبيق الرسمي المخصص (Gmail)</h2>
+                    <p className="text-[11px] text-zinc-400 mt-0.5">
+                      رسائل الترحيب التلقائية، التحقق، استعادة كلمة المرور، والتنبيهات البريدية المخصصة
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={refreshEmailStatus}
+                    disabled={loadingEmailStatus}
+                    className="min-h-[38px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-zinc-200 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw size={13} className={loadingEmailStatus ? 'animate-spin' : ''} />
+                    <span>تحديث الحالة</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendTestEmail}
+                    disabled={testingEmail}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-[#FF1744]/15 hover:bg-[#FF1744]/25 border border-[#FF1744]/40 text-xs font-black text-rose-300 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                  >
+                    <Send size={13} />
+                    <span>{testingEmail ? 'جاري الإرسال...' : 'إرسال بريد تجريبي لحسابي'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3">
+                  <div className="text-[11px] text-zinc-400 font-bold">حالة ربط Gmail بالخادم</div>
+                  <div className="mt-1 flex items-center gap-1.5 text-xs font-black">
+                    {emailStatus?.configured ? (
+                      <>
+                        <CheckCircle2 size={14} className="text-emerald-400" />
+                        <span className="text-emerald-400">مفعل وجاهز للإرسال</span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertCircle size={14} className="text-amber-400" />
+                        <span className="text-amber-300">بانتظار ضبط GMAIL_USER في الخادم</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3">
+                  <div className="text-[11px] text-zinc-400 font-bold">البريد المرسِل المخصص</div>
+                  <div className="mt-1 text-xs font-black text-white font-mono truncate" dir="ltr">
+                    {emailStatus?.senderEmail || emailStatus?.maskedSenderEmail || 'غير محدد بعد'}
+                  </div>
+                </div>
+
+                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3">
+                  <div className="text-[11px] text-zinc-400 font-bold">رسائل التحقق واستعادة المرور</div>
+                  <div className="mt-1 text-xs font-bold text-zinc-200">
+                    {emailStatus?.supportsCustomAuthLinks
+                      ? 'قوالب التطبيق المخصصة عبر Gmail'
+                      : 'بوابة Firebase + ترحيب وتنبيهات Gmail'}
+                  </div>
+                </div>
+              </div>
+
+              {emailFeedback && (
+                <div
+                  className={`p-3 rounded-xl border text-xs font-bold flex items-start gap-2 ${
+                    emailFeedback.type === 'success'
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                      : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                  }`}
+                >
+                  {emailFeedback.type === 'success' ? (
+                    <CheckCircle2 size={15} className="mt-0.5 shrink-0" />
+                  ) : (
+                    <AlertCircle size={15} className="mt-0.5 shrink-0" />
+                  )}
+                  <span>{emailFeedback.text}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleSendCustomEmail} className="space-y-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 font-bold mb-1">البريد الإلكتروني للمستلم</label>
+                    <input
+                      type="email"
+                      dir="ltr"
+                      value={customEmailTo}
+                      onChange={(e) => setCustomEmailTo(e.target.value)}
+                      placeholder="member@gmail.com"
+                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-zinc-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 font-bold mb-1">تصنيف الرسالة</label>
+                    <select
+                      value={customEmailCategory}
+                      onChange={(e) => setCustomEmailCategory(e.target.value)}
+                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white font-bold focus:outline-none focus:border-zinc-600"
+                    >
+                      <option value="إشعار من الإدارة">إشعار من الإدارة</option>
+                      <option value="ترحيب ومكافآت">ترحيب ومكافآت</option>
+                      <option value="بطولة وفعاليات">بطولة وفعاليات</option>
+                      <option value="تحديث أمني">تحديث أمني</option>
+                      <option value="تنبيه إصدار جديد">تنبيه إصدار جديد</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 font-bold mb-1">عنوان البريد (Subject)</label>
+                    <input
+                      type="text"
+                      value={customEmailSubject}
+                      onChange={(e) => setCustomEmailSubject(e.target.value)}
+                      placeholder="مثال: هديتك الخاصة في اوتاكو MOD"
+                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-600"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-zinc-400 font-bold mb-1">نص الرسالة البريدية</label>
+                  <textarea
+                    rows={3}
+                    value={customEmailBody}
+                    onChange={(e) => setCustomEmailBody(e.target.value)}
+                    placeholder="اكتب محتوى الرسالة التي ستصل لبريد العضو بتصميم اوتاكو MOD..."
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-zinc-600 resize-none"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-zinc-500">
+                    تُحفظ بيانات اعتماد Gmail (GMAIL_USER و GMAIL_APP_PASSWORD) بأمان في متغيرات الخادم فقط.
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={sendingCustomEmail || !customEmailTo.trim() || !customEmailSubject.trim() || !customEmailBody.trim()}
+                    className="min-h-[42px] px-5 rounded-xl bg-[#FF1744] hover:bg-rose-600 disabled:opacity-40 text-white text-xs font-black transition cursor-pointer flex items-center gap-2"
+                  >
+                    <Mail size={14} />
+                    <span>{sendingCustomEmail ? 'جاري الإرسال...' : 'إرسال رسالة بريدية الآن'}</span>
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}

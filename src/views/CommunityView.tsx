@@ -31,6 +31,7 @@ import { clientCache } from '../utils/clientCache';
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import ViewportPortal from '../components/ViewportPortal';
 import PullToRefresh from '../components/PullToRefresh';
+import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import {
   useGlobalLayoutMode,
   LayoutModeToggleButton,
@@ -136,6 +137,11 @@ export default function CommunityView({ onAnimeClick, onNavigate }: CommunityVie
   const isListMode = layoutMode === 'list';
 
   const [activeTab, setActiveTab] = useState<'discover' | 'hall_of_fame' | 'characters'>('discover');
+  const {
+    anchorRef: communityHeaderRef,
+    isAutoHideActive: autoHideCommunityHeader,
+    isVisible: showCommunityHeader,
+  } = useAutoHideOnPhoneScroll<HTMLDivElement>({ resetKey: activeTab });
 
   // --- Tab 1: Smart Discovery & Mood Randomizer ---
   const [selectedMood, setSelectedMood] = useState<string>('adrenaline');
@@ -492,8 +498,17 @@ export default function CommunityView({ onAnimeClick, onNavigate }: CommunityVie
     >
       {/* 1. الشريط العلوي المدمج (بنفس نمط الصفحات الأربع) */}
       <div
+        ref={communityHeaderRef}
         style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-        className="sticky top-0 z-30 bg-[#0b0c10]/95 backdrop-blur-md border-b border-white/5 px-4 pb-2.5"
+        className={`sticky top-0 z-30 bg-[#0b0c10]/95 backdrop-blur-md border-b border-white/5 px-4 pb-2.5 ${
+          autoHideCommunityHeader
+            ? `transition-[transform,opacity] duration-200 will-change-transform ${
+                showCommunityHeader
+                  ? 'translate-y-0 opacity-100 pointer-events-auto'
+                  : '-translate-y-full opacity-0 pointer-events-none'
+              }`
+            : ''
+        }`}
       >
         <div className="max-w-7xl mx-auto space-y-2.5 pt-1.5">
           <div className="flex items-center justify-between gap-2">

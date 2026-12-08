@@ -29,6 +29,7 @@ import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { resolveGenreTaxonomyItem, translateGenreToArabic } from '../utils/genreTaxonomy';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import { useAuth } from '../contexts/AuthContext';
 import { mangaListService, type ReadingHistoryItem } from '../services/mangaListService';
@@ -167,6 +168,11 @@ export default function MangaHubView({
     mangaListService.getReadingHistory(user?.id, userData?.privacySettings),
   );
   const [isHeaderScrolled, setIsHeaderScrolled] = useState(false);
+  const {
+    anchorRef: mangaHubHeaderRef,
+    isAutoHideActive: autoHideHubHeader,
+    isVisible: showHubHeader,
+  } = useAutoHideOnPhoneScroll<HTMLElement>({ enabled: !isHomeMode });
 
   useEffect(() => {
     if (isHomeMode) return;
@@ -437,6 +443,7 @@ export default function MangaHubView({
           }
           return (
             <header
+              ref={mangaHubHeaderRef}
               style={{
                 paddingTop: display.isTv
                   ? 'calc(var(--safe-top, 0px) + var(--tv-overscan-y, 12px))'
@@ -451,7 +458,7 @@ export default function MangaHubView({
                   ? 'calc(var(--safe-right, 0px) + var(--tv-overscan-x, 24px))'
                   : `${barGeo.paddingRightPx}px`,
               }}
-              className={
+              className={`${
                 hasTopBanner
                   ? `theme-keep-dark fixed top-0 left-0 right-0 z-30 transition-all duration-200 ${
                       isHeaderScrolled
@@ -459,7 +466,15 @@ export default function MangaHubView({
                         : 'bg-gradient-to-b from-black/75 via-black/35 to-transparent border-b border-transparent'
                     }`
                   : 'sticky top-0 z-30 bg-black/[0.97] border-b border-white/10 shadow-lg'
-              }
+              } ${
+                autoHideHubHeader
+                  ? `transition-[transform,opacity] duration-200 ${
+                      showHubHeader
+                        ? 'translate-y-0 opacity-100'
+                        : '-translate-y-full opacity-0 [&_*]:pointer-events-none'
+                    }`
+                  : ''
+              }`}
             >
               {isFlankCenter ? (
                 <div

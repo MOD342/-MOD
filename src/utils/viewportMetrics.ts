@@ -1,9 +1,4 @@
 import { Capacitor } from '@capacitor/core';
-import {
-  DeviceDisplayOverride,
-  DISPLAY_PREFS_CHANGED_EVENT,
-  getDisplayPreferences,
-} from './appPreferences';
 
 export type DeviceFormFactor =
   | 'foldable-cover'
@@ -74,7 +69,6 @@ export interface SafeViewportMetrics {
   isShortLandscape: boolean;
   formFactor: DeviceFormFactor;
   detectedFormFactor: DeviceFormFactor;
-  displayOverride: DeviceDisplayOverride;
   screenTier: ScreenSizeTier;
   tvOsPlatform: TvOsPlatform;
   posture: FoldPosture;
@@ -104,6 +98,7 @@ let trackingInitialized = false;
 let lastBroadcastSignature = '';
 let envInsetsCache: { top: number; bottom: number; left: number; right: number } | null = null;
 let rafPending = false;
+let stableHeightBaseline: { width: number; height: number; orientation: 'portrait' | 'landscape' } | null = null;
 
 function measureCssEnvInsets(forceRefresh = false): { top: number; bottom: number; left: number; right: number } {
   if (!forceRefresh && envInsetsCache) {
@@ -179,6 +174,18 @@ function getWindowSegments(vvWidth: number, vvHeight: number): FoldSegmentRect[]
   return [];
 }
 
+function detectPrimaryTouchCapability(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (window.matchMedia?.('(pointer: coarse)').matches) return true;
+    const finePrimary = window.matchMedia?.('(pointer: fine)').matches;
+    if (Capacitor.isNativePlatform() && !finePrimary) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 function detectTouchCapability(): boolean {
   if (typeof window === 'undefined') return false;
   try {
@@ -249,7 +256,24 @@ function detectTvPlatform(
   return 'none';
 }
 
-function resolveScreenOrientation(viewportWidth: number, viewportHeight: number): {
+function isEditableElementFocused(): boolean {
+  if (typeof document === 'undefined') return false;
+  const el = document.activeElement as HTMLElement | null;
+  if (!el) return false;
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'textarea' || tag === 'select') return true;
+  if (tag === 'input') {
+    const type = ((el as HTMLInputElement).type || 'text').toLowerCase();
+    return !['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'file'].includes(type);
+  }
+  return Boolean(el.isContentEditable);
+}
+
+function resolveScreenOrientation(
+  viewportWidth: number,
+  viewportHeight: number,
+  usePhysicalScreenOrientation = false,
+): {
   orientation: 'portrait' | 'landscape';
   rotationAngle: number;
   screenOrientationType: string;
@@ -265,12 +289,22 @@ function resolveScreenOrientation(viewportWidth: number, viewportHeight: number)
   }
   try {
     const so = window.screen?.orientation;
+    const soType = so?.type || '';
     const legacyAngle = typeof (window as any).orientation === 'number' ? Number((window as any).orientation) : null;
     const angle = typeof so?.angle === 'number' ? so.angle : legacyAngle ?? (fallbackOrientation === 'landscape' ? 90 : 0);
     const normalizedAngle = ((angle % 360) + 360) % 360;
+
+    let orientation: 'portrait' | 'landscape' = fallbackOrientation;
+    if (usePhysicalScreenOrientation && soType) {
+      if (soType.startsWith('portrait')) orientation = 'portrait';
+      else if (soType.startsWith('landscape')) orientation = 'landscape';
+    } else if (usePhysicalScreenOrientation && typeof legacyAngle === 'number') {
+      orientation = normalizedAngle === 90 || normalizedAngle === 270 ? 'landscape' : 'portrait';
+    }
+
     const type =
-      so?.type ||
-      (fallbackOrientation === 'landscape'
+      soType ||
+      (orientation === 'landscape'
         ? normalizedAngle === 270
           ? 'landscape-secondary'
           : 'landscape-primary'
@@ -278,7 +312,7 @@ function resolveScreenOrientation(viewportWidth: number, viewportHeight: number)
         ? 'portrait-secondary'
         : 'portrait-primary');
     return {
-      orientation: fallbackOrientation,
+      orientation,
       rotationAngle: normalizedAngle,
       screenOrientationType: type,
     };
@@ -424,7 +458,6 @@ export function applyViewportAndCutoutMetrics(): SafeViewportMetrics {
       isShortLandscape: false,
       formFactor: 'desktop',
       detectedFormFactor: 'desktop',
-      displayOverride: 'auto',
       screenTier: 'lg',
       tvOsPlatform: 'none',
       posture: 'flat',
@@ -442,11 +475,15 @@ export function applyViewportAndCutoutMetrics(): SafeViewportMetrics {
 
   const root = document.documentElement;
   const vv = window.visualViewport;
-  const viewportHeight = Math.round(vv?.height || window.innerHeight || 0);
-  const viewportWidth = Math.round(vv?.width || window.innerWidth || 0);
-  const shortSide = Math.min(viewportWidth, viewportHeight);
-  const longSide = Math.max(viewportWidth, viewportHeight);
-  const devicePixelRatio = Number(window.devicePixelRatio || 1);
+  const vvHeight = Math.round(vv?.height || window.innerHeight || 0);
+  const vvWidth = Math.round(vv?.width || window.innerWidth || 0);
+  const layoutWidth = Math.round(window.innerWidth || vvWidth || 0);
+  const layoutHeight = Math.round(window.innerHeight || vvHeight || 0);
+
+  const isPrimaryTouch = detectPrimaryTouchCapability();
+  const isTouchDevice = detectTouchCapability();
+  const hasPointerNone = Boolean(window.matchMedia?.('(pointer: none)').matches);
+  const hasHoverSupport = Boolean(window.matchMedia?.('(hover: hover)').matches);
 
   const androidInsets = (window as any).__ANDROID_INSETS__ as
     | {
@@ -472,6 +509,56 @@ export function applyViewportAndCutoutMetrics(): SafeViewportMetrics {
       }
     | undefined;
 
+  const tvOsPlatform = detectTvPlatform(
+    isTouchDevice,
+    hasPointerNone,
+    layoutWidth,
+    layoutHeight,
+    androidInsets,
+  );
+
+  const usePhysicalOrientation =
+    (isPrimaryTouch || Capacitor.isNativePlatform()) && tvOsPlatform === 'none';
+
+  const { orientation, rotationAngle, screenOrientationType } = resolveScreenOrientation(
+    layoutWidth,
+    layoutHeight,
+    usePhysicalOrientation,
+  );
+
+  // Stabilize layout height against virtual keyboard opening & mobile URL bar scroll collapse
+  // so opening search/comments or scrolling never flips formFactor or portrait<->landscape!
+  let stableWidth = layoutWidth;
+  let stableHeight = layoutHeight;
+  if (usePhysicalOrientation && layoutWidth > 0 && layoutHeight > 0) {
+    const keyboardLikelyOpen =
+      isEditableElementFocused() ||
+      (vvHeight > 0 && layoutHeight > 0 && vvHeight < layoutHeight * 0.8);
+
+    if (
+      stableHeightBaseline &&
+      stableHeightBaseline.orientation === orientation &&
+      Math.abs(stableHeightBaseline.width - layoutWidth) <= 24
+    ) {
+      if (keyboardLikelyOpen || layoutHeight < stableHeightBaseline.height * 0.82) {
+        stableHeight = stableHeightBaseline.height;
+      } else {
+        stableHeight = Math.max(layoutHeight, stableHeightBaseline.height);
+        stableHeightBaseline.height = stableHeight;
+      }
+    } else if (!keyboardLikelyOpen) {
+      stableHeightBaseline = { width: layoutWidth, height: layoutHeight, orientation };
+    } else if (typeof window.screen?.availHeight === 'number' && window.screen.availHeight > layoutHeight) {
+      stableHeight = Math.max(layoutHeight, Math.round(window.screen.availHeight * 0.9));
+    }
+  }
+
+  const viewportHeight = stableHeight;
+  const viewportWidth = stableWidth;
+  const shortSide = Math.min(viewportWidth, viewportHeight);
+  const longSide = Math.max(viewportWidth, viewportHeight);
+  const devicePixelRatio = Number(window.devicePixelRatio || 1);
+
   const { top: envTop, bottom: envBottom, left: envLeft, right: envRight } = measureCssEnvInsets(false);
 
   let safeTop = Math.max(envTop, Number(androidInsets?.top || 0), Number(androidInsets?.cutoutTop || 0));
@@ -486,25 +573,8 @@ export function applyViewportAndCutoutMetrics(): SafeViewportMetrics {
     }
   }
 
-  const isTouchDevice = detectTouchCapability();
-  const hasPointerNone = Boolean(window.matchMedia?.('(pointer: none)').matches);
-  const hasHoverSupport = Boolean(window.matchMedia?.('(hover: hover)').matches);
-  const { orientation, rotationAngle, screenOrientationType } = resolveScreenOrientation(
-    viewportWidth,
-    viewportHeight,
-  );
   const aspectRatio = viewportHeight > 0 ? viewportWidth / viewportHeight : 1;
   const tallAspect = viewportWidth > 0 ? viewportHeight / viewportWidth : 1;
-
-  const tvOsPlatform = detectTvPlatform(
-    isTouchDevice,
-    hasPointerNone,
-    viewportWidth,
-    viewportHeight,
-    androidInsets,
-  );
-
-  const displayPrefs = getDisplayPreferences();
 
   // Foldable & Multi-Segment Detection (W3C Device Posture + Window Segments + Geometry)
   const segments = getWindowSegments(viewportWidth, viewportHeight);
@@ -552,34 +622,34 @@ export function applyViewportAndCutoutMetrics(): SafeViewportMetrics {
       /iPad|Tablet|Nexus\s?(7|9|10)|SM-T|SM-X|Lenovo.*Tab|Pixel Tablet/i.test(ua) ||
       (/Macintosh/i.test(ua) && isTouchDevice && navigator.maxTouchPoints > 1);
 
-    // Tall outer cover screen of foldables (e.g., Galaxy Z Fold cover ~23:9 / <=368px wide)
-    if (viewportWidth <= 368 && tallAspect >= 2.08) {
+    // Tall outer cover screen of foldables (e.g., Galaxy Z Fold outer cover <=332px CSS wide)
+    if (viewportWidth <= 332 && tallAspect >= 2.22) {
       isFoldable = true;
       posture = 'cover';
       detectedFormFactor = 'foldable-cover';
     } else if (
-      isTouchDevice &&
+      isPrimaryTouch &&
       viewportWidth >= 560 &&
       viewportWidth <= 960 &&
-      aspectRatio >= 0.74 &&
-      aspectRatio <= 1.38
+      aspectRatio >= 0.78 &&
+      aspectRatio <= 1.34
     ) {
       // Unfolded inner foldable canvas (squarish dual-pane dimensions)
       isFoldable = true;
       posture = 'book';
       detectedFormFactor = 'foldable-unfolded';
       hingeGap = Math.max(hingeGap, 16);
-    } else if (shortSide < 540 && isTouchDevice) {
+    } else if (shortSide < 540 && (isPrimaryTouch || isTouchDevice)) {
       // True phone in EITHER portrait or landscape (prevents rotated phones from misclassifying as tablets)
-      detectedFormFactor = viewportWidth <= 368 && tallAspect >= 2.08 ? 'foldable-cover' : 'phone';
-    } else if (shortSide < 540 && !isTouchDevice) {
+      detectedFormFactor = viewportWidth <= 332 && tallAspect >= 2.22 ? 'foldable-cover' : 'phone';
+    } else if (shortSide < 540) {
       // Narrow browser window on desktop -> phone layout
       detectedFormFactor = 'phone';
-    } else if (isTouchDevice || isIpadOrTabletUa || (shortSide >= 540 && viewportWidth < 1024)) {
+    } else if (isPrimaryTouch || isIpadOrTabletUa || (shortSide >= 540 && viewportWidth < 1024)) {
       // Tablets & Slates of all sizes (7-8" compact, 9-11" standard, 12.9-14"+ Pro/Ultra)
       if (shortSide < 700 && longSide < 1050) {
         detectedFormFactor = 'tablet-compact';
-      } else if (shortSide >= 900 || longSide >= 1260 || (viewportWidth >= 1180 && isIpadOrTabletUa)) {
+      } else if (shortSide >= 900 || longSide >= 1260) {
         detectedFormFactor = 'tablet-large';
       } else {
         detectedFormFactor = 'tablet';
@@ -593,27 +663,8 @@ export function applyViewportAndCutoutMetrics(): SafeViewportMetrics {
     }
   }
 
-  // Apply explicit user Display Mode Override if configured in Settings
-  let formFactor: DeviceFormFactor = detectedFormFactor;
-  if (displayPrefs.deviceOverride === 'phone') {
-    formFactor = detectedFormFactor === 'foldable-cover' ? 'foldable-cover' : 'phone';
-  } else if (displayPrefs.deviceOverride === 'tablet') {
-    if (
-      detectedFormFactor === 'tablet-compact' ||
-      detectedFormFactor === 'tablet-large' ||
-      detectedFormFactor === 'foldable-unfolded'
-    ) {
-      formFactor = detectedFormFactor;
-    } else {
-      formFactor = shortSide < 700 ? 'tablet-compact' : shortSide >= 900 ? 'tablet-large' : 'tablet';
-    }
-  } else if (displayPrefs.deviceOverride === 'desktop') {
-    if (viewportWidth >= 2200) formFactor = 'large-display';
-    else if (viewportWidth >= 1440) formFactor = 'desktop';
-    else formFactor = 'laptop';
-  } else if (displayPrefs.deviceOverride === 'tv') {
-    formFactor = 'tv';
-  }
+  // Automatic device classification strictly from detected hardware & orientation
+  const formFactor: DeviceFormFactor = detectedFormFactor;
 
   const isTvMode = formFactor === 'tv';
   const isShortLandscape =
@@ -621,25 +672,9 @@ export function applyViewportAndCutoutMetrics(): SafeViewportMetrics {
     viewportHeight < 540 &&
     (formFactor === 'phone' || formFactor === 'tablet-compact');
 
-  // TV safe overscan margins (protects against CRT/LCD/LED TV bezel clipping)
-  let overscanX = 0;
-  let overscanY = 0;
-  if (isTvMode || displayPrefs.tvOverscan === 'compact' || displayPrefs.tvOverscan === 'standard') {
-    if (displayPrefs.tvOverscan === 'none') {
-      overscanX = 0;
-      overscanY = 0;
-    } else if (displayPrefs.tvOverscan === 'compact') {
-      overscanX = viewportWidth >= 1600 ? 28 : 18;
-      overscanY = viewportHeight >= 900 ? 18 : 12;
-    } else if (displayPrefs.tvOverscan === 'standard') {
-      overscanX = viewportWidth >= 1600 ? 48 : 32;
-      overscanY = viewportHeight >= 900 ? 32 : 22;
-    } else if (isTvMode) {
-      // Auto TV overscan (~2.5% horizontal, ~2% vertical)
-      overscanX = Math.max(20, Math.round(viewportWidth * 0.025));
-      overscanY = Math.max(14, Math.round(viewportHeight * 0.02));
-    }
-  }
+  // Automatic TV safe overscan margins (protects against CRT/LCD/LED TV bezel clipping)
+  const overscanX = isTvMode ? Math.max(20, Math.round(viewportWidth * 0.025)) : 0;
+  const overscanY = isTvMode ? Math.max(14, Math.round(viewportHeight * 0.02)) : 0;
 
   const cutoutRect =
     isTvMode || formFactor === 'desktop' || formFactor === 'laptop' || formFactor === 'large-display'
@@ -697,7 +732,6 @@ export function applyViewportAndCutoutMetrics(): SafeViewportMetrics {
     isShortLandscape,
     formFactor,
     detectedFormFactor,
-    displayOverride: displayPrefs.deviceOverride,
     screenTier,
     tvOsPlatform,
     posture,
@@ -732,11 +766,11 @@ export function applyViewportAndCutoutMetrics(): SafeViewportMetrics {
   root.style.setProperty('--cutout-band-top', `${cutoutBarGeo.bandBottomPx}px`);
   root.style.setProperty('--safe-top-exact', `${cutoutBarGeo.exactCutoutHeightPx}px`);
 
-  if (viewportHeight > 0) {
-    root.style.setProperty('--vv-height', `${viewportHeight}px`);
+  if (vvHeight > 0) {
+    root.style.setProperty('--vv-height', `${vvHeight}px`);
   }
-  if (viewportWidth > 0) {
-    root.style.setProperty('--vv-width', `${viewportWidth}px`);
+  if (vvWidth > 0) {
+    root.style.setProperty('--vv-width', `${vvWidth}px`);
   }
 
   root.dataset.device = formFactor;
@@ -746,22 +780,15 @@ export function applyViewportAndCutoutMetrics(): SafeViewportMetrics {
   root.dataset.orientation = orientation;
   root.dataset.shortLandscape = isShortLandscape ? 'true' : 'false';
   root.dataset.tvOs = tvOsPlatform;
-  root.dataset.pointer = isTouchDevice ? 'touch' : hasPointerNone ? 'none' : 'fine';
+  root.dataset.pointer = isPrimaryTouch ? 'touch' : hasPointerNone ? 'none' : 'fine';
   root.dataset.cutoutShape = cutoutRect.shape;
   root.dataset.cutoutPos = cutoutRect.position;
 
-  if (displayPrefs.tvFocusMode === 'always' || (displayPrefs.tvFocusMode === 'auto' && isTvMode)) {
-    root.dataset.tvFocus = 'true';
-  } else if (displayPrefs.tvFocusMode === 'off') {
-    root.dataset.tvFocus = 'false';
-  } else if (!root.dataset.inputMode || root.dataset.inputMode !== 'remote') {
-    root.dataset.tvFocus = 'false';
-  }
+  root.dataset.tvFocus = isTvMode || root.dataset.inputMode === 'remote' ? 'true' : 'false';
 
   const metrics = provisionalMetrics;
 
-  const heightBucket = viewportWidth > 0 ? Math.round(viewportHeight / 140) : 0;
-  const sig = `${formFactor}|${detectedFormFactor}|${displayPrefs.deviceOverride}|${displayPrefs.navBarBehavior}|${displayPrefs.tvOverscan}|${displayPrefs.tvFocusMode}|${posture}|${orientation}|${rotationAngle}|${viewportWidth}x${heightBucket}|${metrics.hingeGap}|${metrics.safeTop}|${cutoutRect.visible ? `${cutoutRect.shape}:${cutoutRect.position}:${cutoutRect.left}:${cutoutRect.top}:${cutoutRect.width}x${cutoutRect.height}` : 'no-cutout'}`;
+  const sig = `${formFactor}|${posture}|${orientation}|${isShortLandscape}|${tvOsPlatform}|${metrics.hingeGap}|${metrics.safeTop}|${cutoutRect.visible ? `${cutoutRect.shape}:${cutoutRect.position}:${cutoutRect.left}:${cutoutRect.top}:${cutoutRect.width}x${cutoutRect.height}` : 'no-cutout'}`;
   if (sig !== lastBroadcastSignature) {
     lastBroadcastSignature = sig;
     try {
@@ -1030,7 +1057,6 @@ export function initViewportAndCutoutTracking(): void {
     });
   } catch {}
   window.addEventListener('android-insets-updated', () => sync(true));
-  window.addEventListener(DISPLAY_PREFS_CHANGED_EVENT, () => sync(false));
   window.visualViewport?.addEventListener('resize', () => sync(false));
 
   // Listen to W3C Device Posture API changes when supported (fold / unfold transitions)

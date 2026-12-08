@@ -8,6 +8,7 @@ import { notificationsService } from '../services/notificationsService';
 import { clientCache } from '../utils/clientCache';
 import AnimeCommentItem from '../components/AnimeCommentItem';
 import PullToRefresh from '../components/PullToRefresh';
+import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 
 interface AnimeCommentsViewProps {
   animeId: string;
@@ -19,6 +20,11 @@ interface AnimeCommentsViewProps {
 
 export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onAnimeClick, onUserClick }: AnimeCommentsViewProps) {
   const { user, signIn, userData } = useAuth();
+  const {
+    anchorRef: commentsHeaderRef,
+    isAutoHideActive: autoHideCommentsHeader,
+    isVisible: showCommentsHeader,
+  } = useAutoHideOnPhoneScroll<HTMLDivElement>({ resetKey: animeId });
   const [anime, setAnime] = useState<any>(null);
   const [loadingAnime, setLoadingAnime] = useState(true);
   const [comments, setComments] = useState<any[]>([]);
@@ -216,8 +222,17 @@ export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onA
       <div className="min-h-screen bg-black text-white pb-28 font-sans selection:bg-[#FF1744]/50 text-right" dir="rtl" id="anime_comments_screen">
         {/* Top Navigation */}
         <div
+          ref={commentsHeaderRef}
           style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-          className="sticky top-0 bg-black/90 backdrop-blur-md z-40 border-b border-neutral-900 pb-2.5 px-4"
+          className={`sticky top-0 bg-black/90 backdrop-blur-md z-40 border-b border-neutral-900 pb-2.5 px-4 ${
+            autoHideCommentsHeader
+              ? `transition-[transform,opacity] duration-200 will-change-transform ${
+                  showCommentsHeader
+                    ? 'translate-y-0 opacity-100 pointer-events-auto'
+                    : '-translate-y-full opacity-0 pointer-events-none'
+                }`
+              : ''
+          }`}
         >
           <div className="flex items-center justify-between gap-2 pt-1.5">
           <div className="flex items-center gap-3 min-w-0">

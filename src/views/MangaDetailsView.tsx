@@ -28,6 +28,7 @@ import { downloadManagerService, useDownloadQueue } from '../services/downloadMa
 import { clientCache } from '../utils/clientCache';
 import { cloudCatalogService } from '../services/cloudCatalogService';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import ViewportPortal from '../components/ViewportPortal';
 import PullToRefresh from '../components/PullToRefresh';
@@ -86,6 +87,11 @@ export default function MangaDetailsView({
   const { user, userData, signIn } = useAuth();
   const display = useDeviceDisplay();
   const downloadQueue = useDownloadQueue();
+  const {
+    anchorRef: mangaTopBarRef,
+    isAutoHideActive: autoHideMangaTopBar,
+    isVisible: showMangaTopBar,
+  } = useAutoHideOnPhoneScroll<HTMLDivElement>({ resetKey: mangaId });
 
   const [manga, setManga] = useState<any>(() =>
     clientCache.get(`client_manga_details_v10_${mangaId}`),
@@ -659,13 +665,22 @@ export default function MangaDetailsView({
             : 'min-w-[40px] min-h-[40px] w-10 h-10';
           return (
             <div
+              ref={mangaTopBarRef}
               dir="ltr"
               style={{
                 paddingTop: `${barGeo.headerTopPx}px`,
                 paddingLeft: `${barGeo.paddingLeftPx}px`,
                 paddingRight: `${barGeo.paddingRightPx}px`,
               }}
-              className="theme-keep-dark fixed top-0 inset-x-0 max-w-6xl mx-auto flex items-center justify-between z-50 pointer-events-none"
+              className={`theme-keep-dark fixed top-0 inset-x-0 max-w-6xl mx-auto flex items-center justify-between z-50 pointer-events-none ${
+                autoHideMangaTopBar
+                  ? `transition-all duration-200 ${
+                      showMangaTopBar
+                        ? 'translate-y-0 opacity-100'
+                        : '-translate-y-full opacity-0 [&_*]:pointer-events-none'
+                    }`
+                  : ''
+              }`}
             >
               <div
                 style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}

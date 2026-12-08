@@ -1,5 +1,6 @@
 import React from 'react';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { computeCutoutBarGeometry, type CutoutBarOptions } from '../utils/viewportMetrics';
 
 interface CutoutHeaderBarProps {
@@ -25,6 +26,11 @@ export default function CutoutHeaderBar({
   sticky = true,
 }: CutoutHeaderBarProps) {
   const display = useDeviceDisplay();
+  const {
+    anchorRef: headerAnchorRef,
+    isAutoHideActive,
+    isVisible: isHeaderVisible,
+  } = useAutoHideOnPhoneScroll<HTMLElement>({ enabled: sticky });
   const barGeo = computeCutoutBarGeometry(display, {
     minLeftZonePx: 54,
     minRightZonePx: 112,
@@ -44,6 +50,7 @@ export default function CutoutHeaderBar({
 
   return (
     <header
+      ref={headerAnchorRef}
       style={{
         paddingTop: display.isTv
           ? 'calc(var(--safe-top, 0px) + var(--tv-overscan-y, 12px))'
@@ -57,7 +64,15 @@ export default function CutoutHeaderBar({
           ? 'calc(var(--safe-right, 0px) + var(--tv-overscan-x, 24px))'
           : `${barGeo.paddingRightPx}px`,
       }}
-      className={`${sticky ? 'sticky top-0' : ''} ${display.isShortLandscape ? 'pb-1.5' : 'pb-2'} ${className}`}
+      className={`${sticky ? 'sticky top-0' : ''} ${display.isShortLandscape ? 'pb-1.5' : 'pb-2'} ${className} ${
+        isAutoHideActive
+          ? `transition-[transform,opacity] duration-200 will-change-transform ${
+              isHeaderVisible
+                ? 'translate-y-0 opacity-100 pointer-events-auto'
+                : '-translate-y-full opacity-0 pointer-events-none'
+            }`
+          : ''
+      }`}
     >
       <div className={resolvedMaxWidthClass}>
         {isFlankCenter ? (
