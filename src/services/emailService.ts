@@ -1,6 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import nodemailer, { Transporter } from 'nodemailer';
 import { isSafePublicHttpUrl } from '../api/helpers/urlSafety';
 import {
+  INLINE_APP_ICON_CID,
   normalizeSafeHttpLink,
   sanitizeHeaderText,
   type RenderedEmailPayload,
@@ -26,6 +29,20 @@ export interface SendEmailResult {
 
 let cachedTransporter: Transporter | null = null;
 let cachedTransporterSignature = '';
+
+function resolveLocalAppIconPath(): string | null {
+  const candidates = [
+    path.join(process.cwd(), 'public', 'app_icon.png'),
+    path.join(process.cwd(), 'src', 'assets', 'images', 'app_icon.png'),
+    path.join(process.cwd(), 'dist', 'app_icon.png'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) return candidate;
+    } catch {}
+  }
+  return null;
+}
 
 function getGmailUser(): string {
   return String(process.env.GMAIL_USER || '').trim();
@@ -153,18 +170,38 @@ export async function sendAppEmail(params: {
   const gmailUser = getGmailUser();
   const transporter = getGmailTransporter();
 
-  // 1. Primary: Dedicated Gmail SMTP via Nodemailer
+  // 1. Primary: Dedicated Gmail SMTP via Nodemailer (with inline app_icon.png attachment)
   if (transporter && gmailUser) {
     try {
       const replyTo =
         params.replyTo && isValidEmailFormat(params.replyTo) ? params.replyTo.trim() : undefined;
 
+      const iconPath = resolveLocalAppIconPath();
+      let finalHtml = params.payload.html;
+      const attachments: Array<{
+        filename: string;
+        path: string;
+        cid: string;
+        contentDisposition: 'inline';
+      }> = [];
+
+      if (iconPath) {
+        finalHtml = finalHtml.replace(/https?:\/\/[^"'\s]+\/app_icon\.png/g, `cid:${INLINE_APP_ICON_CID}`);
+        attachments.push({
+          filename: 'otakumod-icon.png',
+          path: iconPath,
+          cid: INLINE_APP_ICON_CID,
+          contentDisposition: 'inline',
+        });
+      }
+
       const info = await transporter.sendMail({
         from: `"${senderName.replace(/"/g, '')}" <${gmailUser}>`,
         to: recipient,
         subject,
-        html: params.payload.html,
+        html: finalHtml,
         text: params.payload.text,
+        ...(attachments.length > 0 ? { attachments } : {}),
         ...(replyTo ? { replyTo } : {}),
       });
 

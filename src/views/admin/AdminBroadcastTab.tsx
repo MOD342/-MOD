@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Search, BellRing, Send, Tv, Loader2, Mail, CheckCircle2, AlertCircle, RefreshCw } from "lucide-react";
+import { Search, BellRing, Send, Tv, Loader2, Mail, CheckCircle2, AlertCircle, RefreshCw, Copy, Check, Eye, Code2 } from "lucide-react";
 
 import { useAdminDashboard } from "./AdminDashboardContext";
 import { useDeviceDisplay } from "../../hooks/useDeviceDisplay";
@@ -20,6 +20,32 @@ export const AdminBroadcastTab: React.FC = () => {
   const [customEmailCategory, setCustomEmailCategory] = useState('إشعار من الإدارة');
   const [customEmailSubject, setCustomEmailSubject] = useState('');
   const [customEmailBody, setCustomEmailBody] = useState('');
+  const [previewTemplateKind, setPreviewTemplateKind] = useState<'welcome' | 'verification' | 'password_reset'>('welcome');
+  const [showAppsScriptGuide, setShowAppsScriptGuide] = useState(false);
+  const [copiedScript, setCopiedScript] = useState(false);
+
+  const APPS_SCRIPT_CODE = `function doPost(e) {
+  var data = JSON.parse(e.postData.contents || '{}');
+  var expected = PropertiesService.getScriptProperties().getProperty('EMAIL_WEBHOOK_SECRET');
+  if (expected && data.secret !== expected) {
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'Unauthorized' }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+  GmailApp.sendEmail(data.to, data.subject, data.text || '', {
+    htmlBody: data.html,
+    name: data.senderName || 'اوتاكو MOD'
+  });
+  return ContentService.createTextOutput(JSON.stringify({ ok: true }))
+    .setMimeType(ContentService.MimeType.JSON);
+}`;
+
+  const handleCopyAppsScript = async () => {
+    try {
+      await navigator.clipboard.writeText(APPS_SCRIPT_CODE);
+      setCopiedScript(true);
+      setTimeout(() => setCopiedScript(false), 2500);
+    } catch {}
+  };
 
   const {
     workspace,
@@ -633,6 +659,190 @@ export const AdminBroadcastTab: React.FC = () => {
                   </button>
                 </div>
               </form>
+
+              {/* Branded Template Preview + Cloudflare Apps Script Bridge */}
+              <div className="border-t border-zinc-800/80 pt-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-black text-white">
+                    <Eye size={14} className="text-sky-400" />
+                    <span>معاينة قوالب هوية التطبيق (الترحيب، التحقق، والاستعادة)</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'welcome', label: 'قالب الترحيب' },
+                        { id: 'verification', label: 'تأكيد البريد' },
+                        { id: 'password_reset', label: 'استعادة المرور' },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setPreviewTemplateKind(tab.id)}
+                        className={`min-h-[34px] px-3 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                          previewTemplateKind === tab.id
+                            ? 'bg-[#FF1744] text-white'
+                            : 'bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setShowAppsScriptGuide((prev) => !prev)}
+                      className="min-h-[34px] px-3 rounded-lg text-[11px] font-bold bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      <Code2 size={13} />
+                      <span>كود ربط Cloudflare Workers بـ Gmail</span>
+                    </button>
+                  </div>
+                </div>
+
+                {showAppsScriptGuide && (
+                  <div className="bg-zinc-950 border border-sky-500/25 rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-black text-white">
+                          ربط Cloudflare Workers مباشرة بحساب otakumod.app@gmail.com (بدون خادم Node)
+                        </div>
+                        <p className="text-[11px] text-zinc-400 mt-0.5">
+                          افتح script.google.com بحساب otakumod.app@gmail.com، الصق الكود، انشره كـ Web App، ثم أضف الرابط في Cloudflare كـ EMAIL_WEBHOOK_URL.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCopyAppsScript}
+                        className="min-h-[34px] px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedScript ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                        <span>{copiedScript ? 'تم النسخ' : 'نسخ الكود'}</span>
+                      </button>
+                    </div>
+                    <pre
+                      dir="ltr"
+                      className="p-3 rounded-xl bg-[#07070c] border border-zinc-800 text-[11px] text-sky-200 font-mono overflow-x-auto leading-relaxed"
+                    >
+                      {APPS_SCRIPT_CODE}
+                    </pre>
+                  </div>
+                )}
+
+                {/* Visual Live Preview of the Branded Email Card */}
+                <div className="bg-[#06060b] border border-zinc-800/90 rounded-2xl p-3 sm:p-5">
+                  <div className="max-w-xl mx-auto bg-[#0e0e16] border border-[#232336] rounded-3xl overflow-hidden shadow-2xl">
+                    <div
+                      className="h-1"
+                      style={{ background: 'linear-gradient(90deg, #FF1744 0%, #38bdf8 100%)' }}
+                    />
+                    <div
+                      className="p-4 sm:p-5 border-b border-[#222234] flex items-center justify-between gap-3"
+                      style={{ background: 'linear-gradient(135deg, #19101d 0%, #0f1320 55%, #0e0e16 100%)' }}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src="./app_icon.png"
+                          alt="شعار اوتاكو MOD"
+                          className="w-12 h-12 rounded-2xl border-2 border-[#FF1744]/50 object-cover shrink-0 bg-[#151520]"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-sm sm:text-base font-black text-white truncate">اوتاكو MOD</div>
+                          <div className="text-[11px] text-slate-400 font-semibold truncate">
+                            منصة الأنمي والمانجا والمانهوا
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-3 py-1 rounded-full text-[11px] font-extrabold border shrink-0 ${
+                          previewTemplateKind === 'verification'
+                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                            : previewTemplateKind === 'password_reset'
+                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                            : 'bg-[#FF1744]/15 border-[#FF1744]/40 text-rose-300'
+                        }`}
+                      >
+                        {previewTemplateKind === 'welcome'
+                          ? 'رسالة ترحيب'
+                          : previewTemplateKind === 'verification'
+                          ? 'توثيق البريد'
+                          : 'استعادة الحساب'}
+                      </span>
+                    </div>
+
+                    <div className="p-5 space-y-3.5 text-right">
+                      <div>
+                        <h4 className="text-base font-black text-white">
+                          {previewTemplateKind === 'welcome'
+                            ? 'مرحباً بك في عالم اوتاكو MOD!'
+                            : previewTemplateKind === 'verification'
+                            ? 'تأكيد ملكية البريد الإلكتروني'
+                            : 'إعادة تعيين كلمة المرور'}
+                        </h4>
+                        <div className="text-[11px] font-bold text-sky-400 mt-1">
+                          {previewTemplateKind === 'welcome'
+                            ? 'رحلتك في عالم الأنمي والمانجا تبدأ الآن'
+                            : previewTemplateKind === 'verification'
+                            ? 'خطوة واحدة لتفعيل كامل حماية الحساب'
+                            : 'استعد وصولك إلى حسابك بأمان'}
+                        </div>
+                      </div>
+
+                      <p className="text-xs text-zinc-200 font-bold">أهلاً بك يا صديقنا الأوتاكو،</p>
+                      <p className="text-xs text-zinc-300 leading-relaxed">
+                        {previewTemplateKind === 'welcome'
+                          ? 'يسعدنا انضمامك إلى عائلة اوتاكو MOD! أصبح حسابك مفعلاً الآن لمزامنة مكتبتك المفضلة، حفظ الحلقات والفصول، والوصول إليها من أي جهاز.'
+                          : previewTemplateKind === 'verification'
+                          ? 'لتأكيد ملكية بريدك الإلكتروني وتفعيل ميزات الأمان الكاملة والمزامنة السحابية لحسابك في اوتاكو MOD، اضغط على الزر التالي:'
+                          : 'تلقينا طلباً لإعادة تعيين كلمة المرور الخاصة بحسابك في اوتاكو MOD. اضغط على الزر أدناه لاختيار كلمة مرور جديدة وقوية:'}
+                      </p>
+
+                      {previewTemplateKind === 'welcome' && (
+                        <div className="space-y-2 pt-1">
+                          {[
+                            { n: '01', t: 'مكتبة سحابية متزامنة', d: 'حفظ الحلقات وفصول المانجا والقوائم تلقائياً.' },
+                            { n: '02', t: 'ساحة التحديات والمكافآت', d: 'جمع نقاط XP والعملات وفتح الأوسمة والألقاب.' },
+                          ].map((f) => (
+                            <div
+                              key={f.n}
+                              className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#13131f] border border-[#26263b]"
+                            >
+                              <div className="w-7 h-7 rounded-lg bg-[#FF1744]/15 border border-[#FF1744]/35 text-rose-300 text-[11px] font-black flex items-center justify-center shrink-0">
+                                {f.n}
+                              </div>
+                              <div>
+                                <div className="text-xs font-bold text-white">{f.t}</div>
+                                <div className="text-[11px] text-zinc-400">{f.d}</div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="pt-2 text-center">
+                        <span
+                          className={`inline-block px-6 py-2.5 rounded-xl text-xs font-black text-white shadow-lg ${
+                            previewTemplateKind === 'verification'
+                              ? 'bg-emerald-600'
+                              : previewTemplateKind === 'password_reset'
+                              ? 'bg-amber-600'
+                              : 'bg-[#FF1744]'
+                          }`}
+                        >
+                          {previewTemplateKind === 'welcome'
+                            ? 'ابدأ المشاهدة والقراءة الآن'
+                            : previewTemplateKind === 'verification'
+                            ? 'تأكيد البريد الإلكتروني الآن'
+                            : 'تعيين كلمة مرور جديدة'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="px-5 py-3 bg-[#09090f] border-t border-[#1e1e2c] text-center text-[11px] text-zinc-500">
+                      © {new Date().getFullYear()} اوتاكو MOD • جميع الحقوق محفوظة
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         )}

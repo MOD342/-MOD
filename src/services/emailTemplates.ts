@@ -12,6 +12,7 @@ export interface RenderedEmailPayload {
 }
 
 const DEFAULT_PUBLIC_APP_URL = 'https://mod.z-mod342.workers.dev';
+export const INLINE_APP_ICON_CID = 'otakumod-app-icon';
 
 export function escapeEmailHtml(value: unknown): string {
   return String(value ?? '')
@@ -44,42 +45,104 @@ export function normalizeSafeHttpLink(rawUrl: unknown, fallback = DEFAULT_PUBLIC
   return fallback;
 }
 
+export function resolveEmailAppIconUrl(appUrl: string, useInlineCid = false): string {
+  if (useInlineCid) {
+    return `cid:${INLINE_APP_ICON_CID}`;
+  }
+  const safeAppUrl = normalizeSafeHttpLink(appUrl, DEFAULT_PUBLIC_APP_URL).replace(/\/+$/, '');
+  return `${safeAppUrl}/app_icon.png`;
+}
+
+interface HighlightFeature {
+  badge: string;
+  title: string;
+  desc: string;
+}
+
 function renderBrandedEmailShell(opts: {
   preheader: string;
   badgeText: string;
   badgeColor?: string;
   heading: string;
+  subtitle?: string;
   greeting: string;
   paragraphs: string[];
-  ctaLabel?: string;
-  ctaUrl?: string;
+  features?: HighlightFeature[];
   highlightBoxTitle?: string;
   highlightBoxItems?: string[];
+  securityNotice?: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
   footerNote: string;
   appUrl: string;
+  logoUrl?: string;
 }): string {
   const badgeColor = opts.badgeColor || '#FF1744';
-  const safeAppUrl = normalizeSafeHttpLink(opts.appUrl, DEFAULT_PUBLIC_APP_URL);
+  const safeAppUrl = normalizeSafeHttpLink(opts.appUrl, DEFAULT_PUBLIC_APP_URL).replace(/\/+$/, '');
   const safeCtaUrl = opts.ctaUrl ? normalizeSafeHttpLink(opts.ctaUrl, safeAppUrl) : '';
+  const rawLogo = String(opts.logoUrl || '').trim();
+  const safeLogoUrl =
+    rawLogo === `cid:${INLINE_APP_ICON_CID}`
+      ? rawLogo
+      : normalizeSafeHttpLink(rawLogo || `${safeAppUrl}/app_icon.png`, `${safeAppUrl}/app_icon.png`);
 
   const paragraphsHtml = opts.paragraphs
     .filter((p) => p.trim().length > 0)
     .map(
       (p) =>
-        `<p style="margin:0 0 14px 0;font-size:15px;line-height:1.85;color:#d4d4d8;">${escapeEmailHtml(p)}</p>`,
+        `<p style="margin:0 0 14px 0;font-size:15px;line-height:1.9;color:#d4d4d8;">${escapeEmailHtml(p)}</p>`,
     )
     .join('');
+
+  const featuresHtml =
+    opts.features && opts.features.length > 0
+      ? `
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0 10px 0;">
+        ${opts.features
+          .map(
+            (feat) => `
+        <tr>
+          <td style="padding-bottom:10px;">
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#13131f;border:1px solid #26263b;border-radius:14px;">
+              <tr>
+                <td style="padding:13px 15px;">
+                  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                    <tr>
+                      <td width="42" valign="top" style="padding-left:12px;">
+                        <div style="width:36px;height:36px;line-height:36px;text-align:center;border-radius:10px;background-color:rgba(255,23,68,0.14);border:1px solid rgba(255,23,68,0.35);color:#ff6b8b;font-size:15px;font-weight:900;">
+                          ${escapeEmailHtml(feat.badge)}
+                        </div>
+                      </td>
+                      <td valign="top">
+                        <div style="font-size:13.5px;font-weight:800;color:#ffffff;margin-bottom:3px;">
+                          ${escapeEmailHtml(feat.title)}
+                        </div>
+                        <div style="font-size:12.5px;line-height:1.7;color:#a1a1aa;">
+                          ${escapeEmailHtml(feat.desc)}
+                        </div>
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>`,
+          )
+          .join('')}
+      </table>`
+      : '';
 
   const highlightHtml =
     opts.highlightBoxItems && opts.highlightBoxItems.length > 0
       ? `
-      <div style="margin:20px 0;padding:16px 18px;background-color:#14141d;border:1px solid #27273a;border-right:3px solid ${badgeColor};border-radius:14px;">
+      <div style="margin:18px 0;padding:16px 18px;background-color:#13131e;border:1px solid #26263a;border-right:3px solid ${badgeColor};border-radius:14px;">
         ${
           opts.highlightBoxTitle
             ? `<div style="margin:0 0 10px 0;font-size:13px;font-weight:800;color:#ffffff;">${escapeEmailHtml(opts.highlightBoxTitle)}</div>`
             : ''
         }
-        <ul style="margin:0;padding:0 18px 0 0;color:#e4e4e7;font-size:13.5px;line-height:1.8;">
+        <ul style="margin:0;padding:0 18px 0 0;color:#e4e4e7;font-size:13.5px;line-height:1.85;">
           ${opts.highlightBoxItems
             .map((item) => `<li style="margin-bottom:6px;">${escapeEmailHtml(item)}</li>`)
             .join('')}
@@ -87,17 +150,29 @@ function renderBrandedEmailShell(opts: {
       </div>`
       : '';
 
+  const securityHtml = opts.securityNotice
+    ? `
+      <div style="margin:18px 0 6px 0;padding:13px 16px;background-color:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.28);border-radius:12px;">
+        <div style="font-size:12.5px;line-height:1.75;color:#bae6fd;font-weight:600;">
+          ${escapeEmailHtml(opts.securityNotice)}
+        </div>
+      </div>`
+    : '';
+
   const ctaHtml =
     opts.ctaLabel && safeCtaUrl
       ? `
-      <div style="margin:26px 0 18px 0;text-align:center;">
-        <a href="${escapeEmailHtml(safeCtaUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 30px;background-color:${badgeColor};color:#ffffff;text-decoration:none;font-size:15px;font-weight:800;border-radius:14px;box-shadow:0 8px 24px rgba(255,23,68,0.28);">
+      <div style="margin:26px 0 16px 0;text-align:center;">
+        <a href="${escapeEmailHtml(safeCtaUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 32px;background:linear-gradient(135deg,${badgeColor} 0%,#e11d48 100%);background-color:${badgeColor};color:#ffffff;text-decoration:none;font-size:15px;font-weight:900;border-radius:14px;box-shadow:0 10px 26px rgba(255,23,68,0.32);">
           ${escapeEmailHtml(opts.ctaLabel)}
         </a>
       </div>
-      <p style="margin:0 0 14px 0;font-size:12px;line-height:1.6;color:#71717a;word-break:break-all;text-align:center;" dir="ltr">
-        ${escapeEmailHtml(safeCtaUrl)}
-      </p>`
+      <div style="margin:0 0 16px 0;padding:10px 14px;background-color:#090910;border:1px solid #1e1e2e;border-radius:10px;text-align:center;">
+        <div style="font-size:11px;color:#71717a;margin-bottom:4px;">إذا لم يعمل الزر أعلاه يمكنك نسخ الرابط التالي وفتحه في المتصفح:</div>
+        <div style="font-size:11.5px;line-height:1.5;color:#38bdf8;word-break:break-all;font-family:monospace;" dir="ltr">
+          ${escapeEmailHtml(safeCtaUrl)}
+        </div>
+      </div>`
       : '';
 
   return `<!doctype html>
@@ -107,24 +182,39 @@ function renderBrandedEmailShell(opts: {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeEmailHtml(opts.heading)}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#07070c;font-family:'Segoe UI',Tahoma,Arial,sans-serif;direction:rtl;text-align:right;color:#f4f4f5;">
+<body style="margin:0;padding:0;background-color:#06060b;font-family:'Segoe UI',Tahoma,Arial,sans-serif;direction:rtl;text-align:right;color:#f4f4f5;">
   <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">
     ${escapeEmailHtml(opts.preheader)}
   </div>
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#07070c;padding:28px 12px;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#06060b;padding:28px 12px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;background-color:#0f0f17;border:1px solid #222233;border-radius:22px;overflow:hidden;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;background-color:#0e0e16;border:1px solid #232336;border-radius:24px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,0.65);">
+          <!-- Top Brand Accent Bar -->
           <tr>
-            <td style="padding:24px 26px;background:linear-gradient(135deg,#18101c 0%,#0f0f17 70%);border-bottom:1px solid #222233;">
+            <td style="height:4px;background:linear-gradient(90deg,#FF1744 0%,#38bdf8 100%);font-size:0;line-height:0;">&nbsp;</td>
+          </tr>
+
+          <!-- Header with Real App Icon & Identity -->
+          <tr>
+            <td style="padding:22px 26px;background:linear-gradient(135deg,#19101d 0%,#0f1320 55%,#0e0e16 100%);border-bottom:1px solid #222234;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
                   <td style="vertical-align:middle;">
-                    <span style="display:inline-block;width:36px;height:36px;line-height:36px;text-align:center;background-color:#FF1744;color:#ffffff;font-weight:900;font-size:18px;border-radius:10px;vertical-align:middle;margin-left:10px;">O</span>
-                    <span style="font-size:18px;font-weight:900;color:#ffffff;vertical-align:middle;">اوتاكو MOD</span>
+                    <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                      <tr>
+                        <td style="vertical-align:middle;padding-left:12px;">
+                          <img src="${escapeEmailHtml(safeLogoUrl)}" alt="شعار اوتاكو MOD" width="52" height="52" style="display:block;width:52px;height:52px;border-radius:14px;border:2px solid rgba(255,23,68,0.45);background-color:#151520;object-fit:cover;" />
+                        </td>
+                        <td style="vertical-align:middle;">
+                          <div style="font-size:19px;font-weight:900;color:#ffffff;letter-spacing:-0.2px;line-height:1.25;">اوتاكو MOD</div>
+                          <div style="font-size:11.5px;font-weight:600;color:#94a3b8;margin-top:3px;">منصة الأنمي والمانجا والمانهوا</div>
+                        </td>
+                      </tr>
+                    </table>
                   </td>
                   <td align="left" style="vertical-align:middle;">
-                    <span style="display:inline-block;padding:5px 12px;border-radius:999px;background-color:rgba(255,23,68,0.14);border:1px solid rgba(255,23,68,0.35);color:#ff6b8b;font-size:11.5px;font-weight:800;">
+                    <span style="display:inline-block;padding:6px 13px;border-radius:999px;background-color:rgba(255,23,68,0.14);border:1px solid rgba(255,23,68,0.38);color:#ff7a96;font-size:11.5px;font-weight:800;white-space:nowrap;">
                       ${escapeEmailHtml(opts.badgeText)}
                     </span>
                   </td>
@@ -132,32 +222,48 @@ function renderBrandedEmailShell(opts: {
               </table>
             </td>
           </tr>
+
+          <!-- Main Content Card -->
           <tr>
-            <td style="padding:28px 26px;">
-              <h1 style="margin:0 0 12px 0;font-size:21px;font-weight:900;color:#ffffff;line-height:1.4;">
+            <td style="padding:28px 26px 24px 26px;">
+              <h1 style="margin:0 0 8px 0;font-size:22px;font-weight:900;color:#ffffff;line-height:1.4;">
                 ${escapeEmailHtml(opts.heading)}
               </h1>
-              <p style="margin:0 0 16px 0;font-size:15.5px;font-weight:700;color:#f4f4f5;">
+              ${
+                opts.subtitle
+                  ? `<div style="margin:0 0 18px 0;font-size:12.5px;font-weight:700;color:#38bdf8;">${escapeEmailHtml(opts.subtitle)}</div>`
+                  : ''
+              }
+              <p style="margin:0 0 14px 0;font-size:15.5px;font-weight:800;color:#f4f4f5;">
                 ${escapeEmailHtml(opts.greeting)}
               </p>
               ${paragraphsHtml}
+              ${featuresHtml}
               ${highlightHtml}
               ${ctaHtml}
-              <div style="margin-top:22px;padding-top:16px;border-top:1px solid #222233;">
-                <p style="margin:0;font-size:12.5px;line-height:1.7;color:#a1a1aa;">
+              ${securityHtml}
+
+              <div style="margin-top:22px;padding-top:16px;border-top:1px solid #212132;">
+                <p style="margin:0;font-size:12.5px;line-height:1.8;color:#94a3b8;">
                   ${escapeEmailHtml(opts.footerNote)}
                 </p>
               </div>
             </td>
           </tr>
+
+          <!-- Footer Identity & Links -->
           <tr>
-            <td style="padding:16px 26px;background-color:#0a0a10;border-top:1px solid #1e1e2c;text-align:center;">
-              <p style="margin:0 0 6px 0;font-size:12px;color:#71717a;">
-                © ${new Date().getFullYear()} اوتاكو MOD — منصة الأنمي والمانجا والمانهوا
-              </p>
-              <a href="${escapeEmailHtml(safeAppUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;color:#ff6b8b;text-decoration:none;font-weight:700;">
-                فتح تطبيق اوتاكو MOD
-              </a>
+            <td style="padding:18px 26px;background-color:#09090f;border-top:1px solid #1e1e2c;text-align:center;">
+              <div style="margin:0 0 8px 0;font-size:12px;color:#71717a;font-weight:600;">
+                © ${new Date().getFullYear()} اوتاكو MOD — جميع الحقوق محفوظة
+              </div>
+              <div style="font-size:12px;">
+                <a href="${escapeEmailHtml(safeAppUrl)}" target="_blank" rel="noopener noreferrer" style="color:#ff6b8b;text-decoration:none;font-weight:800;">فتح المنصة</a>
+                <span style="color:#3f3f46;margin:0 8px;">•</span>
+                <a href="${escapeEmailHtml(`${safeAppUrl}/privacy-policy`)}" target="_blank" rel="noopener noreferrer" style="color:#94a3b8;text-decoration:none;font-weight:600;">سياسة الخصوصية</a>
+                <span style="color:#3f3f46;margin:0 8px;">•</span>
+                <a href="${escapeEmailHtml(`${safeAppUrl}/terms`)}" target="_blank" rel="noopener noreferrer" style="color:#94a3b8;text-decoration:none;font-weight:600;">شروط الاستخدام</a>
+              </div>
             </td>
           </tr>
         </table>
@@ -171,6 +277,7 @@ function renderBrandedEmailShell(opts: {
 export function buildWelcomeEmailTemplate(params: {
   displayName?: string;
   appUrl?: string;
+  logoUrl?: string;
 }): RenderedEmailPayload {
   const name = sanitizeHeaderText(params.displayName, 80) || 'صديقنا الأوتاكو';
   const appUrl = normalizeSafeHttpLink(params.appUrl, DEFAULT_PUBLIC_APP_URL);
@@ -180,21 +287,34 @@ export function buildWelcomeEmailTemplate(params: {
     preheader: `مرحباً بك ${name} في مجتمع اوتاكو MOD للأنمي والمانجا والمانهوا.`,
     badgeText: 'رسالة ترحيب',
     heading: 'مرحباً بك في عالم اوتاكو MOD!',
+    subtitle: 'رحلتك في عالم الأنمي والمانجا تبدأ الآن',
     greeting: `أهلاً بك يا ${name}،`,
     paragraphs: [
-      'يسعدنا انضمامك إلى منصة اوتاكو MOD! حسابك أصبح جاهزاً الآن لمزامنة مكتبتك وقوائم المشاهدة والقراءة عبر جميع أجهزتك.',
+      'يسعدنا انضمامك إلى عائلة اوتاكو MOD! أصبح حسابك مفعلاً الآن لمزامنة مكتبتك المفضلة، حفظ الحلقات والفصول التي تتابعها، والوصول إليها من الهاتف أو المتصفح بسلاسة.',
     ],
-    highlightBoxTitle: 'ما الذي ينتظرك داخل المنصة؟',
-    highlightBoxItems: [
-      'متابعة أحدث حلقات الأنمي وفصول المانجا والمانهوا مع حفظ التقدم سحابياً.',
-      'تنظيم قوائمك المفضلة وتقييم الأعمال والمشاركة في النقاشات مع المجتمع.',
-      'تحديات يومية، نقاط خبرة (XP)، وعملات لفتح الإطارات والمقتنيات الخاصة.',
+    features: [
+      {
+        badge: '01',
+        title: 'مكتبة سحابية متزامنة',
+        desc: 'احفظ تقدمك في الحلقات وفصول المانجا والمانهوا وقوائمك المخصصة تلقائياً.',
+      },
+      {
+        badge: '02',
+        title: 'ساحة التحديات والمكافآت',
+        desc: 'اجمع نقاط الخبرة (XP) والعملات لفتح الإطارات والأغلفة والألقاب الحصرية.',
+      },
+      {
+        badge: '03',
+        title: 'مجتمع الأوتاكو والتوصيات',
+        desc: 'شارك تقييماتك وآراءك واكتشف توصيات الأعضاء لأقوى الأعمال الموسمية.',
+      },
     ],
-    ctaLabel: 'ابدأ رحلتك الآن في اوتاكو MOD',
+    ctaLabel: 'ابدأ المشاهدة والقراءة الآن',
     ctaUrl: appUrl,
     footerNote:
-      'تم إرسال هذه الرسالة تلقائياً لأنك قمت بإنشاء حساب جديد في اوتاكو MOD.',
+      'تم إرسال هذه الرسالة الترحيبية تلقائياً من بريد التطبيق الرسمي بمناسبة انضمامك إلى اوتاكو MOD.',
     appUrl,
+    logoUrl: params.logoUrl,
   });
 
   const text = [
@@ -211,26 +331,36 @@ export function buildVerificationEmailTemplate(params: {
   displayName?: string;
   actionUrl: string;
   appUrl?: string;
+  logoUrl?: string;
 }): RenderedEmailPayload {
   const name = sanitizeHeaderText(params.displayName, 80) || 'صديقنا الأوتاكو';
   const appUrl = normalizeSafeHttpLink(params.appUrl, DEFAULT_PUBLIC_APP_URL);
   const actionUrl = normalizeSafeHttpLink(params.actionUrl, appUrl);
-  const subject = sanitizeHeaderText('تأكيد بريدك الإلكتروني في اوتاكو MOD');
+  const subject = sanitizeHeaderText('تأكيد بريدك الإلكتروني — اوتاكو MOD');
 
   const html = renderBrandedEmailShell({
-    preheader: 'اضغط على الرابط لتأكيد ملكية بريدك الإلكتروني وتفعيل ميزات الحساب.',
+    preheader: 'اضغط على الرابط لتوثيق بريدك الإلكتروني وتأمين حسابك في اوتاكو MOD.',
     badgeText: 'توثيق البريد',
     badgeColor: '#10b981',
-    heading: 'تأكيد البريد الإلكتروني',
+    heading: 'تأكيد ملكية البريد الإلكتروني',
+    subtitle: 'خطوة واحدة لتفعيل كامل حماية الحساب',
     greeting: `مرحباً ${name}،`,
     paragraphs: [
-      'لتأكيد ملكية بريدك الإلكتروني وتفعيل جميع ميزات الأمان والمزامنة في حسابك على اوتاكو MOD، يرجى الضغط على الزر أدناه:',
+      'لتأكيد ملكية بريدك الإلكتروني وتفعيل ميزات الأمان الكاملة والمزامنة السحابية لحسابك في اوتاكو MOD، اضغط على الزر التالي:',
+    ],
+    highlightBoxTitle: 'لماذا نوثّق البريد الإلكتروني؟',
+    highlightBoxItems: [
+      'ضمان استعادة حسابك بسهولة في أي وقت.',
+      'تفعيل التنبيهات الأمنية وحماية تقدمك ومقتنياتك.',
+      'تمكين المزايا الكاملة للمجتمع والتصويت والمشاركات.',
     ],
     ctaLabel: 'تأكيد البريد الإلكتروني الآن',
     ctaUrl: actionUrl,
+    securityNotice: 'إذا لم تقم بإنشاء حساب أو طلب رابط التفعيل، يرجى تجاهل هذه الرسالة ولن يتأثر حسابك.',
     footerNote:
-      'إذا لم تقم بطلب تأكيد البريد الإلكتروني، يمكنك تجاهل هذه الرسالة بأمان ولن يتم إجراء أي تغيير على حسابك.',
+      'هذا الرابط مخصص لحسابك فقط وصالح لفترة محدودة.',
     appUrl,
+    logoUrl: params.logoUrl,
   });
 
   const text = [
@@ -249,6 +379,7 @@ export function buildPasswordResetEmailTemplate(params: {
   displayName?: string;
   actionUrl: string;
   appUrl?: string;
+  logoUrl?: string;
 }): RenderedEmailPayload {
   const name = sanitizeHeaderText(params.displayName, 80) || 'مستخدم اوتاكو MOD';
   const appUrl = normalizeSafeHttpLink(params.appUrl, DEFAULT_PUBLIC_APP_URL);
@@ -256,20 +387,24 @@ export function buildPasswordResetEmailTemplate(params: {
   const subject = sanitizeHeaderText('استعادة كلمة المرور — اوتاكو MOD');
 
   const html = renderBrandedEmailShell({
-    preheader: 'رابط إعادة تعيين كلمة المرور لحسابك في اوتاكو MOD.',
+    preheader: 'رابط استعادة حسابك وتعيين كلمة مرور جديدة في اوتاكو MOD.',
     badgeText: 'استعادة الحساب',
     badgeColor: '#f59e0b',
-    heading: 'طلب إعادة تعيين كلمة المرور',
+    heading: 'إعادة تعيين كلمة المرور',
+    subtitle: 'استعد وصولك إلى حسابك بأمان',
     greeting: `مرحباً ${name}،`,
     paragraphs: [
       'تلقينا طلباً لإعادة تعيين كلمة المرور الخاصة بحسابك في اوتاكو MOD.',
-      'اضغط على الزر التالي لاختيار كلمة مرور جديدة وآمنة لحسابك:',
+      'اضغط على الزر أدناه لاختيار كلمة مرور جديدة وقوية لحسابك:',
     ],
-    ctaLabel: 'إعادة تعيين كلمة المرور',
+    ctaLabel: 'تعيين كلمة مرور جديدة',
     ctaUrl: actionUrl,
+    securityNotice:
+      'تنبيه أمني: هذا الرابط سري ومؤقت، لا تشاركه مع أي شخص. إذا لم تطلب تغيير كلمة المرور فتجاهل هذه الرسالة وسيظل حسابك محمياً.',
     footerNote:
-      'الرابط صالح لفترة محدودة ولحماية حسابك لا تشاركه مع أي شخص. إذا لم تطلب تغيير كلمة المرور فتجاهل هذه الرسالة.',
+      'تم إرسال رسالة الاستعادة بناءً على طلب وارد لخدمة أمان اوتاكو MOD.',
     appUrl,
+    logoUrl: params.logoUrl,
   });
 
   const text = [
@@ -288,12 +423,13 @@ export function buildSecurityAlertEmailTemplate(params: {
   displayName?: string;
   event: 'password_changed' | 'email_changed';
   appUrl?: string;
+  logoUrl?: string;
 }): RenderedEmailPayload {
   const name = sanitizeHeaderText(params.displayName, 80) || 'صديقنا الأوتاكو';
   const appUrl = normalizeSafeHttpLink(params.appUrl, DEFAULT_PUBLIC_APP_URL);
   const isPassword = params.event === 'password_changed';
   const subject = sanitizeHeaderText(
-    isPassword ? 'تنبيه أمني: تم تغيير كلمة المرور — اوتاكو MOD' : 'تنبيه أمني: تحديث بيانات الحساب — اوتاكو MOD',
+    isPassword ? 'تنبيه أمني: تم تغيير كلمة المرور — اوتاكو MOD' : 'تنبيه أمني: تحديث البريد الإلكتروني — اوتاكو MOD',
   );
 
   const html = renderBrandedEmailShell({
@@ -303,18 +439,21 @@ export function buildSecurityAlertEmailTemplate(params: {
     badgeText: 'تنبيه أمني',
     badgeColor: '#38bdf8',
     heading: isPassword ? 'تم تحديث كلمة المرور بنجاح' : 'تم تحديث البريد الإلكتروني لحسابك',
+    subtitle: 'إشعار حماية تلقائي لحسابك',
     greeting: `مرحباً ${name}،`,
     paragraphs: [
       isPassword
         ? 'نؤكد لك أنه تم تغيير كلمة المرور الخاصة بحسابك في اوتاكو MOD بنجاح قبل قليل.'
-        : 'نؤكد لك أنه تم تسجيل طلب تحديث البريد الإلكتروني المرتبط بحسابك في اوتاكو MOD.',
+        : 'نؤكد لك أنه تم تحديث البريد الإلكتروني المرتبط بحسابك في اوتاكو MOD بنجاح.',
       'إذا كنت أنت من قام بهذا التعديل، فلا يلزم اتخاذ أي إجراء إضافي.',
     ],
-    ctaLabel: 'مراجعة أمان الحساب',
+    ctaLabel: 'فتح الحساب والأمان',
     ctaUrl: appUrl,
+    securityNotice: 'إذا لم تقم بهذا التغيير، يرجى استعادة كلمة المرور فوراً ومراجعة جلسات حسابك.',
     footerNote:
-      'إذا لم تقم بهذا التغيير، يرجى استعادة كلمة المرور فوراً ومراجعة إعدادات الأمان في حسابك.',
+      'حماية حسابك أولوية دائمة لدى فريق اوتاكو MOD.',
     appUrl,
+    logoUrl: params.logoUrl,
   });
 
   const text = [
@@ -338,6 +477,7 @@ export function buildAdminCustomEmailTemplate(params: {
   ctaLabel?: string;
   ctaUrl?: string;
   appUrl?: string;
+  logoUrl?: string;
 }): RenderedEmailPayload {
   const appUrl = normalizeSafeHttpLink(params.appUrl, DEFAULT_PUBLIC_APP_URL);
   const cleanSubject = sanitizeHeaderText(params.subject || params.title || 'رسالة من اوتاكو MOD', 180);
@@ -357,12 +497,14 @@ export function buildAdminCustomEmailTemplate(params: {
     preheader: cleanTitle,
     badgeText,
     heading: cleanTitle,
+    subtitle: 'رسالة رسمية من إدارة اوتاكو MOD',
     greeting: recipientName ? `مرحباً ${recipientName}،` : 'مرحباً من فريق اوتاكو MOD،',
     paragraphs: bodyLines.length > 0 ? bodyLines : ['تحديث جديد من إدارة اوتاكو MOD.'],
     ctaLabel: safeCtaLabel || (safeCtaUrl ? 'فتح الرابط' : 'فتح تطبيق اوتاكو MOD'),
     ctaUrl: safeCtaUrl || appUrl,
     footerNote: 'هذه رسالة مرسلة من البريد الرسمي المخصص لتطبيق اوتاكو MOD.',
     appUrl,
+    logoUrl: params.logoUrl,
   });
 
   const text = [
