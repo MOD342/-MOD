@@ -34,6 +34,10 @@
     "StatusBar": {
       "overlaysWebView": true,
       "style": "DARK"
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_otakumod",
+      "iconColor": "#FF1744"
     }
   }
 }

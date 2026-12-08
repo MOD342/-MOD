@@ -378,8 +378,8 @@ function patchMainActivityJava() {
   }
 
   const current = fs.readFileSync(mainActivityPath, 'utf8');
-  if (current.includes('MOD_NATIVE_BRIDGE_V5')) {
-    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V5.');
+  if (current.includes('MOD_NATIVE_BRIDGE_V6')) {
+    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V6.');
     return;
   }
 
@@ -388,12 +388,17 @@ function patchMainActivityJava() {
 
   const upgradedJava = `package ${packageName};
 
-// MOD_NATIVE_BRIDGE_V5
+// MOD_NATIVE_BRIDGE_V6
 import android.app.DownloadManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
@@ -408,6 +413,8 @@ import android.webkit.URLUtil;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.DisplayCutoutCompat;
@@ -415,12 +422,21 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     private static final int REQ_NOTIF_PERMISSION = 9101;
     private static final int REQ_STORAGE_PERMISSION = 9102;
+    private final ExecutorService notifExecutor = Executors.newSingleThreadExecutor();
+    private volatile String pendingNotificationExtraJson = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -436,6 +452,14 @@ public class MainActivity extends BridgeActivity {
             }
         } catch (Throwable ignored) {}
         attachNativeBridgeAndCutoutListener();
+        captureNotificationTapIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureNotificationTapIntent(intent);
     }
 
     @Override
@@ -997,12 +1021,214 @@ public class MainActivity extends BridgeActivity {
 
             return "{\\"notifications\\":\\"" + notif + "\\",\\"storage\\":\\"" + storage + "\\"}";
         }
+
+        @JavascriptInterface
+        public boolean showRichNotification(String payloadJson) {
+            try {
+                if (payloadJson == null || payloadJson.trim().isEmpty()) return false;
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(MainActivity.this, "android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                    return false;
+                }
+                final JSONObject obj = new JSONObject(payloadJson);
+                final int notifId = obj.optInt("id", (int) (System.currentTimeMillis() & 0x7fffffff));
+                final String title = obj.optString("title", "اوتاكو MOD ⚡");
+                final String body = obj.optString("body", "");
+                final String channelId = obj.optString("channelId", "animemod_alerts");
+                final String imageUrl = obj.optString("imageUrl", "").trim();
+                final String extraJson = (obj.has("extra") && !obj.isNull("extra"))
+                    ? String.valueOf(obj.get("extra"))
+                    : "";
+
+                notifExecutor.execute(() -> showRichNotificationInternal(notifId, title, body, channelId, imageUrl, extraJson));
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public String consumePendingNotificationTap() {
+            String val = pendingNotificationExtraJson;
+            pendingNotificationExtraJson = null;
+            return val != null ? val : "";
+        }
+    }
+
+    private void captureNotificationTapIntent(Intent intent) {
+        try {
+            if (intent == null) return;
+            String extraJson = intent.getStringExtra("otakuNotificationExtra");
+            if (extraJson == null || extraJson.trim().isEmpty()) return;
+            intent.removeExtra("otakuNotificationExtra");
+            pendingNotificationExtraJson = extraJson;
+
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                final WebView webView = getBridge().getWebView();
+                final String js = "(function(){try{window.dispatchEvent(new CustomEvent('otaku-native-notification-tap',{detail:JSON.parse(" +
+                    JSONObject.quote(extraJson) +
+                    ")}));}catch(e){}})();";
+                webView.post(() -> {
+                    try {
+                        if (!isFinishing() && !isDestroyed()) {
+                            webView.evaluateJavascript(js, null);
+                        }
+                    } catch (Throwable ignored) {}
+                });
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void ensureChannelExistsNative(String channelId) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (nm.getNotificationChannel(channelId) != null) return;
+            String label = "تنبيهات اوتاكو MOD";
+            if ("animemod_episodes".equals(channelId)) label = "الحلقات والفصول الجديدة";
+            else if ("animemod_social".equals(channelId)) label = "الردود والتفاعلات";
+            else if ("animemod_system".equals(channelId)) label = "إعلانات النظام والبطولات";
+            else if ("animemod_downloads".equals(channelId)) label = "التنزيلات المكتملة";
+            NotificationChannel ch = new NotificationChannel(channelId, label, NotificationManager.IMPORTANCE_HIGH);
+            ch.enableVibration(!"animemod_downloads".equals(channelId));
+            nm.createNotificationChannel(ch);
+        } catch (Throwable ignored) {}
+    }
+
+    private Bitmap downloadBitmapBounded(String rawUrl) {
+        if (!isAllowedHttpUri(rawUrl)) return null;
+        HttpURLConnection conn = null;
+        try {
+            String currentUrl = rawUrl.trim();
+            for (int hop = 0; hop < 4; hop++) {
+                URL url = new URL(currentUrl);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(3500);
+                conn.setReadTimeout(4500);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) OtakuMOD/1.0");
+                conn.setRequestProperty("Accept", "image/webp,image/png,image/jpeg,image/*,*/*;q=0.8");
+                int code = conn.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String loc = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    conn = null;
+                    if (loc == null || loc.trim().isEmpty()) return null;
+                    URL resolved = new URL(url, loc.trim());
+                    String next = resolved.toString();
+                    if (!isAllowedHttpUri(next)) return null;
+                    currentUrl = next;
+                    continue;
+                }
+                if (code < 200 || code >= 300) return null;
+
+                InputStream in = conn.getInputStream();
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int total = 0;
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    total += n;
+                    if (total > 2621440) {
+                        return null;
+                    }
+                    out.write(buf, 0, n);
+                }
+                byte[] bytes = out.toByteArray();
+                if (bytes.length == 0) return null;
+
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                int sample = 1;
+                int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
+                while (maxDim / sample > 1024) {
+                    sample *= 2;
+                }
+                BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
+                decodeOpts.inSampleSize = Math.max(1, sample);
+                return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, decodeOpts);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Throwable ignored) {}
+            }
+        }
+        return null;
+    }
+
+    private void showRichNotificationInternal(
+        int notifId,
+        String title,
+        String body,
+        String channelId,
+        String imageUrl,
+        String extraJson
+    ) {
+        try {
+            ensureChannelExistsNative(channelId);
+            int smallIconRes = getResources().getIdentifier("ic_stat_otakumod", "drawable", getPackageName());
+            if (smallIconRes == 0) smallIconRes = getApplicationInfo().icon;
+
+            int largeIconRes = getResources().getIdentifier("ic_notification_large", "drawable", getPackageName());
+            Bitmap appLargeBitmap = null;
+            if (largeIconRes != 0) {
+                try { appLargeBitmap = BitmapFactory.decodeResource(getResources(), largeIconRes); } catch (Throwable ignored) {}
+            }
+            if (appLargeBitmap == null) {
+                try { appLargeBitmap = BitmapFactory.decodeResource(getResources(), getApplicationInfo().icon); } catch (Throwable ignored) {}
+            }
+
+            Bitmap posterBitmap = (imageUrl != null && !imageUrl.isEmpty()) ? downloadBitmapBounded(imageUrl) : null;
+
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, channelId)
+                .setSmallIcon(smallIconRes)
+                .setColor(0xFFFF1744)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+
+            if (posterBitmap != null) {
+                builder.setLargeIcon(posterBitmap);
+                NotificationCompat.BigPictureStyle style = new NotificationCompat.BigPictureStyle()
+                    .bigPicture(posterBitmap)
+                    .bigLargeIcon((Bitmap) appLargeBitmap);
+                if (title != null && !title.isEmpty()) style.setBigContentTitle(title);
+                if (body != null && !body.isEmpty()) style.setSummaryText(body);
+                builder.setStyle(style);
+            } else {
+                if (appLargeBitmap != null) builder.setLargeIcon(appLargeBitmap);
+                if (body != null && body.length() > 40) {
+                    builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
+                }
+            }
+
+            Intent tapIntent = new Intent(MainActivity.this, MainActivity.class);
+            tapIntent.setAction(Intent.ACTION_MAIN);
+            tapIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+            tapIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            if (extraJson != null && !extraJson.isEmpty()) {
+                tapIntent.putExtra("otakuNotificationExtra", extraJson);
+            }
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                piFlags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent contentIntent = PendingIntent.getActivity(MainActivity.this, notifId, tapIntent, piFlags);
+            builder.setContentIntent(contentIntent);
+
+            NotificationManagerCompat.from(MainActivity.this).notify(notifId, builder.build());
+        } catch (Throwable ignored) {}
     }
 }
 `;
 
   fs.writeFileSync(mainActivityPath, upgradedJava, 'utf8');
-  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V4 (توافق كامل مع سياسات متجر Google Play).');
+  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V6 (دعم كامل لصور الإشعارات الكبيرة والأيقونات).');
 }
 
 function findMatchingBraceEnd(source, openBraceIndex) {
@@ -1356,10 +1582,23 @@ function patchAppIcons() {
     }
   }
 
-  const splashPath = path.join(androidMainDir, 'res/drawable/splash.png');
-  if (fs.existsSync(path.dirname(splashPath))) {
-    fs.copyFileSync(sourceIcon, splashPath);
-  }
+  const resDrawableDir = path.join(androidMainDir, 'res/drawable');
+  fs.mkdirSync(resDrawableDir, { recursive: true });
+  fs.copyFileSync(sourceIcon, path.join(resDrawableDir, 'splash.png'));
+  fs.copyFileSync(sourceIcon, path.join(resDrawableDir, 'ic_notification_large.png'));
+
+  const statNotifVectorXml = `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M13,2L4,14h7l-1,8 9,-12h-7l1,-8z" />
+</vector>
+`;
+  fs.writeFileSync(path.join(resDrawableDir, 'ic_stat_otakumod.xml'), statNotifVectorXml, 'utf8');
 
   const bgColorXmlPath = path.join(resValuesDir, 'ic_launcher_background.xml');
   fs.mkdirSync(resValuesDir, { recursive: true });
@@ -1374,7 +1613,7 @@ function patchAppIcons() {
   const adaptiveXml = `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n`;
   fs.writeFileSync(path.join(anydpiDir, 'ic_launcher.xml'), adaptiveXml, 'utf8');
   fs.writeFileSync(path.join(anydpiDir, 'ic_launcher_round.xml'), adaptiveXml, 'utf8');
-  console.log('✅ تم تطبيق أيقونة اوتاكو MOD الرسمية على جميع أحجام الأيقونات في أندرويد.');
+  console.log('✅ تم تطبيق أيقونة اوتاكو MOD الرسمية وأيقونات إشعارات النظام في أندرويد.');
 }
 
 function runAllAndroidPatches() {

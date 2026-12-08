@@ -1,10 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import nodemailer, { Transporter } from 'nodemailer';
-import { isSafePublicHttpUrl } from '../api/helpers/urlSafety';
+import { fetchWithSafeRedirects, isSafePublicHttpUrl } from '../api/helpers/urlSafety';
 import {
   INLINE_APP_ICON_CID,
+  INLINE_BANNER_IMAGE_CID,
   normalizeSafeHttpLink,
+  resolveEmailAppIconUrl,
   sanitizeHeaderText,
   type RenderedEmailPayload,
 } from './emailTemplates';
@@ -92,15 +94,37 @@ export function isValidEmailFormat(raw: unknown): boolean {
   return /^[^\s@<>()[\]\\,;:"']+@[^\s@<>()[\]\\,;:"']+\.[^\s@<>()[\]\\,;:"']{2,}$/.test(clean);
 }
 
+const DEFAULT_PUBLIC_PROD_URL = 'https://mod.z-mod342.workers.dev';
+
+function isPubliclyFetchableEmailOrigin(rawUrl: string): boolean {
+  if (!rawUrl || !isSafePublicHttpUrl(rawUrl)) return false;
+  const lower = rawUrl.trim().toLowerCase();
+  if (
+    lower.includes('localhost') ||
+    lower.includes('127.0.0.1') ||
+    lower.includes('0.0.0.0') ||
+    lower.includes('[::1]') ||
+    lower.includes('ais-dev-') ||
+    lower.includes('ais-pre-') ||
+    lower.includes('.run.app') ||
+    lower.includes('your-public-deployed') ||
+    lower.includes('example.com') ||
+    lower.includes('your-domain')
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function resolvePublicAppUrl(originHint?: string): string {
   const configured = String(process.env.PUBLIC_APP_URL || '').trim();
-  if (configured) {
-    return normalizeSafeHttpLink(configured, 'https://mod.z-mod342.workers.dev');
+  if (configured && isPubliclyFetchableEmailOrigin(configured)) {
+    return normalizeSafeHttpLink(configured, DEFAULT_PUBLIC_PROD_URL);
   }
-  if (originHint && isSafePublicHttpUrl(originHint)) {
-    return normalizeSafeHttpLink(originHint, 'https://mod.z-mod342.workers.dev');
+  if (originHint && isPubliclyFetchableEmailOrigin(originHint)) {
+    return normalizeSafeHttpLink(originHint, DEFAULT_PUBLIC_PROD_URL);
   }
-  return 'https://mod.z-mod342.workers.dev';
+  return DEFAULT_PUBLIC_PROD_URL;
 }
 
 export function getEmailServiceStatus(): EmailServiceStatus {
@@ -180,19 +204,56 @@ export async function sendAppEmail(params: {
       let finalHtml = params.payload.html;
       const attachments: Array<{
         filename: string;
-        path: string;
+        path?: string;
+        content?: Buffer;
+        contentType?: string;
         cid: string;
         contentDisposition: 'inline';
       }> = [];
 
       if (iconPath) {
-        finalHtml = finalHtml.replace(/https?:\/\/[^"'\s]+\/app_icon\.png/g, `cid:${INLINE_APP_ICON_CID}`);
+        finalHtml = finalHtml.replace(
+          /https?:\/\/[^"'\s]+\/app_icon\.png(?:\?[^"'\s]*)?/g,
+          `cid:${INLINE_APP_ICON_CID}`,
+        );
         attachments.push({
           filename: 'otakumod-icon.png',
           path: iconPath,
+          contentType: 'image/png',
           cid: INLINE_APP_ICON_CID,
           contentDisposition: 'inline',
         });
+      }
+
+      if (params.payload.imageUrl && isSafePublicHttpUrl(params.payload.imageUrl)) {
+        try {
+          const imgRes = await fetchWithSafeRedirects(params.payload.imageUrl, {
+            headers: {
+              Accept: 'image/*,*/*;q=0.8',
+              'User-Agent': 'Mozilla/5.0 (compatible; OtakuMOD-Mailer/1.0)',
+            },
+            signal: AbortSignal.timeout(6_000),
+          });
+          if (imgRes.ok) {
+            const ct = String(imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+            if (ct.startsWith('image/')) {
+              const buf = Buffer.from(await imgRes.arrayBuffer());
+              if (buf.byteLength > 0 && buf.byteLength <= 4 * 1024 * 1024) {
+                const ext = ct.includes('png') ? 'png' : ct.includes('webp') ? 'webp' : 'jpg';
+                finalHtml = finalHtml.split(params.payload.imageUrl).join(`cid:${INLINE_BANNER_IMAGE_CID}`);
+                attachments.push({
+                  filename: `otakumod-banner.${ext}`,
+                  content: buf,
+                  contentType: ct,
+                  cid: INLINE_BANNER_IMAGE_CID,
+                  contentDisposition: 'inline',
+                });
+              }
+            }
+          }
+        } catch {
+          // Keep original public/proxied HTTPS URL in HTML as fallback
+        }
       }
 
       const info = await transporter.sendMail({
@@ -226,6 +287,9 @@ export async function sendAppEmail(params: {
   const webhook = getWebhookConfig();
   if (webhook.url) {
     try {
+      const publicBase = resolvePublicAppUrl();
+      const iconUrl = params.payload.iconUrl || resolveEmailAppIconUrl(publicBase, false);
+      const imageUrl = params.payload.imageUrl || '';
       const resp = await fetch(webhook.url, {
         method: 'POST',
         headers: {
@@ -238,6 +302,8 @@ export async function sendAppEmail(params: {
           html: params.payload.html,
           text: params.payload.text,
           senderName,
+          iconUrl,
+          ...(imageUrl ? { imageUrl } : {}),
           ...(webhook.secret ? { secret: webhook.secret } : {}),
         }),
         signal: AbortSignal.timeout(12_000),

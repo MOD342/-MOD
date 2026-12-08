@@ -938,10 +938,40 @@ function isEdgeGuestEmail(email: string): boolean {
   return lower.endsWith('@animemod.app') && lower.startsWith('otaku_');
 }
 
+function isPublicEdgeEmailOrigin(rawUrl: string): boolean {
+  const parsed = parseSafeHttpUrl(rawUrl);
+  if (!parsed) return false;
+  const lower = parsed.origin.toLowerCase();
+  if (
+    lower.includes('localhost') ||
+    lower.includes('127.0.0.1') ||
+    lower.includes('0.0.0.0') ||
+    lower.includes('[::1]') ||
+    lower.includes('ais-dev-') ||
+    lower.includes('ais-pre-') ||
+    lower.includes('.run.app')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function resolvePublicEdgeEmailAppUrl(env: WorkerEnv, requestOrigin: string): string {
+  const configured = String(env.PUBLIC_APP_URL || '').trim();
+  if (configured && isPublicEdgeEmailOrigin(configured)) {
+    return configured.replace(/\/+$/, '');
+  }
+  if (requestOrigin && isPublicEdgeEmailOrigin(requestOrigin)) {
+    return requestOrigin.replace(/\/+$/, '');
+  }
+  return 'https://mod.z-mod342.workers.dev';
+}
+
 async function sendEdgeWebhookEmail(
   env: WorkerEnv,
   to: string,
-  payload: { subject: string; html: string; text: string },
+  payload: { subject: string; html: string; text: string; iconUrl?: string; imageUrl?: string },
+  appUrl = 'https://mod.z-mod342.workers.dev',
 ): Promise<{ success: boolean; configured: boolean; error?: string }> {
   const safeWebhook = parseSafeHttpUrl(env.EMAIL_WEBHOOK_URL);
   if (!safeWebhook) {
@@ -949,6 +979,7 @@ async function sendEdgeWebhookEmail(
   }
   const secret = String(env.EMAIL_WEBHOOK_SECRET || '').trim();
   const senderName = sanitizeHeaderText(env.GMAIL_SENDER_NAME || 'اوتاكو MOD', 80) || 'اوتاكو MOD';
+  const iconUrl = payload.iconUrl || `${appUrl.replace(/\/+$/, '')}/app_icon.png`;
   try {
     const resp = await fetch(safeWebhook.toString(), {
       method: 'POST',
@@ -962,6 +993,8 @@ async function sendEdgeWebhookEmail(
         html: payload.html,
         text: payload.text,
         senderName,
+        iconUrl,
+        ...(payload.imageUrl ? { imageUrl: payload.imageUrl } : {}),
         ...(secret ? { secret } : {}),
       }),
     });
@@ -983,7 +1016,7 @@ async function handleEdgeEmailRoutes(
   if (!pathname.startsWith('/api/email/')) return null;
 
   const method = request.method.toUpperCase();
-  const appUrl = env.PUBLIC_APP_URL || url.origin || 'https://mod.z-mod342.workers.dev';
+  const appUrl = resolvePublicEdgeEmailAppUrl(env, url.origin);
   const webhookUrl = parseSafeHttpUrl(env.EMAIL_WEBHOOK_URL);
   const configured = Boolean(webhookUrl);
   const maskedSender = env.GMAIL_USER ? String(env.GMAIL_USER).replace(/^(..).*(@.*)$/, '$1***$2') : '';
@@ -1034,7 +1067,7 @@ async function handleEdgeEmailRoutes(
       displayName: sanitizeHeaderText(body?.displayName, 80),
       appUrl,
     });
-    const sendRes = await sendEdgeWebhookEmail(env, decoded.email, payload);
+    const sendRes = await sendEdgeWebhookEmail(env, decoded.email, payload, appUrl);
     return jsonResponse(sendRes);
   }
 
@@ -1083,7 +1116,7 @@ async function handleEdgeEmailRoutes(
       event: body?.event === 'email_changed' ? 'email_changed' : 'password_changed',
       appUrl,
     });
-    const sendRes = await sendEdgeWebhookEmail(env, decoded.email, payload);
+    const sendRes = await sendEdgeWebhookEmail(env, decoded.email, payload, appUrl);
     return jsonResponse(sendRes);
   }
 
@@ -1116,7 +1149,7 @@ async function handleEdgeEmailRoutes(
       categoryLabel: 'اختبار البريد',
       appUrl,
     });
-    const sendRes = await sendEdgeWebhookEmail(env, targetEmail, payload);
+    const sendRes = await sendEdgeWebhookEmail(env, targetEmail, payload, appUrl);
     return jsonResponse(
       {
         ...sendRes,
@@ -1159,9 +1192,10 @@ async function handleEdgeEmailRoutes(
       categoryLabel: sanitizeHeaderText(body?.categoryLabel || 'رسالة من الإدارة', 40),
       ctaLabel: sanitizeHeaderText(body?.ctaLabel, 60) || undefined,
       ctaUrl: String(body?.ctaUrl || '').trim().slice(0, 500) || undefined,
+      imageUrl: String(body?.imageUrl || '').trim().slice(0, 1000) || undefined,
       appUrl,
     });
-    const sendRes = await sendEdgeWebhookEmail(env, to, payload);
+    const sendRes = await sendEdgeWebhookEmail(env, to, payload, appUrl);
     return jsonResponse(
       {
         ...sendRes,

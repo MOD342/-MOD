@@ -517,6 +517,7 @@ router.post(
     const categoryLabel = sanitizeHeaderText(req.body?.categoryLabel || 'رسالة من الإدارة', 40);
     const ctaLabel = sanitizeHeaderText(req.body?.ctaLabel, 60);
     const ctaUrl = String(req.body?.ctaUrl || '').trim().slice(0, 500);
+    const imageUrl = String(req.body?.imageUrl || '').trim().slice(0, 1000);
 
     if (!isValidEmailFormat(to)) {
       return res.status(400).json({
@@ -551,6 +552,7 @@ router.post(
       categoryLabel,
       ctaLabel: ctaLabel || undefined,
       ctaUrl: ctaUrl || undefined,
+      imageUrl: imageUrl || undefined,
       appUrl,
     });
 

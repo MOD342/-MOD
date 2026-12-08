@@ -244,6 +244,7 @@ export const emailClientService = {
     categoryLabel?: string;
     ctaLabel?: string;
     ctaUrl?: string;
+    imageUrl?: string;
   }): Promise<{ success: boolean; message: string }> {
     const currentUser = auth.currentUser;
     if (!currentUser) {

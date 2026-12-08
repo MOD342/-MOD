@@ -51,6 +51,18 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
+function resolveSwAssetUrl(rawUrl, fallbackUrl) {
+  var trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!trimmed) return fallbackUrl;
+  try {
+    var resolved = new URL(trimmed, self.location.origin);
+    if (resolved.protocol === 'http:' || resolved.protocol === 'https:') {
+      return resolved.toString();
+    }
+  } catch {}
+  return fallbackUrl;
+}
+
 self.addEventListener('push', (event) => {
   if (!event.data) return;
   let payload = {};
@@ -60,12 +72,14 @@ self.addEventListener('push', (event) => {
     payload = { title: 'اوتاكو MOD', body: event.data.text() };
   }
 
+  const defaultIconUrl = new URL('./app_icon.png', self.location.origin).toString();
   const title = payload.title || 'اوتاكو MOD ⚡';
+  const resolvedImage = resolveSwAssetUrl(payload.imageUrl || payload.image, undefined);
   const options = {
     body: payload.body || '',
-    icon: payload.icon || './app_icon.png',
-    badge: './app_icon.png',
-    image: payload.imageUrl || payload.image || undefined,
+    icon: resolveSwAssetUrl(payload.icon, defaultIconUrl),
+    badge: defaultIconUrl,
+    ...(resolvedImage ? { image: resolvedImage } : {}),
     dir: 'rtl',
     tag: payload.tag || undefined,
     data: {

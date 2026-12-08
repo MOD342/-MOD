@@ -2,6 +2,11 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Filesystem } from '@capacitor/filesystem';
 import { getNotificationPreferences } from './appPreferences';
+import {
+  getEffectivePermanentApiUrl,
+  isRunningInAPKOrExternalShell,
+  resolveAbsoluteApiUrlForExternalIntent,
+} from './apiUrl';
 
 export type UnifiedPermissionStatus = 'granted' | 'denied' | 'default' | 'unsupported';
 export type NotificationChannelKind = 'episodes' | 'social' | 'system' | 'downloads';
@@ -14,8 +19,95 @@ export interface SystemPermissionsSummary {
 
 const APP_PACKAGE_ID = 'com.otakumod.app';
 const SW_NOTIF_SCRIPT = './sw-notifications.js';
+const ANDROID_SMALL_ICON_RES = 'ic_stat_otakumod';
+const ANDROID_LARGE_ICON_RES = 'ic_notification_large';
+const ANDROID_ICON_COLOR = '#FF1744';
+const HOTLINK_PROTECTED_NOTIF_HOSTS = [
+  'azoramoon',
+  'azorafly',
+  'fareeqx',
+  'olympus',
+  'teamx',
+  'onma',
+  '3asq',
+  'mangadex',
+  'weebcentral',
+  'mangapill',
+  'readdetectiveconan',
+  'okanime',
+  'anime4up',
+  'witanime',
+];
+
 let channelInitialized = false;
 let swRegisterPromise: Promise<ServiceWorkerRegistration | null> | null = null;
+
+export function resolveNotificationAppIconUrl(): string {
+  if (typeof window === 'undefined') {
+    return `${getEffectivePermanentApiUrl()}/app_icon.png`;
+  }
+  const protocol = window.location.protocol;
+  const host = window.location.hostname;
+  if (
+    Capacitor.isNativePlatform() ||
+    isRunningInAPKOrExternalShell() ||
+    (protocol !== 'http:' && protocol !== 'https:') ||
+    (host === 'localhost' && !window.location.port)
+  ) {
+    return `${getEffectivePermanentApiUrl()}/app_icon.png`;
+  }
+  try {
+    return new URL('app_icon.png', `${window.location.origin}/`).toString();
+  } catch {
+    return `${getEffectivePermanentApiUrl()}/app_icon.png`;
+  }
+}
+
+export function resolveNotificationImageUrl(rawUrl?: string | null): string | undefined {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return undefined;
+
+  let candidate = trimmed;
+  if (candidate.startsWith('/api/')) {
+    candidate = resolveAbsoluteApiUrlForExternalIntent(candidate);
+  } else if (candidate.startsWith('/')) {
+    const baseOrigin =
+      typeof window !== 'undefined' &&
+      (window.location.protocol === 'http:' || window.location.protocol === 'https:') &&
+      !isRunningInAPKOrExternalShell()
+        ? window.location.origin
+        : getEffectivePermanentApiUrl();
+    candidate = `${baseOrigin.replace(/\/+$/, '')}${candidate}`;
+  } else if (candidate.startsWith('./')) {
+    const baseOrigin =
+      typeof window !== 'undefined' &&
+      (window.location.protocol === 'http:' || window.location.protocol === 'https:') &&
+      !isRunningInAPKOrExternalShell()
+        ? window.location.origin
+        : getEffectivePermanentApiUrl();
+    candidate = `${baseOrigin.replace(/\/+$/, '')}/${candidate.slice(2)}`;
+  }
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return undefined;
+    }
+    const cleanUrl = parsed.toString();
+    const hostLower = parsed.hostname.toLowerCase();
+    const needsProxy =
+      !parsed.pathname.includes('/api/manga/image-proxy') &&
+      HOTLINK_PROTECTED_NOTIF_HOSTS.some((h) => hostLower.includes(h));
+    if (needsProxy) {
+      return resolveAbsoluteApiUrlForExternalIntent(
+        `/api/manga/image-proxy?url=${encodeURIComponent(cleanUrl)}`,
+      );
+    }
+    return cleanUrl;
+  } catch {
+    return undefined;
+  }
+}
 
 function getNativeBridge(): any {
   return typeof window !== 'undefined' ? (window as any).AndroidNativeBridge : undefined;
@@ -359,10 +451,27 @@ export async function dispatchNativeSystemNotification(params: {
     return false;
   }
 
+  const resolvedIconUrl = resolveNotificationAppIconUrl();
+  const resolvedImageUrl = resolveNotificationImageUrl(params.imageUrl);
+
   if (Capacitor.isNativePlatform()) {
     try {
-      const check = await LocalNotifications.checkPermissions();
-      if (check?.display === 'granted') {
+      let notifGranted = false;
+      try {
+        const check = await LocalNotifications.checkPermissions();
+        notifGranted = check?.display === 'granted';
+      } catch {}
+      if (!notifGranted) {
+        try {
+          const bridge = getNativeBridge();
+          if (bridge?.getPermissionsSnapshot) {
+            const snap = JSON.parse(String(bridge.getPermissionsSnapshot()));
+            notifGranted = snap?.notifications === 'granted';
+          }
+        } catch {}
+      }
+
+      if (notifGranted) {
         await ensureNotificationChannel();
         const rawNumericId =
           typeof params.id === 'number'
@@ -373,6 +482,28 @@ export async function dispatchNativeSystemNotification(params: {
                   .reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 7)
               ) % 2_000_000_000;
         const safeId = Math.max(1, rawNumericId || Math.floor(Math.random() * 100000) + 1);
+        const channelId = mapChannelId(params.channel);
+        const isImmediate = !params.scheduleAt || params.scheduleAt.getTime() <= Date.now() + 1500;
+
+        // On Android APK, use native NotificationCompat.BigPictureStyle bridge for immediate notifications
+        // because @capacitor/local-notifications ignores image attachments on Android.
+        const bridge = getNativeBridge();
+        if (isImmediate && bridge?.showRichNotification) {
+          try {
+            const dispatched = bridge.showRichNotification(
+              JSON.stringify({
+                id: safeId,
+                title: params.title || 'اوتاكو MOD ⚡',
+                body: params.body || '',
+                channelId,
+                imageUrl: resolvedImageUrl || '',
+                iconUrl: resolvedIconUrl,
+                extra: params.extra || null,
+              }),
+            );
+            if (dispatched) return true;
+          } catch {}
+        }
 
         const targetDate =
           params.scheduleAt && params.scheduleAt.getTime() > Date.now()
@@ -385,9 +516,14 @@ export async function dispatchNativeSystemNotification(params: {
               id: safeId,
               title: params.title || 'اوتاكو MOD ⚡',
               body: params.body || '',
-              channelId: mapChannelId(params.channel),
+              channelId,
+              smallIcon: ANDROID_SMALL_ICON_RES,
+              largeIcon: ANDROID_LARGE_ICON_RES,
+              iconColor: ANDROID_ICON_COLOR,
               autoCancel: true,
+              foreground: true,
               extra: params.extra,
+              ...(resolvedImageUrl ? { attachments: [{ id: 'cover', url: resolvedImageUrl }] } : {}),
               schedule: { at: targetDate },
             },
           ],
@@ -407,8 +543,8 @@ export async function dispatchNativeSystemNotification(params: {
     const title = params.title || 'إشعار جديد ⚡';
     const webOptions: NotificationOptions = {
       body: params.body || '',
-      icon: './app_icon.png',
-      badge: './app_icon.png',
+      icon: resolvedIconUrl,
+      badge: resolvedIconUrl,
       dir: 'rtl',
       tag: params.tag,
       silent: !prefs.soundAndVibrate,
@@ -418,8 +554,8 @@ export async function dispatchNativeSystemNotification(params: {
         notifId: params.extra?.notifId || '',
       },
     };
-    if (params.imageUrl) {
-      (webOptions as any).image = params.imageUrl;
+    if (resolvedImageUrl) {
+      (webOptions as any).image = resolvedImageUrl;
     }
 
     // Prefer ServiceWorkerRegistration.showNotification (required on Android/mobile browsers & PWAs)
@@ -474,6 +610,7 @@ export async function sendTestSystemNotification(): Promise<{
     id: `test_sys_${Date.now()}`,
     title: 'اوتاكو MOD — تجربة إشعار النظام ⚡',
     body: 'تم التأكد من عمل إشعارات النظام بنجاح! ستصلك تنبيهات الحلقات والفصول والردود فور توفرها.',
+    imageUrl: resolveNotificationAppIconUrl(),
     tag: 'otaku_system_test',
     channel: 'system',
     bypassPreferences: true,
@@ -542,8 +679,32 @@ export function registerNativeNotificationTapListener(
     }
   };
 
+  const handleNativeTapEvent = (event: Event) => {
+    const detail = (event as CustomEvent)?.detail;
+    if (detail && typeof detail === 'object') {
+      onTap(detail);
+    }
+  };
+
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', handleSwMessage);
+  }
+  window.addEventListener('otaku-native-notification-tap', handleNativeTapEvent);
+
+  // Consume cold-start tap payload from AndroidNativeBridge if app was launched from a notification
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const bridge = getNativeBridge();
+      const pendingRaw = bridge?.consumePendingNotificationTap?.();
+      if (pendingRaw && typeof pendingRaw === 'string' && pendingRaw.trim()) {
+        const parsed = JSON.parse(pendingRaw);
+        if (parsed && typeof parsed === 'object') {
+          setTimeout(() => {
+            if (!removed) onTap(parsed);
+          }, 150);
+        }
+      }
+    } catch {}
   }
 
   return () => {
@@ -552,5 +713,6 @@ export function registerNativeNotificationTapListener(
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.removeEventListener('message', handleSwMessage);
     }
+    window.removeEventListener('otaku-native-notification-tap', handleNativeTapEvent);
   };
 }

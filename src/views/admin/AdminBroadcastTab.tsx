@@ -20,21 +20,56 @@ export const AdminBroadcastTab: React.FC = () => {
   const [customEmailCategory, setCustomEmailCategory] = useState('إشعار من الإدارة');
   const [customEmailSubject, setCustomEmailSubject] = useState('');
   const [customEmailBody, setCustomEmailBody] = useState('');
+  const [customEmailImageUrl, setCustomEmailImageUrl] = useState('');
   const [previewTemplateKind, setPreviewTemplateKind] = useState<'welcome' | 'verification' | 'password_reset'>('welcome');
   const [showAppsScriptGuide, setShowAppsScriptGuide] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
 
-  const APPS_SCRIPT_CODE = `function doPost(e) {
+  const APPS_SCRIPT_CODE = `function fetchInlineBlobSafe(url, fileName) {
+  if (!url || !/^https?:\\/\\//i.test(url)) return null;
+  try {
+    var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
+    if (res.getResponseCode() >= 200 && res.getResponseCode() < 300) {
+      var blob = res.getBlob();
+      var ct = String(blob.getContentType() || '').toLowerCase();
+      if (ct.indexOf('image/') === 0) {
+        return blob.setName(fileName);
+      }
+    }
+  } catch (err) {}
+  return null;
+}
+
+function doPost(e) {
   var data = JSON.parse(e.postData.contents || '{}');
   var expected = PropertiesService.getScriptProperties().getProperty('EMAIL_WEBHOOK_SECRET');
   if (expected && data.secret !== expected) {
     return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'Unauthorized' }))
       .setMimeType(ContentService.MimeType.JSON);
   }
-  GmailApp.sendEmail(data.to, data.subject, data.text || '', {
-    htmlBody: data.html,
+  var htmlBody = String(data.html || '');
+  var inlineImages = {};
+  var iconUrl = String(data.iconUrl || 'https://mod.z-mod342.workers.dev/app_icon.png');
+  var iconBlob = fetchInlineBlobSafe(iconUrl, 'otakumod-icon.png');
+  if (iconBlob) {
+    inlineImages.otakumod_app_icon = iconBlob;
+    htmlBody = htmlBody.split(iconUrl).join('cid:otakumod_app_icon');
+  }
+  if (data.imageUrl) {
+    var bannerBlob = fetchInlineBlobSafe(String(data.imageUrl), 'otakumod-banner.jpg');
+    if (bannerBlob) {
+      inlineImages.otakumod_banner = bannerBlob;
+      htmlBody = htmlBody.split(String(data.imageUrl)).join('cid:otakumod_banner');
+    }
+  }
+  var options = {
+    htmlBody: htmlBody,
     name: data.senderName || 'اوتاكو MOD'
-  });
+  };
+  if (Object.keys(inlineImages).length > 0) {
+    options.inlineImages = inlineImages;
+  }
+  GmailApp.sendEmail(data.to, data.subject, data.text || '', options);
   return ContentService.createTextOutput(JSON.stringify({ ok: true }))
     .setMimeType(ContentService.MimeType.JSON);
 }`;
@@ -120,6 +155,7 @@ export const AdminBroadcastTab: React.FC = () => {
         title: customEmailSubject.trim(),
         body: customEmailBody.trim(),
         categoryLabel: customEmailCategory,
+        imageUrl: customEmailImageUrl.trim() || undefined,
       });
       setEmailFeedback({
         type: res.success ? 'success' : 'error',
@@ -128,6 +164,7 @@ export const AdminBroadcastTab: React.FC = () => {
       if (res.success) {
         setCustomEmailSubject('');
         setCustomEmailBody('');
+        setCustomEmailImageUrl('');
       }
     } finally {
       setSendingCustomEmail(false);
@@ -632,6 +669,18 @@ export const AdminBroadcastTab: React.FC = () => {
                       className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-600"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-zinc-400 font-bold mb-1">رابط صورة مرفقة في البريد (اختياري)</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={customEmailImageUrl}
+                    onChange={(e) => setCustomEmailImageUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-600"
+                  />
                 </div>
 
                 <div>
