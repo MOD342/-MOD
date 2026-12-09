@@ -43,6 +43,15 @@ import {
   sanitizeHeaderText,
 } from './services/emailTemplates';
 
+import {
+  getCircuitSnapshot,
+  getSourcesRegistry,
+  resetCircuitBreaker,
+  syncSourcesRegistryFromFirestoreRest,
+  type MediaCategory,
+} from './sources/registry';
+import { probeSourcesRegistryHealth } from './sources/probe';
+
 export interface WorkerEnv {
   ASSETS: { fetch(input: Request | URL | string, init?: RequestInit): Promise<Response> };
   BACKEND_API_URL?: string;
@@ -703,6 +712,56 @@ async function handleEdgeAdminRoutes(
     });
   }
 
+  if (pathname === '/api/system/sources-health' && request.method === 'GET') {
+    const reqUrl = new URL(request.url);
+    const catParam = String(reqUrl.searchParams.get('category') || 'all').toLowerCase();
+    const category: MediaCategory | 'all' =
+      catParam === 'anime' || catParam === 'manga' ? catParam : 'all';
+    const resetBeforeProbe = reqUrl.searchParams.get('reset') === '1';
+
+    await syncSourcesRegistryFromFirestoreRest(
+      env.FIREBASE_PROJECT_ID || firebaseConfig.projectId,
+      env.FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId,
+      { forceRefresh: reqUrl.searchParams.get('refresh') === '1', timeoutMs: 2500 },
+    ).catch(() => null);
+
+    const results = await probeSourcesRegistryHealth({
+      category,
+      includeDisabled: true,
+      timeoutMs: 3500,
+      resetBeforeProbe,
+    });
+
+    return jsonResponse({
+      success: true,
+      runtime: 'cloudflare-workers',
+      registry: getSourcesRegistry(),
+      circuits: getCircuitSnapshot(),
+      results,
+      timestamp: Date.now(),
+    });
+  }
+
+  if (pathname === '/api/system/sources-circuit/reset' && request.method === 'POST') {
+    const check = checkEdgeActionAuthorization(ctx, 'manage_settings');
+    if (!check.allowed) {
+      return jsonResponse({ success: false, message: check.reason }, 403);
+    }
+    const body: any = await request.json().catch(() => ({}));
+    const target = typeof body?.sourceId === 'string' && body.sourceId.trim() ? body.sourceId.trim() : undefined;
+    resetCircuitBreaker(target);
+    await syncSourcesRegistryFromFirestoreRest(
+      env.FIREBASE_PROJECT_ID || firebaseConfig.projectId,
+      env.FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId,
+      { forceRefresh: true, timeoutMs: 2500 },
+    ).catch(() => null);
+    return jsonResponse({
+      success: true,
+      circuits: getCircuitSnapshot(),
+      message: target ? `تم تصفير قاطع الدائرة للمصدر (${target}).` : 'تم تصفير كافة قواطع الدائرة بنجاح.',
+    });
+  }
+
   return null;
 }
 
@@ -1309,6 +1368,16 @@ export default {
         });
       }
 
+      // Keep isolate sources registry hydrated from Firestore (returns instantly from 5m cache when warm)
+      await Promise.race([
+        syncSourcesRegistryFromFirestoreRest(
+          env.FIREBASE_PROJECT_ID || firebaseConfig.projectId,
+          env.FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId,
+          { ttlMs: 5 * 60 * 1000, timeoutMs: 1600 },
+        ).catch(() => null),
+        new Promise((r) => setTimeout(r, 1600)),
+      ]);
+
       // Admin authentication & moderation action authorization run natively on Edge
       // even when BACKEND_API_URL is unset or cold-sleeping.
       if (
@@ -1318,7 +1387,9 @@ export default {
         pathname === '/api/cache/stats' ||
         pathname === '/api/cache/mode' ||
         pathname === '/api/cache/clear' ||
-        pathname === '/api/scheduler/status'
+        pathname === '/api/scheduler/status' ||
+        pathname === '/api/system/sources-health' ||
+        pathname === '/api/system/sources-circuit/reset'
       ) {
         const edgeAdminResp = await handleEdgeAdminRoutes(request, pathname, env);
         if (edgeAdminResp) return edgeAdminResp;

@@ -78,11 +78,23 @@ import {
   type DualHomeConfig,
   type MangaSliderMode,
 } from '../types/platformConfig';
+import {
+  DEFAULT_SOURCES_REGISTRY,
+  getCircuitSnapshot,
+  getSourcesRegistry,
+  normalizeSourcesRegistry,
+  resetCircuitBreaker,
+  setRuntimeSourcesRegistry,
+  type CircuitEntry,
+  type SourceConfig,
+  type SourceHealthProbeItem,
+  type SourcesRegistryConfig,
+} from '../sources/registry';
 
 type MainWorkspace = 'overview' | 'moderation' | 'community' | 'broadcast' | 'platform';
 type ModerationSubTab = 'live_content' | 'reports' | 'recommendations' | 'suggestions' | 'audit';
 type CommunitySubTab = 'members' | 'roles' | 'bans' | 'promos';
-type PlatformSubTab = 'slider' | 'homes' | 'curation' | 'links_ads' | 'queue' | 'maintenance';
+type PlatformSubTab = 'slider' | 'homes' | 'curation' | 'links_ads' | 'sources' | 'queue' | 'maintenance';
 
 export default function AdminDashboardView({
   onBack,
@@ -107,7 +119,7 @@ export default function AdminDashboardView({
     if (initialTab === 'reports' || initialTab === 'recommendations' || initialTab === 'suggestions_moderation') {
       return 'moderation';
     }
-    if (initialTab === 'slider' || initialTab === 'homes' || initialTab === 'links_ads') {
+    if (initialTab === 'slider' || initialTab === 'homes' || initialTab === 'links_ads' || initialTab === 'sources') {
       return 'platform';
     }
     if (initialTab === 'broadcast') return 'broadcast';
@@ -123,6 +135,7 @@ export default function AdminDashboardView({
   const [platformSubTab, setPlatformSubTab] = useState<PlatformSubTab>(() => {
     if (initialTab === 'homes') return 'homes';
     if (initialTab === 'links_ads') return 'links_ads';
+    if (initialTab === 'sources') return 'sources';
     return 'slider';
   });
 
@@ -322,6 +335,22 @@ export default function AdminDashboardView({
   const [isSavingApiUrl, setIsSavingApiUrl] = useState<boolean>(false);
   const [apiUrlTestResult, setApiUrlTestResult] = useState<ApiHealthProbeResult | null>(null);
 
+  // Dynamic Sources Registry & Circuit Breaker States
+  const [sourcesRegistryDraft, _setSourcesRegistryDraft] = useState<SourcesRegistryConfig>(() => getSourcesRegistry());
+  const sourcesDirtyRef = useRef<boolean>(false);
+  const setSourcesRegistryDraft = (
+    updater: SourcesRegistryConfig | ((prev: SourcesRegistryConfig) => SourcesRegistryConfig),
+  ) => {
+    sourcesDirtyRef.current = true;
+    _setSourcesRegistryDraft(updater);
+  };
+  const [sourcesHealthMap, setSourcesHealthMap] = useState<Record<string, SourceHealthProbeItem[]>>({});
+  const [sourcesCircuits, setSourcesCircuits] = useState<Record<string, CircuitEntry>>(() => getCircuitSnapshot());
+  const [sourcesProbeRuntime, setSourcesProbeRuntime] = useState<string>('');
+  const [isTestingSources, setIsTestingSources] = useState<boolean>(false);
+  const [isSavingSources, setIsSavingSources] = useState<boolean>(false);
+  const [isResettingCircuits, setIsResettingCircuits] = useState<boolean>(false);
+
   // Toast Feedback
   const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const notify = (text: string, type: 'success' | 'error' = 'success') => {
@@ -408,21 +437,30 @@ export default function AdminDashboardView({
     let unsubArena: any;
     let unsubLeaks: any;
     let unsubApiConfig: any;
+    let unsubSourcesRegistry: any;
 
     const initRealtimeSync = async () => {
       try {
-        const [sliderCfg, tgCfg, monCfg, curCfg, apiCfg] = await Promise.all([
+        const [sliderCfg, tgCfg, monCfg, curCfg, apiCfg, sourcesCfg] = await Promise.all([
           moderationService.getGlobalSettings('slider'),
           moderationService.getGlobalSettings('telegramLinks'),
           moderationService.getGlobalSettings('monetization'),
           moderationService.getGlobalSettings('animeCuration'),
-          moderationService.getGlobalSettings('apiConfig')
+          moderationService.getGlobalSettings('apiConfig'),
+          moderationService.getGlobalSettings('sourcesRegistry')
         ]);
         const activeTag = typeof document !== 'undefined' ? document.activeElement?.tagName : undefined;
         const isTypingInForm = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
         const isEditingApiUrl =
           typeof document !== 'undefined' &&
           document.activeElement?.getAttribute('data-admin-api-url') === 'true';
+
+        if (sourcesCfg && Array.isArray(sourcesCfg.sources)) {
+          const normSources = setRuntimeSourcesRegistry(sourcesCfg, true);
+          if (!sourcesDirtyRef.current) {
+            _setSourcesRegistryDraft(normSources);
+          }
+        }
 
         if (apiCfg?.permanentApiUrl) {
           const clean = normalizeRemoteApiUrl(apiCfg.permanentApiUrl);
@@ -613,6 +651,17 @@ export default function AdminDashboardView({
         if (d?.updatedByEmail) setApiUrlUpdatedBy(String(d.updatedByEmail));
       });
 
+      unsubSourcesRegistry = onSnapshot(doc(db, 'globalSettings', 'sourcesRegistry'), (snap) => {
+        if (!snap.exists()) return;
+        const d = snap.data() as any;
+        if (d && Array.isArray(d.sources)) {
+          const synced = setRuntimeSourcesRegistry(d, true);
+          if (!sourcesDirtyRef.current) {
+            _setSourcesRegistryDraft(synced);
+          }
+        }
+      });
+
       if (auth.currentUser?.uid) {
         unsubPerms = onSnapshot(doc(db, 'globalRoles', auth.currentUser.uid), snap => {
           if (snap.exists()) {
@@ -643,6 +692,7 @@ export default function AdminDashboardView({
       if (unsubArena) unsubArena();
       if (unsubLeaks) unsubLeaks();
       if (unsubApiConfig) unsubApiConfig();
+      if (unsubSourcesRegistry) unsubSourcesRegistry();
     };
   }, [authUser, contextRole]);
 
@@ -1680,6 +1730,104 @@ export default function AdminDashboardView({
     return { res, data };
   };
 
+  const handleTestAllSourcesHealth = async (
+    categoryFilter: 'all' | 'anime' | 'manga' = 'all',
+    resetBeforeProbe = false,
+  ) => {
+    try {
+      setIsTestingSources(true);
+      const { res, data } = await fetchAdminCacheJson(
+        `/api/system/sources-health?category=${categoryFilter}&refresh=1${resetBeforeProbe ? '&reset=1' : ''}`,
+      );
+      if (!res.ok || !data?.success) {
+        notify(data?.message || 'تعذر فحص حالة المصادر من الخادم.', 'error');
+        return;
+      }
+      const grouped: Record<string, SourceHealthProbeItem[]> = {};
+      const items: SourceHealthProbeItem[] = Array.isArray(data.results) ? data.results : [];
+      for (const item of items) {
+        if (!grouped[item.sourceId]) grouped[item.sourceId] = [];
+        grouped[item.sourceId].push(item);
+      }
+      setSourcesHealthMap((prev) => (categoryFilter === 'all' ? grouped : { ...prev, ...grouped }));
+      if (data.circuits && typeof data.circuits === 'object') {
+        setSourcesCircuits(data.circuits);
+      }
+      if (data.runtime) setSourcesProbeRuntime(String(data.runtime));
+      const okCount = items.filter((i) => i.ok).length;
+      const failCount = items.length - okCount;
+      notify(`اكتمل الفحص الحي: ${okCount} مرآة متاحة، ${failCount} محجوبة أو معطلة.`);
+    } catch (err: any) {
+      notify(err?.message || 'تعذر فحص المصادر حالياً.', 'error');
+    } finally {
+      setIsTestingSources(false);
+    }
+  };
+
+  const handleSaveSourcesRegistry = async (resetToDefault = false) => {
+    try {
+      setIsSavingSources(true);
+      const payload = resetToDefault ? DEFAULT_SOURCES_REGISTRY : sourcesRegistryDraft;
+      const saved = await moderationService.updateGlobalSourcesRegistry(payload);
+      sourcesDirtyRef.current = false;
+      _setSourcesRegistryDraft(saved);
+
+      // Trigger backend/worker circuit clear + remote sync so new domains activate immediately
+      await fetchAdminCacheJson('/api/system/sources-circuit/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      })
+        .then(({ data }) => {
+          if (data?.circuits) setSourcesCircuits(data.circuits);
+        })
+        .catch(() => {});
+
+      writeAudit(
+        'settings',
+        'سجل المصادر والمرايا',
+        resetToDefault
+          ? 'استعادة السجل الافتراضي لمصادر الأنمي والمانجا وتعميمه للجميع'
+          : `حفظ وتعميم سجل المصادر والمرايا (${saved.sources.filter((s: SourceConfig) => s.enabled).length}/${saved.sources.length} مصدر نشط)`,
+      );
+
+      notify(
+        resetToDefault
+          ? 'تمت استعادة المصادر الافتراضية وتعميمها على الويب والـ APK والسحابة.'
+          : 'تم حفظ وتعميم سجل المصادر والمرايا لجميع المستخدمين والخوادم فوراً.',
+      );
+    } catch (err: any) {
+      notify(err?.message || 'تعذر حفظ سجل المصادر.', 'error');
+    } finally {
+      setIsSavingSources(false);
+    }
+  };
+
+  const handleResetSourceCircuit = async (sourceId?: string) => {
+    try {
+      setIsResettingCircuits(true);
+      resetCircuitBreaker(sourceId);
+      setSourcesCircuits(getCircuitSnapshot());
+      const { res, data } = await fetchAdminCacheJson('/api/system/sources-circuit/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sourceId }),
+      });
+      if (res.ok && data?.circuits) {
+        setSourcesCircuits(data.circuits);
+      }
+      notify(
+        sourceId
+          ? `تم تصفير قاطع الدائرة للمصدر (${sourceId}) وإعادة فتحه.`
+          : 'تم تصفير كافة قواطع الدائرة بنجاح.',
+      );
+    } catch (err: any) {
+      notify(err?.message || 'تعذر تصفير قاطع الدائرة.', 'error');
+    } finally {
+      setIsResettingCircuits(false);
+    }
+  };
+
   const loadCacheEngineStats = async () => {
     try {
       const { res, data } = await fetchAdminCacheJson('/api/cache/stats');
@@ -2424,6 +2572,17 @@ export default function AdminDashboardView({
             handleTestPermanentApiUrl,
             handleSavePermanentApiUrl,
             defaultProductionApiUrl: DEFAULT_PRODUCTION_API_URL,
+            sourcesRegistryDraft,
+            setSourcesRegistryDraft,
+            sourcesHealthMap,
+            sourcesCircuits,
+            sourcesProbeRuntime,
+            isTestingSources,
+            isSavingSources,
+            isResettingCircuits,
+            handleTestAllSourcesHealth,
+            handleSaveSourcesRegistry,
+            handleResetSourceCircuit,
             canAccessBroadcast,
             canAccessPlatform,
             suggestedRoleUsers

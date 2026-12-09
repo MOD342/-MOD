@@ -20,7 +20,8 @@ import {
   FolderDown,
   RefreshCw,
   X,
-  ChevronRight
+  ChevronRight,
+  SlidersHorizontal
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { isStaffEmail } from '../services/moderationService';
@@ -50,6 +51,15 @@ import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import { isDeadLegacyHostUrl, normalizeArabicHostName } from '../utils/arabicSourcesEdge';
 import { REMOTE_ACTION_EVENT, type RemoteActionDetail } from '../utils/tvRemoteNavigation';
+import {
+  getAdaptiveNetworkProfile,
+  normalizeHlsLevels,
+  pickBestAdaptiveMp4SourceIndex,
+  pickDowngradedMp4Source,
+  selectHlsAutoLevelCap,
+  type AdaptiveNetworkProfile,
+  type HlsQualityLevelOption,
+} from '../sources/adaptiveQuality';
 
 interface WatchViewProps {
   onBack: () => void;
@@ -84,6 +94,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const [qualityPickerMode, setQualityPickerMode] = useState<'play' | 'download' | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [isPlayerFullscreen, setIsPlayerFullscreen] = useState(false);
+  const [hlsLevels, setHlsLevels] = useState<HlsQualityLevelOption[]>([]);
+  const [selectedHlsLevel, setSelectedHlsLevel] = useState<number>(-1);
+  const [activeAutoHeight, setActiveAutoHeight] = useState<number | null>(null);
+  const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
+  const [networkProfile, setNetworkProfile] = useState<AdaptiveNetworkProfile>(() =>
+    getAdaptiveNetworkProfile(),
+  );
   const [downloadFeedback, setDownloadFeedback] = useState<{
     type: 'error' | 'success';
     text: string;
@@ -101,6 +118,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const playerContainerRef = React.useRef<HTMLDivElement | null>(null);
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const hlsInstanceRef = React.useRef<Hls | null>(null);
+  const stallTimestampsRef = React.useRef<number[]>([]);
+  const autoDowngradedUrlRef = React.useRef<string>('');
   const { user, userData, userRole } = useAuth();
   const display = useDeviceDisplay();
   const [confirmDeleteChatId, setConfirmDeleteChatId] = useState<string | null>(null);
@@ -538,24 +557,52 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   }, []);
 
   useEffect(() => {
+    const syncNetwork = () => {
+      const nextProfile = getAdaptiveNetworkProfile();
+      setNetworkProfile(nextProfile);
+      const hls = hlsInstanceRef.current;
+      if (hls && Array.isArray(hls.levels) && hls.levels.length > 0 && selectedHlsLevel === -1) {
+        hls.autoLevelCapping = selectHlsAutoLevelCap(hls.levels, nextProfile.maxAutoHeightCap);
+      }
+    };
+    const conn = typeof navigator !== 'undefined' ? (navigator as any).connection : null;
+    conn?.addEventListener?.('change', syncNetwork);
+    window.addEventListener('online', syncNetwork);
+    window.addEventListener('storage', syncNetwork);
+    return () => {
+      conn?.removeEventListener?.('change', syncNetwork);
+      window.removeEventListener('online', syncNetwork);
+      window.removeEventListener('storage', syncNetwork);
+    };
+  }, [selectedHlsLevel]);
+
+  useEffect(() => {
     if (hlsInstanceRef.current) {
       try { hlsInstanceRef.current.destroy(); } catch (_) {}
       hlsInstanceRef.current = null;
     }
+    setHlsLevels([]);
+    setSelectedHlsLevel(-1);
+    setActiveAutoHeight(null);
+    setQualityMenuOpen(false);
+    stallTimestampsRef.current = [];
+
     const videoEl = videoRef.current;
     if (!extractedStream || !videoEl) return;
 
     if (extractedStream.type === 'hls') {
       if (Hls.isSupported()) {
+        const profile = getAdaptiveNetworkProfile();
+        setNetworkProfile(profile);
         const hls = new Hls({
           enableWorker: true,
           lowLatencyMode: false,
           capLevelToPlayerSize: true,
           startFragPrefetch: true,
-          maxBufferLength: 30,
-          maxMaxBufferLength: 60,
+          maxBufferLength: profile.maxBufferLength,
+          maxMaxBufferLength: profile.saveData ? 32 : 60,
           backBufferLength: 20,
-          abrEwmaDefaultEstimate: 2500000,
+          abrEwmaDefaultEstimate: profile.recommendedStartBitrate,
           manifestLoadingMaxRetry: 3,
           levelLoadingMaxRetry: 3,
           fragLoadingMaxRetry: 4,
@@ -566,6 +613,10 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         hls.loadSource(extractedStream.url);
         hls.attachMedia(videoEl);
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          const parsedLevels = normalizeHlsLevels(hls.levels || []);
+          setHlsLevels(parsedLevels);
+          const capIdx = selectHlsAutoLevelCap(hls.levels || [], profile.maxAutoHeightCap);
+          hls.autoLevelCapping = capIdx;
           try {
             if (videoEl.textTracks && videoEl.textTracks.length > 0) {
               for (let i = 0; i < videoEl.textTracks.length; i++) {
@@ -574,6 +625,12 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             }
           } catch {}
           videoEl.play().catch(() => {});
+        });
+        hls.on(Hls.Events.LEVEL_SWITCHED, (_evt, data) => {
+          const lvl = hls.levels?.[data.level];
+          if (lvl?.height) {
+            setActiveAutoHeight(lvl.height);
+          }
         });
         hls.on(Hls.Events.ERROR, (_evt, data) => {
           if (!data.fatal) return;
@@ -1006,13 +1063,24 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               return resolveApiUrl(trimmed);
             };
             const rawSubtitles = Array.isArray(res?.data?.subtitles) ? res.data.subtitles : [];
+            const mappedSources = sources.map((src: any) => ({
+              ...src,
+              file: ensureProxiedStreamUrl(String(src.file || '')),
+            }));
+            const netProf = getAdaptiveNetworkProfile();
+            setNetworkProfile(netProf);
+            const initialIdx =
+              streamType === 'direct' && mappedSources.length > 1
+                ? pickBestAdaptiveMp4SourceIndex(mappedSources, netProf)
+                : 0;
+            const initialFile = mappedSources[initialIdx]?.file || ensureProxiedStreamUrl(directUrl);
+            const initialType =
+              mappedSources[initialIdx]?.type === 'hls' ? 'hls' : streamType;
+            autoDowngradedUrlRef.current = '';
             setExtractedStream({
-              url: ensureProxiedStreamUrl(directUrl),
-              type: streamType,
-              sources: sources.map((src: any) => ({
-                ...src,
-                file: ensureProxiedStreamUrl(String(src.file || '')),
-              })),
+              url: initialFile,
+              type: initialType,
+              sources: mappedSources,
               subtitles: rawSubtitles.filter((sub: any) => sub && typeof sub.file === 'string' && sub.file.startsWith('http')),
             });
             scheduleNextServerWarm(url, explicitServersList || serversRef.current || servers, epScopeSnapshot);
@@ -1922,35 +1990,118 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                 </div>
               ) : extractedStream && (extractedStream.type === 'direct' || extractedStream.type === 'hls') ? (
                 <div className="w-full h-full relative bg-black">
-                  {Array.isArray(extractedStream.sources) && extractedStream.sources.length > 1 && (
-                    <div className="absolute top-14 right-3 z-30 flex items-center gap-1 bg-black/70 backdrop-blur-md p-1 rounded-xl border border-white/15">
-                      {extractedStream.sources.map((src, idx) => {
-                        const isSel = extractedStream.url === src.file;
-                        return (
-                          <button
-                            key={`${src.label}-${idx}`}
-                            type="button"
-                            onClick={() =>
-                              setExtractedStream((prev) =>
-                                prev
-                                  ? {
-                                      ...prev,
-                                      url: src.file,
-                                      type: src.type === 'hls' ? 'hls' : 'direct',
+                  {((extractedStream.type === 'hls' && hlsLevels.length >= 2) ||
+                    (Array.isArray(extractedStream.sources) && extractedStream.sources.length > 1)) && (
+                    <div className="absolute top-14 right-3 z-30 flex flex-col items-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setQualityMenuOpen((v) => !v)}
+                        className="px-2.5 py-1.5 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md border border-white/15 text-white text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <SlidersHorizontal size={13} className="text-purple-400" />
+                        <span>
+                          {extractedStream.type === 'hls' && hlsLevels.length >= 2
+                            ? selectedHlsLevel === -1
+                              ? `تلقائي${activeAutoHeight ? ` (${activeAutoHeight}p)` : ''}`
+                              : hlsLevels.find((l) => l.index === selectedHlsLevel)?.label || 'HD'
+                            : extractedStream.sources?.find((s) => s.file === extractedStream.url)?.label || 'HD'}
+                        </span>
+                      </button>
+
+                      {qualityMenuOpen && (
+                        <div className="min-w-[190px] bg-neutral-950/95 backdrop-blur-md border border-white/15 rounded-xl p-2 shadow-2xl flex flex-col gap-1">
+                          <div className="px-2 py-1 text-[10px] text-neutral-400 font-medium border-b border-white/10">
+                            {networkProfile.labelAr}
+                          </div>
+
+                          {extractedStream.type === 'hls' && hlsLevels.length >= 2 ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const hls = hlsInstanceRef.current;
+                                  if (hls) {
+                                    hls.currentLevel = -1;
+                                    hls.autoLevelCapping = selectHlsAutoLevelCap(
+                                      hls.levels || [],
+                                      networkProfile.maxAutoHeightCap,
+                                    );
+                                  }
+                                  setSelectedHlsLevel(-1);
+                                  setQualityMenuOpen(false);
+                                }}
+                                className={`w-full text-right px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-between transition cursor-pointer ${
+                                  selectedHlsLevel === -1
+                                    ? 'bg-purple-600 text-white'
+                                    : 'text-neutral-300 hover:bg-white/10'
+                                }`}
+                              >
+                                <span>تلقائي (متكيف)</span>
+                                {activeAutoHeight && selectedHlsLevel === -1 && (
+                                  <span className="text-[10px] opacity-80">{activeAutoHeight}p</span>
+                                )}
+                              </button>
+                              {hlsLevels.map((lvl) => (
+                                <button
+                                  key={`hls-lvl-${lvl.index}`}
+                                  type="button"
+                                  onClick={() => {
+                                    const hls = hlsInstanceRef.current;
+                                    if (hls) {
+                                      hls.autoLevelCapping = -1;
+                                      hls.currentLevel = lvl.index;
                                     }
-                                  : prev,
-                              )
-                            }
-                            className={`px-2 py-1 rounded-lg text-[10px] font-black transition cursor-pointer ${
-                              isSel
-                                ? 'bg-purple-600 text-white shadow-sm'
-                                : 'text-neutral-300 hover:bg-white/10'
-                            }`}
-                          >
-                            {src.label}
-                          </button>
-                        );
-                      })}
+                                    setSelectedHlsLevel(lvl.index);
+                                    setQualityMenuOpen(false);
+                                  }}
+                                  className={`w-full text-right px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-between transition cursor-pointer ${
+                                    selectedHlsLevel === lvl.index
+                                      ? 'bg-purple-600 text-white'
+                                      : 'text-neutral-300 hover:bg-white/10'
+                                  }`}
+                                >
+                                  <span>{lvl.label}</span>
+                                  {lvl.bitrate > 0 && (
+                                    <span className="text-[10px] opacity-70">
+                                      {(lvl.bitrate / 1_000_000).toFixed(1)} Mbps
+                                    </span>
+                                  )}
+                                </button>
+                              ))}
+                            </>
+                          ) : (
+                            extractedStream.sources?.map((src, idx) => {
+                              const isSel = extractedStream.url === src.file;
+                              return (
+                                <button
+                                  key={`${src.label}-${idx}`}
+                                  type="button"
+                                  onClick={() => {
+                                    setQualityMenuOpen(false);
+                                    setExtractedStream((prev) =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            url: src.file,
+                                            type: src.type === 'hls' ? 'hls' : 'direct',
+                                          }
+                                        : prev,
+                                    );
+                                  }}
+                                  className={`w-full text-right px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-between transition cursor-pointer ${
+                                    isSel
+                                      ? 'bg-purple-600 text-white'
+                                      : 'text-neutral-300 hover:bg-white/10'
+                                  }`}
+                                >
+                                  <span>{src.label}</span>
+                                  {isSel && <Check size={12} />}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                   <video
@@ -1961,6 +2112,53 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                     controls
                     autoPlay
                     playsInline
+                    onWaiting={() => {
+                      if (
+                        extractedStream.type === 'direct' &&
+                        Array.isArray(extractedStream.sources) &&
+                        extractedStream.sources.length > 1
+                      ) {
+                        const now = Date.now();
+                        stallTimestampsRef.current = stallTimestampsRef.current
+                          .filter((t) => now - t < 18_000)
+                          .concat(now);
+                        if (
+                          stallTimestampsRef.current.length >= 2 &&
+                          autoDowngradedUrlRef.current !== extractedStream.url
+                        ) {
+                          const lowerSrc = pickDowngradedMp4Source(
+                            extractedStream.sources,
+                            extractedStream.url,
+                          );
+                          if (lowerSrc) {
+                            const resumeTime = videoRef.current?.currentTime || 0;
+                            autoDowngradedUrlRef.current = lowerSrc.file;
+                            stallTimestampsRef.current = [];
+                            setActionNotice(
+                              `تم ضبط الجودة تلقائياً إلى ${lowerSrc.label} لاستقرار البث مع سرعة الإنترنت`,
+                            );
+                            setExtractedStream((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    url: lowerSrc.file,
+                                    type: lowerSrc.type === 'hls' ? 'hls' : 'direct',
+                                  }
+                                : prev,
+                            );
+                            if (resumeTime > 2) {
+                              window.setTimeout(() => {
+                                try {
+                                  if (videoRef.current && videoRef.current.readyState >= 1) {
+                                    videoRef.current.currentTime = resumeTime;
+                                  }
+                                } catch {}
+                              }, 450);
+                            }
+                          }
+                        }
+                      }
+                    }}
                     onCanPlay={() => {
                       if (activeServerUrl && episode) {
                         void cloudCatalogService.recordServerOutcome(

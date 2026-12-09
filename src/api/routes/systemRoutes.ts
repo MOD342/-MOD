@@ -8,6 +8,14 @@ import {
   isSafePublicHttpUrl,
   validateSafePublicHttpUrl,
 } from "../helpers/urlSafety";
+import {
+  getCircuitSnapshot,
+  getSourcesRegistry,
+  resetCircuitBreaker,
+  syncSourcesRegistryFromFirestoreRest,
+  type MediaCategory,
+} from "../../sources/registry";
+import { probeSourcesRegistryHealth } from "../../sources/probe";
 
 const router = Router();
 
@@ -44,6 +52,62 @@ router.get(
           })),
         },
       },
+    });
+  }),
+);
+
+router.get(
+  "/system/sources-health",
+  requireServerAdminAuth("moderator", "access_dashboard"),
+  handleAsync(async (req: Request, res: Response) => {
+    const catParam = String(req.query.category || "all").toLowerCase();
+    const category: MediaCategory | "all" =
+      catParam === "anime" || catParam === "manga" ? catParam : "all";
+    const resetBeforeProbe = req.query.reset === "1";
+
+    await syncSourcesRegistryFromFirestoreRest(undefined, undefined, {
+      forceRefresh: req.query.refresh === "1",
+      timeoutMs: 2500,
+    }).catch(() => null);
+
+    const results = await probeSourcesRegistryHealth({
+      category,
+      includeDisabled: true,
+      timeoutMs: 3500,
+      resetBeforeProbe,
+    });
+
+    res.json({
+      success: true,
+      runtime: process.env.VERCEL ? "vercel-serverless" : "node-express",
+      registry: getSourcesRegistry(),
+      circuits: getCircuitSnapshot(),
+      results,
+      timestamp: Date.now(),
+    });
+  }),
+);
+
+router.post(
+  "/system/sources-circuit/reset",
+  requireServerAdminAuth("moderator", "manage_settings"),
+  handleAsync(async (req: Request, res: Response) => {
+    const target =
+      typeof req.body?.sourceId === "string" && req.body.sourceId.trim()
+        ? req.body.sourceId.trim()
+        : undefined;
+    resetCircuitBreaker(target);
+    await syncSourcesRegistryFromFirestoreRest(undefined, undefined, {
+      forceRefresh: true,
+      timeoutMs: 2500,
+    }).catch(() => null);
+
+    res.json({
+      success: true,
+      circuits: getCircuitSnapshot(),
+      message: target
+        ? `تم تصفير قاطع الدائرة للمصدر (${target}).`
+        : "تم تصفير كافة قواطع الدائرة بنجاح.",
     });
   }),
 );

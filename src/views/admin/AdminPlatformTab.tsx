@@ -30,6 +30,14 @@ import { useDeviceDisplay } from "../../hooks/useDeviceDisplay";
 import RewardedVideoAdModal from "../../components/RewardedVideoAdModal";
 import { EditableNumberInput } from "../../components/EditableNumberInput";
 import type { BannerStyle, DualHomeConfig } from "../../types/platformConfig";
+import {
+  DEFAULT_SOURCES_REGISTRY,
+  sanitizeSourceOriginUrl,
+  type MediaCategory,
+  type SourceAdapterType,
+  type SourceConfig,
+  type SourceHealthProbeItem,
+} from "../../sources/registry";
 
 const BannerShapePreview: React.FC<{ styleId: BannerStyle; accent: "anime" | "manga" }> = ({ styleId, accent }) => {
   const accentBg = accent === "manga" ? "bg-amber-400" : "bg-[#FF1744]";
@@ -101,6 +109,15 @@ const BannerShapePreview: React.FC<{ styleId: BannerStyle; accent: "anime" | "ma
 export const AdminPlatformTab: React.FC = () => {
   const display = useDeviceDisplay();
   const [isPreviewingAd, setIsPreviewingAd] = useState(false);
+  const [sourcesCategoryFilter, setSourcesCategoryFilter] = useState<"all" | MediaCategory>("all");
+  const [confirmResetSources, setConfirmResetSources] = useState(false);
+  const [newCustomSourceName, setNewCustomSourceName] = useState("");
+  const [newCustomSourceCategory, setNewCustomSourceCategory] = useState<MediaCategory>("manga");
+  const [newCustomSourceAdapter, setNewCustomSourceAdapter] = useState<SourceAdapterType>("madara_wp");
+  const [newCustomSourceOrigins, setNewCustomSourceOrigins] = useState("");
+  const [newCustomSourcePriority, setNewCustomSourcePriority] = useState(12);
+  const [newCustomSourceApkOnly, setNewCustomSourceApkOnly] = useState(false);
+  const [originTextDrafts, setOriginTextDrafts] = useState<Record<string, string>>({});
 
   const {
     role,
@@ -241,8 +258,24 @@ export const AdminPlatformTab: React.FC = () => {
     handleTestPermanentApiUrl,
     handleSavePermanentApiUrl,
     defaultProductionApiUrl,
+    sourcesRegistryDraft,
+    setSourcesRegistryDraft,
+    sourcesHealthMap,
+    sourcesCircuits,
+    sourcesProbeRuntime,
+    isTestingSources,
+    isSavingSources,
+    isResettingCircuits,
+    handleTestAllSourcesHealth,
+    handleSaveSourcesRegistry,
+    handleResetSourceCircuit,
     canAccessPlatform
   } = useAdminDashboard();
+
+  const builtInSourceIds = React.useMemo(
+    () => new Set(DEFAULT_SOURCES_REGISTRY.sources.map((s) => s.id)),
+    [],
+  );
 
   const todayKey = new Date().toISOString().split("T")[0];
 
@@ -298,6 +331,17 @@ export const AdminPlatformTab: React.FC = () => {
 
             {(role === "owner" || role === "admin") && (
               <>
+                <button
+                  type="button"
+                  onClick={() => setPlatformSubTab("sources")}
+                  className={`min-h-[44px] flex items-center gap-2 px-4 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                    platformSubTab === "sources" ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  <Globe size={15} className="text-cyan-400" />
+                  <span>المصادر والمرايا</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setPlatformSubTab("queue")}
@@ -1750,6 +1794,504 @@ export const AdminPlatformTab: React.FC = () => {
               )}
             </div>
           )}
+
+          {/* ============================================================
+              SUB-TAB 4.5: DYNAMIC SOURCES REGISTRY & CIRCUIT BREAKER
+             ============================================================ */}
+          {platformSubTab === "sources" && (role === "owner" || role === "admin") && (() => {
+            const allSources: SourceConfig[] = Array.isArray(sourcesRegistryDraft?.sources)
+              ? [...sourcesRegistryDraft.sources].sort((a, b) => a.priority - b.priority)
+              : [];
+            const visibleSources = allSources.filter((s) =>
+              sourcesCategoryFilter === "all" ? true : s.category === sourcesCategoryFilter,
+            );
+            const activeAnimeCount = allSources.filter((s) => s.category === "anime" && s.enabled).length;
+            const activeMangaCount = allSources.filter((s) => s.category === "manga" && s.enabled).length;
+            const openCircuitsCount = Object.values(sourcesCircuits || {}).filter(
+              (c: any) => Number(c?.openUntilMs || 0) > Date.now(),
+            ).length;
+
+            const updateSourceField = (sourceId: string, patch: Partial<SourceConfig>) => {
+              setSourcesRegistryDraft((prev: any) => ({
+                ...prev,
+                sources: (prev?.sources || []).map((s: SourceConfig) =>
+                  s.id === sourceId ? { ...s, ...patch } : s,
+                ),
+              }));
+            };
+
+            const handleAddCustomSource = () => {
+              const cleanName = newCustomSourceName.trim();
+              const parsedOrigins = newCustomSourceOrigins
+                .split(/[\n,]+/)
+                .map((line) => sanitizeSourceOriginUrl(line))
+                .filter(Boolean);
+
+              if (!cleanName || parsedOrigins.length === 0) {
+                notify("يرجى إدخال اسم المصدر ورابط صحيح واحد على الأقل (يبدأ بـ https://).", "error");
+                return;
+              }
+
+              const slugBase = cleanName
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, "_")
+                .replace(/^_+|_+$/g, "") || `custom_${Date.now()}`;
+              const uniqueId = allSources.some((s) => s.id === slugBase)
+                ? `${slugBase}_${Date.now().toString().slice(-4)}`
+                : slugBase;
+
+              const newEntry: SourceConfig = {
+                id: uniqueId,
+                name: cleanName.slice(0, 60),
+                category: newCustomSourceCategory,
+                adapter: newCustomSourceAdapter,
+                enabled: true,
+                priority: Math.max(1, Math.min(999, Number(newCustomSourcePriority) || 12)),
+                origins: Array.from(new Set(parsedOrigins)),
+                referer: `${parsedOrigins[0]}/`,
+                ...(newCustomSourceApkOnly ? { preferClientInApk: true } : {}),
+                notes: "مصدر مخصص مضاف عبر لوحة الإدارة",
+              };
+
+              setSourcesRegistryDraft((prev: any) => ({
+                ...prev,
+                sources: [...(prev?.sources || []), newEntry],
+              }));
+              setNewCustomSourceName("");
+              setNewCustomSourceOrigins("");
+              notify(`تمت إضافة "${newEntry.name}" للقائمة. اضغط "حفظ وتعميم السجل" لتفعيله للجميع.`);
+            };
+
+            const handleRemoveCustomSource = (sourceId: string) => {
+              if (builtInSourceIds.has(sourceId)) return;
+              setSourcesRegistryDraft((prev: any) => ({
+                ...prev,
+                sources: (prev?.sources || []).filter((s: SourceConfig) => s.id !== sourceId),
+              }));
+            };
+
+            return (
+              <div className="space-y-5">
+                {/* Summary & Global Actions Card */}
+                <div className="bg-[#121215] border border-cyan-500/35 rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <h2 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                        <Globe size={17} className="text-cyan-400" />
+                        <span>إدارة المصادر، المرايا، وقواطع الدائرة السحابية</span>
+                      </h2>
+                      <p className="text-xs text-zinc-400 leading-relaxed">
+                        بدّل نطاق أي موقع يتعطل أو تغير عنوانه (مثل OkAnime أو Azora أو Olympus) وفعل/رتّب الأولويات فوراً؛ يتم تعميم التعديل على جميع نسخ الويب والـ APK وخوادم Cloudflare وNode بدون إعادة بناء.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleTestAllSourcesHealth(sourcesCategoryFilter, false)}
+                        disabled={isTestingSources}
+                        className="min-h-[44px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-cyan-300 text-xs font-black cursor-pointer transition flex items-center gap-2 disabled:opacity-50"
+                      >
+                        <RefreshCw size={14} className={isTestingSources ? "animate-spin" : ""} />
+                        <span>{isTestingSources ? "جاري فحص النطاقات..." : "فحص المصادر الآن"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleResetSourceCircuit()}
+                        disabled={isResettingCircuits}
+                        className="min-h-[44px] px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-bold cursor-pointer transition disabled:opacity-50"
+                      >
+                        تصفير قواطع الدائرة
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleSaveSourcesRegistry(false)}
+                        disabled={isSavingSources}
+                        className="min-h-[44px] px-5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black text-xs font-black cursor-pointer transition flex items-center gap-2 disabled:opacity-50 shadow-lg shadow-cyan-500/15"
+                      >
+                        <Check size={14} />
+                        <span>{isSavingSources ? "جاري التعميم..." : "حفظ وتعميم السجل"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Stats Row */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+                    <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3">
+                      <div className="text-[11px] text-zinc-400">مصادر الأنمي النشطة</div>
+                      <div className="text-base font-black text-emerald-400 mt-0.5 tabular-nums">
+                        {activeAnimeCount} <span className="text-[11px] text-zinc-500 font-normal">مصدر</span>
+                      </div>
+                    </div>
+                    <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3">
+                      <div className="text-[11px] text-zinc-400">مصادر المانجا النشطة</div>
+                      <div className="text-base font-black text-cyan-400 mt-0.5 tabular-nums">
+                        {activeMangaCount} <span className="text-[11px] text-zinc-500 font-normal">مصدر</span>
+                      </div>
+                    </div>
+                    <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3">
+                      <div className="text-[11px] text-zinc-400">دوائر معزولة مؤقتاً</div>
+                      <div className={`text-base font-black mt-0.5 tabular-nums ${openCircuitsCount > 0 ? "text-amber-400" : "text-zinc-200"}`}>
+                        {openCircuitsCount}
+                      </div>
+                    </div>
+                    <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3">
+                      <div className="text-[11px] text-zinc-400">آخر تحديث للسجل</div>
+                      <div className="text-xs font-bold text-zinc-300 mt-1 truncate">
+                        {sourcesRegistryDraft?.updatedByEmail
+                          ? `${sourcesRegistryDraft.updatedByEmail}`
+                          : sourcesProbeRuntime
+                            ? `بيئة الفحص: ${sourcesProbeRuntime}`
+                            : "الافتراضي المدمج"}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Category filter + safe Reset Default */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800/80 pt-3">
+                    <div className="flex items-center gap-1.5 bg-zinc-950 border border-zinc-800 p-1 rounded-xl">
+                      {[
+                        { id: "all", label: `الكل (${allSources.length})` },
+                        { id: "anime", label: `الأنمي (${allSources.filter((s) => s.category === "anime").length})` },
+                        { id: "manga", label: `المانجا والمانهوا (${allSources.filter((s) => s.category === "manga").length})` },
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setSourcesCategoryFilter(tab.id as any)}
+                          className={`min-h-[38px] px-3.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                            sourcesCategoryFilter === tab.id
+                              ? "bg-zinc-800 text-white"
+                              : "text-zinc-400 hover:text-white"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {!confirmResetSources ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetSources(true)}
+                        className="min-h-[40px] px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer transition"
+                      >
+                        استعادة النطاقات الافتراضية...
+                      </button>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2 bg-zinc-950 border border-amber-500/40 rounded-xl px-3 py-1.5">
+                        <span className="text-xs font-bold text-amber-300">استعادة الإعدادات الافتراضية وتعميمها؟</span>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResetSources(false)}
+                          className="min-h-[34px] px-3 rounded-lg bg-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer"
+                        >
+                          إلغاء
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setConfirmResetSources(false);
+                            setOriginTextDrafts({});
+                            await handleSaveSourcesRegistry(true);
+                          }}
+                          disabled={isSavingSources}
+                          className="min-h-[34px] px-3 rounded-lg bg-amber-500 text-black text-xs font-black cursor-pointer"
+                        >
+                          تأكيد الاستعادة
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Source Cards Grid */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {visibleSources.map((src) => {
+                    const probes: SourceHealthProbeItem[] = sourcesHealthMap?.[src.id] || [];
+                    const primaryProbe = probes[0];
+                    const hasOpenCircuit = src.origins.some((o) => {
+                      const entry = sourcesCircuits?.[o.toLowerCase()] || sourcesCircuits?.[o];
+                      return Number(entry?.openUntilMs || 0) > Date.now();
+                    });
+                    const isCustom = !builtInSourceIds.has(src.id);
+                    const draftText = originTextDrafts[src.id] ?? src.origins.join("\n");
+
+                    return (
+                      <div
+                        key={src.id}
+                        className={`bg-[#121215] border rounded-2xl p-4 space-y-3.5 transition ${
+                          !src.enabled
+                            ? "border-zinc-800/60 opacity-65"
+                            : hasOpenCircuit
+                              ? "border-amber-500/40"
+                              : "border-zinc-800/90"
+                        }`}
+                      >
+                        {/* Top Header */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-black text-white">{src.name}</span>
+                              <span
+                                className={`text-[10px] font-black px-2 py-0.5 rounded-md ${
+                                  src.category === "anime"
+                                    ? "bg-[#FF1744]/15 text-[#FF1744]"
+                                    : "bg-amber-500/15 text-amber-300"
+                                }`}
+                              >
+                                {src.category === "anime" ? "أنمي" : "مانجا"}
+                              </span>
+                              <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded-md border border-zinc-800">
+                                {src.adapter}
+                              </span>
+                            </div>
+                            {src.notes && (
+                              <p className="text-[11px] text-zinc-400 mt-1 leading-snug">{src.notes}</p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => updateSourceField(src.id, { enabled: !src.enabled })}
+                              className={`min-h-[38px] px-3 rounded-xl text-xs font-black cursor-pointer transition ${
+                                src.enabled
+                                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/35"
+                                  : "bg-zinc-900 text-zinc-400 border border-zinc-800"
+                              }`}
+                            >
+                              {src.enabled ? "مفعّل" : "معطّل"}
+                            </button>
+
+                            {isCustom && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveCustomSource(src.id)}
+                                title="حذف المصدر المخصص"
+                                className="min-h-[38px] w-[38px] rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 flex items-center justify-center cursor-pointer"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Health & Circuit Status Bar */}
+                        {(primaryProbe || hasOpenCircuit) && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-950/90 border border-zinc-800/80 rounded-xl px-3 py-2 text-[11px]">
+                            <div className="flex flex-wrap items-center gap-2">
+                              {probes.map((p) => (
+                                <span
+                                  key={p.origin}
+                                  className={`font-bold px-2 py-0.5 rounded-md tabular-nums ${
+                                    p.ok
+                                      ? "bg-emerald-500/15 text-emerald-300"
+                                      : p.status === 403
+                                        ? "bg-amber-500/15 text-amber-300"
+                                        : "bg-rose-500/15 text-rose-300"
+                                  }`}
+                                >
+                                  {p.origin.replace(/^https?:\/\//, "")}: {p.ok ? `OK (${p.status}) · ${p.latencyMs}ms` : `${p.error || `HTTP ${p.status}`}`}
+                                </span>
+                              ))}
+                              {hasOpenCircuit && (
+                                <span className="font-bold text-amber-300">قاطع الدائرة مفتوح (تجاوز تلقائي)</span>
+                              )}
+                            </div>
+
+                            {hasOpenCircuit && (
+                              <button
+                                type="button"
+                                onClick={() => handleResetSourceCircuit(src.id)}
+                                className="text-[11px] font-black text-cyan-300 hover:text-cyan-200 underline cursor-pointer"
+                              >
+                                إعادة التفعيل الآن
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Priority, APK bypass & Origins Editor */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-bold text-zinc-400 mb-1">الأولوية (1 = الأعلى)</label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={999}
+                              value={src.priority}
+                              onChange={(e) =>
+                                updateSourceField(src.id, {
+                                  priority: Math.max(1, Math.min(999, Number(e.target.value) || 1)),
+                                })
+                              }
+                              className="w-full min-h-[42px] px-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-bold text-white tabular-nums focus:outline-none focus:border-cyan-500/60"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2 flex items-end">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateSourceField(src.id, { preferClientInApk: !src.preferClientInApk })
+                              }
+                              className={`w-full min-h-[42px] px-3 rounded-xl border text-xs font-bold transition cursor-pointer flex items-center justify-between gap-2 ${
+                                src.preferClientInApk
+                                  ? "bg-sky-500/15 border-sky-500/40 text-sky-300"
+                                  : "bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200"
+                              }`}
+                            >
+                              <span>جلب مباشر من APK (لتجاوز حجب Cloudflare)</span>
+                              <span className="font-black">{src.preferClientInApk ? "مفعّل" : "تلقائي"}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold text-zinc-400 mb-1">
+                            الدومين الأساسي والمرايا الاحتياطية (رابط في كل سطر)
+                          </label>
+                          <textarea
+                            rows={Math.max(2, Math.min(4, src.origins.length + 1))}
+                            dir="ltr"
+                            value={draftText}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setOriginTextDrafts((prev) => ({ ...prev, [src.id]: raw }));
+                              const parsed = raw
+                                .split(/[\n,]+/)
+                                .map((u) => sanitizeSourceOriginUrl(u))
+                                .filter(Boolean);
+                              if (parsed.length > 0) {
+                                const unique = Array.from(new Set<string>(parsed));
+                                updateSourceField(src.id, {
+                                  origins: unique,
+                                  referer: `${unique[0]}/`,
+                                });
+                              }
+                            }}
+                            onBlur={() => {
+                              setOriginTextDrafts((prev) => {
+                                const next = { ...prev };
+                                delete next[src.id];
+                                return next;
+                              });
+                            }}
+                            placeholder="https://example.com"
+                            className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-200 focus:outline-none focus:border-cyan-500/60"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Add Custom Source / Mirror Card */}
+                <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <Plus size={16} className="text-emerald-400" />
+                    <h3 className="text-sm font-black text-white">إضافة مصدر مخصص أو موقع مرآة جديد</h3>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-zinc-400 mb-1">اسم المصدر</label>
+                      <input
+                        type="text"
+                        value={newCustomSourceName}
+                        onChange={(e) => setNewCustomSourceName(e.target.value)}
+                        placeholder="مثال: MangaAraby"
+                        className="w-full min-h-[44px] px-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500/60"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-zinc-400 mb-1">القسم</label>
+                      <select
+                        value={newCustomSourceCategory}
+                        onChange={(e) => setNewCustomSourceCategory(e.target.value as MediaCategory)}
+                        className="w-full min-h-[44px] px-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500/60"
+                      >
+                        <option value="manga">مانجا / مانهوا</option>
+                        <option value="anime">أنمي</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-zinc-400 mb-1">محرك التحليل (Adapter)</label>
+                      <select
+                        value={newCustomSourceAdapter}
+                        onChange={(e) => setNewCustomSourceAdapter(e.target.value as SourceAdapterType)}
+                        className="w-full min-h-[44px] px-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500/60"
+                      >
+                        <option value="madara_wp">Madara WP (مانجا عربي/عالمي)</option>
+                        <option value="mangathemesia_wp">MangaThemesia WP (سوات/آريس)</option>
+                        <option value="arabic_html">محرك الأنمي العربي العام</option>
+                        <option value="okanime_html">قالب OkAnime</option>
+                        <option value="azora_api">واجهة Azora API</option>
+                        <option value="olympus_html">قالب Olympus / FareeqX</option>
+                        <option value="global_html">مصدر عالمي (Global HTML)</option>
+                        <option value="custom_wp">مخصص (Custom WP)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-zinc-400 mb-1">الأولوية</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={999}
+                        value={newCustomSourcePriority}
+                        onChange={(e) => setNewCustomSourcePriority(Math.max(1, Number(e.target.value) || 12))}
+                        className="w-full min-h-[44px] px-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-end">
+                    <div className="lg:col-span-2">
+                      <label className="block text-[11px] font-bold text-zinc-400 mb-1">
+                        الروابط (الرابط الأساسي ثم المرايا — مفصولة بفاصلة أو سطر جديد)
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={newCustomSourceOrigins}
+                        onChange={(e) => setNewCustomSourceOrigins(e.target.value)}
+                        placeholder="https://example.com, https://mirror.example.com"
+                        className="w-full min-h-[44px] px-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-white focus:outline-none focus:border-emerald-500/60"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setNewCustomSourceApkOnly((v) => !v)}
+                        className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold cursor-pointer ${
+                          newCustomSourceApkOnly
+                            ? "bg-sky-500/15 border-sky-500/40 text-sky-300"
+                            : "bg-zinc-950 border-zinc-800 text-zinc-400"
+                        }`}
+                      >
+                        {newCustomSourceApkOnly ? "APK: نعم" : "APK: تلقائي"}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleAddCustomSource}
+                        className="flex-1 min-h-[44px] px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black cursor-pointer transition flex items-center justify-center gap-1.5"
+                      >
+                        <Plus size={14} />
+                        <span>إضافة للقائمة</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* ============================================================
               SUB-TAB 4: SCRAPER QUEUE

@@ -494,6 +494,9 @@ export default function App() {
     const warmTimer = setTimeout(runHealthWarmup, 1400);
     window.addEventListener('otaku:api-url-changed', runHealthWarmup);
     warmupCoreViewChunks();
+    import('./utils/clientCacheBudget')
+      .then(({ scheduleIdleCacheBudgetMaintenance }) => scheduleIdleCacheBudgetMaintenance())
+      .catch(() => {});
 
     return () => {
       if (timer) clearTimeout(timer);
@@ -538,6 +541,15 @@ export default function App() {
         .catch(() => {});
     };
 
+    const applySourcesRegistryPayload = (data: any) => {
+      if (!data || disposed) return;
+      import('./sources/registry')
+        .then(({ setRuntimeSourcesRegistry }) => {
+          if (!disposed) setRuntimeSourcesRegistry(data, true);
+        })
+        .catch(() => {});
+    };
+
     const unsubApiConfig = onSnapshot(
       doc(db, 'globalSettings', 'apiConfig'),
       (snap) => {
@@ -547,10 +559,22 @@ export default function App() {
       () => {},
     );
 
+    const unsubSourcesRegistry = onSnapshot(
+      doc(db, 'globalSettings', 'sourcesRegistry'),
+      (snap) => {
+        if (!snap.exists()) return;
+        applySourcesRegistryPayload(snap.data());
+      },
+      () => {},
+    );
+
     const runRestRefresh = () => {
       if (disposed) return;
       import('./utils/apiUrl')
         .then(({ fetchGlobalApiConfigViaRest }) => fetchGlobalApiConfigViaRest())
+        .catch(() => {});
+      import('./utils/sourcesSync')
+        .then(({ fetchGlobalSourcesRegistryViaRest }) => fetchGlobalSourcesRegistryViaRest())
         .catch(() => {});
     };
 
@@ -570,6 +594,7 @@ export default function App() {
     return () => {
       disposed = true;
       unsubApiConfig();
+      unsubSourcesRegistry();
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', handleOnline);
     };

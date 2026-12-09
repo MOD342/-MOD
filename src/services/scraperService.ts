@@ -7,6 +7,22 @@ import {
 } from '../data/curatedAnimeDatabase';
 import { isSafePublicHttpUrl, validateSafePublicHttpUrl } from '../api/helpers/urlSafety';
 import {
+  getPrimarySourceOrigin,
+  getSourceConfig,
+  getSourceOrigins,
+  isOriginCircuitOpen,
+  isSourceCircuitOpen,
+  recordSourceFailure,
+  recordSourceSuccess,
+} from '../sources/registry';
+import {
+  buildEpisodeLookupCandidates,
+  cleanSearchQueryUnified,
+  extractSeasonAndPartFromTitle,
+  scoreTitleCandidateUnified,
+} from '../sources/titleMatcher';
+import { extractGlobalAnimeEpisodeServers } from '../sources/animeGlobalSubs';
+import {
   fetchAnime4upRecentEpisodesEdge,
   fetchAnime4upDetailsEdge,
   extractAnime4upEpisodeServersEdge,
@@ -60,8 +76,10 @@ export interface SeasonEpisodesGroup {
 }
 
 export class ScraperService {
-  // 1. الموقع الأساسي الأول (#1 Primary): https://ww3.okanime.xyz
-  private readonly primaryOrigin = 'https://ww3.okanime.xyz';
+  // 1. الموقع الاحتياطي / الديناميكي: OkAnime (تتحدث المرايا والأولوية تلقائياً من السجل المركزي)
+  private get primaryOrigin(): string {
+    return getPrimarySourceOrigin('okanime', 'https://ww3.okanime.xyz');
+  }
 
   private readonly defaultHeaders = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
@@ -82,28 +100,72 @@ export class ScraperService {
   }
 
   /**
-   * جلب HTML من الموقع الأساسي #1: OkAnime (ww3.okanime.xyz)
+   * جلب HTML من OkAnime مع دعم تخطي الدوائر المفتوحة والتبديل التلقائي بين المرايا
    */
   private async fetchOkanimeHtml(path: string, timeoutMs = 8000): Promise<string> {
     if (IS_EXTERNAL_FETCH_DISABLED) {
       throw new Error('External web scraping is paused.');
     }
-    const cleanPath = path.startsWith('http')
-      ? path
-      : `${this.primaryOrigin}${path.startsWith('/') ? path : '/' + path}`;
 
-    const res = await fetch(cleanPath, {
-      headers: this.defaultHeaders,
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-    if (!res.ok) {
-      throw new Error(`OkAnime HTTP ${res.status}`);
+    const candidates: string[] = [];
+    if (/^https?:\/\//i.test(path)) {
+      try {
+        const parsed = new URL(path);
+        if (!isOriginCircuitOpen(parsed.origin)) {
+          candidates.push(path);
+        }
+        const rel = `${parsed.pathname}${parsed.search}`;
+        for (const origin of getSourceOrigins('okanime')) {
+          const alt = `${origin}${rel}`;
+          if (!candidates.includes(alt)) candidates.push(alt);
+        }
+      } catch {
+        candidates.push(path);
+      }
+    } else {
+      const rel = path.startsWith('/') ? path : `/${path}`;
+      for (const origin of getSourceOrigins('okanime')) {
+        candidates.push(`${origin}${rel}`);
+      }
     }
-    const text = await res.text();
-    if (text.length < 3000) {
-      throw new Error('OkAnime response too short');
+
+    if (candidates.length === 0) {
+      throw new Error('OkAnime circuit breaker open or disabled');
     }
-    return text;
+
+    let lastErr: Error = new Error('OkAnime fetch failed');
+    const perMirrorTimeout = candidates.length > 1 ? Math.min(timeoutMs, 3800) : timeoutMs;
+
+    for (const targetUrl of candidates) {
+      const origin = (() => {
+        try { return new URL(targetUrl).origin; } catch { return this.primaryOrigin; }
+      })();
+      if (isOriginCircuitOpen(origin)) continue;
+      const startedAt = Date.now();
+      try {
+        const res = await fetch(targetUrl, {
+          headers: this.defaultHeaders,
+          signal: AbortSignal.timeout(perMirrorTimeout),
+        });
+        if (!res.ok) {
+          recordSourceFailure('okanime', origin, res.status);
+          lastErr = new Error(`OkAnime HTTP ${res.status}`);
+          continue;
+        }
+        const text = await res.text();
+        if (text.length < 3000) {
+          lastErr = new Error('OkAnime response too short');
+          continue;
+        }
+        recordSourceSuccess('okanime', origin, Date.now() - startedAt);
+        return text;
+      } catch (err: any) {
+        recordSourceFailure('okanime', origin, err);
+        lastErr = err instanceof Error ? err : new Error(String(err || 'OkAnime error'));
+      }
+    }
+
+    throw lastErr;
   }
 
   private mapOkanimeQuality(raw: string): '1080p' | '720p' | '480p' | 'auto' {
@@ -770,11 +832,16 @@ export class ScraperService {
       const validItems: AnimeItem[] = [];
       const seenSlugs = new Set<string>();
 
-      // 1. الجلب المباشر من الموقع الأساسي #1 (ww3.okanime.xyz)
-      const okPath = safePage > 1 ? `/recently-uploaded-episodes?page=${safePage}` : '/recently-uploaded-episodes';
-      const okHtml = await this.fetchOkanimeHtml(okPath, 7500).catch(() => '');
+      // الترتيب التلقائي حسب أولوية السجل المركزي وقاطع الدائرة (Anime4Up ثم OkAnime عند الحاجة)
+      const a4uPriority = getSourceConfig('anime4up')?.priority ?? 1;
+      const okPriority = getSourceConfig('okanime')?.priority ?? 9;
+      const tryOkFirst = !isSourceCircuitOpen('okanime') && okPriority < a4uPriority;
 
-      if (okHtml) {
+      const tryFetchOkanimeRecent = async () => {
+        if (isSourceCircuitOpen('okanime')) return;
+        const okPath = safePage > 1 ? `/recently-uploaded-episodes?page=${safePage}` : '/recently-uploaded-episodes';
+        const okHtml = await this.fetchOkanimeHtml(okPath, 6000).catch(() => '');
+        if (!okHtml) return;
         const $ok = cheerio.load(okHtml);
         $ok('[data-track-card="episode"]').each((_, el) => {
           if ($ok(el).closest('aside').length > 0) return;
@@ -821,10 +888,9 @@ export class ScraperService {
             okanimeSlug: slug,
           });
         });
-      }
+      };
 
-      // 2. الموقع الاحتياطي (w1.anime4up.rest) عند تعذر OkAnime أو فراغ النتائج
-      if (validItems.length === 0) {
+      const tryFetchAnime4upRecent = async () => {
         const a4uRecent = await fetchAnime4upRecentEpisodesEdge(safePage).catch(() => []);
         for (const item of a4uRecent) {
           if (seenSlugs.has(item.id)) continue;
@@ -835,9 +901,17 @@ export class ScraperService {
             episode: item.episode,
             link: item.link,
             imageUrl: item.imageUrl,
-            rating: 8.5
+            rating: 8.5,
           });
         }
+      };
+
+      if (tryOkFirst) {
+        await tryFetchOkanimeRecent();
+        if (validItems.length === 0) await tryFetchAnime4upRecent();
+      } else {
+        await tryFetchAnime4upRecent();
+        if (validItems.length === 0) await tryFetchOkanimeRecent();
       }
 
       if (validItems.length > 0) {
@@ -1132,149 +1206,38 @@ export class ScraperService {
   }
 
   private cleanQueryForSearch(query: string): string {
-    let q = query;
-    q = q.replace(/الموسم\s*\d+/gi, '');
-    q = q.replace(/الجزء\s*\d+/gi, '');
-    q = q.replace(/الموسم\s*(?:الأول|الثاني|الثالث|الرابع|الخامس)/gi, '');
-    q = q.replace(/الجزء\s*(?:الأول|الثاني|الثالث|الرابع|الخامس)/gi, '');
-    q = q.replace(/جميع\s*حلقات/gi, '');
-    q = q.replace(/انمي/gi, '');
-    q = q.replace(/مترجم.*/gi, '');
-    q = q.replace(/اون\s*لاين/gi, '');
-    q = q.replace(/الحلقة\s*\d+/gi, '');
-    q = q.replace(/حلقة\s*\d+/gi, '');
-    q = q.replace(/[\s\-\\\/:]+/g, ' ');
-    return q.trim();
+    return cleanSearchQueryUnified(query);
   }
 
   private extractTargetSeasonNumber(query: string): number {
-    const q = (query || '').toLowerCase();
-    const sMatch =
-      q.match(/(?:season|s|part|cour)\s*(\d+)/i) ||
-      q.match(/(\d+)(?:nd|rd|th)\s*season/i) ||
-      q.match(/الموسم\s*(\d+)/i) ||
-      q.match(/الجزء\s*(\d+)/i) ||
-      q.match(/\s+(ii|iii|iv)\b/i);
-    if (sMatch && sMatch[1]) {
-      const val = sMatch[1].toLowerCase();
-      if (val === 'ii') return 2;
-      if (val === 'iii') return 3;
-      if (val === 'iv') return 4;
-      const n = parseInt(val, 10);
-      if (!isNaN(n) && n >= 1 && n <= 20) return n;
-    }
-    if (q.includes('الموسم الثاني') || q.includes('الجزء الثاني') || q.includes('second season') || q.includes('2nd season')) return 2;
-    if (q.includes('الموسم الثالث') || q.includes('الجزء الثالث') || q.includes('third season') || q.includes('3rd season')) return 3;
-    if (q.includes('الموسم الرابع') || q.includes('الجزء الرابع') || q.includes('fourth season') || q.includes('4th season') || q.includes('final season')) return 4;
-    return 1;
+    return extractSeasonAndPartFromTitle(query).seasonNumber;
   }
 
   private scoreSearchCandidates(
     query: string,
     results: { slug: string; title: string; href: string; isUpcoming?: boolean }[]
   ): { slug: string | null; score: number } {
-    if (!results || results.length === 0) return { slug: null, score: -999999 };
+    if (!results || results.length === 0) return { slug: null, score: -999 };
 
-    const cleanQuery =
-      this.cleanQueryForSearch(query)
-        .toLowerCase()
-        .replace(/[^a-z0-9\s\u0600-\u06FF]/g, '')
-        .trim() || query.toLowerCase().trim();
-    const queryWords = cleanQuery.split(/\s+/).filter(w => w.length >= 2);
-    const querySlug = cleanQuery.replace(/\s+/g, '-');
     const targetSeason = this.extractTargetSeasonNumber(query);
-    const fullQueryNorm = `${cleanQuery} ${query.toLowerCase()}`;
-
-    const specialKeywords = ['movie', 'special', 'ova', 'ona', 'film', 'heroines', 'episode of', 'heart of gold', 'فيلم', 'فلم', 'خاصة', 'أوفا'];
-    const queryHasSpecial = specialKeywords.some(kw => query.toLowerCase().includes(kw));
-
-    const sequelMarkers = [
-      'shippuuden', 'shippuden', 'boruto', 'next generations', 'brotherhood',
-      'final season', 'the final', 'part 2', 'part ii', 'part 3', 'part iii',
-      '2nd season', 'second season', '3rd season', 'third season',
-      '4th season', 'fourth season', '5th season', 'fifth season',
-      'kai', 'super', 'gt', 'reborn', 'zero', 'prequel', 'sequel', 'remake',
-      'rebuild', 'evolution', 'revolution', 'shin', 'chronicles', 'gaiden',
-    ];
-    const hasWordOrPhrase = (haystack: string, needle: string) => {
-      if (needle.includes(' ')) return haystack.includes(needle);
-      return new RegExp(`(?:^|[^a-z0-9])${needle}(?:[^a-z0-9]|$)`, 'i').test(haystack);
-    };
-
     let bestSlug: string | null = null;
-    let highestScore = -999999;
+    let highestScore = -999;
 
     for (const item of results) {
-      const cleanTitle = this.cleanQueryForSearch(item.title).toLowerCase().replace(/[^a-z0-9\s\u0600-\u06FF]/g, '').trim();
-      const englishOnlyTitle = this.cleanQueryForSearch(item.title).toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
-      const titleWords = cleanTitle.split(/\s+/).filter(Boolean);
-      const decodedSlug = (() => {
-        try { return decodeURIComponent(item.slug).toLowerCase(); } catch { return item.slug.toLowerCase(); }
-      })().replace(/^(?:انمي|فيلم)[_-]+/i, '');
-      const slugClean = decodedSlug.replace(/[-_]+/g, ' ').trim();
-      const fullItemNorm = `${cleanTitle} ${slugClean} ${item.title.toLowerCase()}`;
-
-      const overlapCount = queryWords.filter(w => titleWords.includes(w) || slugClean.split(' ').includes(w)).length;
-      const hasSubstring =
-        (cleanQuery.length >= 3 && (cleanTitle.includes(cleanQuery) || slugClean.includes(cleanQuery) || decodedSlug.includes(querySlug))) ||
-        (cleanTitle.length >= 3 && cleanQuery.includes(cleanTitle));
-
-      if (overlapCount === 0 && !hasSubstring) continue;
-
-      let score = 0;
-      if (cleanTitle === cleanQuery || (englishOnlyTitle && englishOnlyTitle === cleanQuery) || slugClean === cleanQuery) {
-        score += 1400;
-      }
-      if (hasSubstring) {
-        const refLen = englishOnlyTitle ? englishOnlyTitle.length : cleanTitle.length;
-        score += 550 - Math.abs(refLen - cleanQuery.length) * 6;
-      }
-
-      const overlapRatio = queryWords.length > 0 ? overlapCount / queryWords.length : 0;
-      if (overlapRatio > 0.35) score += overlapRatio * 450;
-      if (queryWords.length > 0 && overlapCount < Math.ceil(queryWords.length * 0.6) && !hasSubstring) {
-        score -= 1800;
-      }
-      if (decodedSlug.includes(querySlug)) score += 450;
-
-      // Reject unrequested sequels / spinoffs / remakes (e.g. "Naruto" must never pick "Naruto: Shippuuden" or "Boruto")
-      for (const kw of sequelMarkers) {
-        if (hasWordOrPhrase(fullItemNorm, kw) && !hasWordOrPhrase(fullQueryNorm, kw)) {
-          score -= 5000;
-        }
-      }
-      const trailingRomanRe = /(?:^|[^a-z0-9])(ii|iii|iv|v|z)(?:[^a-z0-9]|$)/i;
-      const itemTrailing = fullItemNorm.match(trailingRomanRe)?.[1]?.toLowerCase();
-      if (itemTrailing && !hasWordOrPhrase(fullQueryNorm, itemTrailing)) {
-        score -= 5000;
-      }
-
-      if (item.isUpcoming) {
-        score -= 800;
-      }
-
-      const itemSeason = this.extractTargetSeasonNumber(item.title + ' ' + decodedSlug);
-      if (itemSeason === targetSeason) {
-        score += 450;
-      } else {
-        score -= 1200;
-      }
-
-      const itemHasSpecial = specialKeywords.some(kw => item.title.toLowerCase().includes(kw) || decodedSlug.includes(kw));
-      if (itemHasSpecial && !queryHasSpecial) {
-        score -= 5000;
-      }
-
+      const score = scoreTitleCandidateUnified(query, item.title || item.slug, {
+        candidateSlug: item.slug,
+        preferredSeasonNum: targetSeason,
+        isUpcoming: item.isUpcoming,
+      });
       if (score > highestScore) {
         highestScore = score;
         bestSlug = item.slug;
       }
     }
 
-    if (highestScore < 120) {
+    if (highestScore < 45) {
       return { slug: null, score: highestScore };
     }
-
     return { slug: bestSlug, score: highestScore };
   }
 
@@ -1876,11 +1839,16 @@ export class ScraperService {
                 extractShahiidAnimeEpisodeServersEdge('', candidateTitles, epNum, explicitSeason),
                 extractAnime4upEpisodeServersEdge('', candidateTitles, epNum, explicitSeason),
                 extractMySeedEpisodeServersEdge('', candidateTitles, epNum, explicitSeason),
+                extractGlobalAnimeEpisodeServers(candidateTitles, epNum, explicitSeason, undefined, {
+                  includeApkPreferred: false,
+                  timeoutMs: 3800,
+                }),
               ]),
               new Promise<PromiseSettledResult<any[]>[]>((resolve) =>
                 setTimeout(
                   () =>
                     resolve([
+                      { status: 'fulfilled', value: [] },
                       { status: 'fulfilled', value: [] },
                       { status: 'fulfilled', value: [] },
                       { status: 'fulfilled', value: [] },
@@ -1897,8 +1865,9 @@ export class ScraperService {
         }
       // الوضع التلقائي: سباق فوري متوازٍ يغلق سريعاً بمجرد توفر سيرفرين موثوقين (مهلة قصوى 5.2 ث)
       } else {
+        let globalAltEpTargets: string[] = [];
         const runAutoScrape = async () => {
-          const okanimePromise = (resolvedPrimarySlug || directEpPath || candidateTitles.length > 0)
+          const okanimePromise = (!isSourceCircuitOpen('okanime') && (resolvedPrimarySlug || directEpPath || candidateTitles.length > 0))
             ? this.extractOkanimeEpisodeServers(
                 resolvedPrimarySlug,
                 epNum,
@@ -2027,14 +1996,18 @@ export class ScraperService {
                     })()
                   : Promise.resolve({ watch: [], download: [], seriesExistsMissingEp: false });
 
+              const altEpTargets = quickTitles?.precedingEpisodes
+                ? buildEpisodeLookupCandidates(epNum, { precedingEpisodes: quickTitles.precedingEpisodes }).slice(1)
+                : [];
+              globalAltEpTargets = altEpTargets;
               const retryA4uPromise =
-                gotNewTitles || a4uCount === 0
-                  ? extractAnime4upEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
+                gotNewTitles || a4uCount === 0 || altEpTargets.length > 0
+                  ? extractAnime4upEpisodeServersEdge('', candidateTitles, epNum, explicitSeason, undefined, altEpTargets).catch(() => [])
                   : Promise.resolve([]);
 
               const retryShahiidPromise =
-                gotNewTitles
-                  ? extractShahiidAnimeEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
+                gotNewTitles || altEpTargets.length > 0
+                  ? extractShahiidAnimeEpisodeServersEdge('', candidateTitles, epNum, explicitSeason, undefined, altEpTargets).catch(() => [])
                   : Promise.resolve([]);
 
               const [secondOk, secondA4u, secondShahiid] = await Promise.race([
@@ -2060,6 +2033,21 @@ export class ScraperService {
           runAutoScrape(),
           new Promise<void>((resolve) => setTimeout(resolve, 5200)),
         ]);
+
+        if (watchServers.filter((w) => !isDeadLegacyHostUrl(w.url)).length === 0 && candidateTitles.length > 0) {
+          const globalFallback = await extractGlobalAnimeEpisodeServers(
+            candidateTitles,
+            epNum,
+            explicitSeason,
+            undefined,
+            {
+              includeApkPreferred: false,
+              alternateEpNums: globalAltEpTargets,
+              timeoutMs: 3800,
+            },
+          ).catch(() => []);
+          mergeEdgeServers(globalFallback);
+        }
       }
 
       const activeWatchServers = watchServers.filter(w => !isDeadLegacyHostUrl(w.url));

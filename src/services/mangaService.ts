@@ -3,14 +3,30 @@ import { serverCache } from "./cacheService";
 import { cleanAnimeTitle, normalizeConfusableLatin } from "../utils/animeTitleCleaner";
 import { GENRE_TAXONOMY, splitAniListGenresAndTags } from "../utils/genreTaxonomy";
 import {
+  getPrimarySourceOrigin,
+  getSourceOrigins,
+  isOriginCircuitOpen,
+  recordSourceFailure,
+  recordSourceSuccess,
+} from "../sources/registry";
+import {
   needsArabicTranslation,
   smartQueryTranslator,
   translateGenresListToArabic,
   translateToArabic,
 } from "../api/helpers/translation";
+import { scoreTitleCandidateUnified } from "../sources/titleMatcher";
+import {
+  resolveDynamicMangaChapterPages,
+  searchDynamicWpAndGlobalMangaChapters,
+} from "../sources/mangaGenericWp";
 
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
 const MANGADEX_API = "https://api.mangadex.org";
+const getAzoraOrigins = () => getSourceOrigins("azora", { fallbackOrigins: ["https://azorafly.com", "https://azoramoon.com"] });
+const getPrimaryAzoraOrigin = () => getPrimarySourceOrigin("azora", "https://azorafly.com");
+const getOlympusOrigins = () => getSourceOrigins("olympus", { fallbackOrigins: ["https://fareeqx.com", "https://olympustaff.com"] });
+const get3asqOrigins = () => getSourceOrigins("3asq", { fallbackOrigins: ["https://3asq.online", "https://3asq.org"] });
 const inFlightManga = new Map<string, Promise<any>>();
 
 function coalesceManga<T>(key: string, fn: () => Promise<T>): Promise<T> {
@@ -872,16 +888,35 @@ export const mangaService = {
         // Last-resort Arabic scanlation site search (captures exclusive manhwas missing from AniList/MangaDex/MAL)
         if (combined.length < 4) {
           const providerQ = searchTerms.find((s) => s.length >= 2) || rawQuery;
+          const azOrigin = getPrimaryAzoraOrigin();
+          const olOrigin = getOlympusOrigins()[0] || "https://fareeqx.com";
           const [azPosts, olHtml] = await Promise.all([
-            fetchJsonSafe(`https://azoramoon.com/api/query?searchTerm=${encodeURIComponent(providerQ)}&perPage=8`, 4200)
-              .then((r) => (Array.isArray(r?.posts) ? r.posts : []))
-              .catch(() => []),
-            fetch(`https://olympustaff.com/ajax/search?keyword=${encodeURIComponent(providerQ)}`, {
-              headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0" },
-              signal: AbortSignal.timeout(4200),
-            })
-              .then((r) => (r.ok ? r.text() : ""))
-              .catch(() => ""),
+            azOrigin && !isOriginCircuitOpen(azOrigin)
+              ? fetchJsonSafe(`${azOrigin}/api/query?searchTerm=${encodeURIComponent(providerQ)}&perPage=8`, 4200)
+                  .then((r) => {
+                    if (Array.isArray(r?.posts)) recordSourceSuccess("azora", azOrigin);
+                    return Array.isArray(r?.posts) ? r.posts : [];
+                  })
+                  .catch((err) => {
+                    recordSourceFailure("azora", azOrigin, err);
+                    return [];
+                  })
+              : Promise.resolve([]),
+            olOrigin && !isOriginCircuitOpen(olOrigin)
+              ? fetch(`${olOrigin}/ajax/search?keyword=${encodeURIComponent(providerQ)}`, {
+                  headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0" },
+                  signal: AbortSignal.timeout(4200),
+                })
+                  .then((r) => {
+                    if (r.ok) recordSourceSuccess("olympus", olOrigin);
+                    else if (r.status >= 500 || r.status === 403) recordSourceFailure("olympus", olOrigin, r.status);
+                    return r.ok ? r.text() : "";
+                  })
+                  .catch((err) => {
+                    recordSourceFailure("olympus", olOrigin, err);
+                    return "";
+                  })
+              : Promise.resolve(""),
           ]);
 
           for (const p of azPosts) {
@@ -1048,6 +1083,23 @@ export const mangaService = {
               else if (normPool.some((np) => np.includes(tk) || tk.includes(np))) score = Math.max(score, 60);
             }
 
+            if (score < 95) {
+              for (const pt of primaryPool) {
+                const uScore = scoreTitleCandidateUnified(cleanTitles, pt);
+                if (uScore >= 45) {
+                  score = Math.max(score, Math.min(110, Math.round(45 + (uScore - 45) * 0.75)));
+                }
+              }
+              if (score < 90) {
+                for (const at of altPool) {
+                  const uScore = scoreTitleCandidateUnified(cleanTitles, at);
+                  if (uScore >= 55) {
+                    score = Math.max(score, Math.min(92, Math.round(42 + (uScore - 45) * 0.6)));
+                  }
+                }
+              }
+            }
+
             const isPrimaryVariant = primaryPool.some((pt) => variantEditionRegex.test(pt));
             const matchesAl = Boolean(anilistId && String(m?.attributes?.links?.al || "") === String(anilistId));
 
@@ -1130,7 +1182,14 @@ export const mangaService = {
         if (isAzora) {
           try {
             const term = slug.replace(/-/g, " ").trim();
-            const qRes = await fetchJsonSafe(`https://azoramoon.com/api/query?searchTerm=${encodeURIComponent(term)}&perPage=15`, 5500);
+            let qRes: any = null;
+            for (const azHost of getAzoraOrigins()) {
+              qRes = await fetchJsonSafe(`${azHost}/api/query?searchTerm=${encodeURIComponent(term)}&perPage=15`, 5500);
+              if (Array.isArray(qRes?.posts)) {
+                recordSourceSuccess("azora", azHost);
+                break;
+              }
+            }
             const post = (Array.isArray(qRes?.posts) ? qRes.posts : []).find((p: any) => String(p?.slug || "") === slug) || qRes?.posts?.[0];
             if (post) {
               const sType = String(post.seriesType || "").toUpperCase();
@@ -1177,7 +1236,7 @@ export const mangaService = {
             }
           } catch {}
         } else {
-          for (const hostOrigin of ["https://fareeqx.com", "https://olympustaff.com"]) {
+          for (const hostOrigin of getOlympusOrigins()) {
             try {
               const r = await fetch(`${hostOrigin}/series/${encodeURIComponent(slug)}`, {
                 headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0" },
@@ -1970,17 +2029,36 @@ export const mangaService = {
         return [];
       };
 
-      const [wcRes, mpRes] = await Promise.race([
+      const [wcRes, mpRes, mfGroups] = await Promise.race([
         Promise.all([
           tryWeebCentral().catch(() => []),
           tryMangaPill().catch(() => []),
+          searchDynamicWpAndGlobalMangaChapters(englishPool, {
+            includeApkPreferred: false,
+            includeEnglishGlobal: true,
+            skipBuiltInIds: ["azora", "olympus", "3asq", "onma", "mangadex", "weebcentral", "mangapill", "swatmanga", "aresnovel", "dilar"],
+            deadlineMs: 4500,
+          }).catch(() => []),
         ]),
-        new Promise<[MangaChapterItem[], MangaChapterItem[]]>((r) =>
-          setTimeout(() => r([[], []]), 4800),
+        new Promise<[MangaChapterItem[], MangaChapterItem[], any[]]>((r) =>
+          setTimeout(() => r([[], [], []]), 4800),
         ),
       ]);
+      const mfRes: MangaChapterItem[] = (mfGroups || []).flatMap((g: any) =>
+        (g.items || []).map((item: any) => ({
+          id: item.id,
+          num: item.num,
+          chapterNumber: item.chapterNumber,
+          volume: item.volume || null,
+          title: item.title,
+          language: item.language,
+          languageLabel: item.languageLabel,
+          pagesCount: item.pagesCount || 0,
+          publishAt: item.publishAt,
+        })),
+      );
       const pickedFallback = wcRes.length >= mpRes.length ? wcRes : mpRes;
-      for (const ch of pickedFallback) {
+      for (const ch of [...pickedFallback, ...mfRes]) {
         const dedupKey = toCanonKey(ch.num, ch.chapterNumber, ch.id);
         if (!byChapterKey.has(dedupKey)) byChapterKey.set(dedupKey, ch);
       }
@@ -2125,10 +2203,19 @@ export const mangaService = {
         qTitle: string,
       ): Promise<{ post: any; score: number; seasonNum?: number }[]> => {
         try {
-          const qRes = await fetchJsonSafe(
-            `https://azoramoon.com/api/query?searchTerm=${encodeURIComponent(qTitle)}&perPage=12`,
-            5500,
-          );
+          let qRes: any = null;
+          for (const azOrigin of getAzoraOrigins()) {
+            const candidate = await fetchJsonSafe(
+              `${azOrigin}/api/query?searchTerm=${encodeURIComponent(qTitle)}&perPage=12`,
+              5500,
+            );
+            if (Array.isArray(candidate?.posts)) {
+              recordSourceSuccess("azora", azOrigin);
+              qRes = candidate;
+              break;
+            }
+            recordSourceFailure("azora", azOrigin, "empty");
+          }
           const posts: any[] = Array.isArray(qRes?.posts) ? qRes.posts : [];
           const ranked = posts
             .filter((p) => {
@@ -2176,8 +2263,9 @@ export const mangaService = {
         for (let skip = 0; skip < 3500; skip += take) {
           const remaining = providerDeadlineAt - Date.now();
           if (remaining < 1000) break;
+          const azOrigin = getPrimaryAzoraOrigin();
           const chRes = await fetchJsonSafe(
-            `https://azoramoon.com/api/chapters?postId=${bestPost.id}&take=${take}${skip > 0 ? `&skip=${skip}` : ""}`,
+            `${azOrigin}/api/chapters?postId=${bestPost.id}&take=${take}${skip > 0 ? `&skip=${skip}` : ""}`,
             Math.min(6000, remaining),
           ).catch(() => null);
           const rawChaps: any[] = Array.isArray(chRes?.post?.chapters) ? chRes.post.chapters : [];
@@ -2317,7 +2405,7 @@ export const mangaService = {
     const tryOlympus = async (): Promise<{ score: number; items: MangaChapterItem[] }> => {
       const searchOlympusSeries = async (qTitle: string): Promise<{ href: string; slug: string; score: number }[]> => {
         const cleanSearchQ = qTitle.replace(/[:'’"`]+/g, " ").replace(/\s+/g, " ").trim();
-        for (const host of ["https://olympustaff.com", "https://fareeqx.com"]) {
+        for (const host of getOlympusOrigins()) {
           try {
             const searchRes = await fetch(
               `${host}/ajax/search?keyword=${encodeURIComponent(cleanSearchQ)}`,
@@ -2351,9 +2439,9 @@ export const mangaService = {
       };
 
       const fetchOlympusChapters = async (chosen: { href: string; slug: string }): Promise<MangaChapterItem[]> => {
-        const seriesOrigin = /^https?:\/\/fareeqx\.com/i.test(chosen.href)
-          ? "https://fareeqx.com"
-          : "https://olympustaff.com";
+        const seriesOrigin = /^https?:\/\/olympustaff\.com/i.test(chosen.href)
+          ? "https://olympustaff.com"
+          : (getOlympusOrigins()[0] || "https://fareeqx.com");
         const parsePage = async (
           pageNum: number,
           timeoutMs = 5500,
@@ -2599,7 +2687,8 @@ export const mangaService = {
       };
 
       const fetch3asqSeriesChapters = async (seriesUrl: string, slug: string): Promise<MangaChapterItem[]> => {
-        const cleanUrl = seriesUrl.replace(/\/+$/, "").replace("https://3asq.org/", "https://3asq.online/");
+        const primary3asq = get3asqOrigins()[0] || "https://3asq.online";
+        const cleanUrl = seriesUrl.replace(/\/+$/, "").replace(/^https?:\/\/3asq\.org/i, primary3asq);
         try {
           const remaining = providerDeadlineAt - Date.now();
           if (remaining < 1000) return [];
@@ -2676,7 +2765,7 @@ export const mangaService = {
       ): Promise<{ href: string; slug: string; score: number; latestNum: number; seasonNum: number | null; isColored: boolean }[]> => {
         try {
           let html = "";
-          for (const base of ["https://3asq.org", "https://3asq.online"]) {
+          for (const base of get3asqOrigins()) {
             try {
               const searchRes = await fetch(
                 `${base}/?s=${encodeURIComponent(qTitle)}&post_type=wp-manga`,
@@ -2986,14 +3075,39 @@ export const mangaService = {
       return Array.from(merged.values()).sort((a, b) => b.chapterNumber - a.chapterNumber);
     };
 
+    const tryDynamicWp = async (): Promise<{ score: number; items: MangaChapterItem[] }> => {
+      const groups = await searchDynamicWpAndGlobalMangaChapters(cleanTitles, {
+        includeApkPreferred: false,
+        includeEnglishGlobal: false,
+        deadlineMs: 6500,
+      }).catch(() => []);
+      if (!groups.length) return emptyRes;
+      const converted = groups.map((g) => ({
+        score: g.score,
+        items: g.items.map((item) => ({
+          id: item.id,
+          num: item.num,
+          chapterNumber: item.chapterNumber,
+          volume: item.volume || null,
+          title: item.title,
+          language: item.language,
+          languageLabel: item.languageLabel,
+          pagesCount: item.pagesCount || 0,
+          publishAt: item.publishAt,
+        })),
+      }));
+      return { score: groups[0].score, items: mergeProviderGroups(converted) };
+    };
+
     const providerPromises = [
       tryAzora().catch(() => emptyRes),
       tryOlympus().catch(() => emptyRes),
       tryOnma().catch(() => emptyRes),
       try3asq().catch(() => emptyRes),
+      tryDynamicWp().catch(() => emptyRes),
     ];
 
-    const settledResults: { score: number; items: MangaChapterItem[] }[] = new Array(4).fill(emptyRes);
+    const settledResults: { score: number; items: MangaChapterItem[] }[] = new Array(providerPromises.length).fill(emptyRes);
     const earlyReadyPromise = new Promise<{ score: number; items: MangaChapterItem[] }[]>((resolve) => {
       let finishedCount = 0;
       let graceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -3059,14 +3173,27 @@ export const mangaService = {
     if (cleanId.startsWith("azora::")) {
       const [, slug, chSlug] = cleanId.split("::");
       if (!slug || !chSlug) throw new Error("معرف الفصل غير صالح.");
-      const res = await fetch(`https://azoramoon.com/series/${slug}/${chSlug}`, {
-        headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/125.0.0.0",
-          Referer: "https://azoramoon.com/",
-        },
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!res.ok) throw new Error("تعذر فتح صفحات الفصل حالياً.");
+      let res: Response | null = null;
+      for (const azHost of getAzoraOrigins()) {
+        try {
+          const attempt = await fetch(`${azHost}/series/${slug}/${chSlug}`, {
+            headers: {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/125.0.0.0",
+              Referer: `${azHost}/`,
+            },
+            signal: AbortSignal.timeout(9000),
+          });
+          if (attempt.ok) {
+            recordSourceSuccess("azora", azHost);
+            res = attempt;
+            break;
+          }
+          if (attempt.status >= 500 || attempt.status === 403) recordSourceFailure("azora", azHost, attempt.status);
+        } catch (err) {
+          recordSourceFailure("azora", azHost, err);
+        }
+      }
+      if (!res || !res.ok) throw new Error("تعذر فتح صفحات الفصل حالياً.");
       const html = await res.text();
       const $ = cheerio.load(html);
       const rawImgs: string[] = [];
@@ -3129,7 +3256,7 @@ export const mangaService = {
       const [, slug, chNum] = cleanId.split("::");
       if (!slug || !chNum) throw new Error("معرف الفصل غير صالح.");
       let res: Response | null = null;
-      for (const hostOrigin of ["https://fareeqx.com", "https://olympustaff.com"]) {
+      for (const hostOrigin of getOlympusOrigins()) {
         try {
           const attempt = await fetch(`${hostOrigin}/series/${slug}/${chNum}`, {
             headers: {
@@ -3222,7 +3349,7 @@ export const mangaService = {
       };
       const chPath = chSlug.split("/").filter(Boolean).map(encodeSeg).join("/");
       const rawImgs: string[] = [];
-      for (const baseHost of ["https://3asq.online", "https://3asq.org"]) {
+      for (const baseHost of get3asqOrigins()) {
         if (rawImgs.length > 0) break;
         try {
           const res = await fetch(`${baseHost}/manga/${encodeSeg(slug)}/${chPath}/`, {
@@ -3325,6 +3452,18 @@ export const mangaService = {
       });
       if (rawImgs.length === 0) throw new Error("تعذر العثور على صور هذا الفصل حالياً.");
       const pages = rawImgs.map((directUrl, idx) => ({
+        index: idx + 1,
+        url: buildImageProxyUrl(directUrl),
+        fallbackUrl: directUrl,
+      }));
+      const payload = { chapterId: cleanId, totalPages: pages.length, pages };
+      await serverCache.set(cacheKey, payload, 20 * 60 * 1000);
+      return payload;
+    }
+
+    const dynamicPages = await resolveDynamicMangaChapterPages(cleanId).catch(() => null);
+    if (dynamicPages && dynamicPages.images.length > 0) {
+      const pages = dynamicPages.images.map((directUrl, idx) => ({
         index: idx + 1,
         url: buildImageProxyUrl(directUrl),
         fallbackUrl: directUrl,

@@ -1,5 +1,6 @@
 import { Router, Request, Response } from "express";
 import { mangaService, MANGA_GENRES_LIST, MangaOriginFilter } from "../../services/mangaService";
+import { resolveDynamicImageReferer } from "../../sources/mangaGenericWp";
 import { handleAsync } from "../helpers/shared";
 import { fetchWithSafeRedirects, validateSafePublicHttpUrl } from "../helpers/urlSafety";
 
@@ -196,18 +197,7 @@ router.get(
       let flight = inFlightProxyImages.get(targetUrl);
       if (!flight) {
         flight = (async () => {
-          const hostLower = parsed.hostname.toLowerCase();
-          const referer = hostLower.includes("fareeqx")
-            ? "https://fareeqx.com/"
-            : hostLower.includes("olympustaff")
-              ? "https://olympustaff.com/"
-              : hostLower.includes("azorafly") || hostLower.includes("azoramoon")
-                ? "https://azoramoon.com/"
-                : hostLower.includes("onma")
-                  ? "https://onma.me/"
-                  : hostLower.includes("3asq")
-                    ? "https://3asq.online/"
-                    : `${parsed.origin}/`;
+          const referer = resolveDynamicImageReferer(targetUrl);
 
           const upstream = await fetchWithSafeRedirects(targetUrl, {
             headers: {

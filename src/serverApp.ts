@@ -10,6 +10,7 @@ import {
   getAccountDeletionHtml,
   getAboutAppHtml,
 } from './api/helpers/legalPages';
+import { syncSourcesRegistryFromFirestoreRest } from './sources/registry';
 
 // Direct DNS queries through clean resolvers on dedicated hosts (skip in Vercel Lambda VPC)
 if (!process.env.VERCEL) {
@@ -201,6 +202,21 @@ export function createApiExpressApp(): express.Express {
         res.setHeader('Expires', '0');
       }
     }
+    next();
+  });
+
+  // Sync dynamic sources registry from Firestore (cached 5m; awaits max 1200ms only on first cold hit)
+  let serverSourcesSyncInitialized = false;
+  app.use('/api', async (_req: Request, _res: Response, next: NextFunction) => {
+    try {
+      const syncPromise = syncSourcesRegistryFromFirestoreRest();
+      if (!serverSourcesSyncInitialized) {
+        serverSourcesSyncInitialized = true;
+        await Promise.race([syncPromise, new Promise((r) => setTimeout(r, 1200))]);
+      } else {
+        void syncPromise.catch(() => {});
+      }
+    } catch {}
     next();
   });
 

@@ -10,6 +10,7 @@ import {
   extractGoogleDriveFileId,
   resolveGoogleDriveDirectStreamEdge,
 } from "../../utils/arabicSourcesEdge";
+import { probePlayableStream } from "../../sources/healthProbe";
 
 export interface ResolvedDownloadTarget {
   streamUrl: string;
@@ -232,51 +233,19 @@ async function fetchUpstreamFollowRedirect(
 async function verifyBinaryVideoUrl(
   candidateStreamUrl: string,
   referer: string,
-): Promise<{ ok: boolean; sizeBytes?: number }> {
-  try {
-    const resp = await fetchUpstreamFollowRedirect(
-      candidateStreamUrl,
-      referer,
-      "bytes=0-4095",
-      6000,
-    );
-    try {
-      await resp.body?.cancel();
-    } catch (_) {}
-
-    if (!resp.ok) return { ok: false };
-    const ct = (resp.headers.get("content-type") || "").toLowerCase();
-    if (
-      ct.includes("text/html") ||
-      ct.includes("application/xhtml") ||
-      ct.includes("application/json") ||
-      ct.includes("text/plain")
-    ) {
-      return { ok: false };
-    }
-
-    let sizeBytes: number | undefined;
-    const contentRange = resp.headers.get("content-range") || "";
-    const rangeMatch = contentRange.match(/\/(\d+)$/);
-    if (rangeMatch) {
-      sizeBytes = parseInt(rangeMatch[1], 10);
-    } else if (resp.headers.get("content-length")) {
-      const cl = parseInt(resp.headers.get("content-length") || "0", 10);
-      if (cl > 0) sizeBytes = cl;
-    }
-
-    if (
-      ct.startsWith("video/") ||
-      ct.includes("application/octet-stream") ||
-      ct.includes("binary/octet-stream") ||
-      (sizeBytes !== undefined && sizeBytes > 500 * 1024)
-    ) {
-      return { ok: true, sizeBytes };
-    }
-    return { ok: false };
-  } catch {
-    return { ok: false };
-  }
+): Promise<{ ok: boolean; sizeBytes?: number; ttfbMs?: number }> {
+  const probe = await probePlayableStream(candidateStreamUrl, {
+    referer,
+    timeoutMs: 4500,
+    modeHint: "mp4",
+    minBinaryBytes: 50 * 1024,
+    userAgent: STREAM_UA,
+  });
+  return {
+    ok: probe.ok,
+    sizeBytes: probe.contentLength,
+    ttfbMs: probe.ttfbMs,
+  };
 }
 
 async function readChunkWithTimeout(
@@ -394,11 +363,14 @@ async function resolveSingleCandidateToVideo(
 
   // Videa.hu public no-referer MP4/WebM direct CDN stream
   if (rawUrl.toLowerCase().includes("videa.hu")) {
-    const vSrcs = await serverCache.getOrFetch(
-      `videa_direct_v1:${rawUrl}`,
-      () => extractVideaDirectSources(rawUrl),
-      15 * 60 * 1000,
-    );
+    const vCacheKey = `videa_direct_v1:${rawUrl}`;
+    let vSrcs = await serverCache.get<Awaited<ReturnType<typeof extractVideaDirectSources>>>(vCacheKey, false);
+    if (!vSrcs || vSrcs.length === 0) {
+      vSrcs = await extractVideaDirectSources(rawUrl);
+      if (vSrcs.length > 0) {
+        await serverCache.set(vCacheKey, vSrcs, 15 * 60 * 1000);
+      }
+    }
     const orderedVidea = [...vSrcs].sort((a, b) => {
       const qa = normalizeQualityTier((a as any).label || (a as any).quality) || serverQualityHint || null;
       const qb = normalizeQualityTier((b as any).label || (b as any).quality) || serverQualityHint || null;
@@ -474,11 +446,14 @@ async function resolveSingleCandidateToVideo(
 
   // MegaMax / Share4Max multi-resolution mirror expansion
   if (rawUrl.toLowerCase().includes("megamax.") || rawUrl.toLowerCase().includes("share4max.")) {
-    const mirrors = await serverCache.getOrFetch(
-      `megamax_mirrors_v1:${rawUrl}:${preferredQuality}`,
-      () => extractMegaMaxMirrors(rawUrl, preferredQuality),
-      5 * 60 * 1000,
-    );
+    const mmCacheKey = `megamax_mirrors_v1:${rawUrl}:${preferredQuality}`;
+    let mirrors = await serverCache.get<Awaited<ReturnType<typeof extractMegaMaxMirrors>>>(mmCacheKey, false);
+    if (!mirrors || mirrors.length === 0) {
+      mirrors = await extractMegaMaxMirrors(rawUrl, preferredQuality);
+      if (mirrors.length > 0) {
+        await serverCache.set(mmCacheKey, mirrors, 5 * 60 * 1000);
+      }
+    }
     let hlsBackup: ResolvedDownloadTarget | undefined;
     for (const mirror of mirrors.slice(0, 5)) {
       const sub = await resolveSingleCandidateToVideo(
@@ -543,12 +518,15 @@ async function resolveSingleCandidateToVideo(
       extractInput = extractInput.replace("/watch/", "/embed/");
     }
 
-    const extracted = await serverCache.getOrFetch(
-      `extract_stream_v9:${extractInput}`,
-      () => extractDirectStream(extractInput),
-      5 * 60 * 1000,
-    );
-    if (extracted.isDead) {
+    const extractKey = `extract_stream_v9:${extractInput}`;
+    let extracted = await serverCache.get<Awaited<ReturnType<typeof extractDirectStream>>>(extractKey);
+    if (!extracted) {
+      extracted = await extractDirectStream(extractInput);
+      if (extracted && !extracted.isDead && extracted.directUrl) {
+        await serverCache.set(extractKey, extracted, 5 * 60 * 1000);
+      }
+    }
+    if (!extracted || extracted.isDead) {
       return {};
     }
 
@@ -584,36 +562,19 @@ async function resolveSingleCandidateToVideo(
   );
 
   let hlsFallback: ResolvedDownloadTarget | undefined;
+  let bestVerifiedMp4: { target: ResolvedDownloadTarget; score: number } | null = null;
 
   for (const cand of candidateUrlsToTry) {
     if (cand.isHls) {
       if (!hlsFallback) {
-        let isValidHls = false;
-        let isPublicHls = false;
-        try {
-          const rWithRef = await fetchWithTimeout(
-            cand.streamUrl,
-            { headers: { "User-Agent": STREAM_UA, ...(cand.referer ? { Referer: cand.referer } : {}) } },
-            4000,
-          );
-          if (rWithRef.ok) {
-            const txt = await rWithRef.text();
-            if (txt.includes("#EXTM3U")) {
-              isValidHls = true;
-              if (!cand.referer) isPublicHls = true;
-            }
-          }
-        } catch (_) {}
-        if (isValidHls && cand.referer) {
-          try {
-            const rNoRef = await fetchWithTimeout(cand.streamUrl, { headers: { "User-Agent": STREAM_UA } }, 3000);
-            if (rNoRef.ok) {
-              const txt = await rNoRef.text();
-              if (txt.includes("#EXTM3U")) isPublicHls = true;
-            }
-          } catch (_) {}
-        }
-        if (isValidHls) {
+        const hlsProbe = await probePlayableStream(cand.streamUrl, {
+          referer: cand.referer,
+          timeoutMs: 3600,
+          modeHint: "hls",
+          checkPublicNoReferer: true,
+          userAgent: STREAM_UA,
+        });
+        if (hlsProbe.ok) {
           hlsFallback = {
             streamUrl: cand.streamUrl,
             referer: cand.referer,
@@ -621,7 +582,7 @@ async function resolveSingleCandidateToVideo(
             mode: "hls-remux",
             serverName: "HLS Direct",
             resolvedQuality: cand.qualityTier || serverQualityHint || "HD",
-            publicNoReferer: isPublicHls,
+            publicNoReferer: Boolean(hlsProbe.publicNoReferer),
             mimeType: "application/vnd.apple.mpegurl",
           };
         }
@@ -629,26 +590,38 @@ async function resolveSingleCandidateToVideo(
       continue;
     }
 
-    const check = await verifyBinaryVideoUrl(cand.streamUrl, cand.referer);
-    if (check.ok) {
-      const noRefCheck = cand.referer
-        ? await verifyBinaryVideoUrl(cand.streamUrl, "")
-        : check;
-      return {
-        mp4: {
-          streamUrl: cand.streamUrl,
-          referer: cand.referer,
-          filename,
-          mode: "mp4",
-          sizeBytes: check.sizeBytes,
-          resolvedQuality: cand.qualityTier || serverQualityHint || "HD",
-          publicNoReferer: noRefCheck.ok,
-          mimeType: "video/mp4",
-        },
+    const binProbe = await probePlayableStream(cand.streamUrl, {
+      referer: cand.referer,
+      timeoutMs: 4200,
+      modeHint: "mp4",
+      minBinaryBytes: 50 * 1024,
+      checkPublicNoReferer: true,
+      userAgent: STREAM_UA,
+    });
+    if (binProbe.ok) {
+      const target: ResolvedDownloadTarget = {
+        streamUrl: cand.streamUrl,
+        referer: cand.referer,
+        filename,
+        mode: "mp4",
+        sizeBytes: binProbe.contentLength,
+        resolvedQuality: cand.qualityTier || serverQualityHint || "HD",
+        publicNoReferer: Boolean(binProbe.publicNoReferer),
+        mimeType: "video/mp4",
       };
+      const rankScore = scoreQualityMatch(cand.qualityTier, preferredQuality) + binProbe.scoreBonus;
+      if (!bestVerifiedMp4 || rankScore > bestVerifiedMp4.score) {
+        bestVerifiedMp4 = { target, score: rankScore };
+      }
+      if (binProbe.speedTier === "fast" && (preferredQuality === "auto" || cand.qualityTier === preferredQuality)) {
+        return { mp4: target };
+      }
     }
   }
 
+  if (bestVerifiedMp4) {
+    return { mp4: bestVerifiedMp4.target };
+  }
   return hlsFallback ? { hls: hlsFallback } : {};
 }
 

@@ -20,6 +20,7 @@ import {
   buildGoogleDriveConfirmedUrlFromHtml,
   extractGoogleDriveFileId,
 } from "../../utils/arabicSourcesEdge";
+import { verifyAndSelectPlayableCandidate } from "../../sources/healthProbe";
 
 const router = Router();
 const recentBypassTimestamps = new Map<number, number>();
@@ -699,6 +700,62 @@ router.post(
         inFlightExtractMap.set(extractKey, pending);
       }
       extracted = await pending;
+      if (extracted && !extracted.isDead && extracted.directUrl && (extracted.type === "direct" || extracted.type === "hls")) {
+        const directCands: Array<{ file: string; label?: string; type?: string; streamUrl: string; referer?: string; mode: "hls" | "mp4" }> = [];
+        const rawSources = [
+          { file: extracted.directUrl, label: "Primary", type: extracted.type },
+          ...(Array.isArray(extracted.sources) ? extracted.sources : []),
+        ];
+        for (const s of rawSources) {
+          if (!s?.file || s.type === "iframe") continue;
+          let targetStream = s.file;
+          let targetRef = "";
+          if (targetStream.startsWith("/api/anime/stream-proxy")) {
+            try {
+              const p = new URL(targetStream, "http://localhost");
+              targetStream = p.searchParams.get("url") || "";
+              targetRef = p.searchParams.get("referer") || "";
+            } catch {}
+          }
+          if (!/^https?:\/\//i.test(targetStream)) continue;
+          if (!directCands.some((c) => c.streamUrl === targetStream)) {
+            directCands.push({
+              file: s.file,
+              label: s.label,
+              type: s.type,
+              streamUrl: targetStream,
+              referer: targetRef || url.trim(),
+              mode: s.type === "hls" || /\.m3u8(?:$|[?#])/i.test(targetStream) ? "hls" : "mp4",
+            });
+          }
+        }
+        if (directCands.length > 0) {
+          const healed = await verifyAndSelectPlayableCandidate(directCands.slice(0, 4), {
+            timeoutMs: 2400,
+            minBinaryBytes: 50 * 1024,
+            userAgent: STREAM_UA,
+          });
+          if (healed.selected) {
+            const verifiedSet = new Set(healed.verified.map((v) => v.file));
+            const filteredSources = (extracted.sources || []).filter(
+              (s: any) => s.type === "iframe" || verifiedSet.has(s.file),
+            );
+            extracted = {
+              ...extracted,
+              directUrl: healed.selected.file,
+              type: healed.selected.mode === "hls" ? "hls" : "direct",
+              sources: filteredSources.length > 0 ? filteredSources : [{ file: healed.selected.file, label: healed.selected.label || "HD", type: healed.selected.mode }],
+            };
+          } else {
+            const iframeFallback = (extracted.sources || []).find((s: any) => s.type === "iframe" && s.file);
+            if (iframeFallback) {
+              extracted = { ...extracted, directUrl: iframeFallback.file, type: "iframe" };
+            } else {
+              extracted = { directUrl: "", type: "iframe", sources: [], isDead: true };
+            }
+          }
+        }
+      }
       if (extracted && !extracted.isDead && extracted.directUrl) {
         await serverCache.set(extractKey, extracted, 15 * 60 * 1000);
       }

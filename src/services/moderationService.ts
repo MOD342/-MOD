@@ -6,6 +6,11 @@ import {
   normalizeRemoteApiUrl,
   syncGlobalPermanentApiUrlFromConfig,
 } from '../utils/apiUrl';
+import {
+  normalizeSourcesRegistry,
+  setRuntimeSourcesRegistry,
+  type SourcesRegistryConfig,
+} from '../sources/registry';
 
 export type RoleLevel = 'owner' | 'admin' | 'moderator' | 'user';
 
@@ -323,6 +328,82 @@ export const moderationService = {
 
     syncGlobalPermanentApiUrlFromConfig(cleanUrl, updatedAtMs);
     return { permanentApiUrl: cleanUrl, updatedAtMs };
+  },
+
+  updateGlobalSourcesRegistry: async (
+    registryInput: Partial<SourcesRegistryConfig> & { sources: any[] },
+  ): Promise<SourcesRegistryConfig> => {
+    if (!auth.currentUser) {
+      throw new Error('يجب تسجيل الدخول بحساب الإدارة لحفظ وتعميم سجل المصادر.');
+    }
+
+    const updatedAtMs = Date.now();
+    const updatedAtIso = new Date(updatedAtMs).toISOString();
+    const updatedByEmail = (auth.currentUser.email || '').trim().toLowerCase();
+
+    const normalized = normalizeSourcesRegistry({
+      ...registryInput,
+      updatedAtMs,
+      updatedAtIso,
+      updatedByEmail,
+    });
+
+    try {
+      const headers = await getAdminAuthHeaders(false);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      try {
+        const res = await fetch('/api/admin/authorize-action', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            action: 'manage_settings',
+            targetId: 'sourcesRegistry',
+            metadata: { count: normalized.sources.length },
+          }),
+          signal: controller.signal,
+        });
+        if (res.status === 401 || res.status === 403) {
+          const errBody = await res.json().catch(() => null);
+          throw new Error(
+            errBody?.message || 'رفض الخادم تعديل المصادر لعدم كفاية صلاحيات الإدارة.',
+          );
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (authErr: any) {
+      const msg = String(authErr?.message || '');
+      if (msg.includes('رفض الخادم') || msg.includes('صلاحيات الإدارة')) {
+        throw authErr;
+      }
+      const role = await moderationService.getCurrentUserRole(auth.currentUser);
+      if (
+        role !== 'owner' &&
+        role !== 'admin' &&
+        !isPermanentOwnerIdentity(auth.currentUser.uid, auth.currentUser.email)
+      ) {
+        const perms = await moderationService.getModPermissions();
+        if (!perms.canManageSettings) {
+          throw new Error('لا تملك صلاحيات تعديل إعدادات المصادر.');
+        }
+      }
+    }
+
+    try {
+      await setDoc(doc(db, 'globalSettings', 'sourcesRegistry'), {
+        version: normalized.version,
+        updatedAtMs: normalized.updatedAtMs,
+        updatedAtIso,
+        updatedByEmail,
+        updatedByUid: auth.currentUser.uid,
+        sources: normalized.sources,
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'globalSettings');
+    }
+
+    return setRuntimeSourcesRegistry(normalized, true);
   },
 
   getAppStats: async (): Promise<any> => {

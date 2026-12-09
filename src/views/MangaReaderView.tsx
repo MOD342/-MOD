@@ -390,20 +390,63 @@ export default function MangaReaderView({
     };
   }, [loadPages]);
 
-  // Preload next upcoming pages cleanly (throttled when Data Saver is active)
+  const preloadedImagesRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const prefetchedChapterIdRef = useRef<string | null>(null);
+
+  // Preload previous + upcoming pages (with retained decode cache) & next chapter when near end
   useEffect(() => {
     if (pages.length === 0) return;
     const dataSaver = getDataSaverEnabled() || prefs.quality === 'saver';
-    const count = dataSaver ? 1 : isDoublePageActive ? 4 : 3;
-    for (let offset = 1; offset <= count; offset++) {
-      const target = pages[currentPage - 1 + offset];
-      if (target?.url && !target.url.startsWith('blob:')) {
-        const img = new Image();
-        img.referrerPolicy = 'no-referrer';
-        img.src = target.url;
+    const aheadCount = dataSaver ? 1 : isDoublePageActive ? 5 : 4;
+    const cache = preloadedImagesRef.current;
+
+    const warmImageUrl = (rawUrl?: string) => {
+      if (!rawUrl || rawUrl.startsWith('blob:') || cache.has(rawUrl)) return;
+      while (cache.size >= 24) {
+        const oldestKey = cache.keys().next().value;
+        if (oldestKey === undefined) break;
+        cache.delete(oldestKey);
       }
+      const img = new Image();
+      img.referrerPolicy = 'no-referrer';
+      img.src = rawUrl;
+      if (!dataSaver && typeof img.decode === 'function') {
+        img.decode().catch(() => {});
+      }
+      cache.set(rawUrl, img);
+    };
+
+    if (!dataSaver && currentPage > 1) {
+      warmImageUrl(pages[currentPage - 2]?.url);
     }
-  }, [currentPage, pages, isDoublePageActive, prefs.quality]);
+    for (let offset = 1; offset <= aheadCount; offset++) {
+      warmImageUrl(pages[currentPage - 1 + offset]?.url);
+    }
+
+    if (
+      !dataSaver &&
+      nextChapter?.id &&
+      currentPage >= Math.max(1, pages.length - 3) &&
+      prefetchedChapterIdRef.current !== String(nextChapter.id)
+    ) {
+      const targetChapterId = String(nextChapter.id);
+      prefetchedChapterIdRef.current = targetChapterId;
+      void cloudCatalogService
+        .getChapterPagesWithCloud(
+          targetChapterId,
+          String(manga?._id || 'unknown'),
+          prefs.quality,
+        )
+        .then((nextPages) => {
+          if (Array.isArray(nextPages)) {
+            for (const p of nextPages.slice(0, 2)) {
+              warmImageUrl(p?.url);
+            }
+          }
+        })
+        .catch(() => {});
+    }
+  }, [currentPage, pages, isDoublePageActive, prefs.quality, nextChapter?.id, manga?._id]);
 
   // Persist reading progress & award chapter XP at >= 80% progress
   useEffect(() => {

@@ -1,5 +1,6 @@
 import { Router, Request, Response } from "express";
 import { serverCache } from "../../services/cacheService";
+import { getPrimarySourceOrigin } from "../../sources/registry";
 import { anilistService } from "../../services/anilistService";
 import { cleanAnimeTitle, normalizeConfusableLatin } from "../../utils/animeTitleCleaner";
 import { splitAniListGenresAndTags } from "../../utils/genreTaxonomy";
@@ -803,7 +804,7 @@ router.get(
                   num: i.toString(),
                   title: `الحلقة ${i}`,
                   link: data.okanimeSlug
-                    ? `https://ww3.okanime.xyz/episode/${epSlugPrefix}-episode-${i}`
+                    ? `${getPrimarySourceOrigin('okanime', 'https://ww3.okanime.xyz')}/episode/${epSlugPrefix}-episode-${i}`
                     : `/anime/${numericId}/episode/${i}`,
                   seasonNumber: requestedSeasonNum || 1,
                 });

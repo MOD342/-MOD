@@ -691,12 +691,13 @@ export const anilistService = {
     romaji?: string;
     english?: string;
     synonyms: string[];
+    precedingEpisodes?: number;
   } | null> {
     const str = String(idOrQuery || "").trim();
     if (!str) return null;
     const alMatch = str.match(/^al-(\d+)$/i);
     const isNumeric = !alMatch && /^\d+$/.test(str);
-    const titleFields = `id idMal title { romaji english } synonyms`;
+    const titleFields = `id idMal title { romaji english } synonyms relations { edges { relationType(version: 2) node { id idMal type format episodes } } }`;
     let media: any = null;
     if (alMatch) {
       try {
@@ -739,12 +740,27 @@ export const anilistService = {
       } catch {}
     }
     if (!media) return null;
+    const prequelEdges = Array.isArray(media.relations?.edges)
+      ? media.relations.edges
+          .filter((e: any) => e?.node && e.node.type === "ANIME")
+          .map((e: any) => ({
+            relationType: e.relationType,
+            format: e.node.format,
+            episodes: e.node.episodes,
+            anilistId: e.node.id,
+            mal_id: e.node.idMal,
+          }))
+      : [];
+    const { computePrequelCumulativeOffset } = await import("../sources/titleMatcher");
+    const { precedingEpisodes } = computePrequelCumulativeOffset(prequelEdges);
+
     return {
       id: Number(media.id),
       malId: media.idMal ? Number(media.idMal) : undefined,
       romaji: media.title?.romaji || undefined,
       english: media.title?.english || undefined,
       synonyms: Array.isArray(media.synonyms) ? media.synonyms.filter(Boolean) : [],
+      ...(precedingEpisodes > 0 ? { precedingEpisodes } : {}),
     };
   },
 

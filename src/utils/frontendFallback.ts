@@ -29,6 +29,8 @@ import {
   extractSpacePowerFanEpisodeServersEdge,
   fetchEgyDeadDetailsBySlugEdge,
   extractEgyDeadEpisodeServersEdge,
+  extractWitAnimeEpisodeServersEdge,
+  extractAnime3rbEpisodeServersEdge,
   fetchCombinedDubbedCatalogEdge,
   isReliableModernWatchHost,
   isDeadLegacyHostUrl,
@@ -39,6 +41,64 @@ import {
   type EdgeSourceFetcher,
 } from './arabicSourcesEdge';
 import { getEffectivePermanentApiUrl, rewriteRelativeApiUrlsInPayload } from './apiUrl';
+import {
+  getPrimarySourceOrigin,
+  getSourceConfig,
+  getSourceOrigins,
+  getSourceReferer,
+  isOriginCircuitOpen,
+  isSourceCircuitOpen,
+  recordSourceFailure,
+  recordSourceSuccess,
+} from '../sources/registry';
+import {
+  extractSeasonAndPartFromTitle,
+  scoreTitleCandidateUnified,
+  computePrequelCumulativeOffset,
+  buildEpisodeLookupCandidates,
+  type RelationEpisodeEntry,
+} from '../sources/titleMatcher';
+import {
+  extractClientDirectStream,
+  isStrictRefererStreamHost,
+} from '../sources/clientStreamExtractor';
+import { extractGlobalAnimeEpisodeServers } from '../sources/animeGlobalSubs';
+import {
+  resolveDynamicMangaChapterPages,
+  searchDynamicWpAndGlobalMangaChapters,
+  type MangaHttpFetcher,
+} from '../sources/mangaGenericWp';
+
+const getClientOkanimeOrigins = () => getSourceOrigins('okanime', { fallbackOrigins: ['https://ww3.okanime.xyz'] });
+const getClientPrimaryOkanimeOrigin = () => getPrimarySourceOrigin('okanime', 'https://ww3.okanime.xyz');
+const getClientAzoraOrigins = () => getSourceOrigins('azora', { fallbackOrigins: ['https://azorafly.com', 'https://azoramoon.com'] });
+const getClientOlympusOrigins = () => getSourceOrigins('olympus', { fallbackOrigins: ['https://fareeqx.com', 'https://olympustaff.com'] });
+const getClient3asqOrigins = () => getSourceOrigins('3asq', { fallbackOrigins: ['https://3asq.online', 'https://3asq.org'] });
+const getClientOnmaOrigin = () => getPrimarySourceOrigin('onma', 'https://onma.me');
+
+function inferClientKnownSourceId(hostname: string): string {
+  const h = (hostname || '').toLowerCase();
+  if (h.includes('okanime')) return 'okanime';
+  if (h.includes('animee4up') || h.includes('anime4up')) return 'anime4up';
+  if (h.includes('shahiid')) return 'shahiid';
+  if (h.includes('myseed')) return 'myseed';
+  if (h.includes('animerco')) return 'animerco';
+  if (h.includes('spacepowerfan')) return 'spacepowerfan';
+  if (h.includes('egydead')) return 'egydead';
+  if (h.includes('witanime')) return 'witanime';
+  if (h.includes('anime3rb')) return 'anime3rb';
+  if (h.includes('azorafly') || h.includes('azoramoon')) return 'azora';
+  if (h.includes('fareeqx') || h.includes('olympustaff')) return 'olympus';
+  if (h.includes('3asq')) return '3asq';
+  if (h.includes('onma')) return 'onma';
+  if (h.includes('swatmanga') || h.includes('mangaswat')) return 'swatmanga';
+  if (h.includes('aresnovel')) return 'aresnovel';
+  if (h.includes('weebcentral')) return 'weebcentral';
+  if (h.includes('mangapill')) return 'mangapill';
+  if (h.includes('mangafire')) return 'mangafire';
+  if (h.includes('dilar')) return 'dilar';
+  return '';
+}
 
 const nativeFetch = typeof window !== 'undefined' ? window.fetch.bind(window) : fetch;
 const clientFallbackExtractCache = new Map<string, { payload: any; expireAt: number }>();
@@ -161,14 +221,7 @@ const GENRE_MAP_AR: Record<string, string> = {
 let isBackendUnreachable = false;
 
 function extractTargetSeasonNumberClient(title: string): number {
-  const s = (title || '').trim();
-  if (!s) return 1;
-  const numMatch = s.match(/(?:season|part|cour|s)\s*(\d+)/i);
-  if (numMatch?.[1]) return Math.max(1, parseInt(numMatch[1], 10) || 1);
-  if (/\b(?:2nd|second)\s+season\b|\bii\b$/i.test(s)) return 2;
-  if (/\b(?:3rd|third)\s+season\b|\biii\b$/i.test(s)) return 3;
-  if (/\b(?:4th|fourth)\s+season\b|\biv\b$/i.test(s)) return 4;
-  return 1;
+  return extractSeasonAndPartFromTitle(title).seasonNumber;
 }
 
 function scoreSearchCandidatesClient(
@@ -178,85 +231,23 @@ function scoreSearchCandidatesClient(
 ): { slug: string; url: string; score: number } | null {
   if (!Array.isArray(candidates) || candidates.length === 0) return null;
   const cleanRefs = candidateTitles
-    .map((t) =>
-      String(t || '')
-        .toLowerCase()
-        .replace(/[:'".,!?()\-–]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim(),
-    )
+    .map((t) => String(t || '').trim())
     .filter((t) => t.length >= 2);
   if (cleanRefs.length === 0) return null;
-
-  const stopWords = new Set(['the', 'an', 'of', 'in', 'to', 'and', 'no', 'wa', 'ni', 'ga', 'anime', 'tv', 'sub', 'مترجم', 'انمي']);
-  const sequelMarkers = [
-    'shippuuden',
-    'shippuden',
-    'boruto',
-    'brotherhood',
-    'final season',
-    'the final',
-    'next generations',
-    'after story',
-    'kai',
-    'super',
-    'gt',
-    'zero',
-    're:',
-    'movie',
-    'film',
-    'ova',
-    'special',
-  ];
 
   let best: { slug: string; url: string; score: number } | null = null;
 
   for (const cand of candidates) {
     const rawSlug = (cand.slug || extractPrimarySlugClient(cand.url || '') || '').toLowerCase();
-    const rawTitle = (cand.title || '').toLowerCase();
-    const hay = `${rawSlug.replace(/-/g, ' ')} ${rawTitle.replace(/[:'".,!?()\-–]/g, ' ')}`
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (!hay) continue;
+    const candTitle = cand.title || rawSlug.replace(/-/g, ' ');
+    if (!candTitle && !rawSlug) continue;
 
-    let candBest = -9999;
-    const candSeason = extractTargetSeasonNumberClient(hay);
+    const candBest = scoreTitleCandidateUnified(cleanRefs, candTitle, {
+      candidateSlug: rawSlug,
+      preferredSeasonNum: targetSeasonNum,
+    });
 
-    for (const ref of cleanRefs) {
-      let sc = 0;
-      const refSlug = ref.replace(/\s+/g, '-');
-      const candNorm = rawTitle.replace(/[:'".,!?()\-–]/g, ' ').replace(/\s+/g, ' ').trim();
-
-      if (rawSlug === refSlug || candNorm === ref) sc += 500;
-      else if (rawSlug.startsWith(`${refSlug}-`) || candNorm.startsWith(`${ref} `)) sc += 260;
-
-      const refTokens = ref.split(' ').filter((w) => w.length >= 2 && !stopWords.has(w));
-      if (refTokens.length > 0) {
-        let matched = 0;
-        for (const tok of refTokens) {
-          if (hay.includes(tok)) matched += 1;
-        }
-        const ratio = matched / refTokens.length;
-        sc += Math.round(ratio * 240);
-        if (ratio < 0.5) sc -= 1800;
-      }
-
-      if (targetSeasonNum === 1 && candSeason > 1) sc -= 1200;
-      else if (targetSeasonNum > 1 && candSeason === targetSeasonNum) sc += 180;
-      else if (targetSeasonNum > 1 && candSeason !== targetSeasonNum) sc -= 500;
-
-      for (const marker of sequelMarkers) {
-        if (hay.includes(marker) && !ref.includes(marker)) {
-          sc -= 5000;
-        }
-      }
-      if (/\b(?:ii|iii|iv|v|vi|z)\s*$/.test(hay) && !/\b(?:ii|iii|iv|v|vi|z)\s*$/.test(ref)) {
-        sc -= 5000;
-      }
-      if (sc > candBest) candBest = sc;
-    }
-
-    if (candBest >= 120 && (!best || candBest > best.score)) {
+    if (candBest >= 45 && (!best || candBest > best.score)) {
       best = { slug: rawSlug, url: cand.url || '', score: candBest };
     }
   }
@@ -647,7 +638,7 @@ function cleanSourceTitleClient(raw: string): string {
 function extractPrimarySlugClient(href: string): string {
   if (!href) return '';
   try {
-    const u = href.startsWith('http') ? new URL(href) : new URL(href, 'https://ww3.okanime.xyz');
+    const u = href.startsWith('http') ? new URL(href) : new URL(href, getClientPrimaryOkanimeOrigin());
     const parts = u.pathname.split('/').filter(Boolean);
     const idx = parts.findIndex(p => p === 'anime' || p === 'anime-p' || p === 'series');
     if (idx !== -1 && parts[idx + 1]) return parts[idx + 1];
@@ -660,6 +651,14 @@ function extractPrimarySlugClient(href: string): string {
 }
 
 async function fetchTextDirectInClient(targetUrl: string, minLen = 50, extraHeaders?: Record<string, string>): Promise<string> {
+  const safeParsed = parseSafeEdgePublicUrl(targetUrl);
+  if (!safeParsed) return '';
+  const knownSourceId = inferClientKnownSourceId(safeParsed.hostname);
+  if (knownSourceId && isOriginCircuitOpen(safeParsed.origin)) {
+    return '';
+  }
+  const startedAt = Date.now();
+
   // 1. Native CapacitorHttp plugin (bypasses CORS natively in Android APK)
   try {
     const nativeHttp = Capacitor.isNativePlatform()
@@ -677,12 +676,21 @@ async function fetchTextDirectInClient(targetUrl: string, minLen = 50, extraHead
         connectTimeout: 8000,
         readTimeout: 8000
       });
+      const capStatus = Number(capRes?.status || 200);
       if (capRes && capRes.data !== undefined && capRes.data !== null) {
         const asText = typeof capRes.data === 'string' ? capRes.data : JSON.stringify(capRes.data);
-        if (asText.length >= minLen) return asText;
+        if (capStatus >= 200 && capStatus < 400 && asText.length >= minLen) {
+          if (knownSourceId) recordSourceSuccess(knownSourceId, safeParsed.origin, Date.now() - startedAt);
+          return asText;
+        }
+      }
+      if (knownSourceId && capStatus >= 500) {
+        recordSourceFailure(knownSourceId, safeParsed.origin, capStatus);
       }
     }
-  } catch {}
+  } catch (err) {
+    if (knownSourceId) recordSourceFailure(knownSourceId, safeParsed.origin, err);
+  }
 
   // 2. Public CORS proxy fallbacks raced in parallel for fast failure recovery
   const proxyUrls = [
@@ -707,8 +715,12 @@ async function fetchTextDirectInClient(targetUrl: string, minLen = 50, extraHead
         }
       })
     );
+    if (body && knownSourceId) {
+      recordSourceSuccess(knownSourceId, safeParsed.origin, Date.now() - startedAt);
+    }
     return body || '';
-  } catch {
+  } catch (err) {
+    if (knownSourceId) recordSourceFailure(knownSourceId, safeParsed.origin, err);
     return '';
   }
 }
@@ -722,6 +734,11 @@ const clientEdgeFetcher: EdgeSourceFetcher = async (targetUrl, init) => {
   if (!safeParsed) {
     return { ok: false, status: 400, url: targetUrl, text: '' };
   }
+  const knownSourceId = inferClientKnownSourceId(safeParsed.hostname);
+  if (knownSourceId && isOriginCircuitOpen(safeParsed.origin)) {
+    return { ok: false, status: 503, url: safeParsed.toString(), text: '' };
+  }
+  const startedAt = Date.now();
   const method = (init?.method || 'GET').toUpperCase() as 'GET' | 'POST' | 'HEAD';
   const timeoutMs = init?.timeoutMs || 8000;
   const reqHeaders: Record<string, string> = {
@@ -758,15 +775,24 @@ const clientEdgeFetcher: EdgeSourceFetcher = async (targetUrl, init) => {
           hdrs[k.toLowerCase()] = String(v);
         }
       }
+      const ok = status >= 200 && status < 400;
+      if (knownSourceId) {
+        if (ok) recordSourceSuccess(knownSourceId, safeParsed.origin, Date.now() - startedAt);
+        else if (status >= 500 || status === 403 || status === 429) {
+          recordSourceFailure(knownSourceId, safeParsed.origin, status);
+        }
+      }
       return {
-        ok: status >= 200 && status < 400,
+        ok,
         status,
         url: String(capRes?.url || safeParsed.toString()),
         headers: hdrs,
         text,
       };
     }
-  } catch {}
+  } catch (err) {
+    if (knownSourceId) recordSourceFailure(knownSourceId, safeParsed.origin, err);
+  }
 
   if (method === 'GET') {
     const text = await fetchTextDirectInClient(safeParsed.toString(), 40, init?.headers);
@@ -789,99 +815,118 @@ const clientEdgeFetcher: EdgeSourceFetcher = async (targetUrl, init) => {
     });
     clearTimeout(timer);
     const text = method === 'HEAD' ? '' : await res.text().catch(() => '');
+    if (knownSourceId) {
+      if (res.ok) recordSourceSuccess(knownSourceId, safeParsed.origin, Date.now() - startedAt);
+      else if (res.status >= 500 || res.status === 403 || res.status === 429) {
+        recordSourceFailure(knownSourceId, safeParsed.origin, res.status);
+      }
+    }
     return { ok: res.ok, status: res.status, url: res.url || safeParsed.toString(), text };
-  } catch {
+  } catch (err) {
+    if (knownSourceId) recordSourceFailure(knownSourceId, safeParsed.origin, err);
     return { ok: false, status: 502, url: safeParsed.toString(), text: '' };
   }
 };
 
-// جلب أحدث الحلقات الحية مباشرة من ww3.okanime.xyz ثم w1.anime4up.rest
+// جلب أحدث الحلقات الحية مباشرة وفق أولوية سجل المصادر وقاطع الدائرة
 async function fetchOkanimeRecentClient(page = 1): Promise<any[]> {
+  if (isSourceCircuitOpen('okanime')) return [];
   const safePage = Math.max(1, Number(page) || 1);
-  const targetUrl = safePage > 1
-    ? `https://ww3.okanime.xyz/recently-uploaded-episodes?page=${safePage}`
-    : 'https://ww3.okanime.xyz/recently-uploaded-episodes';
+  const origins = getClientOkanimeOrigins();
 
-  try {
-    const html = await fetchHtmlDirectInClient(targetUrl);
-    if (html && html.includes('data-track-card') && typeof DOMParser !== 'undefined') {
-      const doc = new DOMParser().parseFromString(html, 'text/html');
-      const cards = doc.querySelectorAll('[data-track-card="episode"]');
-      const items: any[] = [];
-      const seen = new Set<string>();
+  for (const origin of origins) {
+    const targetUrl = safePage > 1
+      ? `${origin}/recently-uploaded-episodes?page=${safePage}`
+      : `${origin}/recently-uploaded-episodes`;
 
-      cards.forEach((el) => {
-        if (el.closest('aside')) return;
-        const aEl = el.querySelector('a[href*="/episode/"]');
-        const href = aEl?.getAttribute('href') || '';
-        const trackSlug = (el.getAttribute('data-track-anime') || '').trim();
-        const slug = trackSlug || extractPrimarySlugClient(href);
-        if (!slug || seen.has(slug)) return;
+    try {
+      const html = await fetchHtmlDirectInClient(targetUrl);
+      if (html && html.includes('data-track-card') && typeof DOMParser !== 'undefined') {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const cards = doc.querySelectorAll('[data-track-card="episode"]');
+        const items: any[] = [];
+        const seen = new Set<string>();
 
-        const epAttr = (el.getAttribute('data-umami-event-episode_number') || '').trim();
-        const malAttr = (el.getAttribute('data-umami-event-mal_id') || '').trim();
-        const badgeText = (el.querySelector('.ep-number-badge')?.textContent || '').trim();
-        const epMatch = epAttr.match(/^(\d+)$/) || href.match(/-episode-(\d+)/i) || badgeText.match(/(\d+)/);
-        if (!epMatch || !epMatch[1]) return;
+        cards.forEach((el) => {
+          if (el.closest('aside')) return;
+          const aEl = el.querySelector('a[href*="/episode/"]');
+          const href = aEl?.getAttribute('href') || '';
+          const trackSlug = (el.getAttribute('data-track-anime') || '').trim();
+          const slug = trackSlug || extractPrimarySlugClient(href);
+          if (!slug || seen.has(slug)) return;
 
-        const epNum = epMatch[1];
-        const rawTitle = (
-          el.querySelector('.anime-title h4, .anime-title a, .anime-title')?.textContent ||
-          el.querySelector('img')?.getAttribute('alt') ||
-          slug.replace(/-/g, ' ')
-        )
-          .replace(/\s+/g, ' ')
-          .replace(/\s*الحلقة\s*\d+.*$/i, '')
-          .replace(/\s*مترجمة.*$/i, '')
-          .trim();
+          const epAttr = (el.getAttribute('data-umami-event-episode_number') || '').trim();
+          const malAttr = (el.getAttribute('data-umami-event-mal_id') || '').trim();
+          const badgeText = (el.querySelector('.ep-number-badge')?.textContent || '').trim();
+          const epMatch = epAttr.match(/^(\d+)$/) || href.match(/-episode-(\d+)/i) || badgeText.match(/(\d+)/);
+          if (!epMatch || !epMatch[1]) return;
 
-        const cleaned = cleanSourceTitleClient(rawTitle) || rawTitle;
-        const imgEl = el.querySelector('.episode-image img, img');
-        const img = imgEl?.getAttribute('src') || imgEl?.getAttribute('data-src') || '';
-        const fullLink = href.startsWith('http')
-          ? href
-          : `https://ww3.okanime.xyz/episode/${slug}-episode-${epNum}`;
-        const canonicalId = malAttr || slug;
+          const epNum = epMatch[1];
+          const rawTitle = (
+            el.querySelector('.anime-title h4, .anime-title a, .anime-title')?.textContent ||
+            el.querySelector('img')?.getAttribute('alt') ||
+            slug.replace(/-/g, ' ')
+          )
+            .replace(/\s+/g, ' ')
+            .replace(/\s*الحلقة\s*\d+.*$/i, '')
+            .replace(/\s*مترجمة.*$/i, '')
+            .trim();
 
-        seen.add(slug);
-        items.push({
-          id: `${slug}__ep__${epNum}`,
-          _id: `${slug}__ep__${epNum}`,
-          title: cleaned,
-          episode: epNum,
-          episodeNumber: epNum,
-          mal_id: malAttr ? Number(malAttr) : undefined,
-          okanimeSlug: slug,
-          link: fullLink,
-          imageUrl: img,
-          posterUrl: img,
-          thumbnailUrl: img,
-          rating: 8.6,
-          status: 'يعرض حالياً',
-          type: 'TV',
-          animeId: {
-            _id: canonicalId,
-            id: canonicalId,
+          const cleaned = cleanSourceTitleClient(rawTitle) || rawTitle;
+          const imgEl = el.querySelector('.episode-image img, img');
+          const img = imgEl?.getAttribute('src') || imgEl?.getAttribute('data-src') || '';
+          const fullLink = href.startsWith('http')
+            ? href
+            : `${origin}/episode/${slug}-episode-${epNum}`;
+          const canonicalId = malAttr || slug;
+
+          seen.add(slug);
+          items.push({
+            id: `${slug}__ep__${epNum}`,
+            _id: `${slug}__ep__${epNum}`,
+            title: cleaned,
+            episode: epNum,
+            episodeNumber: epNum,
             mal_id: malAttr ? Number(malAttr) : undefined,
             okanimeSlug: slug,
-            title: cleaned,
-            titleAr: cleaned,
+            link: fullLink,
+            imageUrl: img,
             posterUrl: img,
             thumbnailUrl: img,
-          }
+            rating: 8.6,
+            status: 'يعرض حالياً',
+            type: 'TV',
+            animeId: {
+              _id: canonicalId,
+              id: canonicalId,
+              mal_id: malAttr ? Number(malAttr) : undefined,
+              okanimeSlug: slug,
+              title: cleaned,
+              titleAr: cleaned,
+              posterUrl: img,
+              thumbnailUrl: img,
+            }
+          });
         });
-      });
 
-      if (items.length > 0) return items;
-    }
-  } catch {}
+        if (items.length > 0) return items;
+      }
+    } catch {}
+  }
 
   return [];
 }
 
 async function fetchPrimaryRecentClient(page = 1): Promise<any[]> {
-  const okItems = await fetchOkanimeRecentClient(page).catch(() => []);
-  if (okItems.length > 0) return okItems;
+  const a4uPriority = getSourceConfig('anime4up')?.priority ?? 1;
+  const okPriority = getSourceConfig('okanime')?.priority ?? 9;
+  const tryOkFirst = !isSourceCircuitOpen('okanime') && okPriority < a4uPriority;
+
+  if (tryOkFirst) {
+    const okItems = await fetchOkanimeRecentClient(page).catch(() => []);
+    if (okItems.length > 0) return okItems;
+  }
+
   const a4uItems = await fetchAnime4upRecentEpisodesEdge(page, clientEdgeFetcher).catch(() => []);
   if (a4uItems.length > 0) {
     return a4uItems.map((it) => {
@@ -903,10 +948,16 @@ async function fetchPrimaryRecentClient(page = 1): Promise<any[]> {
       };
     });
   }
+
+  if (!tryOkFirst) {
+    const okItems = await fetchOkanimeRecentClient(page).catch(() => []);
+    if (okItems.length > 0) return okItems;
+  }
   return [];
 }
 
 async function fetchOkanimeScheduleMapClient(): Promise<Record<string, any[]>> {
+  if (isSourceCircuitOpen('okanime')) return {};
   const sectionDayMap: Record<string, string> = {
     schedule_day_5: 'saturday',
     schedule_day_6: 'sunday',
@@ -916,150 +967,153 @@ async function fetchOkanimeScheduleMapClient(): Promise<Record<string, any[]>> {
     schedule_day_3: 'thursday',
     schedule_day_4: 'friday',
   };
-  try {
-    const html = await fetchHtmlDirectInClient('https://ww3.okanime.xyz/schedule');
-    if (!html || !html.includes('schedule-row') || typeof DOMParser === 'undefined') return {};
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    const weekMap: Record<string, any[]> = {
-      saturday: [], sunday: [], monday: [], tuesday: [], wednesday: [], thursday: [], friday: []
-    };
+  for (const origin of getClientOkanimeOrigins()) {
+    try {
+      const html = await fetchHtmlDirectInClient(`${origin}/schedule`);
+      if (!html || !html.includes('schedule-row') || typeof DOMParser === 'undefined') continue;
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const weekMap: Record<string, any[]> = {
+        saturday: [], sunday: [], monday: [], tuesday: [], wednesday: [], thursday: [], friday: []
+      };
 
-    doc.querySelectorAll('[data-track-section^="schedule_day_"]').forEach((secEl) => {
-      const secAttr = (secEl.getAttribute('data-track-section') || '').trim();
-      let dayKey = sectionDayMap[secAttr];
-      if (!dayKey) {
-        const heading = secEl.querySelector('h2, h3, .schedule-day-title')?.textContent || '';
-        if (heading.includes('السبت')) dayKey = 'saturday';
-        else if (heading.includes('الأحد') || heading.includes('الاحد')) dayKey = 'sunday';
-        else if (heading.includes('الإثنين') || heading.includes('الاثنين')) dayKey = 'monday';
-        else if (heading.includes('الثلاثاء')) dayKey = 'tuesday';
-        else if (heading.includes('الأربعاء') || heading.includes('الاربعاء')) dayKey = 'wednesday';
-        else if (heading.includes('الخميس')) dayKey = 'thursday';
-        else if (heading.includes('الجمعة')) dayKey = 'friday';
-      }
-      if (!dayKey) return;
-
-      secEl.querySelectorAll('.schedule-row').forEach((rowEl) => {
-        const href = (rowEl.getAttribute('href') || '').trim();
-        const slug = (rowEl.getAttribute('data-track-anime') || extractPrimarySlugClient(href)).trim();
-        const malAttr = (rowEl.getAttribute('data-umami-event-mal_id') || '').trim();
-        const malNum = /^\d+$/.test(malAttr) ? Number(malAttr) : undefined;
-        const imgEl = rowEl.querySelector('img.schedule-poster, img');
-        const posterUrl = imgEl?.getAttribute('src') || imgEl?.getAttribute('data-src') || '';
-        const rawTitle = (rowEl.querySelector('.schedule-row-title')?.textContent || '').replace(/\s+/g, ' ').trim();
-        if (!rawTitle && !slug) return;
-        const title = cleanSourceTitleClient(rawTitle) || rawTitle || slug;
-        const type = (rowEl.querySelector('.schedule-type-badge')?.textContent || '').replace(/\s+/g, ' ').trim() || 'TV';
-        const timeStr = (rowEl.querySelector('.schedule-row-time')?.textContent || '').trim();
-
-        let epCount: number | undefined;
-        let ratingScore: number | undefined;
-        rowEl.querySelectorAll('span').forEach((spEl) => {
-          const spTxt = (spEl.textContent || '').trim();
-          const epM = spTxt.match(/(\d+)\s*حلقة/);
-          if (epM && !epCount) epCount = parseInt(epM[1], 10);
-          const rateM = spTxt.match(/★\s*(\d+(?:\.\d+)?)/);
-          if (rateM && !ratingScore) ratingScore = parseFloat(rateM[1]);
-        });
-
-        const targetId = slug || (malNum ? String(malNum) : title);
-        if (!weekMap[dayKey].some((item) => String(item._id) === String(targetId))) {
-          weekMap[dayKey].push({
-            _id: targetId,
-            id: targetId,
-            slug,
-            mal_id: malNum,
-            title,
-            title_english: title,
-            posterUrl,
-            imageUrl: posterUrl,
-            images: { jpg: { large_image_url: posterUrl, image_url: posterUrl } },
-            rating: ratingScore || null,
-            score: ratingScore || 0,
-            episodes: epCount || undefined,
-            episodesCount: epCount ? String(epCount) : undefined,
-            type,
-            broadcast: { time: timeStr || '', day: dayKey },
-            link: href || `https://ww3.okanime.xyz/anime/${slug}`
-          });
+      doc.querySelectorAll('[data-track-section^="schedule_day_"]').forEach((secEl) => {
+        const secAttr = (secEl.getAttribute('data-track-section') || '').trim();
+        let dayKey = sectionDayMap[secAttr];
+        if (!dayKey) {
+          const heading = secEl.querySelector('h2, h3, .schedule-day-title')?.textContent || '';
+          if (heading.includes('السبت')) dayKey = 'saturday';
+          else if (heading.includes('الأحد') || heading.includes('الاحد')) dayKey = 'sunday';
+          else if (heading.includes('الإثنين') || heading.includes('الاثنين')) dayKey = 'monday';
+          else if (heading.includes('الثلاثاء')) dayKey = 'tuesday';
+          else if (heading.includes('الأربعاء') || heading.includes('الاربعاء')) dayKey = 'wednesday';
+          else if (heading.includes('الخميس')) dayKey = 'thursday';
+          else if (heading.includes('الجمعة')) dayKey = 'friday';
         }
-      });
-    });
+        if (!dayKey) return;
 
-    return weekMap;
-  } catch {
-    return {};
+        secEl.querySelectorAll('.schedule-row').forEach((rowEl) => {
+          const href = (rowEl.getAttribute('href') || '').trim();
+          const slug = (rowEl.getAttribute('data-track-anime') || extractPrimarySlugClient(href)).trim();
+          const malAttr = (rowEl.getAttribute('data-umami-event-mal_id') || '').trim();
+          const malNum = /^\d+$/.test(malAttr) ? Number(malAttr) : undefined;
+          const imgEl = rowEl.querySelector('img.schedule-poster, img');
+          const posterUrl = imgEl?.getAttribute('src') || imgEl?.getAttribute('data-src') || '';
+          const rawTitle = (rowEl.querySelector('.schedule-row-title')?.textContent || '').replace(/\s+/g, ' ').trim();
+          if (!rawTitle && !slug) return;
+          const title = cleanSourceTitleClient(rawTitle) || rawTitle || slug;
+          const type = (rowEl.querySelector('.schedule-type-badge')?.textContent || '').replace(/\s+/g, ' ').trim() || 'TV';
+          const timeStr = (rowEl.querySelector('.schedule-row-time')?.textContent || '').trim();
+
+          let epCount: number | undefined;
+          let ratingScore: number | undefined;
+          rowEl.querySelectorAll('span').forEach((spEl) => {
+            const spTxt = (spEl.textContent || '').trim();
+            const epM = spTxt.match(/(\d+)\s*حلقة/);
+            if (epM && !epCount) epCount = parseInt(epM[1], 10);
+            const rateM = spTxt.match(/★\s*(\d+(?:\.\d+)?)/);
+            if (rateM && !ratingScore) ratingScore = parseFloat(rateM[1]);
+          });
+
+          const targetId = slug || (malNum ? String(malNum) : title);
+          if (!weekMap[dayKey].some((item) => String(item._id) === String(targetId))) {
+            weekMap[dayKey].push({
+              _id: targetId,
+              id: targetId,
+              slug,
+              mal_id: malNum,
+              title,
+              title_english: title,
+              posterUrl,
+              imageUrl: posterUrl,
+              images: { jpg: { large_image_url: posterUrl, image_url: posterUrl } },
+              rating: ratingScore || null,
+              score: ratingScore || 0,
+              episodes: epCount || undefined,
+              episodesCount: epCount ? String(epCount) : undefined,
+              type,
+              broadcast: { time: timeStr || '', day: dayKey },
+              link: href || `${origin}/anime/${slug}`
+            });
+          }
+        });
+      });
+
+      return weekMap;
+    } catch {}
   }
+  return {};
 }
 
 async function fetchOkanimeCatalogClient(
   pathWithQuery: string,
   defaultType: string
 ): Promise<{ items: any[]; hasNext: boolean }> {
-  try {
-    const html = await fetchHtmlDirectInClient(`https://ww3.okanime.xyz${pathWithQuery}`);
-    if (!html || !html.includes('anime-card') || typeof DOMParser === 'undefined') {
-      return { items: [], hasNext: false };
-    }
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    const items: any[] = [];
-    const seen = new Set<string>();
-
-    doc.querySelectorAll('.anime-card').forEach((el) => {
-      if (el.closest('aside')) return;
-      const href = (el.querySelector('a[href*="/anime/"]')?.getAttribute('href') || '').trim();
-      const slug = extractPrimarySlugClient(href);
-      if (!slug || seen.has(slug)) return;
-
-      const rawTitle = (
-        el.querySelector('.anime-title h4 a, .anime-title h4, h4 a, h4')?.textContent ||
-        el.querySelector('img')?.getAttribute('alt') ||
-        slug.replace(/-/g, ' ')
-      ).replace(/\s+/g, ' ').trim();
-      if (!rawTitle) return;
-
-      const imgEl = el.querySelector('img');
-      const posterUrl = imgEl?.getAttribute('src') || imgEl?.getAttribute('data-src') || '';
-      const epText = (el.querySelector('.anime-title h5, h5')?.textContent || '').trim();
-      const epMatch = epText.match(/(\d+)/);
-      const episodesCount = epMatch ? parseInt(epMatch[1], 10) : undefined;
-      const type = (el.querySelector('.anime-details small')?.textContent || '').replace(/\s+/g, ' ').trim() || defaultType;
-      const genres = Array.from(el.querySelectorAll('.anime-details ul li'))
-        .map((li) => (li.textContent || '').replace(/\s+/g, ' ').trim())
-        .filter(Boolean);
-      const description = (el.querySelector('.anime-details p')?.textContent || '').replace(/\s+/g, ' ').trim();
-
-      seen.add(slug);
-      items.push({
-        _id: slug,
-        id: slug,
-        slug,
-        title: cleanSourceTitleClient(rawTitle) || rawTitle,
-        posterUrl,
-        imageUrl: posterUrl,
-        type,
-        episodesCount: episodesCount || (defaultType === 'فيلم' ? 1 : undefined),
-        genres,
-        description,
-        link: href.startsWith('http') ? href : `https://ww3.okanime.xyz/anime/${slug}`
-      });
-    });
-
-    const pageMatch = pathWithQuery.match(/[?&]page=(\d+)/);
-    const currentPage = pageMatch ? parseInt(pageMatch[1], 10) : 1;
-    let hasNext = false;
-    doc.querySelectorAll('.pagination a').forEach((aEl) => {
-      const aHref = (aEl.getAttribute('href') || '').trim();
-      const rel = (aEl.getAttribute('rel') || '').toLowerCase();
-      if (rel === 'next' || aHref.includes(`page=${currentPage + 1}`)) {
-        hasNext = true;
+  if (isSourceCircuitOpen('okanime')) return { items: [], hasNext: false };
+  for (const origin of getClientOkanimeOrigins()) {
+    try {
+      const html = await fetchHtmlDirectInClient(`${origin}${pathWithQuery}`);
+      if (!html || !html.includes('anime-card') || typeof DOMParser === 'undefined') {
+        continue;
       }
-    });
-    if (!hasNext && items.length >= 28) hasNext = true;
-    return { items, hasNext };
-  } catch {
-    return { items: [], hasNext: false };
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const items: any[] = [];
+      const seen = new Set<string>();
+
+      doc.querySelectorAll('.anime-card').forEach((el) => {
+        if (el.closest('aside')) return;
+        const href = (el.querySelector('a[href*="/anime/"]')?.getAttribute('href') || '').trim();
+        const slug = extractPrimarySlugClient(href);
+        if (!slug || seen.has(slug)) return;
+
+        const rawTitle = (
+          el.querySelector('.anime-title h4 a, .anime-title h4, h4 a, h4')?.textContent ||
+          el.querySelector('img')?.getAttribute('alt') ||
+          slug.replace(/-/g, ' ')
+        ).replace(/\s+/g, ' ').trim();
+        if (!rawTitle) return;
+
+        const imgEl = el.querySelector('img');
+        const posterUrl = imgEl?.getAttribute('src') || imgEl?.getAttribute('data-src') || '';
+        const epText = (el.querySelector('.anime-title h5, h5')?.textContent || '').trim();
+        const epMatch = epText.match(/(\d+)/);
+        const episodesCount = epMatch ? parseInt(epMatch[1], 10) : undefined;
+        const type = (el.querySelector('.anime-details small')?.textContent || '').replace(/\s+/g, ' ').trim() || defaultType;
+        const genres = Array.from(el.querySelectorAll('.anime-details ul li'))
+          .map((li) => (li.textContent || '').replace(/\s+/g, ' ').trim())
+          .filter(Boolean);
+        const description = (el.querySelector('.anime-details p')?.textContent || '').replace(/\s+/g, ' ').trim();
+
+        seen.add(slug);
+        items.push({
+          _id: slug,
+          id: slug,
+          slug,
+          title: cleanSourceTitleClient(rawTitle) || rawTitle,
+          posterUrl,
+          imageUrl: posterUrl,
+          type,
+          episodesCount: episodesCount || (defaultType === 'فيلم' ? 1 : undefined),
+          genres,
+          description,
+          link: href.startsWith('http') ? href : `${origin}/anime/${slug}`
+        });
+      });
+
+      const pageMatch = pathWithQuery.match(/[?&]page=(\d+)/);
+      const currentPage = pageMatch ? parseInt(pageMatch[1], 10) : 1;
+      let hasNext = false;
+      doc.querySelectorAll('.pagination a').forEach((aEl) => {
+        const aHref = (aEl.getAttribute('href') || '').trim();
+        const rel = (aEl.getAttribute('rel') || '').toLowerCase();
+        if (rel === 'next' || aHref.includes(`page=${currentPage + 1}`)) {
+          hasNext = true;
+        }
+      });
+      if (!hasNext && items.length >= 28) hasNext = true;
+      return { items, hasNext };
+    } catch {}
   }
+  return { items: [], hasNext: false };
 }
 
 async function fetchJikanRecentFallback(page = 1): Promise<any[]> {
@@ -1877,43 +1931,46 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                     num: epNum,
                     title: `الحلقة ${epNum}`,
                     seasonNumber: 1,
-                    link: href.startsWith('http') ? href : `https://ww3.okanime.xyz${href}`,
+                    link: href.startsWith('http') ? href : `${getClientPrimaryOkanimeOrigin()}${href}`,
                   });
                 });
                 realScrapedEps.sort((a, b) => (parseInt(a.num, 10) || 0) - (parseInt(b.num, 10) || 0));
               };
 
-              if (scrapedSlug) {
-                const okHtml = await fetchHtmlDirectInClient(`https://ww3.okanime.xyz/anime/${scrapedSlug}`).catch(() => '');
-                tryParseOkAnimePage(okHtml, scrapedSlug);
-              } else {
-                for (const sQuery of detailsTitleCandidates.slice(0, 4)) {
-                  if (realScrapedEps.length > 0) break;
-                  const searchHtml = await fetchHtmlDirectInClient(
-                    `https://ww3.okanime.xyz/search?q=${encodeURIComponent(sQuery)}`
-                  ).catch(() => '');
-                  if (!searchHtml) continue;
-                  const sDoc = new DOMParser().parseFromString(searchHtml, 'text/html');
-                  const cands: Array<{ slug: string; url: string; title: string }> = [];
-                  sDoc.querySelectorAll('.anime-card').forEach((card) => {
-                    if (card.closest('aside')) return;
-                    const aEl = card.querySelector('a[href*="/anime/"]');
-                    const href = aEl?.getAttribute('href') || '';
-                    const sl = extractPrimarySlugClient(href);
-                    if (!sl) return;
-                    const tText = (card.querySelector('.anime-title h4, h4, .anime-title')?.textContent || aEl?.getAttribute('title') || '').trim();
-                    if (!cands.some((c) => c.slug === sl)) {
-                      cands.push({ slug: sl, url: href, title: tText });
-                    }
-                  });
-                  const bestCand = scoreSearchCandidatesClient(cands, detailsTitleCandidates, targetSeasonNum);
-                  const clientIsMovie = String(media.format || '').toUpperCase() === 'MOVIE';
-                  if (bestCand?.slug && !(!clientIsMovie && /(?:^|-)movie(?:$|-)|(?:^|-)film(?:$|-)/i.test(bestCand.slug))) {
-                    const okHtml = await fetchHtmlDirectInClient(`https://ww3.okanime.xyz/anime/${bestCand.slug}`).catch(() => '');
-                    tryParseOkAnimePage(okHtml, bestCand.slug);
-                    if (realScrapedEps.length > 0) {
-                      scrapedSlug = bestCand.slug;
-                      break;
+              if (!isSourceCircuitOpen('okanime')) {
+                const okPrimaryOrigin = getClientPrimaryOkanimeOrigin();
+                if (scrapedSlug) {
+                  const okHtml = await fetchHtmlDirectInClient(`${okPrimaryOrigin}/anime/${scrapedSlug}`).catch(() => '');
+                  tryParseOkAnimePage(okHtml, scrapedSlug);
+                } else {
+                  for (const sQuery of detailsTitleCandidates.slice(0, 4)) {
+                    if (realScrapedEps.length > 0) break;
+                    const searchHtml = await fetchHtmlDirectInClient(
+                      `${okPrimaryOrigin}/search?q=${encodeURIComponent(sQuery)}`
+                    ).catch(() => '');
+                    if (!searchHtml) continue;
+                    const sDoc = new DOMParser().parseFromString(searchHtml, 'text/html');
+                    const cands: Array<{ slug: string; url: string; title: string }> = [];
+                    sDoc.querySelectorAll('.anime-card').forEach((card) => {
+                      if (card.closest('aside')) return;
+                      const aEl = card.querySelector('a[href*="/anime/"]');
+                      const href = aEl?.getAttribute('href') || '';
+                      const sl = extractPrimarySlugClient(href);
+                      if (!sl) return;
+                      const tText = (card.querySelector('.anime-title h4, h4, .anime-title')?.textContent || aEl?.getAttribute('title') || '').trim();
+                      if (!cands.some((c) => c.slug === sl)) {
+                        cands.push({ slug: sl, url: href, title: tText });
+                      }
+                    });
+                    const bestCand = scoreSearchCandidatesClient(cands, detailsTitleCandidates, targetSeasonNum);
+                    const clientIsMovie = String(media.format || '').toUpperCase() === 'MOVIE';
+                    if (bestCand?.slug && !(!clientIsMovie && /(?:^|-)movie(?:$|-)|(?:^|-)film(?:$|-)/i.test(bestCand.slug))) {
+                      const okHtml = await fetchHtmlDirectInClient(`${okPrimaryOrigin}/anime/${bestCand.slug}`).catch(() => '');
+                      tryParseOkAnimePage(okHtml, bestCand.slug);
+                      if (realScrapedEps.length > 0) {
+                        scrapedSlug = bestCand.slug;
+                        break;
+                      }
                     }
                   }
                 }
@@ -2950,18 +3007,19 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       let okSeriesExistsMissingEp = false;
 
       const tryOkAnimeBySlug = async (slugVal: string): Promise<{ ok: boolean; seriesExistsMissingEp: boolean }> => {
-        if (!slugVal) return { ok: false, seriesExistsMissingEp: false };
+        if (!slugVal || isSourceCircuitOpen('okanime')) return { ok: false, seriesExistsMissingEp: false };
+        const okOrigin = getClientPrimaryOkanimeOrigin();
         const paths = [`/episode/${slugVal}-episode-${epNum}`];
         if (paddedEp !== epNum) paths.push(`/episode/${slugVal}-episode-${paddedEp}`);
         for (const p of paths) {
           try {
-            const okHtml = await fetchHtmlDirectInClient(`https://ww3.okanime.xyz${p}`);
+            const okHtml = await fetchHtmlDirectInClient(`${okOrigin}${p}`);
             parseOkanimeEpisodeHtml(okHtml);
             if (scrapedServers.length > 0) return { ok: true, seriesExistsMissingEp: false };
           } catch {}
         }
         try {
-          const animeHtml = await fetchHtmlDirectInClient(`https://ww3.okanime.xyz/anime/${slugVal}`);
+          const animeHtml = await fetchHtmlDirectInClient(`${okOrigin}/anime/${slugVal}`);
           if (animeHtml && typeof DOMParser !== 'undefined') {
             const aDoc = new DOMParser().parseFromString(animeHtml, 'text/html');
             const mainCol = aDoc.querySelector('.animepage-main-col') || aDoc;
@@ -2976,7 +3034,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               }
             }
             if (matchedHref) {
-              const target = matchedHref.startsWith('http') ? matchedHref : `https://ww3.okanime.xyz${matchedHref}`;
+              const target = matchedHref.startsWith('http') ? matchedHref : `${okOrigin}${matchedHref}`;
               const epHtml = await fetchHtmlDirectInClient(target);
               parseOkanimeEpisodeHtml(epHtml);
               if (scrapedServers.length > 0) return { ok: true, seriesExistsMissingEp: false };
@@ -2999,6 +3057,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         return false;
       })();
 
+      let clientAlternateEpNums: string[] = [];
+
       const runServerDiscovery = async () => {
         // 1. المحاولة المباشرة على OkAnime
         for (const sCandidate of slugCandidates.slice(0, 3)) {
@@ -3010,16 +3070,16 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           }
         }
 
-        // 2. جلب Romaji و Synonyms من AniList مباشرةً عند عدم توفر السيرفرات بعد
+        // 2. جلب Romaji و Synonyms وإزاحة المواسم من AniList مباشرةً عند عدم توفر السيرفرات بعد
         if (scrapedServers.length === 0 && (/^\d+$/.test(animeIdRaw) || candidateTitles.length > 0)) {
           try {
             const aniData = /^\d+$/.test(animeIdRaw)
               ? await queryAniListDirect(
-                  `query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { title { romaji english } synonyms } }`,
+                  `query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { title { romaji english } synonyms relations { edges { relationType(version: 2) node { id idMal type format episodes } } } } }`,
                   { idMal: Number(animeIdRaw) }
                 ).catch(() => null)
               : await queryAniListDirect(
-                  `query ($s: String) { Media(search: $s, type: ANIME, isAdult: false) { title { romaji english } synonyms } }`,
+                  `query ($s: String) { Media(search: $s, type: ANIME, isAdult: false) { title { romaji english } synonyms relations { edges { relationType(version: 2) node { id idMal type format episodes } } } } }`,
                   { s: candidateTitles[0] }
                 ).catch(() => null);
 
@@ -3027,6 +3087,23 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             const syns: string[] = Array.isArray(aniData?.Media?.synonyms) ? aniData.Media.synonyms.slice(0, 3) : [];
             for (const extraT of [mTitle?.romaji, mTitle?.english, ...syns]) {
               pushTitleCandidate(extraT);
+            }
+
+            const relEdges: RelationEpisodeEntry[] = Array.isArray(aniData?.Media?.relations?.edges)
+              ? aniData.Media.relations.edges.map((e: any) => ({
+                  relationType: e?.relationType,
+                  type: e?.node?.type,
+                  format: e?.node?.format,
+                  episodes: e?.node?.episodes,
+                  anilistId: e?.node?.id,
+                  mal_id: e?.node?.idMal,
+                }))
+              : [];
+            const offsetInfo = computePrequelCumulativeOffset(relEdges, { currentSeasonNumber: seasonNumber });
+            if (offsetInfo.precedingEpisodes > 0) {
+              clientAlternateEpNums = buildEpisodeLookupCandidates(epNum, {
+                precedingEpisodes: offsetInfo.precedingEpisodes,
+              }).slice(1);
             }
 
             if (!okSeriesExistsMissingEp) {
@@ -3048,10 +3125,11 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         const targetSeasonNum = extractTargetSeasonNumberClient(romajiTitleInput || englishTitle || animeTitle);
 
         // 3. البحث بالاسم (بما فيها Romaji والجزء الأساسي) داخل OkAnime مع حارس التطابق الدقيق
-        if (scrapedServers.length === 0 && !okSeriesExistsMissingEp && candidateTitles.length > 0 && typeof DOMParser !== 'undefined') {
+        if (scrapedServers.length === 0 && !okSeriesExistsMissingEp && !isSourceCircuitOpen('okanime') && candidateTitles.length > 0 && typeof DOMParser !== 'undefined') {
+          const okOrigin = getClientPrimaryOkanimeOrigin();
           for (const searchCand of candidateTitles.slice(0, 3)) {
             try {
-              const searchHtml = await fetchHtmlDirectInClient(`https://ww3.okanime.xyz/search?q=${encodeURIComponent(searchCand)}`);
+              const searchHtml = await fetchHtmlDirectInClient(`${okOrigin}/search?q=${encodeURIComponent(searchCand)}`);
               if (!searchHtml) continue;
               const sDoc = new DOMParser().parseFromString(searchHtml, 'text/html');
               const cands: Array<{ slug: string; url: string; title: string }> = [];
@@ -3081,9 +3159,10 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         }
       };
 
+      const isNativeApk = Capacitor.isNativePlatform();
       const isBackupMode = bodyObj?.sourceMode === 'backup';
       if (isBackupMode) {
-        const [workerBackup, shahiidBackup, a4uBackup, msBackup] = await Promise.all([
+        const [workerBackup, shahiidBackup, a4uBackup, msBackup, witBackup, arbBackup, globalBackup] = await Promise.all([
           skipWorkerFallback
             ? Promise.resolve(null)
             : callProductionWorkerJsonFallback('/api/anime/servers', { ...(bodyObj || {}), sourceMode: 'backup' }, 6500).catch(() => null),
@@ -3096,9 +3175,36 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           candidateTitles.length > 0
             ? extractMySeedEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => [])
             : Promise.resolve([]),
+          isNativeApk && candidateTitles.length > 0
+            ? Promise.race([
+                extractWitAnimeEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher, clientAlternateEpNums).catch(() => []),
+                new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 4500)),
+              ])
+            : Promise.resolve([]),
+          isNativeApk && candidateTitles.length > 0
+            ? Promise.race([
+                extractAnime3rbEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher, clientAlternateEpNums).catch(() => []),
+                new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 4500)),
+              ])
+            : Promise.resolve([]),
+          candidateTitles.length > 0
+            ? extractGlobalAnimeEpisodeServers(candidateTitles, epNum, seasonNumber, clientEdgeFetcher, {
+                includeApkPreferred: isNativeApk,
+                alternateEpNums: clientAlternateEpNums,
+                timeoutMs: 4200,
+              }).catch(() => [])
+            : Promise.resolve([]),
         ]);
         const workerBackupList = Array.isArray(workerBackup?.data) ? workerBackup.data : [];
-        const combinedBackup = normalizeArabicServerList([...shahiidBackup, ...a4uBackup, ...workerBackupList, ...msBackup]);
+        const combinedBackup = normalizeArabicServerList([
+          ...shahiidBackup,
+          ...a4uBackup,
+          ...witBackup,
+          ...arbBackup,
+          ...workerBackupList,
+          ...msBackup,
+          ...globalBackup,
+        ]);
         return createSimulatedResponse({
           success: combinedBackup.length > 0,
           sourceMode: 'backup',
@@ -3158,6 +3264,38 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         }
       }
 
+      if (isNativeApk && candidateTitles.length > 0) {
+        const currentModernCount = scrapedServers.filter(
+          (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || ''),
+        ).length;
+        if (currentModernCount < 2) {
+          const [witApkServers, arbApkServers] = await Promise.race([
+            Promise.all([
+              extractWitAnimeEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher, clientAlternateEpNums).catch(() => []),
+              extractAnime3rbEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher, clientAlternateEpNums).catch(() => []),
+            ]),
+            new Promise<[any[], any[]]>((resolve) => setTimeout(() => resolve([[], []]), 4500)),
+          ]);
+          for (const srv of [...witApkServers, ...arbApkServers]) {
+            if (srv && srv.url && !scrapedServers.some((s) => s.url === srv.url && s.category === srv.category)) {
+              scrapedServers.push(srv);
+            }
+          }
+        }
+      }
+
+      if (scrapedServers.filter((s) => s.category !== 'download').length === 0 && clientAlternateEpNums.length > 0 && candidateTitles.length > 0) {
+        const [altA4u, altShahiid] = await Promise.all([
+          extractAnime4upEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher, clientAlternateEpNums).catch(() => []),
+          extractShahiidAnimeEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher, clientAlternateEpNums).catch(() => []),
+        ]);
+        for (const srv of [...altA4u, ...altShahiid]) {
+          if (srv && srv.url && !scrapedServers.some((s) => s.url === srv.url && s.category === srv.category)) {
+            scrapedServers.push(srv);
+          }
+        }
+      }
+
       const hasReliableModernClientHost = scrapedServers.some(
         (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || '')
       );
@@ -3176,6 +3314,25 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             }
           }
         } catch {}
+      }
+
+      if (scrapedServers.filter((s) => s.category !== 'download' && !isDeadLegacyHostUrl(s.url)).length === 0 && candidateTitles.length > 0) {
+        const globalFallback = await extractGlobalAnimeEpisodeServers(
+          candidateTitles,
+          epNum,
+          seasonNumber,
+          clientEdgeFetcher,
+          {
+            includeApkPreferred: isNativeApk,
+            alternateEpNums: clientAlternateEpNums,
+            timeoutMs: 4000,
+          },
+        ).catch(() => []);
+        for (const srv of globalFallback) {
+          if (srv && srv.url && !scrapedServers.some((s) => s.url === srv.url && s.category === srv.category)) {
+            scrapedServers.push(srv);
+          }
+        }
       }
 
       if (scrapedServers.length > 0) {
@@ -3240,6 +3397,38 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           return createSimulatedResponse(cachedExtract.payload);
         }
 
+        const isNativeClient = Capacitor.isNativePlatform();
+        const preferClientIpFirst = isNativeClient && !isStrictRefererStreamHost(targetUrl);
+
+        if (preferClientIpFirst) {
+          const clientExtracted = await extractClientDirectStream(targetUrl, clientEdgeFetcher, 0, {
+            timeoutMs: 5200,
+          }).catch(() => null);
+          if (clientExtracted?.isDead) {
+            return createSimulatedResponse({
+              success: false,
+              isDead: true,
+              data: { directUrl: '', type: 'iframe', sources: [], isDead: true },
+            });
+          }
+          if (
+            clientExtracted &&
+            (clientExtracted.type === 'direct' || clientExtracted.type === 'hls') &&
+            clientExtracted.directUrl
+          ) {
+            const payload = { success: true, data: clientExtracted };
+            if (clientFallbackExtractCache.size > 150) {
+              const fk = clientFallbackExtractCache.keys().next().value;
+              if (fk) clientFallbackExtractCache.delete(fk);
+            }
+            clientFallbackExtractCache.set(targetUrl, {
+              payload,
+              expireAt: Date.now() + 15 * 60 * 1000,
+            });
+            return createSimulatedResponse(payload);
+          }
+        }
+
         let inFlight = clientFallbackExtractInFlight.get(targetUrl);
         if (!inFlight) {
           inFlight = callProductionWorkerJsonFallback('/api/anime/extract', bodyObj || { url: targetUrl }, 12000)
@@ -3263,6 +3452,28 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           }
           return createSimulatedResponse(workerExtract);
         }
+
+        if (!preferClientIpFirst) {
+          const clientFallback = await extractClientDirectStream(targetUrl, clientEdgeFetcher, 0, {
+            timeoutMs: 5000,
+          }).catch(() => null);
+          if (clientFallback?.isDead) {
+            return createSimulatedResponse({
+              success: false,
+              isDead: true,
+              data: { directUrl: '', type: 'iframe', sources: [], isDead: true },
+            });
+          }
+          if (
+            clientFallback &&
+            (clientFallback.type === 'direct' || clientFallback.type === 'hls') &&
+            clientFallback.directUrl
+          ) {
+            const payload = { success: true, data: clientFallback };
+            return createSimulatedResponse(payload);
+          }
+        }
+
         const driveMatch =
           targetUrl.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/i) ||
           targetUrl.match(/(?:drive\.google\.com|drive\.usercontent\.google\.com|docs\.google\.com)\/.*?[?&]id=([A-Za-z0-9_-]+)/i) ||
@@ -3323,67 +3534,33 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
 
       const sortedCands = [...candidatesRaw].sort((a, b) => scoreCandQuality(b.quality) - scoreCandQuality(a.quality));
 
-      const tryExtractDirectClient = async (targetUrl: string): Promise<{ directUrl: string; mode: string; mime: string } | null> => {
+      const tryExtractDirectClient = async (
+        targetUrl: string,
+      ): Promise<{ directUrl: string; mode: string; mime: string; refererHint?: string } | null> => {
         if (!targetUrl || !targetUrl.startsWith('http')) return null;
-        const lower = targetUrl.toLowerCase();
-        if (/\.(mp4|m3u8)(\?|$)/i.test(lower)) {
-          return {
-            directUrl: targetUrl,
-            mode: lower.includes('.m3u8') ? 'hls' : 'mp4',
-            mime: lower.includes('.m3u8') ? 'application/x-mpegURL' : 'video/mp4',
-          };
-        }
-        const gDriveMatch = targetUrl.match(/drive\.google\.com\/file\/d\/([^/]+)/i) || targetUrl.match(/drive\.google\.com\/open\?id=([^&]+)/i);
-        if (gDriveMatch?.[1]) {
-          return {
-            directUrl: `https://drive.usercontent.google.com/download?id=${gDriveMatch[1]}&export=download&confirm=t`,
-            mode: 'mp4',
-            mime: 'video/mp4',
-          };
-        }
         try {
-          if (lower.includes('ok.ru')) {
-            const html = await fetchTextDirectInClient(targetUrl, 200);
-            const jsonMatch = html.match(/data-options="([^"]+)"/i);
-            if (jsonMatch?.[1]) {
-              const decoded = jsonMatch[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-              const parsed = JSON.parse(decoded);
-              const meta = parsed?.flashvars?.metadata ? JSON.parse(parsed.flashvars.metadata) : parsed;
-              const videos: any[] = Array.isArray(meta?.videos) ? meta.videos : [];
-              const target =
-                videos.find((v) => prefQuality === 'FHD' && /1080|full/i.test(String(v.name || ''))) ||
-                videos.find((v) => /720|hd/i.test(String(v.name || ''))) ||
-                videos[videos.length - 1] ||
-                videos[0];
-              if (target?.url) {
-                return { directUrl: String(target.url), mode: 'mp4', mime: 'video/mp4' };
-              }
-            }
-          }
-          if (lower.includes('videa.hu')) {
-            const vidMatch = targetUrl.match(/[?&]v=([^&]+)/i) || targetUrl.match(/player\/([a-zA-Z0-9_-]+)/);
-            if (vidMatch?.[1]) {
-              const xmlText = await fetchTextDirectInClient(`https://videa.hu/videaplayer_get_xml.php?v=${encodeURIComponent(vidMatch[1])}`, 100);
-              const srcs = Array.from(xmlText.matchAll(/<video_source[^>]*>(https?:\/\/[^<]+)<\/video_source>/gi)).map((m) => m[1]);
-              if (srcs.length > 0) {
-                const picked = srcs[0].replace(/&amp;/g, '&');
-                return { directUrl: picked, mode: 'mp4', mime: 'video/mp4' };
-              }
-            }
-          }
-          const html = await fetchTextDirectInClient(targetUrl, 120);
-          if (html) {
-            const m3u8Match = html.match(/(https?:\/\/[^"'\s\\]+\/[^"'\s\\]*\.m3u8(?:\?[^"'\s\\]*)?)/i);
-            if (m3u8Match?.[1]) {
-              return { directUrl: m3u8Match[1].replace(/\\u0026/g, '&'), mode: 'hls', mime: 'application/x-mpegURL' };
-            }
-            const mp4Match = html.match(/(https?:\/\/[^"'\s\\]+\/[^"'\s\\]*\.mp4(?:\?[^"'\s\\]*)?)/i);
-            if (mp4Match?.[1]) {
-              return { directUrl: mp4Match[1].replace(/\\u0026/g, '&'), mode: 'mp4', mime: 'video/mp4' };
-            }
-          }
-        } catch {}
-        return null;
+          const extracted = await extractClientDirectStream(targetUrl, clientEdgeFetcher, 0, {
+            timeoutMs: 5500,
+          });
+          if (extracted.isDead || extracted.type === 'iframe') return null;
+          const mediaSources = (extracted.sources || []).filter((s) => s.type === 'mp4' || s.type === 'hls');
+          const picked =
+            mediaSources.find((s) => prefQuality === 'FHD' && /1080|fhd|full/i.test(s.label)) ||
+            mediaSources.find((s) => prefQuality === 'SD' && /480|360|sd/i.test(s.label)) ||
+            mediaSources.find((s) => prefQuality === 'HD' && /720|hd/i.test(s.label)) ||
+            mediaSources[0];
+          const finalUrl = picked?.file || extracted.directUrl;
+          if (!finalUrl || !finalUrl.startsWith('http')) return null;
+          const isHls = picked?.type === 'hls' || extracted.type === 'hls' || /\.m3u8(?:$|[?#])/i.test(finalUrl);
+          return {
+            directUrl: finalUrl,
+            mode: isHls ? 'hls' : 'mp4',
+            mime: isHls ? 'application/x-mpegURL' : 'video/mp4',
+            refererHint: picked?.refererHint || extracted.refererHint,
+          };
+        } catch {
+          return null;
+        }
       };
 
       for (const cand of sortedCands.slice(0, 8)) {
@@ -3396,6 +3573,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             downloadUrl: extracted.directUrl,
             externalDirectUrl: extracted.directUrl,
             externalDirectMime: extracted.mime,
+            externalHeaders: extracted.refererHint ? { Referer: extracted.refererHint } : undefined,
             mode: extracted.mode,
             resolvedQuality: actualTier === 'AUTO' ? '720p' : actualTier,
             usedFallbackQuality: reqTier !== 'AUTO' && reqTier !== actualTier,
@@ -3926,7 +4104,13 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               .then((r) => (r.ok ? safeResponseJson(r) : null))
               .catch(() => null),
             rawQ
-              ? fetchTextDirectInClient(`https://azoramoon.com/api/query?searchTerm=${encodeURIComponent(rawQ)}&perPage=10`, 20).catch(() => '')
+              ? (async () => {
+                  for (const azOrigin of getClientAzoraOrigins()) {
+                    const txt = await fetchTextDirectInClient(`${azOrigin}/api/query?searchTerm=${encodeURIComponent(rawQ)}&perPage=10`, 20).catch(() => '');
+                    if (txt && txt.trim().startsWith('{')) return txt;
+                  }
+                  return '';
+                })()
               : Promise.resolve(''),
           ]);
 
@@ -3990,7 +4174,11 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
 
           if (combined.length < 4 && rawQ && typeof DOMParser !== 'undefined') {
             try {
-              const olHtml = await fetchTextDirectInClient(`https://olympustaff.com/ajax/search?keyword=${encodeURIComponent(rawQ)}`, 40).catch(() => '');
+              let olHtml = '';
+              for (const olOrigin of getClientOlympusOrigins()) {
+                olHtml = await fetchTextDirectInClient(`${olOrigin}/ajax/search?keyword=${encodeURIComponent(rawQ)}`, 40).catch(() => '');
+                if (olHtml) break;
+              }
               if (olHtml) {
                 const doc = new DOMParser().parseFromString(olHtml, 'text/html');
                 doc.querySelectorAll("a[href*='/series/']").forEach((a) => {
@@ -4116,51 +4304,53 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             if (isAzora) {
               try {
                 const term = slug.replace(/-/g, ' ').trim();
-                const azTxt = await fetchTextDirectInClient(`https://azoramoon.com/api/query?searchTerm=${encodeURIComponent(term)}&perPage=15`, 20);
-                if (azTxt && azTxt.trim().startsWith('{')) {
-                  const qRes = JSON.parse(azTxt);
-                  const post = (Array.isArray(qRes?.posts) ? qRes.posts : []).find((p: any) => String(p?.slug || '') === slug) || qRes?.posts?.[0];
-                  if (post) {
-                    const sType = String(post.seriesType || '').toUpperCase();
-                    const oCode = sType === 'MANHWA' ? 'KR' : sType === 'MANHUA' ? 'CN' : 'KR';
-                    const meta = mapOrigin(oCode, 'MANGA');
-                    const rawDesc = String(post.postContent || post.description || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-                    const desc = rawDesc ? await translateTextToArabicClient(rawDesc) : 'لا توجد قصة متاحة لهذا العمل حالياً.';
-                    return createSimulatedResponse({
-                      success: true,
-                      data: {
-                        _id: rawId,
-                        anilistId: 0,
-                        malId: null,
-                        mangadexId: null,
-                        mediaType: 'manga',
-                        title: String(post.postTitle || term).trim(),
-                        englishTitle: String(post.postTitle || term).trim(),
-                        romajiTitle: Array.isArray(post.alternativeTitles) && post.alternativeTitles[0] ? String(post.alternativeTitles[0]) : '',
-                        synonyms: Array.isArray(post.alternativeTitles) ? post.alternativeTitles.map(String).slice(0, 8) : [],
-                        posterUrl: post.featuredImage ? String(post.featuredImage) : '',
-                        bannerUrl: '',
-                        description: desc,
-                        rating: 8.2,
-                        status: /complete|finished/i.test(String(post.seriesStatus || '')) ? 'مكتمل' : 'مستمر',
-                        ...meta,
-                        genres: Array.isArray(post.genres) && post.genres.length > 0
-                          ? post.genres.map((g: any) => String(g?.name || '')).filter(Boolean).slice(0, 6)
-                          : ['أكشن', 'فانتازيا'],
-                        authors: [],
-                        characters: [],
-                        related: [],
-                        recommendations: [],
-                        adaptedAnime: null,
-                        chaptersCount: Number(post?._count?.chapters || 0) || null,
-                        releaseYear: null,
-                      },
-                    });
+                for (const azOrigin of getClientAzoraOrigins()) {
+                  const azTxt = await fetchTextDirectInClient(`${azOrigin}/api/query?searchTerm=${encodeURIComponent(term)}&perPage=15`, 20);
+                  if (azTxt && azTxt.trim().startsWith('{')) {
+                    const qRes = JSON.parse(azTxt);
+                    const post = (Array.isArray(qRes?.posts) ? qRes.posts : []).find((p: any) => String(p?.slug || '') === slug) || qRes?.posts?.[0];
+                    if (post) {
+                      const sType = String(post.seriesType || '').toUpperCase();
+                      const oCode = sType === 'MANHWA' ? 'KR' : sType === 'MANHUA' ? 'CN' : 'KR';
+                      const meta = mapOrigin(oCode, 'MANGA');
+                      const rawDesc = String(post.postContent || post.description || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+                      const desc = rawDesc ? await translateTextToArabicClient(rawDesc) : 'لا توجد قصة متاحة لهذا العمل حالياً.';
+                      return createSimulatedResponse({
+                        success: true,
+                        data: {
+                          _id: rawId,
+                          anilistId: 0,
+                          malId: null,
+                          mangadexId: null,
+                          mediaType: 'manga',
+                          title: String(post.postTitle || term).trim(),
+                          englishTitle: String(post.postTitle || term).trim(),
+                          romajiTitle: Array.isArray(post.alternativeTitles) && post.alternativeTitles[0] ? String(post.alternativeTitles[0]) : '',
+                          synonyms: Array.isArray(post.alternativeTitles) ? post.alternativeTitles.map(String).slice(0, 8) : [],
+                          posterUrl: post.featuredImage ? String(post.featuredImage) : '',
+                          bannerUrl: '',
+                          description: desc,
+                          rating: 8.2,
+                          status: /complete|finished/i.test(String(post.seriesStatus || '')) ? 'مكتمل' : 'مستمر',
+                          ...meta,
+                          genres: Array.isArray(post.genres) && post.genres.length > 0
+                            ? post.genres.map((g: any) => String(g?.name || '')).filter(Boolean).slice(0, 6)
+                            : ['أكشن', 'فانتازيا'],
+                          authors: [],
+                          characters: [],
+                          related: [],
+                          recommendations: [],
+                          adaptedAnime: null,
+                          chaptersCount: Number(post?._count?.chapters || 0) || null,
+                          releaseYear: null,
+                        },
+                      });
+                    }
                   }
                 }
               } catch {}
             } else if (typeof DOMParser !== 'undefined') {
-              for (const hostOrigin of ['https://fareeqx.com', 'https://olympustaff.com']) {
+              for (const hostOrigin of getClientOlympusOrigins()) {
                 try {
                   const html = await fetchTextDirectInClient(`${hostOrigin}/series/${encodeURIComponent(slug)}`, 300);
                   if (!html) continue;
@@ -4599,16 +4789,33 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         };
 
         const providerResults: { score: number; items: any[] }[] = [];
+        const clientMangaFetcher: MangaHttpFetcher = (u, init) => clientEdgeFetcher(u, init);
+        const dynamicArGroupsPromise =
+          candidatePool.length > 0
+            ? searchDynamicWpAndGlobalMangaChapters(candidatePool, {
+                fetcher: clientMangaFetcher,
+                includeApkPreferred: Capacitor.isNativePlatform(),
+                includeEnglishGlobal: false,
+                deadlineMs: 6500,
+              }).catch(() => [])
+            : Promise.resolve([]);
 
         if (candidatePool.length > 0 && typeof DOMParser !== 'undefined') {
           const [olRes, azRes, onmaRes, asqRes] = await Promise.all([
             // 1. Olympus / Fareeqx
             (async () => {
+              const olympusOrigins = getClientOlympusOrigins();
+              if (olympusOrigins.length === 0) return { score: 0, items: [] };
               for (const qt of candidatePool.slice(0, 4)) {
                 try {
-                  let olHtml = await fetchTextDirectInClient(`https://olympustaff.com/ajax/search?keyword=${encodeURIComponent(qt)}`, 40);
-                  if (!olHtml) {
-                    olHtml = await fetchTextDirectInClient(`https://fareeqx.com/ajax/search?keyword=${encodeURIComponent(qt)}`, 40);
+                  let olHtml = '';
+                  let matchedOlOrigin = olympusOrigins[0];
+                  for (const origin of olympusOrigins) {
+                    olHtml = await fetchTextDirectInClient(`${origin}/ajax/search?keyword=${encodeURIComponent(qt)}`, 40);
+                    if (olHtml) {
+                      matchedOlOrigin = origin;
+                      break;
+                    }
                   }
                   if (!olHtml) continue;
                   const doc = new DOMParser().parseFromString(olHtml, 'text/html');
@@ -4624,9 +4831,13 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                     const sc = scoreMatch(name);
                     if (sc >= 54) {
                       seenS.add(m[1]);
+                      let candOrigin = matchedOlOrigin;
+                      try {
+                        if (/^https?:\/\//i.test(href)) candOrigin = new URL(href).origin;
+                      } catch {}
                       cands.push({
                         slug: m[1],
-                        origin: /^https?:\/\/olympustaff\.com/i.test(href) ? 'https://olympustaff.com' : 'https://fareeqx.com',
+                        origin: candOrigin,
                         score: sc,
                       });
                     }
@@ -4685,9 +4896,19 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             })(),
             // 2. Azora
             (async () => {
+              const azOrigins = getClientAzoraOrigins();
+              if (azOrigins.length === 0) return { score: 0, items: [] };
               for (const qt of candidatePool.slice(0, 4)) {
                 try {
-                  const azText = await fetchTextDirectInClient(`https://azoramoon.com/api/query?searchTerm=${encodeURIComponent(qt)}&perPage=12`, 20);
+                  let azText = '';
+                  let activeAzOrigin = azOrigins[0];
+                  for (const origin of azOrigins) {
+                    azText = await fetchTextDirectInClient(`${origin}/api/query?searchTerm=${encodeURIComponent(qt)}&perPage=12`, 20);
+                    if (azText && azText.trim().startsWith('{')) {
+                      activeAzOrigin = origin;
+                      break;
+                    }
+                  }
                   if (!azText || !azText.trim().startsWith('{')) continue;
                   const azJson = JSON.parse(azText);
                   const posts: any[] = Array.isArray(azJson?.posts) ? azJson.posts : [];
@@ -4706,7 +4927,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                     const take = 500;
                     for (let skip = 0; skip < 3000; skip += take) {
                       const chText = await fetchTextDirectInClient(
-                        `https://azoramoon.com/api/chapters?postId=${hit.p.id}&take=${take}${skip > 0 ? `&skip=${skip}` : ''}`,
+                        `${activeAzOrigin}/api/chapters?postId=${hit.p.id}&take=${take}${skip > 0 ? `&skip=${skip}` : ''}`,
                         20,
                       );
                       if (!chText || !chText.trim().startsWith('{')) break;
@@ -4740,8 +4961,11 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             })(),
             // 3. Onma.me
             (async () => {
+              const onmaOrigin = getClientOnmaOrigin();
+              if (!onmaOrigin || isSourceCircuitOpen('onma')) return { score: 0, items: [] };
+              const onmaReferer = getSourceReferer('onma') || `${onmaOrigin}/`;
               const fetchOnmaPage = async (slug: string) => {
-                const html = await fetchTextDirectInClient(`https://onma.me/manga/${encodeURIComponent(slug)}`, 200, { Referer: 'https://onma.me/' });
+                const html = await fetchTextDirectInClient(`${onmaOrigin}/manga/${encodeURIComponent(slug)}`, 200, { Referer: onmaReferer });
                 if (!html) return [];
                 const doc = new DOMParser().parseFromString(html, 'text/html');
                 const out: any[] = [];
@@ -4772,7 +4996,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               };
               for (const qt of candidatePool.slice(0, 4)) {
                 try {
-                  const sTxt = await fetchTextDirectInClient(`https://onma.me/search?query=${encodeURIComponent(qt)}`, 10, { Referer: 'https://onma.me/' });
+                  const sTxt = await fetchTextDirectInClient(`${onmaOrigin}/search?query=${encodeURIComponent(qt)}`, 10, { Referer: onmaReferer });
                   if (!sTxt || !sTxt.trim().startsWith('{')) continue;
                   const j = JSON.parse(sTxt);
                   const suggs: any[] = Array.isArray(j?.suggestions) ? j.suggestions : [];
@@ -4855,10 +5079,13 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 });
                 return { items: list, maxPage };
               };
+              const asqOrigins = getClient3asqOrigins();
+              const asqPrimaryOrigin = asqOrigins[0] || 'https://3asq.online';
               const fetch3asqSeriesFb = async (seriesUrl: string, slug: string) => {
-                const cleanUrl = seriesUrl.replace(/\/+$/, '').replace('https://3asq.org/', 'https://3asq.online/');
+                const cleanUrl = seriesUrl.replace(/\/+$/, '').replace(/^https:\/\/3asq\.[^/]+\//i, `${asqPrimaryOrigin}/`);
+                const refererUrl = getSourceReferer('3asq') || `${cleanUrl}/`;
                 try {
-                  const r1 = await clientEdgeFetcher(`${cleanUrl}/ajax/chapters/`, { method: 'POST', headers: { Referer: `${cleanUrl}/` }, timeoutMs: 6000 });
+                  const r1 = await clientEdgeFetcher(`${cleanUrl}/ajax/chapters/`, { method: 'POST', headers: { Referer: refererUrl }, timeoutMs: 6000 });
                   if (r1.ok && r1.text) {
                     const first = parse3asqDoc(r1.text, slug);
                     if (first.items.length > 0) {
@@ -4868,7 +5095,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                         const batch: number[] = [];
                         for (let t = startT; t < startT + 6 && t <= maxT; t++) batch.push(t);
                         const pages = await Promise.all(batch.map(async (t) => {
-                          const r = await clientEdgeFetcher(`${cleanUrl}/ajax/chapters/?t=${t}`, { method: 'POST', headers: { Referer: `${cleanUrl}/` }, timeoutMs: 5000 }).catch(() => ({ ok: false, text: '' }));
+                          const r = await clientEdgeFetcher(`${cleanUrl}/ajax/chapters/?t=${t}`, { method: 'POST', headers: { Referer: refererUrl }, timeoutMs: 5000 }).catch(() => ({ ok: false, text: '' }));
                           return r.ok && r.text ? parse3asqDoc(r.text, slug).items : [];
                         }));
                         let added = false;
@@ -4880,7 +5107,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                   }
                 } catch {}
                 try {
-                  const rHtml = await clientEdgeFetcher(`${cleanUrl}/`, { headers: { Referer: 'https://3asq.online/' }, timeoutMs: 5500 });
+                  const rHtml = await clientEdgeFetcher(`${cleanUrl}/`, { headers: { Referer: refererUrl }, timeoutMs: 5500 });
                   if (rHtml.ok && rHtml.text) {
                     const parsed = parse3asqDoc(rHtml.text, slug);
                     if (parsed.items.length > 0) return parsed.items;
@@ -4889,9 +5116,10 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 return [];
               };
               const search3asqFb = async (qt: string) => {
-                let html = await fetchTextDirectInClient(`https://3asq.online/?s=${encodeURIComponent(qt)}&post_type=wp-manga`, 200);
-                if (!html) {
-                  html = await fetchTextDirectInClient(`https://3asq.org/?s=${encodeURIComponent(qt)}&post_type=wp-manga`, 200);
+                let html = '';
+                for (const origin of asqOrigins) {
+                  html = await fetchTextDirectInClient(`${origin}/?s=${encodeURIComponent(qt)}&post_type=wp-manga`, 200);
+                  if (html) break;
                 }
                 if (!html) return [];
                 const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -4945,12 +5173,13 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 }
                 return { score: primary.score, items: chs };
               };
+              if (asqOrigins.length === 0) return { score: 0, items: [] };
               try {
                 const directSlug = candidatePool[0].toLowerCase().replace(/['’"`.,:;!?]+/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
                 const firstHits = await search3asqFb(candidatePool[0]);
                 const hasUncoloredExact = firstHits.some((h) => !h.isColored && h.score >= 105 && !h.hasDupSuffix);
                 if (directSlug.length >= 4 && !hasUncoloredExact && !firstHits.some((h) => h.slug === directSlug)) {
-                  const directCh = await fetch3asqSeriesFb(`https://3asq.online/manga/${directSlug}`, directSlug);
+                  const directCh = await fetch3asqSeriesFb(`${asqPrimaryOrigin}/manga/${directSlug}`, directSlug);
                   if (directCh.length > 0) {
                     if (firstHits.length > 0) {
                       const extra = await mergeHitsFb(firstHits);
@@ -4976,6 +5205,12 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             })(),
           ]);
           providerResults.push(olRes, azRes, onmaRes, asqRes);
+        }
+        const dynamicArGroups = await dynamicArGroupsPromise;
+        for (const g of dynamicArGroups) {
+          if (g && Array.isArray(g.items) && g.items.length > 0) {
+            providerResults.push({ score: g.score, items: g.items });
+          }
         }
 
         const fetchMdJson = async (url: string) => {
@@ -5175,10 +5410,21 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             return [];
           };
           try {
-            const [wcList, mpList] = await Promise.all([tryWcFb(), tryMpFb()]);
+            const [wcList, mpList, mfGroups] = await Promise.all([
+              tryWcFb(),
+              tryMpFb(),
+              searchDynamicWpAndGlobalMangaChapters(enPool, {
+                fetcher: clientMangaFetcher,
+                includeApkPreferred: Capacitor.isNativePlatform(),
+                includeEnglishGlobal: true,
+                skipBuiltInIds: ['azora', 'olympus', '3asq', 'onma', 'mangadex', 'weebcentral', 'mangapill', 'swatmanga', 'aresnovel', 'dilar'],
+                deadlineMs: 5000,
+              }).catch(() => []),
+            ]);
             const bestEn = wcList.length >= mpList.length ? wcList : mpList;
             const secEn = wcList.length >= mpList.length ? mpList : wcList;
-            for (const ch of [...bestEn, ...secEn]) {
+            const mfEn = (mfGroups || []).flatMap((g) => g.items || []);
+            for (const ch of [...bestEn, ...secEn, ...mfEn]) {
               const key = Number.isInteger(ch.chapterNumber) ? String(ch.chapterNumber) : ch.num;
               if (!byNum.has(key)) byNum.set(key, ch);
             }
@@ -5197,7 +5443,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             const [, slug, chNum] = chapterId.split('::');
             let html = '';
             if (slug && chNum) {
-              for (const hostOrigin of ['https://fareeqx.com', 'https://olympustaff.com']) {
+              for (const hostOrigin of getClientOlympusOrigins()) {
                 html = await fetchTextDirectInClient(`${hostOrigin}/series/${slug}/${chNum}`, 500, { Referer: `${hostOrigin}/` });
                 if (html) break;
               }
@@ -5222,7 +5468,10 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             }
           } else if (chapterId.startsWith('onma::')) {
             const [, slug, chSlug] = chapterId.split('::');
-            const html = slug && chSlug ? await fetchTextDirectInClient(`https://onma.me/manga/${encodeURIComponent(slug)}/${encodeURIComponent(chSlug)}`, 500, { Referer: `https://onma.me/manga/${encodeURIComponent(slug)}` }) : '';
+            const onmaOrigin = getClientOnmaOrigin();
+            const html = slug && chSlug && onmaOrigin
+              ? await fetchTextDirectInClient(`${onmaOrigin}/manga/${encodeURIComponent(slug)}/${encodeURIComponent(chSlug)}`, 500, { Referer: `${onmaOrigin}/manga/${encodeURIComponent(slug)}` })
+              : '';
             if (html && typeof DOMParser !== 'undefined') {
               const doc = new DOMParser().parseFromString(html, 'text/html');
               const imgs: string[] = [];
@@ -5248,7 +5497,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 try { return encodeURIComponent(decodeURIComponent(seg)); } catch { return encodeURIComponent(seg); }
               };
               const chPath = chSlug.split('/').filter(Boolean).map(encodeSeg).join('/');
-              for (const baseHost of ['https://3asq.online', 'https://3asq.org']) {
+              for (const baseHost of getClient3asqOrigins()) {
                 const html = await fetchTextDirectInClient(`${baseHost}/manga/${encodeSeg(slug)}/${chPath}/`, 500, { Referer: `${baseHost}/` });
                 if (!html) continue;
                 const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -5271,7 +5520,13 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             }
           } else if (chapterId.startsWith('azora::')) {
             const [, slug, chSlug] = chapterId.split('::');
-            const html = slug && chSlug ? await fetchTextDirectInClient(`https://azoramoon.com/series/${slug}/${chSlug}`, 500, { Referer: 'https://azoramoon.com/' }) : '';
+            let html = '';
+            if (slug && chSlug) {
+              for (const azOrigin of getClientAzoraOrigins()) {
+                html = await fetchTextDirectInClient(`${azOrigin}/series/${slug}/${chSlug}`, 500, { Referer: `${azOrigin}/` });
+                if (html) break;
+              }
+            }
             if (html && typeof DOMParser !== 'undefined') {
               const doc = new DOMParser().parseFromString(html, 'text/html');
               const imgs: string[] = [];
@@ -5339,6 +5594,25 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 });
               }
             }
+          }
+
+          const dynamicPages = await resolveDynamicMangaChapterPages(
+            chapterId,
+            (u, init) => clientEdgeFetcher(u, init),
+          ).catch(() => null);
+          if (dynamicPages && dynamicPages.images.length > 0) {
+            return createSimulatedResponse({
+              success: true,
+              data: {
+                chapterId,
+                totalPages: dynamicPages.images.length,
+                pages: dynamicPages.images.map((direct, idx) => ({
+                  index: idx + 1,
+                  url: direct,
+                  fallbackUrl: direct,
+                })),
+              },
+            });
           }
 
           const pRes = await clientEdgeFetcher(`https://api.mangadex.org/at-home/server/${chapterId}`, { headers: { 'User-Agent': 'OtakuModApp/1.0', Accept: 'application/json' }, timeoutMs: 7500 }).catch(() => ({ ok: false, text: '' }));
