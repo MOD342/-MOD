@@ -52,6 +52,7 @@ import { mangaListService } from '../services/mangaListService';
 import { MAX_ACCOUNT_LEVEL, getRequiredXpForLevel } from '../utils/progressionEngine';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
 import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
+import { preloadViewChunk } from '../utils/viewPreloader';
 
 interface MoreViewProps {
   onNavigate: (view: string, props?: any) => void;
@@ -205,6 +206,8 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
             initial={{ opacity: 0, y: 8 }} 
             animate={{ opacity: 1, y: 0 }} 
             exit={{ opacity: 0, y: -8 }}
+            onPointerDown={() => preloadViewChunk('profile')}
+            onMouseEnter={() => preloadViewChunk('profile')}
             onClick={() => onNavigate('profile')}
             className="bg-[#111115] hover:bg-[#16161c] border border-white/5 hover:border-white/15 rounded-2xl p-3.5 flex flex-col gap-3 shadow-lg cursor-pointer transition-colors"
             id="user_authenticated_profile"
@@ -313,6 +316,8 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
       <button
         type="button"
         id="btn_more_continue_history"
+        onPointerDown={() => preloadViewChunk('history')}
+        onMouseEnter={() => preloadViewChunk('history')}
         onClick={() => onNavigate('history')}
         className="w-full min-h-[60px] bg-[#111115] hover:bg-[#16161d] border border-white/10 hover:border-[#FF1744]/40 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-right transition-colors active:scale-[0.99] cursor-pointer"
       >
@@ -339,6 +344,8 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
 
       {/* بطاقة الحدث الحي وساحة الأوتاكو الموحدة */}
       <button
+        onPointerDown={() => preloadViewChunk('games')}
+        onMouseEnter={() => preloadViewChunk('games')}
         onClick={() => onNavigate('games')}
         className={`theme-keep-dark w-full bg-gradient-to-r ${activeArenaEvent.bannerGradient} border border-white/10 hover:border-[#FF1744]/50 rounded-2xl p-3.5 flex items-center justify-between gap-3 text-right transition-all active:scale-[0.99] cursor-pointer shadow-lg`}
       >
@@ -397,6 +404,12 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
                 {visibleItems.map((item) => (
                   <button
                     key={item.id}
+                    onPointerDown={() => {
+                      if (item.id !== 'app_permissions') preloadViewChunk(item.id);
+                    }}
+                    onMouseEnter={() => {
+                      if (item.id !== 'app_permissions') preloadViewChunk(item.id);
+                    }}
                     onClick={() => {
                       if (item.id === 'app_permissions') {
                         window.dispatchEvent(new CustomEvent('open-permissions-modal'));

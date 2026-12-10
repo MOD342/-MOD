@@ -27,9 +27,11 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
   const endpointBase = isDubbed ? '/api/anime/dubbed' : isMovies ? '/api/anime/movies' : '/api/anime/top';
 
   const [page, setPage] = useState<number>(1);
-  const [hasNext, setHasNext] = useState<boolean>(true);
-  const [items, setItems] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialCache = clientCache.get<{ items: any[]; hasNext: boolean }>(`client_catalog_collection_v1_${mode}_p_1`);
+  const hasInitialItems = Boolean(initialCache && Array.isArray(initialCache.items) && initialCache.items.length > 0);
+  const [hasNext, setHasNext] = useState<boolean>(hasInitialItems ? Boolean(initialCache?.hasNext) : true);
+  const [items, setItems] = useState<any[]>(hasInitialItems ? initialCache!.items : []);
+  const [loading, setLoading] = useState(!hasInitialItems);
   const [refreshing, setRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState(false);
   const [layoutMode, cycleLayoutMode] = useGlobalLayoutMode();

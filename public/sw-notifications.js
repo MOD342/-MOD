@@ -1,5 +1,135 @@
-// Notification-only Service Worker for Otaku MOD
+// Notification & Background Sync Service Worker for Otaku MOD
 // Intentionally omits any fetch/CacheStorage handlers to preserve live direct-fetch behavior.
+
+const DB_NAME = 'otaku_sw_bg_db';
+const DB_VERSION = 1;
+const STORE_NAME = 'kv';
+const CONFIG_KEY = 'bgConfig';
+const STATE_KEY = 'bgState';
+
+const HOTLINK_HOSTS = [
+  'azoramoon',
+  'azorafly',
+  'fareeqx',
+  'olympus',
+  'teamx',
+  'onma',
+  '3asq',
+  'mangadex',
+  'weebcentral',
+  'mangapill',
+  'readdetectiveconan',
+  'okanime',
+  'anime4up',
+  'witanime',
+];
+
+function openBgDb() {
+  return new Promise((resolve, reject) => {
+    try {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+async function readIdbValue(key, fallback) {
+  let db = null;
+  try {
+    db = await openBgDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(key);
+      req.onsuccess = () => resolve(req.result !== undefined ? req.result : fallback);
+      req.onerror = () => resolve(fallback);
+    });
+  } catch {
+    return fallback;
+  } finally {
+    try {
+      db?.close();
+    } catch {}
+  }
+}
+
+async function writeIdbValue(key, value) {
+  let db = null;
+  try {
+    db = await openBgDb();
+    await new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.put(value, key);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+    });
+  } catch {
+  } finally {
+    try {
+      db?.close();
+    } catch {}
+  }
+}
+
+function mergeBounded(existingList, newList, maxCount = 160) {
+  const seen = new Set();
+  const combined = [];
+  for (const item of [...(Array.isArray(existingList) ? existingList : []), ...(Array.isArray(newList) ? newList : [])]) {
+    if (typeof item === 'string' && item && !seen.has(item)) {
+      seen.add(item);
+      combined.push(item);
+    }
+  }
+  return combined.slice(-maxCount);
+}
+
+function normalizeMatchKey(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function cleanTitleSimple(raw) {
+  return String(raw || '')
+    .replace(/\s*\(?\s*الحلقة\s*\d+[\d.]*\s*\)?\s*/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function resolveSwAssetUrl(rawUrl, fallbackUrl, apiBaseUrl) {
+  var trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!trimmed) return fallbackUrl;
+  try {
+    var base = apiBaseUrl || self.location.origin;
+    var candidate = trimmed.startsWith('/api/')
+      ? new URL(trimmed, base).toString()
+      : new URL(trimmed, self.location.origin).toString();
+    var resolved = new URL(candidate);
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') {
+      return fallbackUrl;
+    }
+    var hostLower = resolved.hostname.toLowerCase();
+    var needsProxy =
+      !resolved.pathname.includes('/api/manga/image-proxy') &&
+      HOTLINK_HOSTS.some((h) => hostLower.includes(h));
+    if (needsProxy && apiBaseUrl) {
+      return `${apiBaseUrl.replace(/\/+$/, '')}/api/manga/image-proxy?url=${encodeURIComponent(resolved.toString())}`;
+    }
+    return resolved.toString();
+  } catch {}
+  return fallbackUrl;
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
@@ -8,6 +138,304 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
+
+self.addEventListener('message', (event) => {
+  const data = event?.data;
+  if (!data || typeof data !== 'object') return;
+
+  if (data.type === 'OTAKU_SYNC_BG_CONFIG' && data.config) {
+    event.waitUntil(
+      (async () => {
+        const cfg = data.config;
+        await writeIdbValue(CONFIG_KEY, cfg);
+        const state = await readIdbValue(STATE_KEY, {
+          knownEpisodes: [],
+          knownManga: [],
+          knownGlobals: [],
+          sentKeys: [],
+          lastCheckAt: 0,
+        });
+        state.knownEpisodes = mergeBounded(state.knownEpisodes, cfg.knownEpisodeKeys, 160);
+        state.knownManga = mergeBounded(state.knownManga, cfg.knownMangaKeys, 160);
+        await writeIdbValue(STATE_KEY, state);
+      })(),
+    );
+  } else if (data.type === 'OTAKU_RUN_BG_CHECK') {
+    event.waitUntil(runBackgroundNotificationCheck());
+  }
+});
+
+self.addEventListener('periodicsync', (event) => {
+  if (event.tag === 'otaku-bg-releases') {
+    event.waitUntil(runBackgroundNotificationCheck());
+  }
+});
+
+self.addEventListener('sync', (event) => {
+  if (event.tag === 'otaku-bg-releases-once') {
+    event.waitUntil(runBackgroundNotificationCheck());
+  }
+});
+
+async function runBackgroundNotificationCheck() {
+  try {
+    if (typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
+      return;
+    }
+    const cfg = await readIdbValue(CONFIG_KEY, null);
+    if (!cfg || !cfg.systemEnabled) return;
+
+    const state = await readIdbValue(STATE_KEY, {
+      knownEpisodes: [],
+      knownManga: [],
+      knownGlobals: [],
+      sentKeys: [],
+      lastCheckAt: 0,
+    });
+
+    const now = Date.now();
+    if (now - (Number(state.lastCheckAt) || 0) < 4 * 60 * 1000) {
+      return;
+    }
+    state.lastCheckAt = now;
+
+    const apiBase = String(cfg.apiBaseUrl || self.location.origin).replace(/\/+$/, '');
+    const defaultIconUrl = new URL('./app_icon.png', self.location.origin).toString();
+    const trackedAnimeIds = new Set(Array.isArray(cfg.trackedAnimeIds) ? cfg.trackedAnimeIds : []);
+    const trackedAnimeTitles = new Set(
+      (Array.isArray(cfg.trackedAnimeTitles) ? cfg.trackedAnimeTitles : []).map(normalizeMatchKey).filter(Boolean),
+    );
+    const trackedMangaIds = new Set(Array.isArray(cfg.trackedMangaIds) ? cfg.trackedMangaIds : []);
+    const trackedMangaTitles = new Set(
+      (Array.isArray(cfg.trackedMangaTitles) ? cfg.trackedMangaTitles : []).map(normalizeMatchKey).filter(Boolean),
+    );
+
+    const knownEpisodes = new Set(Array.isArray(state.knownEpisodes) ? state.knownEpisodes : []);
+    const knownManga = new Set(Array.isArray(state.knownManga) ? state.knownManga : []);
+    const knownGlobals = new Set(Array.isArray(state.knownGlobals) ? state.knownGlobals : []);
+    const sentKeys = new Set(Array.isArray(state.sentKeys) ? state.sentKeys : []);
+
+    // 1. Check recent anime episodes
+    if (cfg.episodes && cfg.episodes !== 'off') {
+      try {
+        const res = await fetch(`${apiBase}/api/anime/recent?page=1`, { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          const list = json?.success && Array.isArray(json.data) ? json.data.slice(0, 18) : [];
+          const candidates = [];
+          for (const item of list) {
+            const animeObj = item?.animeId && typeof item.animeId === 'object'
+              ? item.animeId
+              : item?.anime && typeof item.anime === 'object'
+                ? item.anime
+                : null;
+            const rawAnimeStr = typeof item?.animeId === 'string' ? item.animeId.trim() : '';
+            const animeId = String(
+              animeObj?._id || animeObj?.id || animeObj?.mal_id || item?.mal_id || rawAnimeStr || item?.okanimeSlug || '',
+            ).trim();
+            const rawTitle = String(animeObj?.titleAr || animeObj?.title || item?.title || '').trim();
+            const title = cleanTitleSimple(rawTitle) || rawTitle;
+            if (!animeId || !title || animeId === '[object Object]') continue;
+            const rawEp = item?.episode ?? item?.episodeNumber ?? item?.num ?? item?.ep ?? (rawTitle.match(/الحلقة\s*(\d+)/)?.[1] || '');
+            const epStr = rawEp !== undefined && rawEp !== null && String(rawEp).trim() !== '' ? String(rawEp).trim() : '';
+            const key = `ep:${animeId}:${epStr || 'latest'}`;
+            const poster = resolveSwAssetUrl(
+              animeObj?.posterUrl || item?.posterUrl || item?.thumbnailUrl || animeObj?.thumbnailUrl || item?.image,
+              undefined,
+              apiBase,
+            );
+            candidates.push({
+              key,
+              animeId,
+              title,
+              epStr,
+              poster,
+              okanimeSlug: String(item?.okanimeSlug || animeObj?.okanimeSlug || '').trim(),
+              linkTo: epStr ? `watch_episode:${animeId}:${epStr}` : `anime_details:${animeId}`,
+            });
+          }
+
+          if (knownEpisodes.size === 0) {
+            for (const c of candidates) knownEpisodes.add(c.key);
+          } else {
+            const unseen = candidates.filter((c) => !knownEpisodes.has(c.key) && !sentKeys.has(c.key));
+            for (const c of candidates) knownEpisodes.add(c.key);
+            if (unseen.length > 0) {
+              const tracked = unseen.filter(
+                (c) => trackedAnimeIds.has(c.animeId) || trackedAnimeTitles.has(normalizeMatchKey(c.title)),
+              );
+              const toNotify =
+                cfg.episodes === 'tracked'
+                  ? tracked.slice(0, 2)
+                  : tracked.length > 0
+                    ? tracked.slice(0, 2)
+                    : unseen.slice(0, 1);
+
+              for (const ep of toNotify) {
+                sentKeys.add(ep.key);
+                await self.registration.showNotification(
+                  ep.epStr ? `🔥 حلقة جديدة: ${ep.title}` : `🎬 حلقة متاحة الآن: ${ep.title}`,
+                  {
+                    body: ep.epStr
+                      ? `نزلت الحلقة ${ep.epStr} الآن بجودة عالية — لا تفوّت الأحداث وافتح المشاهدة!`
+                      : `تحديث جديد لحلقات "${ep.title}" متاح الآن على اوتاكو MOD.`,
+                    icon: defaultIconUrl,
+                    badge: defaultIconUrl,
+                    ...(ep.poster ? { image: ep.poster } : {}),
+                    dir: 'rtl',
+                    tag: ep.key,
+                    data: {
+                      linkTo: ep.linkTo,
+                      metadata: {
+                        animeId: ep.animeId,
+                        ...(ep.okanimeSlug ? { okanimeSlug: ep.okanimeSlug } : {}),
+                        title: ep.title,
+                        ...(ep.epStr ? { episodeNumber: ep.epStr } : {}),
+                      },
+                    },
+                  },
+                );
+              }
+            }
+          }
+        }
+      } catch {}
+    }
+
+    // 2. Check recent manga / manhwa chapters
+    if (cfg.manga && cfg.manga !== 'off') {
+      try {
+        const res = await fetch(`${apiBase}/api/manga/hub?origin=all&page=1`, { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          const latest = Array.isArray(json?.data?.latest) ? json.data.latest.slice(0, 18) : [];
+          const candidates = [];
+          for (const item of latest) {
+            const mangaId = String(item?._id || item?.id || '').trim();
+            const title = String(item?.titleAr || item?.title || '').trim();
+            if (!mangaId || !title) continue;
+            const isManhwa = item?.mediaFormat === 'manhwa' || item?.countryOfOrigin === 'KR';
+            const isManhua = item?.mediaFormat === 'manhua' || item?.countryOfOrigin === 'CN';
+            const kindWord = isManhwa ? 'مانهوا' : isManhua ? 'مانها' : 'مانجا';
+            const chRaw = item?.latestChapterNum ?? item?.chaptersCount;
+            const chStr = chRaw !== undefined && chRaw !== null && String(chRaw).trim() !== '' ? String(chRaw).trim() : '';
+            const key = `manga:${mangaId}:${chStr || 'hot'}`;
+            const poster = resolveSwAssetUrl(
+              item?.posterUrl || item?.coverImage || item?.image,
+              undefined,
+              apiBase,
+            );
+            candidates.push({
+              key,
+              mangaId,
+              title,
+              kindWord,
+              chStr,
+              poster,
+              linkTo: `manga_details:${mangaId}`,
+            });
+          }
+
+          if (knownManga.size === 0) {
+            for (const c of candidates) knownManga.add(c.key);
+          } else {
+            const unseen = candidates.filter((c) => !knownManga.has(c.key) && !sentKeys.has(c.key));
+            for (const c of candidates) knownManga.add(c.key);
+            if (unseen.length > 0) {
+              const tracked = unseen.filter(
+                (c) => trackedMangaIds.has(c.mangaId) || trackedMangaTitles.has(normalizeMatchKey(c.title)),
+              );
+              const toNotify =
+                cfg.manga === 'tracked'
+                  ? tracked.slice(0, 2)
+                  : tracked.length > 0
+                    ? tracked.slice(0, 2)
+                    : unseen.slice(0, 1);
+
+              for (const m of toNotify) {
+                sentKeys.add(m.key);
+                await self.registration.showNotification(
+                  m.chStr ? `📖 فصل جديد (${m.kindWord}): ${m.title}` : `📖 ${m.kindWord} محدثة: ${m.title}`,
+                  {
+                    body: m.chStr
+                      ? `توفر الفصل ${m.chStr} الآن — افتح القارئ واستمتع بالمتابعة!`
+                      : `فصول جديدة وحماسية متاحة للقراءة الآن على اوتاكو MOD!`,
+                    icon: defaultIconUrl,
+                    badge: defaultIconUrl,
+                    ...(m.poster ? { image: m.poster } : {}),
+                    dir: 'rtl',
+                    tag: m.key,
+                    data: {
+                      linkTo: m.linkTo,
+                      metadata: {
+                        mangaId: m.mangaId,
+                        title: m.title,
+                        ...(m.chStr ? { chapterNumber: m.chStr } : {}),
+                      },
+                    },
+                  },
+                );
+              }
+            }
+          }
+        }
+      } catch {}
+    }
+
+    // 3. Check public global system notifications via Firestore REST
+    if (cfg.systemBroadcasts !== false && cfg.firebaseProjectId && cfg.firebaseDbId && cfg.firebaseApiKey) {
+      try {
+        const fsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.firebaseProjectId)}/databases/${encodeURIComponent(cfg.firebaseDbId)}/documents/globalNotifications?pageSize=5&orderBy=createdAt%20desc&key=${encodeURIComponent(cfg.firebaseApiKey)}`;
+        const res = await fetch(fsUrl, { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          const docs = Array.isArray(json?.documents) ? json.documents : [];
+          const docItems = docs.map((d) => {
+            const nameParts = String(d?.name || '').split('/');
+            const docId = nameParts[nameParts.length - 1] || '';
+            const fields = d?.fields || {};
+            return {
+              id: docId,
+              title: fields.title?.stringValue || 'إعلان جديد ⚡',
+              body: fields.body?.stringValue || '',
+              imageUrl: resolveSwAssetUrl(fields.imageUrl?.stringValue, undefined, apiBase),
+              linkTo: fields.linkTo?.stringValue || 'notifications',
+            };
+          }).filter((x) => x.id);
+
+          if (knownGlobals.size === 0) {
+            for (const item of docItems) knownGlobals.add(item.id);
+          } else {
+            const unseen = docItems.filter((item) => !knownGlobals.has(item.id) && !sentKeys.has(`global:${item.id}`));
+            for (const item of docItems) knownGlobals.add(item.id);
+            for (const item of unseen.slice(0, 2)) {
+              const gKey = `global:${item.id}`;
+              sentKeys.add(gKey);
+              await self.registration.showNotification(item.title, {
+                body: item.body,
+                icon: defaultIconUrl,
+                badge: defaultIconUrl,
+                ...(item.imageUrl ? { image: item.imageUrl } : {}),
+                dir: 'rtl',
+                tag: gKey,
+                data: {
+                  linkTo: item.linkTo,
+                  notifId: item.id,
+                },
+              });
+            }
+          }
+        }
+      } catch {}
+    }
+
+    state.knownEpisodes = Array.from(knownEpisodes).slice(-160);
+    state.knownManga = Array.from(knownManga).slice(-160);
+    state.knownGlobals = Array.from(knownGlobals).slice(-80);
+    state.sentKeys = Array.from(sentKeys).slice(-180);
+    await writeIdbValue(STATE_KEY, state);
+  } catch {}
+}
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
@@ -50,18 +478,6 @@ self.addEventListener('notificationclick', (event) => {
       }),
   );
 });
-
-function resolveSwAssetUrl(rawUrl, fallbackUrl) {
-  var trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
-  if (!trimmed) return fallbackUrl;
-  try {
-    var resolved = new URL(trimmed, self.location.origin);
-    if (resolved.protocol === 'http:' || resolved.protocol === 'https:') {
-      return resolved.toString();
-    }
-  } catch {}
-  return fallbackUrl;
-}
 
 self.addEventListener('push', (event) => {
   if (!event.data) return;

@@ -106,8 +106,16 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
     return map[d];
   });
 
-  const [schedule, setSchedule] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [schedule, setSchedule] = useState<any[]>(() => {
+    const day = initialDay || ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date().getDay()];
+    const cached = clientCache.get<any[]>(`client_sched_v1_${day}`);
+    return Array.isArray(cached) ? cached : [];
+  });
+  const [loading, setLoading] = useState<boolean>(() => {
+    const day = initialDay || ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date().getDay()];
+    const cached = clientCache.get<any[]>(`client_sched_v1_${day}`);
+    return !(Array.isArray(cached) && cached.length > 0);
+  });
   const [refreshing, setRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');

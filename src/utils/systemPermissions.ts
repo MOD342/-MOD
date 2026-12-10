@@ -160,6 +160,14 @@ export async function registerNotificationServiceWorker(): Promise<ServiceWorker
             new Promise((resolve) => setTimeout(resolve, 2500)),
           ]);
         }
+        try {
+          const anyReg = reg as any;
+          if (anyReg?.periodicSync && typeof anyReg.periodicSync.register === 'function') {
+            await anyReg.periodicSync.register('otaku-bg-releases', {
+              minInterval: 15 * 60 * 1000,
+            });
+          }
+        } catch {}
         return reg;
       } catch {
         return null;
@@ -716,3 +724,130 @@ export function registerNativeNotificationTapListener(
     window.removeEventListener('otaku-native-notification-tap', handleNativeTapEvent);
   };
 }
+
+export interface BackgroundSyncConfig {
+  apiBaseUrl: string;
+  firebaseProjectId: string;
+  firebaseDbId: string;
+  firebaseApiKey: string;
+  systemEnabled: boolean;
+  episodes: 'all' | 'tracked' | 'off';
+  manga: 'all' | 'tracked' | 'off';
+  systemBroadcasts: boolean;
+  trackedAnimeIds: string[];
+  trackedAnimeTitles: string[];
+  trackedMangaIds: string[];
+  trackedMangaTitles: string[];
+  knownEpisodeKeys: string[];
+  knownMangaKeys: string[];
+}
+
+export interface BackgroundNotificationSupportInfo {
+  platform: 'android' | 'web';
+  nativeJobScheduled: boolean;
+  periodicSyncSupported: boolean;
+  hasServiceWorker: boolean;
+  lastBgRunAt: number;
+  lastBgResult: string;
+}
+
+export async function syncBackgroundNotificationConfig(
+  config: BackgroundSyncConfig,
+): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const bridge = getNativeBridge();
+      if (bridge?.syncBackgroundConfig) {
+        return Boolean(bridge.syncBackgroundConfig(JSON.stringify(config)));
+      }
+    } catch {}
+    return false;
+  }
+
+  if ('serviceWorker' in navigator) {
+    try {
+      const reg = await registerNotificationServiceWorker();
+      const targetSw = reg?.active || reg?.waiting || navigator.serviceWorker.controller;
+      if (targetSw) {
+        targetSw.postMessage({ type: 'OTAKU_SYNC_BG_CONFIG', config });
+        return true;
+      }
+    } catch {}
+  }
+
+  return false;
+}
+
+export async function triggerServiceWorkerBackgroundCheck(): Promise<void> {
+  if (typeof window === 'undefined' || Capacitor.isNativePlatform()) return;
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    const reg = await registerNotificationServiceWorker();
+    const targetSw = reg?.active || navigator.serviceWorker.controller;
+    if (targetSw) {
+      targetSw.postMessage({ type: 'OTAKU_RUN_BG_CHECK' });
+    }
+    const anyReg = reg as any;
+    if (anyReg?.sync && typeof anyReg.sync.register === 'function') {
+      anyReg.sync.register('otaku-bg-releases-once').catch(() => {});
+    }
+  } catch {}
+}
+
+export async function getBackgroundNotificationSupportInfo(): Promise<BackgroundNotificationSupportInfo> {
+  if (typeof window === 'undefined') {
+    return {
+      platform: 'web',
+      nativeJobScheduled: false,
+      periodicSyncSupported: false,
+      hasServiceWorker: false,
+      lastBgRunAt: 0,
+      lastBgResult: '',
+    };
+  }
+
+  if (Capacitor.isNativePlatform()) {
+    let scheduled = false;
+    let lastBgRunAt = 0;
+    let lastBgResult = '';
+    try {
+      const bridge = getNativeBridge();
+      if (bridge?.getBackgroundSyncStatus) {
+        const parsed = JSON.parse(String(bridge.getBackgroundSyncStatus()));
+        scheduled = Boolean(parsed?.scheduled);
+        lastBgRunAt = Number(parsed?.lastRunAt || 0);
+        lastBgResult = String(parsed?.lastResult || '');
+      }
+    } catch {}
+    return {
+      platform: 'android',
+      nativeJobScheduled: scheduled,
+      periodicSyncSupported: false,
+      hasServiceWorker: false,
+      lastBgRunAt,
+      lastBgResult,
+    };
+  }
+
+  let hasSw = false;
+  let periodicSyncSupported = false;
+  if ('serviceWorker' in navigator) {
+    try {
+      const reg = await registerNotificationServiceWorker();
+      hasSw = Boolean(reg?.active || reg);
+      periodicSyncSupported = Boolean(reg && 'periodicSync' in reg);
+    } catch {}
+  }
+
+  return {
+    platform: 'web',
+    nativeJobScheduled: false,
+    periodicSyncSupported,
+    hasServiceWorker: hasSw,
+    lastBgRunAt: 0,
+    lastBgResult: '',
+  };
+}
+

@@ -335,15 +335,19 @@ export default function AnimeCommentItem({
 
   return (
     <div
-      className={`font-sans relative transition-colors ${
+      className={`font-sans relative transition-colors ${showDropdown ? "z-50" : ""} ${
         activeCommentCard
-          ? `my-1.5 p-3 rounded-xl overflow-hidden ${activeCommentCard.commentCardStyle || "border border-purple-500/35 bg-purple-950/15"}`
+          ? `my-1.5 p-3 rounded-xl ${activeCommentCard.commentCardStyle || "border border-purple-500/35 bg-purple-950/15"}`
           : "py-2.5 border-b border-neutral-800/50"
       }`}
       dir="rtl"
       id={`comment-${comment.id}`}
     >
-      {activeCommentCard && <CommentCardDecorLayer card={activeCommentCard} />}
+      {activeCommentCard && (
+        <div className="absolute inset-0 overflow-hidden rounded-xl pointer-events-none">
+          <CommentCardDecorLayer card={activeCommentCard} />
+        </div>
+      )}
       <div className="relative z-10">
       {/* Inline subtle feedback banner */}
       {feedbackToast && (
@@ -532,11 +536,14 @@ export default function AnimeCommentItem({
         {/* Overflow menu */}
         <div className="relative">
           <button
-            onClick={() => {
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
               setConfirmDelete(false);
-              setShowDropdown(!showDropdown);
+              setShowDropdown((prev) => !prev);
             }}
             aria-label="خيارات التعليق"
+            aria-expanded={showDropdown}
             className="text-neutral-500 hover:text-white p-1.5 rounded-lg transition hover:bg-white/5 cursor-pointer"
           >
             <MoreVertical size={15} />
@@ -546,7 +553,8 @@ export default function AnimeCommentItem({
             <>
               <div
                 className="fixed inset-0 z-30"
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   setShowDropdown(false);
                   setConfirmDelete(false);
                 }}

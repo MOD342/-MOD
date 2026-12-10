@@ -20,6 +20,7 @@ import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
+import { preloadViewChunk } from '../utils/viewPreloader';
 
 function RecommendationItem({ rec, user, isMod, onDelete }: any) {
   const [likes, setLikes] = useState(rec.likes || 0);
@@ -214,8 +215,14 @@ function recordRandomAnimeSeen(animeId?: string | number, malId?: string | numbe
 
 export default function AnimeDetailsView({ id, showComments = false, focusCommentId, autoplayEpisode, onBack, onHome, onWatch, onAnimeClick, onMangaClick, onNavigate }: AnimeDetailsProps) {
   const { user, signIn, userRole, userData } = useAuth();
-  const [anime, setAnime] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [anime, setAnime] = useState<any>(() => {
+    if (!id || id === 'random') return null;
+    return clientCache.get<any>(`client_anime_details_v12_${id}`) || null;
+  });
+  const [loading, setLoading] = useState<boolean>(() => {
+    if (!id || id === 'random') return true;
+    return !clientCache.get<any>(`client_anime_details_v12_${id}`);
+  });
   const [refreshingDetails, setRefreshingDetails] = useState(false);
   const [randomLoading, setRandomLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -1554,8 +1561,19 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             </button>
             
             <button 
+              onPointerDown={() => preloadViewChunk('anime_comments')}
+              onMouseEnter={() => preloadViewChunk('anime_comments')}
               onClick={() => {
-                if (anime) onNavigate?.('anime_comments', { animeId: anime._id || id });
+                if (anime) {
+                  onNavigate?.('anime_comments', {
+                    animeId: anime._id || id,
+                    animePreview: {
+                      _id: anime._id || id,
+                      title: anime.title,
+                      posterUrl: anime.posterUrl,
+                    },
+                  });
+                }
               }}
               className="w-12 h-12 bg-[#1E1E1E] rounded-xl flex items-center justify-center text-[#FF1744] hover:bg-neutral-800 hover:border-[#FF1744]/40 transition border border-neutral-850 shrink-0 cursor-pointer select-none"
               title="النقاشات والتعليقات"

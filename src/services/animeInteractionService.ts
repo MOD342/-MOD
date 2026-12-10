@@ -37,6 +37,78 @@ export interface Recommendation {
   createdAt?: any;
 }
 
+const COMMENTS_MEMORY_CACHE = new Map<string, { data: Comment[]; updatedAt: number }>();
+const COMMENTS_LOCAL_PREFIX = 'client_comments_v1_';
+const COMMENTS_TTL_MS = 10 * 60 * 1000;
+
+function readCachedCommentsLocal(animeId: string): Comment[] | null {
+  try {
+    if (typeof localStorage === 'undefined' || !animeId) return null;
+    const raw = localStorage.getItem(`${COMMENTS_LOCAL_PREFIX}${animeId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.data) || typeof parsed.updatedAt !== 'number') return null;
+    if (Date.now() - parsed.updatedAt > 6 * 60 * 60 * 1000) return null;
+    return parsed.data as Comment[];
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedComments(animeId: string, list: Comment[]): void {
+  if (!animeId) return;
+  const entry = { data: list, updatedAt: Date.now() };
+  COMMENTS_MEMORY_CACHE.set(animeId, entry);
+  if (COMMENTS_MEMORY_CACHE.size > 60) {
+    const oldest = COMMENTS_MEMORY_CACHE.keys().next().value;
+    if (oldest) COMMENTS_MEMORY_CACHE.delete(oldest);
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const compact = list.slice(0, 60).map((c) => ({
+        ...c,
+        createdAt:
+          c.createdAt?.toMillis?.() ??
+          (typeof c.createdAt?.seconds === 'number' ? c.createdAt.seconds * 1000 : c.createdAt),
+      }));
+      localStorage.setItem(`${COMMENTS_LOCAL_PREFIX}${animeId}`, JSON.stringify({ data: compact, updatedAt: entry.updatedAt }));
+    }
+  } catch {}
+}
+
+export function peekCachedComments(animeId: string): Comment[] | null {
+  if (!animeId) return null;
+  const mem = COMMENTS_MEMORY_CACHE.get(animeId);
+  if (mem && Date.now() - mem.updatedAt < COMMENTS_TTL_MS) {
+    return mem.data;
+  }
+  const local = readCachedCommentsLocal(animeId);
+  if (local) {
+    COMMENTS_MEMORY_CACHE.set(animeId, { data: local, updatedAt: Date.now() });
+    return local;
+  }
+  return mem?.data || null;
+}
+
+export function invalidateCommentsCache(animeId: string): void {
+  if (!animeId) return;
+  COMMENTS_MEMORY_CACHE.delete(animeId);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(`${COMMENTS_LOCAL_PREFIX}${animeId}`);
+    }
+  } catch {}
+}
+
+function getCommentTimestampMs(c: any): number {
+  if (!c?.createdAt) return 0;
+  if (typeof c.createdAt === 'number') return c.createdAt;
+  if (typeof c.createdAt?.toMillis === 'function') return c.createdAt.toMillis();
+  if (typeof c.createdAt?.seconds === 'number') return c.createdAt.seconds * 1000;
+  const parsed = Date.parse(String(c.createdAt));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 export const getComments = async (animeId: string, maxComments = 120): Promise<Comment[]> => {
   const q = query(
     collection(db, 'comments'),
@@ -46,10 +118,26 @@ export const getComments = async (animeId: string, maxComments = 120): Promise<C
   );
   try {
     const snap = await getDocs(q);
-    return snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Comment));
+    const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Comment));
+    writeCachedComments(animeId, list);
+    return list;
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'comments');
-    return [];
+    try {
+      const fallbackQ = query(
+        collection(db, 'comments'),
+        where('animeId', '==', animeId),
+        limit(maxComments)
+      );
+      const snap = await getDocs(fallbackQ);
+      const list = snap.docs
+        .map(d => ({ id: d.id, ...d.data() } as Comment))
+        .sort((a, b) => getCommentTimestampMs(b) - getCommentTimestampMs(a));
+      writeCachedComments(animeId, list);
+      return list;
+    } catch (fallbackErr) {
+      handleFirestoreError(fallbackErr || error, OperationType.LIST, 'comments');
+      return [];
+    }
   }
 };
 
@@ -59,6 +147,13 @@ export const addComment = async (comment: Omit<Comment, 'id' | 'createdAt'>) => 
       ...comment,
       createdAt: serverTimestamp()
     });
+    if (comment.animeId) {
+      const prev = COMMENTS_MEMORY_CACHE.get(comment.animeId)?.data || [];
+      writeCachedComments(comment.animeId, [
+        { ...comment, id: docRef.id, createdAt: Date.now() },
+        ...prev,
+      ]);
+    }
     return docRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'comments');
@@ -70,6 +165,14 @@ export const updateCommentInteraction = async (commentId: string, data: Partial<
   try {
     const ref = doc(db, 'comments', commentId);
     await updateDoc(ref, data);
+    for (const [key, entry] of COMMENTS_MEMORY_CACHE.entries()) {
+      const idx = entry.data.findIndex((c) => c.id === commentId);
+      if (idx !== -1) {
+        const next = [...entry.data];
+        next[idx] = { ...next[idx], ...data };
+        writeCachedComments(key, next);
+      }
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `comments/${commentId}`);
   }

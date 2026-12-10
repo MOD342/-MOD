@@ -39,6 +39,8 @@ import {
   requestSystemNotificationsPermission,
   openSystemAppSettings,
   sendTestSystemNotification,
+  getBackgroundNotificationSupportInfo,
+  type BackgroundNotificationSupportInfo,
   type UnifiedPermissionStatus,
 } from '../utils/systemPermissions';
 import {
@@ -55,15 +57,37 @@ interface NotificationsViewProps {
 
 type NotificationCategory = 'all' | 'social' | 'episodes' | 'system';
 
+function getNotifTimestampMs(n: AppNotification): number {
+  if (n.createdAt?.toMillis) return n.createdAt.toMillis();
+  if (n.createdAt?.toDate) return n.createdAt.toDate().getTime();
+  return 0;
+}
+
+function buildSortedNotifsList(globals: AppNotification[], userNotifs: AppNotification[]): AppNotification[] {
+  const globalsWithFlag = globals.map((n) => ({ ...n, isGlobal: true, read: true }));
+  const merged = [...globalsWithFlag, ...userNotifs];
+  merged.sort((a, b) => getNotifTimestampMs(b) - getNotifTimestampMs(a));
+  return merged;
+}
+
 export default function NotificationsView({ onBack, onNavigate }: NotificationsViewProps) {
   const { user } = useAuth();
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [notifications, setNotifications] = useState<AppNotification[]>(() => {
+    const g = notificationsService.peekGlobalNotificationsSync();
+    const u = notificationsService.peekUserNotificationsSync(user?.id);
+    return buildSortedNotifsList(g, u);
+  });
+  const [loading, setLoading] = useState<boolean>(() => {
+    const g = notificationsService.peekGlobalNotificationsSync();
+    const u = notificationsService.peekUserNotificationsSync(user?.id);
+    return g.length === 0 && u.length === 0;
+  });
   const [activeCategory, setActiveCategory] = useState<NotificationCategory>('all');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const [osPermStatus, setOsPermStatus] = useState<UnifiedPermissionStatus>('default');
+  const [bgInfo, setBgInfo] = useState<BackgroundNotificationSupportInfo | null>(null);
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(() =>
     getNotificationPreferences(),
   );
@@ -74,8 +98,12 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
   } | null>(null);
 
   const syncSystemStatus = useCallback(async () => {
-    const summary = await checkSystemPermissionsStatus();
+    const [summary, bg] = await Promise.all([
+      checkSystemPermissionsStatus(),
+      getBackgroundNotificationSupportInfo(),
+    ]);
     setOsPermStatus(summary.notifications);
+    setBgInfo(bg);
     setNotifPrefs(getNotificationPreferences());
   }, []);
 
@@ -129,34 +157,18 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
   }, [user]);
 
   const loadNotifications = async () => {
-    setLoading(true);
-    let allNotifs: AppNotification[] = [];
+    const cachedGlobals = notificationsService.peekGlobalNotificationsSync();
+    const cachedUser = notificationsService.peekUserNotificationsSync(user?.id);
+    if (cachedGlobals.length === 0 && cachedUser.length === 0 && notifications.length === 0) {
+      setLoading(true);
+    }
 
     try {
-      const globals = await notificationsService.getGlobalNotifications();
-      const globalsWithFlag = globals.map((n) => ({ ...n, isGlobal: true, read: true }));
-      allNotifs = [...globalsWithFlag];
-
-      if (user) {
-        const userNotifs = await notificationsService.getUserNotifications(user.id);
-        allNotifs = [...allNotifs, ...userNotifs];
-      }
-
-      allNotifs.sort((a, b) => {
-        const timeA = a.createdAt?.toMillis
-          ? a.createdAt.toMillis()
-          : a.createdAt?.toDate
-          ? a.createdAt.toDate().getTime()
-          : 0;
-        const timeB = b.createdAt?.toMillis
-          ? b.createdAt.toMillis()
-          : b.createdAt?.toDate
-          ? b.createdAt.toDate().getTime()
-          : 0;
-        return timeB - timeA;
-      });
-
-      setNotifications(allNotifs);
+      const [globals, userNotifs] = await Promise.all([
+        notificationsService.getGlobalNotifications(),
+        user ? notificationsService.getUserNotifications(user.id) : Promise.resolve([]),
+      ]);
+      setNotifications(buildSortedNotifsList(globals, userNotifs));
     } catch (e) {
       console.error('Error loading notifications', e);
     } finally {
@@ -445,8 +457,14 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
                 </div>
                 <div className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
                   {osPermStatus === 'granted' && notifPrefs.systemEnabled
-                    ? 'تصلك تنبيهات الحلقات والفصول والردود واكتمال التنزيلات حتى خارج التطبيق.'
-                    : 'تنبيهات فورية للحلقات الجديدة، فصول المانجا المفضلة، والردود على تعليقاتك.'}
+                    ? bgInfo?.platform === 'android'
+                      ? bgInfo.nativeJobScheduled
+                        ? 'مجدول الخلفية مفعّل: يفحص الحلقات والفصول والإعلانات دورياً حتى خارج التطبيق.'
+                        : 'تنبيهات الحلقات والفصول والإعلانات تعمل في الخلفية فور مزامنة الجلسة.'
+                      : bgInfo?.periodicSyncSupported
+                        ? 'المزامنة الدورية مدعومة لتنبيهك بالحلقات والفصول خارج التطبيق.'
+                        : 'المتصفح يوقف التبويبات المغلقة أحياناً؛ استخدم نسخة التطبيق لأفضل وصول خارج التطبيق.'
+                    : 'تنبيهات للحلقات الجديدة، فصول المانجا المفضلة، والإعلانات والردود.'}
                 </div>
               </div>
             </div>

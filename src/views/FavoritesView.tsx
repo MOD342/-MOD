@@ -10,8 +10,14 @@ import CutoutHeaderBar from '../components/CutoutHeaderBar';
 
 export default function FavoritesView({ onBack, onAnimeClick }: { onBack: () => void; onAnimeClick: (id: string) => void }) {
   const { user } = useAuth();
-  const [favorites, setFavorites] = useState<AnimeEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [favorites, setFavorites] = useState<AnimeEntry[]>(() => {
+    const cached = listService.peekAnimeEntries(user?.id);
+    return Array.isArray(cached) ? cached.filter((e) => e.isFavorite === true) : [];
+  });
+  const [loading, setLoading] = useState<boolean>(() => {
+    if (!user) return false;
+    return !Array.isArray(listService.peekAnimeEntries(user.id));
+  });
   const [fetchError, setFetchError] = useState(false);
 
   const fetchFavs = useCallback(async (forceRefresh = false) => {

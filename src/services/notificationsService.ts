@@ -238,6 +238,15 @@ function sanitizeFirestoreData(value: unknown): any {
 }
 
 export const notificationsService = {
+  peekGlobalNotificationsSync: (): AppNotification[] => {
+    return globalNotifsCacheData.length > 0 ? globalNotifsCacheData : [];
+  },
+
+  peekUserNotificationsSync: (userId?: string): AppNotification[] => {
+    if (!userId) return [];
+    return userNotifsCache.get(userId)?.data || [];
+  },
+
   getGlobalNotifications: async (): Promise<AppNotification[]> => {
     const now = Date.now();
     if (now < globalNotifsCacheExpireAt && globalNotifsCacheData.length > 0) {

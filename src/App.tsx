@@ -674,6 +674,21 @@ export default function App() {
     };
     window.addEventListener('otaku:local-episode-toast', handleLocalEpisodeToast);
 
+    const swWarmTimer = setTimeout(() => {
+      if (disposed) return;
+      if (
+        !Capacitor.isNativePlatform() &&
+        typeof window !== 'undefined' &&
+        'serviceWorker' in navigator &&
+        'Notification' in window &&
+        Notification.permission === 'granted'
+      ) {
+        void import('./utils/systemPermissions')
+          .then(({ registerNotificationServiceWorker }) => registerNotificationServiceWorker())
+          .catch(() => {});
+      }
+    }, 400);
+
     const timer = setTimeout(() => {
       if (disposed) return;
       void import('./services/externalNotificationEngine')
@@ -689,16 +704,8 @@ export default function App() {
         .catch(() => {});
 
       void import('./utils/systemPermissions')
-        .then(({ registerNativeNotificationTapListener, registerNotificationServiceWorker }) => {
+        .then(({ registerNativeNotificationTapListener }) => {
           if (disposed) return;
-          if (
-            !Capacitor.isNativePlatform() &&
-            typeof window !== 'undefined' &&
-            'Notification' in window &&
-            Notification.permission === 'granted'
-          ) {
-            void registerNotificationServiceWorker();
-          }
           cleanupNativeTap = registerNativeNotificationTapListener((extra) => {
             if (extra?.notifId && auth.currentUser?.uid) {
               const uid = auth.currentUser.uid;
@@ -740,6 +747,7 @@ export default function App() {
 
     return () => {
       disposed = true;
+      clearTimeout(swWarmTimer);
       clearTimeout(timer);
       window.removeEventListener('otaku:local-episode-toast', handleLocalEpisodeToast);
       cleanupDiscovery?.();
@@ -1212,7 +1220,7 @@ export default function App() {
           />
         );
       case 'anime_comments':
-        return <AnimeCommentsView animeId={entry.props?.animeId} focusCommentId={entry.props?.focusCommentId} onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} onUserClick={(userId) => navigateTo('other_profile', { userId })} />;
+        return <AnimeCommentsView animeId={entry.props?.animeId} animePreview={entry.props?.animePreview} focusCommentId={entry.props?.focusCommentId} onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} onUserClick={(userId) => navigateTo('other_profile', { userId })} />;
       case 'watch_episode':
         return (
           <WatchView

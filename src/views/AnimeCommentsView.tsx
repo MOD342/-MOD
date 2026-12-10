@@ -1,34 +1,59 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { ArrowRight, Loader2, MessageCircle, Send, EyeOff, AlertCircle, ChevronDown } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../firebase';
 import { collection, query, where, getDocs } from 'firebase/firestore';
-import { getComments, addComment } from '../services/animeInteractionService';
+import { getComments, addComment, peekCachedComments } from '../services/animeInteractionService';
+import { cloudCatalogService } from '../services/cloudCatalogService';
 import { notificationsService } from '../services/notificationsService';
 import { clientCache } from '../utils/clientCache';
 import AnimeCommentItem from '../components/AnimeCommentItem';
 import PullToRefresh from '../components/PullToRefresh';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
+import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
+
+interface AnimePreviewMeta {
+  _id?: string;
+  title?: string;
+  posterUrl?: string;
+}
 
 interface AnimeCommentsViewProps {
   animeId: string;
+  animePreview?: AnimePreviewMeta;
   focusCommentId?: string;
   onBack: () => void;
   onAnimeClick?: (id: string) => void;
   onUserClick?: (userId: string) => void;
 }
 
-export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onAnimeClick, onUserClick }: AnimeCommentsViewProps) {
+function resolveInitialAnimeMeta(animeId: string, preview?: AnimePreviewMeta): any {
+  const fromCache =
+    clientCache.get<any>(`client_anime_details_v12_${animeId}`) ||
+    clientCache.get<any>(`client_anime_details_v11_${animeId}`) ||
+    clientCache.get<any>(`client_anime_details_${animeId}`);
+  if (fromCache) return fromCache;
+  if (preview && (preview.title || preview.posterUrl)) {
+    return {
+      _id: preview._id || animeId,
+      title: preview.title || '',
+      posterUrl: preview.posterUrl || '',
+    };
+  }
+  return null;
+}
+
+export default function AnimeCommentsView({ animeId, animePreview, focusCommentId, onBack, onAnimeClick, onUserClick }: AnimeCommentsViewProps) {
   const { user, signIn, userData } = useAuth();
   const {
     anchorRef: commentsHeaderRef,
     isAutoHideActive: autoHideCommentsHeader,
     isVisible: showCommentsHeader,
   } = useAutoHideOnPhoneScroll<HTMLDivElement>({ resetKey: animeId });
-  const [anime, setAnime] = useState<any>(null);
-  const [loadingAnime, setLoadingAnime] = useState(true);
-  const [comments, setComments] = useState<any[]>([]);
-  const [loadingComments, setLoadingComments] = useState(true);
+  const [anime, setAnime] = useState<any>(() => resolveInitialAnimeMeta(animeId, animePreview));
+  const [loadingAnime, setLoadingAnime] = useState<boolean>(() => !resolveInitialAnimeMeta(animeId, animePreview));
+  const [comments, setComments] = useState<any[]>(() => peekCachedComments(animeId) || []);
+  const [loadingComments, setLoadingComments] = useState<boolean>(() => !peekCachedComments(animeId));
   const [commentsError, setCommentsError] = useState(false);
   const [visibleCount, setVisibleCount] = useState(25);
   const [formNotice, setFormNotice] = useState<string | null>(null);
@@ -38,51 +63,74 @@ export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onA
   const [isSpoiler, setIsSpoiler] = useState(false);
   const [submittingComment, setSubmittingComment] = useState(false);
 
-  const loadComments = async () => {
+  const loadComments = useCallback(async (forceSpinner = false) => {
     if (!animeId) return;
     try {
       setCommentsError(false);
-      setLoadingComments(true);
+      if (forceSpinner && comments.length === 0) {
+        setLoadingComments(true);
+      }
       const data = await getComments(animeId);
       setComments(data);
     } catch (err) {
       console.error('Error fetching comments:', err);
-      setCommentsError(true);
+      if (comments.length === 0) setCommentsError(true);
     } finally {
       setLoadingComments(false);
     }
-  };
+  }, [animeId]);
 
   useEffect(() => {
     if (!animeId) return;
+    let active = true;
 
-    const fetchAnime = async () => {
+    const initialAnime = resolveInitialAnimeMeta(animeId, animePreview);
+    if (initialAnime) {
+      setAnime(initialAnime);
+      setLoadingAnime(false);
+    }
+
+    const cachedComments = peekCachedComments(animeId);
+    if (cachedComments) {
+      setComments(cachedComments);
+      setLoadingComments(false);
+    } else {
+      setLoadingComments(true);
+    }
+
+    const fetchAnimeMeta = async () => {
       try {
-        setLoadingAnime(true);
-        const cached =
-          clientCache.get<any>(`client_anime_details_v11_${animeId}`) ||
-          clientCache.get<any>(`client_anime_details_${animeId}`);
-        if (cached) {
-          setAnime(cached);
+        // Only hit network/cloud if we lack full title/poster metadata
+        if (initialAnime?.title && initialAnime?.posterUrl) {
           setLoadingAnime(false);
+          return;
         }
-        await clientCache.fetchWithRevalidate(
-          `client_anime_details_v11_${animeId}`,
-          `/api/anime/details/${animeId}`,
-          (data: any) => {
+        const resolved = await cloudCatalogService.getAnimeDetailsWithCloud(String(animeId), {
+          onData: (data) => {
+            if (!active || !data) return;
             setAnime(data);
-          }
-        );
+            setLoadingAnime(false);
+            clientCache.set(`client_anime_details_v12_${animeId}`, data, 12 * 60 * 60 * 1000);
+          },
+        });
+        if (active && resolved) {
+          setAnime(resolved);
+          clientCache.set(`client_anime_details_v12_${animeId}`, resolved, 12 * 60 * 60 * 1000);
+        }
       } catch (err) {
         console.error('Error fetching anime details for comments view:', err);
       } finally {
-        setLoadingAnime(false);
+        if (active) setLoadingAnime(false);
       }
     };
 
-    void fetchAnime();
-    void loadComments();
-  }, [animeId]);
+    void fetchAnimeMeta();
+    void loadComments(false);
+
+    return () => {
+      active = false;
+    };
+  }, [animeId, animePreview, loadComments]);
 
   useEffect(() => {
     if (comments.length > 0 && focusCommentId) {
@@ -96,7 +144,7 @@ export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onA
             el.classList.remove('bg-[#FF1744]/15', 'border-[#FF1744]/30');
           }, 3000);
         }
-      }, 600);
+      }, 280);
       return () => clearTimeout(timer);
     }
   }, [comments, focusCommentId]);
@@ -132,9 +180,12 @@ export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onA
     }
   };
 
+  const resolvedAnimeId = anime?._id || animeId;
+  const resolvedAnimeTitle = anime?.title || 'هذا العمل';
+
   const handleAddComment = async (e: any, parentCommentId?: string, replyText?: string, replySpoiler?: boolean) => {
     if (e && e.preventDefault) e.preventDefault();
-    if (!user || !anime) return;
+    if (!user || !resolvedAnimeId) return;
 
     if (userData?.isMuted) {
       setFormNotice('تم تقييد حسابك من الكتابة والنشر بواسطة الإدارة');
@@ -155,7 +206,7 @@ export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onA
     setSubmittingComment(true);
     try {
       const commentPayload: any = {
-        animeId: anime._id,
+        animeId: resolvedAnimeId,
         userId: user.id,
         userDisplayName: user.displayName || 'مستخدم',
         userPhotoUrl: user.photoURL || undefined,
@@ -186,25 +237,25 @@ export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onA
         if (parentComment && parentComment.userId !== user.id) {
           await notificationsService.createUserNotification(parentComment.userId, {
             title: '💬 رد جديد على تعليقك!',
-            body: `${user.displayName || 'متابع'} رد على تعليقك في أنمي "${anime.title}": "${textToSubmit.substring(0, 50)}..."`,
+            body: `${user.displayName || 'متابع'} رد على تعليقك في أنمي "${resolvedAnimeTitle}": "${textToSubmit.substring(0, 50)}..."`,
             type: 'social',
-            linkTo: `comment_view:${anime._id}:${newId}`,
+            linkTo: `comment_view:${resolvedAnimeId}:${newId}`,
             metadata: {
-              animeId: anime._id,
+              animeId: resolvedAnimeId,
               commentId: newId
             }
           });
         }
       }
 
-      await parseMentionsAndNotify(textToSubmit, anime._id, newId, user.id, anime.title);
+      void parseMentionsAndNotify(textToSubmit, resolvedAnimeId, newId, user.id, resolvedAnimeTitle);
 
       if (!isReply) {
         setNewComment('');
         setIsSpoiler(false);
       }
 
-      const updated = await getComments(anime._id);
+      const updated = await getComments(resolvedAnimeId);
       setComments(updated);
     } catch (err) {
       console.error(err);
@@ -218,7 +269,7 @@ export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onA
   const visibleMainComments = useMemo(() => mainComments.slice(0, visibleCount), [mainComments, visibleCount]);
 
   return (
-    <PullToRefresh onRefresh={loadComments}>
+    <PullToRefresh onRefresh={() => loadComments(true)}>
       <div className="min-h-screen bg-black text-white pb-28 font-sans selection:bg-[#FF1744]/50 text-right" dir="rtl" id="anime_comments_screen">
         {/* Top Navigation */}
         <div
@@ -246,23 +297,31 @@ export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onA
             {anime ? (
               <div className="flex items-center gap-2.5 min-w-0">
                 <img
-                  src={anime.posterUrl}
-                  alt={anime.title}
+                  src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
+                  alt={anime.title || 'أنمي'}
                   className="w-8 h-10 object-cover rounded-lg shrink-0 border border-neutral-800"
                   referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    if (e.currentTarget.src !== FALLBACK_POSTER_DATA_URL) {
+                      e.currentTarget.src = FALLBACK_POSTER_DATA_URL;
+                    }
+                  }}
                 />
                 <div className="min-w-0">
                   <h2
-                    onClick={() => onAnimeClick?.(anime._id)}
+                    onClick={() => onAnimeClick?.(resolvedAnimeId)}
                     className="text-xs font-black line-clamp-1 text-white hover:text-[#FF1744] transition cursor-pointer"
                   >
-                    {anime.title}
+                    {anime.title || 'النقاشات والتعليقات'}
                   </h2>
                   <p className="text-[11px] text-neutral-400 font-bold">نقاش وتعليقات الأعضاء</p>
                 </div>
               </div>
             ) : (
-              <div className="h-4 w-28 bg-neutral-900 rounded" />
+              <div className="min-w-0">
+                <h2 className="text-xs font-black text-white">نقاش وتعليقات الأعضاء</h2>
+                {loadingAnime && <div className="h-2.5 w-24 bg-neutral-800/80 rounded mt-1 animate-pulse" />}
+              </div>
             )}
           </div>
 
@@ -273,13 +332,7 @@ export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onA
           </div>
         </div>
 
-        {loadingAnime && !anime ? (
-          <div className="flex flex-col items-center justify-center py-20 gap-3">
-            <Loader2 className="animate-spin text-[#FF1744]" size={24} />
-            <p className="text-neutral-400 text-xs font-bold">جاري تحميل النقاشات...</p>
-          </div>
-        ) : (
-          <div className="max-w-3xl mx-auto px-4 mt-4 space-y-4">
+        <div className="max-w-3xl mx-auto px-4 mt-4 space-y-4">
             <div className="flex items-center justify-between">
               <h4 className="text-white text-xs font-black select-none tabular-nums">
                 النقاشات ({mainComments.length})
@@ -347,80 +400,77 @@ export default function AnimeCommentsView({ animeId, focusCommentId, onBack, onA
               </div>
             )}
           </div>
-        )}
 
         {/* Bottom Fixed Comment Form bar */}
-        {!loadingAnime && (
-          <div
-            className="fixed bottom-0 left-0 right-0 max-w-3xl mx-auto px-4 pt-2 bg-gradient-to-t from-neutral-950 via-neutral-950/95 to-transparent z-40"
-            style={{ paddingBottom: 'calc(var(--safe-bottom, 0px) + 1rem)' }}
-          >
-            {user ? (
-              <form onSubmit={(e) => handleAddComment(e)} className="flex flex-col gap-1.5 w-full">
-                {formNotice && (
-                  <div className="text-[11px] text-rose-300 bg-rose-500/15 border border-rose-500/30 px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5">
-                    <AlertCircle size={13} />
-                    <span>{formNotice}</span>
-                  </div>
-                )}
-                {isSpoiler && (
-                  <div className="text-[11px] text-amber-300 bg-amber-500/15 border border-amber-500/25 px-3 py-1 rounded-xl self-start font-bold inline-flex items-center gap-1.5">
-                    <EyeOff size={12} />
-                    <span>سيتم نشر هذا التعليق كحرق للأحداث</span>
-                  </div>
-                )}
-                <div className="bg-[#12161E]/95 border border-neutral-800 px-2.5 py-1.5 rounded-2xl flex items-center justify-between gap-2.5 shadow-[0_-8px_32px_rgba(0,0,0,0.8)] w-full">
-                  <button
-                    type="button"
-                    title="تنبيه حرق"
-                    onClick={() => setIsSpoiler(!isSpoiler)}
-                    className={`p-2 rounded-xl transition shrink-0 flex items-center justify-center cursor-pointer ${isSpoiler ? 'text-amber-400 bg-amber-500/15 border border-amber-500/25' : 'text-neutral-500 hover:text-neutral-300 hover:bg-neutral-900'}`}
-                  >
-                    <EyeOff size={16} />
-                  </button>
-
-                  <input
-                    type="text"
-                    value={newComment}
-                    onChange={e => setNewComment(e.target.value)}
-                    placeholder={
-                      userData?.isMuted
-                        ? "تم تقييد حسابك من النشر والتعليق"
-                        : (userData?.level || 1) < 2
-                          ? "المستوى 2 مطلوب على الأقل للتعليق"
-                          : "اكتب تعليقاً... (للإشارة استخدم @اسمه)"
-                    }
-                    className="flex-1 bg-transparent text-white text-xs py-2 focus:outline-none placeholder-neutral-500 font-sans text-right disabled:opacity-50 font-bold"
-                    dir="rtl"
-                    disabled={submittingComment || userData?.isMuted || (userData?.level || 1) < 2}
-                  />
-
-                  <button
-                    type="submit"
-                    disabled={!newComment.trim() || submittingComment || userData?.isMuted || (userData?.level || 1) < 2}
-                    className="w-9 h-9 rounded-xl bg-[#FF1744] hover:bg-red-600 disabled:opacity-35 text-white flex items-center justify-center transition shrink-0 shadow-md cursor-pointer"
-                  >
-                    {submittingComment ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : (
-                      <Send size={14} className="transform rotate-180" />
-                    )}
-                  </button>
+        <div
+          className="fixed bottom-0 left-0 right-0 max-w-3xl mx-auto px-4 pt-2 bg-gradient-to-t from-neutral-950 via-neutral-950/95 to-transparent z-40"
+          style={{ paddingBottom: 'calc(var(--safe-bottom, 0px) + 1rem)' }}
+        >
+          {user ? (
+            <form onSubmit={(e) => handleAddComment(e)} className="flex flex-col gap-1.5 w-full">
+              {formNotice && (
+                <div className="text-[11px] text-rose-300 bg-rose-500/15 border border-rose-500/30 px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5">
+                  <AlertCircle size={13} />
+                  <span>{formNotice}</span>
                 </div>
-              </form>
-            ) : (
-              <div className="bg-[#12161E]/95 border border-neutral-800 px-3 py-2.5 rounded-2xl flex items-center justify-between gap-3 shadow-[0_-8px_32px_rgba(0,0,0,0.8)] w-full">
-                <span className="text-neutral-300 text-xs font-bold px-1">تسجيل الدخول مطلوب للمشاركة في التعليقات</span>
+              )}
+              {isSpoiler && (
+                <div className="text-[11px] text-amber-300 bg-amber-500/15 border border-amber-500/25 px-3 py-1 rounded-xl self-start font-bold inline-flex items-center gap-1.5">
+                  <EyeOff size={12} />
+                  <span>سيتم نشر هذا التعليق كحرق للأحداث</span>
+                </div>
+              )}
+              <div className="bg-[#12161E]/95 border border-neutral-800 px-2.5 py-1.5 rounded-2xl flex items-center justify-between gap-2.5 shadow-[0_-8px_32px_rgba(0,0,0,0.8)] w-full">
                 <button
-                  onClick={() => signIn('login')}
-                  className="bg-[#FF1744] hover:bg-red-600 text-white font-black px-4 py-2 rounded-xl text-xs cursor-pointer transition shadow-md shrink-0"
+                  type="button"
+                  title="تنبيه حرق"
+                  onClick={() => setIsSpoiler(!isSpoiler)}
+                  className={`p-2 rounded-xl transition shrink-0 flex items-center justify-center cursor-pointer ${isSpoiler ? 'text-amber-400 bg-amber-500/15 border border-amber-500/25' : 'text-neutral-500 hover:text-neutral-300 hover:bg-neutral-900'}`}
                 >
-                  سجل الدخول
+                  <EyeOff size={16} />
+                </button>
+
+                <input
+                  type="text"
+                  value={newComment}
+                  onChange={e => setNewComment(e.target.value)}
+                  placeholder={
+                    userData?.isMuted
+                      ? "تم تقييد حسابك من النشر والتعليق"
+                      : (userData?.level || 1) < 2
+                        ? "المستوى 2 مطلوب على الأقل للتعليق"
+                        : "اكتب تعليقاً... (للإشارة استخدم @اسمه)"
+                  }
+                  className="flex-1 bg-transparent text-white text-xs py-2 focus:outline-none placeholder-neutral-500 font-sans text-right disabled:opacity-50 font-bold"
+                  dir="rtl"
+                  disabled={submittingComment || userData?.isMuted || (userData?.level || 1) < 2}
+                />
+
+                <button
+                  type="submit"
+                  disabled={!newComment.trim() || submittingComment || userData?.isMuted || (userData?.level || 1) < 2}
+                  className="w-9 h-9 rounded-xl bg-[#FF1744] hover:bg-red-600 disabled:opacity-35 text-white flex items-center justify-center transition shrink-0 shadow-md cursor-pointer"
+                >
+                  {submittingComment ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Send size={14} className="transform rotate-180" />
+                  )}
                 </button>
               </div>
-            )}
-          </div>
-        )}
+            </form>
+          ) : (
+            <div className="bg-[#12161E]/95 border border-neutral-800 px-3 py-2.5 rounded-2xl flex items-center justify-between gap-3 shadow-[0_-8px_32px_rgba(0,0,0,0.8)] w-full">
+              <span className="text-neutral-300 text-xs font-bold px-1">تسجيل الدخول مطلوب للمشاركة في التعليقات</span>
+              <button
+                onClick={() => signIn('login')}
+                className="bg-[#FF1744] hover:bg-red-600 text-white font-black px-4 py-2 rounded-xl text-xs cursor-pointer transition shadow-md shrink-0"
+              >
+                سجل الدخول
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </PullToRefresh>
   );

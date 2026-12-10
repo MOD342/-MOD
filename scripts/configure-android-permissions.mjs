@@ -30,6 +30,7 @@ const REQUIRED_PERMISSIONS = [
   '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
   '<uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />',
   '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+  '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
   '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
   '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />',
   '<uses-permission android:name="android.permission.VIBRATE" />',
@@ -203,6 +204,16 @@ function patchAndroidManifest() {
     content = content.replace('</manifest>', `${permissionsBlock}</manifest>`);
   }
 
+  if (!content.includes('OtakuBackgroundSyncJobService') && content.includes('</application>')) {
+    const jobServiceDeclaration = `
+        <service
+            android:name=".OtakuBackgroundSyncJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+    `;
+    content = content.replace('</application>', `${jobServiceDeclaration}</application>`);
+  }
+
   const existingQueryPackages = ['com.dv.adm', 'idm.internet.download.manager', 'org.courville.nova'];
   const needsQueriesUpdate = existingQueryPackages.some((pkg) => !content.includes(pkg));
   if (needsQueriesUpdate && content.includes('</manifest>')) {
@@ -211,7 +222,7 @@ function patchAndroidManifest() {
   }
 
   fs.writeFileSync(manifestPath, content, 'utf8');
-  console.log(`✅ AndroidManifest.xml جاهز (largeHeap + hardwareAccelerated + adjustResize + queries + ${missingPermissions.length} إذن جديد).`);
+  console.log(`✅ AndroidManifest.xml جاهز (largeHeap + hardwareAccelerated + adjustResize + JobService + queries + ${missingPermissions.length} إذن جديد).`);
 }
 
 function patchVariablesGradle() {
@@ -369,6 +380,796 @@ function findMainActivityJava(dir) {
   return null;
 }
 
+function generateBackgroundSyncJobServiceJava(packageName, targetDir) {
+  const jobServicePath = path.join(targetDir, 'OtakuBackgroundSyncJobService.java');
+  if (fs.existsSync(jobServicePath)) {
+    const existing = fs.readFileSync(jobServicePath, 'utf8');
+    if (existing.includes('OTAKU_BG_JOB_V1')) {
+      return;
+    }
+  }
+
+  const jobServiceJava = `package ${packageName};
+
+// OTAKU_BG_JOB_V1
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.job.JobInfo;
+import android.app.job.JobParameters;
+import android.app.job.JobScheduler;
+import android.app.job.JobService;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.os.Build;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+public class OtakuBackgroundSyncJobService extends JobService {
+    public static final int JOB_ID = 9401;
+    public static final String PREFS_CONFIG = "otakumod_bg_prefs";
+    public static final String PREFS_STATE = "otakumod_bg_state";
+    private static final String DEFAULT_API_BASE = "https://mod.z-mod342.workers.dev";
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private volatile boolean cancelled = false;
+
+    public static void syncScheduleFromPrefs(Context ctx) {
+        if (ctx == null) return;
+        try {
+            SharedPreferences prefs = ctx.getSharedPreferences(PREFS_CONFIG, Context.MODE_PRIVATE);
+            String raw = prefs.getString("config_json", "");
+            boolean enabled = false;
+            if (raw != null && !raw.trim().isEmpty()) {
+                JSONObject obj = new JSONObject(raw);
+                enabled = obj.optBoolean("systemEnabled", false);
+            }
+            if (enabled) {
+                schedule(ctx);
+            } else {
+                cancel(ctx);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public static boolean isJobScheduled(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            JobScheduler scheduler = (JobScheduler) ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+            if (scheduler == null) return false;
+            List<JobInfo> jobs = scheduler.getAllPendingJobs();
+            if (jobs != null) {
+                for (JobInfo j : jobs) {
+                    if (j != null && j.getId() == JOB_ID) return true;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    public static void schedule(Context ctx) {
+        if (ctx == null) return;
+        try {
+            JobScheduler scheduler = (JobScheduler) ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+            if (scheduler == null) return;
+            if (isJobScheduled(ctx)) return;
+
+            ComponentName component = new ComponentName(ctx, OtakuBackgroundSyncJobService.class);
+            JobInfo.Builder builder = new JobInfo.Builder(JOB_ID, component)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(15L * 60L * 1000L);
+
+            if (ContextCompat.checkSelfPermission(ctx, "android.permission.RECEIVE_BOOT_COMPLETED") == PackageManager.PERMISSION_GRANTED) {
+                builder.setPersisted(true);
+            }
+            scheduler.schedule(builder.build());
+        } catch (Throwable ignored) {}
+    }
+
+    public static void cancel(Context ctx) {
+        if (ctx == null) return;
+        try {
+            JobScheduler scheduler = (JobScheduler) ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+            if (scheduler != null) {
+                scheduler.cancel(JOB_ID);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public boolean onStartJob(final JobParameters params) {
+        cancelled = false;
+        executor.execute(() -> {
+            try {
+                runSyncWork();
+            } catch (Throwable ignored) {
+            } finally {
+                try {
+                    jobFinished(params, false);
+                } catch (Throwable ignored) {}
+            }
+        });
+        return true;
+    }
+
+    @Override
+    public boolean onStopJob(JobParameters params) {
+        cancelled = true;
+        return true;
+    }
+
+    private void runSyncWork() {
+        Context ctx = getApplicationContext();
+        SharedPreferences statePrefs = ctx.getSharedPreferences(PREFS_STATE, Context.MODE_PRIVATE);
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, "android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            statePrefs.edit()
+                .putLong("last_run_at", System.currentTimeMillis())
+                .putString("last_result", "permission_denied")
+                .apply();
+            return;
+        }
+
+        SharedPreferences cfgPrefs = ctx.getSharedPreferences(PREFS_CONFIG, Context.MODE_PRIVATE);
+        String rawCfg = cfgPrefs.getString("config_json", "");
+        if (rawCfg == null || rawCfg.trim().isEmpty()) {
+            return;
+        }
+
+        JSONObject cfg;
+        try {
+            cfg = new JSONObject(rawCfg);
+        } catch (Throwable ignored) {
+            return;
+        }
+
+        if (!cfg.optBoolean("systemEnabled", false)) {
+            return;
+        }
+
+        String episodesMode = cfg.optString("episodes", "all");
+        String mangaMode = cfg.optString("manga", "all");
+        boolean systemBroadcasts = cfg.optBoolean("systemBroadcasts", true);
+        String apiBase = normalizeApiBase(cfg.optString("apiBaseUrl", DEFAULT_API_BASE));
+
+        Set<String> trackedAnimeIds = readJsonStringSet(cfg.optJSONArray("trackedAnimeIds"), false);
+        Set<String> trackedAnimeTitles = readJsonStringSet(cfg.optJSONArray("trackedAnimeTitles"), true);
+        Set<String> trackedMangaIds = readJsonStringSet(cfg.optJSONArray("trackedMangaIds"), false);
+        Set<String> trackedMangaTitles = readJsonStringSet(cfg.optJSONArray("trackedMangaTitles"), true);
+
+        List<String> knownEpisodesList = readStateList(statePrefs, "known_episodes");
+        List<String> knownMangaList = readStateList(statePrefs, "known_manga");
+        List<String> knownGlobalsList = readStateList(statePrefs, "known_globals");
+        List<String> sentKeysList = readStateList(statePrefs, "sent_keys");
+
+        Set<String> knownEpisodes = new HashSet<>(knownEpisodesList);
+        Set<String> knownManga = new HashSet<>(knownMangaList);
+        Set<String> knownGlobals = new HashSet<>(knownGlobalsList);
+        Set<String> sentKeys = new HashSet<>(sentKeysList);
+
+        int postedCount = 0;
+
+        if (!cancelled && !"off".equalsIgnoreCase(episodesMode)) {
+            postedCount += checkRecentEpisodes(
+                ctx, apiBase, episodesMode,
+                trackedAnimeIds, trackedAnimeTitles,
+                knownEpisodes, knownEpisodesList, sentKeys, sentKeysList
+            );
+        }
+
+        if (!cancelled && !"off".equalsIgnoreCase(mangaMode)) {
+            postedCount += checkRecentManga(
+                ctx, apiBase, mangaMode,
+                trackedMangaIds, trackedMangaTitles,
+                knownManga, knownMangaList, sentKeys, sentKeysList
+            );
+        }
+
+        if (!cancelled && systemBroadcasts) {
+            String fbProj = cfg.optString("firebaseProjectId", "").trim();
+            String fbDb = cfg.optString("firebaseDbId", "").trim();
+            String fbKey = cfg.optString("firebaseApiKey", "").trim();
+            if (!fbProj.isEmpty() && !fbDb.isEmpty() && !fbKey.isEmpty()) {
+                postedCount += checkGlobalNotifications(
+                    ctx, apiBase, fbProj, fbDb, fbKey,
+                    knownGlobals, knownGlobalsList, sentKeys, sentKeysList
+                );
+            }
+        }
+
+        saveStateList(statePrefs, "known_episodes", knownEpisodesList, 160);
+        saveStateList(statePrefs, "known_manga", knownMangaList, 160);
+        saveStateList(statePrefs, "known_globals", knownGlobalsList, 80);
+        saveStateList(statePrefs, "sent_keys", sentKeysList, 180);
+        statePrefs.edit()
+            .putLong("last_run_at", System.currentTimeMillis())
+            .putString("last_result", "ok_posted_" + postedCount)
+            .apply();
+    }
+
+    private int checkRecentEpisodes(
+        Context ctx,
+        String apiBase,
+        String mode,
+        Set<String> trackedIds,
+        Set<String> trackedTitles,
+        Set<String> knownSet,
+        List<String> knownList,
+        Set<String> sentSet,
+        List<String> sentList
+    ) {
+        int posted = 0;
+        try {
+            String body = httpGetString(apiBase + "/api/anime/recent?page=1");
+            if (body == null) return 0;
+            JSONObject root = new JSONObject(body);
+            if (!root.optBoolean("success", false)) return 0;
+            JSONArray data = root.optJSONArray("data");
+            if (data == null || data.length() == 0) return 0;
+
+            boolean wasEmpty = knownSet.isEmpty();
+            List<JSONObject> unseen = new ArrayList<>();
+            List<JSONObject> trackedUnseen = new ArrayList<>();
+
+            int max = Math.min(18, data.length());
+            for (int i = 0; i < max; i++) {
+                JSONObject item = data.optJSONObject(i);
+                if (item == null) continue;
+                JSONObject animeObj = item.optJSONObject("animeId");
+                if (animeObj == null) animeObj = item.optJSONObject("anime");
+
+                String rawAnimeId = "";
+                if (animeObj != null) {
+                    rawAnimeId = firstNonEmpty(
+                        animeObj.optString("_id", ""),
+                        animeObj.optString("id", ""),
+                        animeObj.optString("mal_id", "")
+                    );
+                } else {
+                    rawAnimeId = item.optString("animeId", "");
+                }
+                String animeId = firstNonEmpty(rawAnimeId, item.optString("mal_id", ""), item.optString("okanimeSlug", ""));
+                String rawTitle = animeObj != null
+                    ? firstNonEmpty(animeObj.optString("titleAr", ""), animeObj.optString("title", ""), item.optString("title", ""))
+                    : item.optString("title", "");
+                String cleanTitle = rawTitle.replaceAll("\\\\s*\\\\(?\\\\s*الحلقة\\\\s*\\\\d+[\\\\d.]*\\\\s*\\\\)?\\\\s*", " ").replaceAll("\\\\s+", " ").trim();
+                if (cleanTitle.isEmpty()) cleanTitle = rawTitle.trim();
+                if (animeId.isEmpty() || cleanTitle.isEmpty() || "[object Object]".equals(animeId)) continue;
+
+                String epStr = firstNonEmpty(
+                    optNumberOrString(item, "episode"),
+                    optNumberOrString(item, "episodeNumber"),
+                    optNumberOrString(item, "num"),
+                    optNumberOrString(item, "ep")
+                );
+                String key = "ep:" + animeId + ":" + (epStr.isEmpty() ? "latest" : epStr);
+                String slug = firstNonEmpty(
+                    item.optString("okanimeSlug", ""),
+                    animeObj != null ? animeObj.optString("okanimeSlug", "") : ""
+                );
+                String poster = resolveAssetUrl(
+                    firstNonEmpty(
+                        animeObj != null ? animeObj.optString("posterUrl", "") : "",
+                        item.optString("posterUrl", ""),
+                        item.optString("thumbnailUrl", ""),
+                        animeObj != null ? animeObj.optString("thumbnailUrl", "") : "",
+                        item.optString("image", "")
+                    ),
+                    apiBase
+                );
+
+                if (wasEmpty) {
+                    appendUnique(knownSet, knownList, key);
+                } else if (!knownSet.contains(key) && !sentSet.contains(key)) {
+                    appendUnique(knownSet, knownList, key);
+                    JSONObject cand = new JSONObject();
+                    cand.put("key", key);
+                    cand.put("animeId", animeId);
+                    cand.put("title", cleanTitle);
+                    cand.put("epStr", epStr);
+                    cand.put("slug", slug);
+                    cand.put("poster", poster);
+                    unseen.add(cand);
+
+                    String normTitle = normalizeMatchKey(cleanTitle);
+                    if (trackedIds.contains(animeId) || (!normTitle.isEmpty() && trackedTitles.contains(normTitle))) {
+                        trackedUnseen.add(cand);
+                    }
+                } else {
+                    appendUnique(knownSet, knownList, key);
+                }
+            }
+
+            if (wasEmpty || unseen.isEmpty()) return 0;
+            List<JSONObject> picks = new ArrayList<>();
+            if ("tracked".equalsIgnoreCase(mode)) {
+                for (int i = 0; i < Math.min(2, trackedUnseen.size()); i++) picks.add(trackedUnseen.get(i));
+            } else if (!trackedUnseen.isEmpty()) {
+                for (int i = 0; i < Math.min(2, trackedUnseen.size()); i++) picks.add(trackedUnseen.get(i));
+            } else {
+                picks.add(unseen.get(0));
+            }
+
+            for (JSONObject p : picks) {
+                String key = p.getString("key");
+                appendUnique(sentSet, sentList, key);
+                String epStr = p.optString("epStr", "");
+                String title = p.optString("title", "");
+                String animeId = p.optString("animeId", "");
+                String slug = p.optString("slug", "");
+                String notifTitle = !epStr.isEmpty() ? ("🔥 حلقة جديدة: " + title) : ("🎬 حلقة متاحة الآن: " + title);
+                String notifBody = !epStr.isEmpty()
+                    ? ("نزلت الحلقة " + epStr + " الآن بجودة عالية — لا تفوّت الأحداث وافتح المشاهدة!")
+                    : ("تحديث جديد لحلقات \\"" + title + "\\" متاح الآن على اوتاكو MOD.");
+
+                JSONObject meta = new JSONObject();
+                meta.put("animeId", animeId);
+                if (!slug.isEmpty()) meta.put("okanimeSlug", slug);
+                meta.put("title", title);
+                if (!epStr.isEmpty()) meta.put("episodeNumber", epStr);
+
+                JSONObject extra = new JSONObject();
+                extra.put("linkTo", !epStr.isEmpty() ? ("watch_episode:" + animeId + ":" + epStr) : ("anime_details:" + animeId));
+                extra.put("metadata", meta);
+
+                showRichNotification(ctx, Math.abs(key.hashCode()), notifTitle, notifBody, "animemod_episodes", p.optString("poster", ""), extra.toString());
+                posted++;
+            }
+        } catch (Throwable ignored) {}
+        return posted;
+    }
+
+    private int checkRecentManga(
+        Context ctx,
+        String apiBase,
+        String mode,
+        Set<String> trackedIds,
+        Set<String> trackedTitles,
+        Set<String> knownSet,
+        List<String> knownList,
+        Set<String> sentSet,
+        List<String> sentList
+    ) {
+        int posted = 0;
+        try {
+            String body = httpGetString(apiBase + "/api/manga/hub?origin=all&page=1");
+            if (body == null) return 0;
+            JSONObject root = new JSONObject(body);
+            JSONObject dataObj = root.optJSONObject("data");
+            if (dataObj == null) return 0;
+            JSONArray latest = dataObj.optJSONArray("latest");
+            if (latest == null || latest.length() == 0) return 0;
+
+            boolean wasEmpty = knownSet.isEmpty();
+            List<JSONObject> unseen = new ArrayList<>();
+            List<JSONObject> trackedUnseen = new ArrayList<>();
+
+            int max = Math.min(18, latest.length());
+            for (int i = 0; i < max; i++) {
+                JSONObject item = latest.optJSONObject(i);
+                if (item == null) continue;
+                String mangaId = firstNonEmpty(item.optString("_id", ""), item.optString("id", ""));
+                String title = firstNonEmpty(item.optString("titleAr", ""), item.optString("title", ""));
+                if (mangaId.isEmpty() || title.isEmpty()) continue;
+
+                String format = item.optString("mediaFormat", "");
+                String origin = item.optString("countryOfOrigin", "");
+                String kindWord = ("manhwa".equalsIgnoreCase(format) || "KR".equalsIgnoreCase(origin))
+                    ? "مانهوا"
+                    : (("manhua".equalsIgnoreCase(format) || "CN".equalsIgnoreCase(origin)) ? "مانها" : "مانجا");
+                String chStr = firstNonEmpty(optNumberOrString(item, "latestChapterNum"), optNumberOrString(item, "chaptersCount"));
+                String key = "manga:" + mangaId + ":" + (chStr.isEmpty() ? "hot" : chStr);
+                String poster = resolveAssetUrl(
+                    firstNonEmpty(item.optString("posterUrl", ""), item.optString("coverImage", ""), item.optString("image", "")),
+                    apiBase
+                );
+
+                if (wasEmpty) {
+                    appendUnique(knownSet, knownList, key);
+                } else if (!knownSet.contains(key) && !sentSet.contains(key)) {
+                    appendUnique(knownSet, knownList, key);
+                    JSONObject cand = new JSONObject();
+                    cand.put("key", key);
+                    cand.put("mangaId", mangaId);
+                    cand.put("title", title);
+                    cand.put("kindWord", kindWord);
+                    cand.put("chStr", chStr);
+                    cand.put("poster", poster);
+                    unseen.add(cand);
+
+                    String normTitle = normalizeMatchKey(title);
+                    if (trackedIds.contains(mangaId) || (!normTitle.isEmpty() && trackedTitles.contains(normTitle))) {
+                        trackedUnseen.add(cand);
+                    }
+                } else {
+                    appendUnique(knownSet, knownList, key);
+                }
+            }
+
+            if (wasEmpty || unseen.isEmpty()) return 0;
+            List<JSONObject> picks = new ArrayList<>();
+            if ("tracked".equalsIgnoreCase(mode)) {
+                for (int i = 0; i < Math.min(2, trackedUnseen.size()); i++) picks.add(trackedUnseen.get(i));
+            } else if (!trackedUnseen.isEmpty()) {
+                for (int i = 0; i < Math.min(2, trackedUnseen.size()); i++) picks.add(trackedUnseen.get(i));
+            } else {
+                picks.add(unseen.get(0));
+            }
+
+            for (JSONObject p : picks) {
+                String key = p.getString("key");
+                appendUnique(sentSet, sentList, key);
+                String chStr = p.optString("chStr", "");
+                String title = p.optString("title", "");
+                String kindWord = p.optString("kindWord", "مانجا");
+                String mangaId = p.optString("mangaId", "");
+                String notifTitle = !chStr.isEmpty() ? ("📖 فصل جديد (" + kindWord + "): " + title) : ("📖 " + kindWord + " محدثة: " + title);
+                String notifBody = !chStr.isEmpty()
+                    ? ("توفر الفصل " + chStr + " الآن — افتح القارئ واستمتع بالمتابعة!")
+                    : "فصول جديدة وحماسية متاحة للقراءة الآن على اوتاكو MOD!";
+
+                JSONObject meta = new JSONObject();
+                meta.put("mangaId", mangaId);
+                meta.put("title", title);
+                if (!chStr.isEmpty()) meta.put("chapterNumber", chStr);
+
+                JSONObject extra = new JSONObject();
+                extra.put("linkTo", "manga_details:" + mangaId);
+                extra.put("metadata", meta);
+
+                showRichNotification(ctx, Math.abs(key.hashCode()), notifTitle, notifBody, "animemod_episodes", p.optString("poster", ""), extra.toString());
+                posted++;
+            }
+        } catch (Throwable ignored) {}
+        return posted;
+    }
+
+    private int checkGlobalNotifications(
+        Context ctx,
+        String apiBase,
+        String proj,
+        String db,
+        String apiKey,
+        Set<String> knownSet,
+        List<String> knownList,
+        Set<String> sentSet,
+        List<String> sentList
+    ) {
+        int posted = 0;
+        try {
+            String url = "https://firestore.googleapis.com/v1/projects/" + URLEncoder.encode(proj, "UTF-8")
+                + "/databases/" + URLEncoder.encode(db, "UTF-8")
+                + "/documents/globalNotifications?pageSize=5&orderBy=createdAt%20desc&key=" + URLEncoder.encode(apiKey, "UTF-8");
+            String body = httpGetString(url);
+            if (body == null) return 0;
+            JSONObject root = new JSONObject(body);
+            JSONArray docs = root.optJSONArray("documents");
+            if (docs == null || docs.length() == 0) return 0;
+
+            boolean wasEmpty = knownSet.isEmpty();
+            for (int i = 0; i < docs.length(); i++) {
+                JSONObject doc = docs.optJSONObject(i);
+                if (doc == null) continue;
+                String name = doc.optString("name", "");
+                int slash = name.lastIndexOf('/');
+                String docId = slash >= 0 ? name.substring(slash + 1) : name;
+                if (docId.isEmpty()) continue;
+
+                String gKey = "global:" + docId;
+                if (wasEmpty) {
+                    appendUnique(knownSet, knownList, docId);
+                    continue;
+                }
+                if (knownSet.contains(docId) || sentSet.contains(gKey)) {
+                    appendUnique(knownSet, knownList, docId);
+                    continue;
+                }
+                appendUnique(knownSet, knownList, docId);
+                if (posted >= 2) continue;
+
+                JSONObject fields = doc.optJSONObject("fields");
+                if (fields == null) continue;
+                String title = readFsString(fields, "title");
+                String msgBody = readFsString(fields, "body");
+                if (title.isEmpty()) title = "إعلان جديد ⚡";
+                String img = resolveAssetUrl(readFsString(fields, "imageUrl"), apiBase);
+                String linkTo = readFsString(fields, "linkTo");
+                if (linkTo.isEmpty()) linkTo = "notifications";
+
+                appendUnique(sentSet, sentList, gKey);
+                JSONObject extra = new JSONObject();
+                extra.put("linkTo", linkTo);
+                extra.put("notifId", docId);
+
+                showRichNotification(ctx, Math.abs(gKey.hashCode()), title, msgBody, "animemod_system", img, extra.toString());
+                posted++;
+            }
+        } catch (Throwable ignored) {}
+        return posted;
+    }
+
+    private static String readFsString(JSONObject fields, String name) {
+        try {
+            JSONObject f = fields.optJSONObject(name);
+            return f != null ? f.optString("stringValue", "") : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static String normalizeApiBase(String raw) {
+        String s = raw != null ? raw.trim() : "";
+        if (!s.startsWith("https://") && !s.startsWith("http://")) return DEFAULT_API_BASE;
+        while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
+        return s.isEmpty() ? DEFAULT_API_BASE : s;
+    }
+
+    private static String resolveAssetUrl(String rawUrl, String apiBase) {
+        if (rawUrl == null) return "";
+        String t = rawUrl.trim();
+        if (t.isEmpty()) return "";
+        if (t.startsWith("/api/")) {
+            t = apiBase + t;
+        } else if (t.startsWith("/")) {
+            t = apiBase + t;
+        }
+        if (!t.startsWith("https://") && !t.startsWith("http://")) return "";
+        String lower = t.toLowerCase(Locale.ROOT);
+        if (!lower.contains("/api/manga/image-proxy")) {
+            String[] hosts = new String[] { "azoramoon", "azorafly", "fareeqx", "olympus", "teamx", "onma", "3asq", "mangadex", "weebcentral", "mangapill", "readdetectiveconan", "okanime", "anime4up", "witanime" };
+            for (String h : hosts) {
+                if (lower.contains(h)) {
+                    try {
+                        return apiBase + "/api/manga/image-proxy?url=" + URLEncoder.encode(t, "UTF-8");
+                    } catch (Throwable ignored) {}
+                    break;
+                }
+            }
+        }
+        return t;
+    }
+
+    private static String firstNonEmpty(String... vals) {
+        for (String v : vals) {
+            if (v != null && !v.trim().isEmpty()) return v.trim();
+        }
+        return "";
+    }
+
+    private static String optNumberOrString(JSONObject obj, String key) {
+        if (obj == null || !obj.has(key) || obj.isNull(key)) return "";
+        String s = String.valueOf(obj.opt(key)).trim();
+        return "null".equals(s) ? "" : s;
+    }
+
+    private static String normalizeMatchKey(String raw) {
+        if (raw == null) return "";
+        return raw.toLowerCase(Locale.ROOT).replaceAll("[^\\\\p{L}\\\\p{N}]+", " ").trim();
+    }
+
+    private static Set<String> readJsonStringSet(JSONArray arr, boolean normalize) {
+        Set<String> set = new HashSet<>();
+        if (arr == null) return set;
+        for (int i = 0; i < arr.length(); i++) {
+            String s = arr.optString(i, "").trim();
+            if (normalize) s = normalizeMatchKey(s);
+            if (!s.isEmpty()) set.add(s);
+        }
+        return set;
+    }
+
+    private static List<String> readStateList(SharedPreferences prefs, String key) {
+        List<String> list = new ArrayList<>();
+        try {
+            String raw = prefs.getString(key, "[]");
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                String v = arr.optString(i, "");
+                if (!v.isEmpty()) list.add(v);
+            }
+        } catch (Throwable ignored) {}
+        return list;
+    }
+
+    private static void appendUnique(Set<String> set, List<String> list, String val) {
+        if (val != null && !val.isEmpty() && set.add(val)) {
+            list.add(val);
+        }
+    }
+
+    private static void saveStateList(SharedPreferences prefs, String key, List<String> list, int maxCount) {
+        try {
+            int start = Math.max(0, list.size() - maxCount);
+            JSONArray arr = new JSONArray();
+            for (int i = start; i < list.size(); i++) {
+                arr.put(list.get(i));
+            }
+            prefs.edit().putString(key, arr.toString()).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    private static String httpGetString(String rawUrl) {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(rawUrl);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(7000);
+            conn.setReadTimeout(9000);
+            conn.setRequestProperty("User-Agent", "OtakuMOD-BackgroundSync/1.0");
+            conn.setRequestProperty("Accept", "application/json");
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) return null;
+            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            int totalChars = 0;
+            while ((line = br.readLine()) != null) {
+                totalChars += line.length();
+                if (totalChars > 1048576) break;
+                sb.append(line).append('\\n');
+            }
+            return sb.toString();
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static Bitmap downloadBitmapBounded(String rawUrl) {
+        if (rawUrl == null || (!rawUrl.startsWith("https://") && !rawUrl.startsWith("http://"))) return null;
+        HttpURLConnection conn = null;
+        try {
+            String currentUrl = rawUrl.trim();
+            for (int hop = 0; hop < 3; hop++) {
+                URL url = new URL(currentUrl);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(3500);
+                conn.setReadTimeout(4500);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) OtakuMOD/1.0");
+                int code = conn.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String loc = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    conn = null;
+                    if (loc == null || loc.trim().isEmpty()) return null;
+                    currentUrl = new URL(url, loc.trim()).toString();
+                    continue;
+                }
+                if (code < 200 || code >= 300) return null;
+                InputStream in = conn.getInputStream();
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int total = 0;
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    total += n;
+                    if (total > 2621440) return null;
+                    out.write(buf, 0, n);
+                }
+                byte[] bytes = out.toByteArray();
+                if (bytes.length == 0) return null;
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                int sample = 1;
+                int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
+                while (maxDim / sample > 1024) sample *= 2;
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = Math.max(1, sample);
+                return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Throwable ignored) {}
+            }
+        }
+        return null;
+    }
+
+    private static void ensureChannelExists(Context ctx, String channelId) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null || nm.getNotificationChannel(channelId) != null) return;
+            String label = "animemod_system".equals(channelId) ? "إعلانات النظام والبطولات" : "الحلقات والفصول الجديدة";
+            NotificationChannel ch = new NotificationChannel(channelId, label, NotificationManager.IMPORTANCE_HIGH);
+            ch.enableVibration(true);
+            nm.createNotificationChannel(ch);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void showRichNotification(Context ctx, int notifId, String title, String body, String channelId, String imageUrl, String extraJson) {
+        try {
+            ensureChannelExists(ctx, channelId);
+            int smallIconRes = ctx.getResources().getIdentifier("ic_stat_otakumod", "drawable", ctx.getPackageName());
+            if (smallIconRes == 0) smallIconRes = ctx.getApplicationInfo().icon;
+
+            int largeIconRes = ctx.getResources().getIdentifier("ic_notification_large", "drawable", ctx.getPackageName());
+            Bitmap appLargeBitmap = null;
+            if (largeIconRes != 0) {
+                try { appLargeBitmap = BitmapFactory.decodeResource(ctx.getResources(), largeIconRes); } catch (Throwable ignored) {}
+            }
+            if (appLargeBitmap == null) {
+                try { appLargeBitmap = BitmapFactory.decodeResource(ctx.getResources(), ctx.getApplicationInfo().icon); } catch (Throwable ignored) {}
+            }
+
+            Bitmap posterBitmap = (imageUrl != null && !imageUrl.isEmpty()) ? downloadBitmapBounded(imageUrl) : null;
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, channelId)
+                .setSmallIcon(smallIconRes)
+                .setColor(0xFFFF1744)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+
+            if (posterBitmap != null) {
+                builder.setLargeIcon(posterBitmap);
+                NotificationCompat.BigPictureStyle style = new NotificationCompat.BigPictureStyle()
+                    .bigPicture(posterBitmap)
+                    .bigLargeIcon((Bitmap) appLargeBitmap);
+                if (title != null && !title.isEmpty()) style.setBigContentTitle(title);
+                if (body != null && !body.isEmpty()) style.setSummaryText(body);
+                builder.setStyle(style);
+            } else {
+                if (appLargeBitmap != null) builder.setLargeIcon(appLargeBitmap);
+                if (body != null && body.length() > 40) {
+                    builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
+                }
+            }
+
+            Intent tapIntent = new Intent(ctx, MainActivity.class);
+            tapIntent.setAction(Intent.ACTION_MAIN);
+            tapIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+            tapIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            if (extraJson != null && !extraJson.isEmpty()) {
+                tapIntent.putExtra("otakuNotificationExtra", extraJson);
+            }
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                piFlags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent contentIntent = PendingIntent.getActivity(ctx, Math.max(1, notifId), tapIntent, piFlags);
+            builder.setContentIntent(contentIntent);
+
+            NotificationManagerCompat.from(ctx).notify(Math.max(1, notifId), builder.build());
+        } catch (Throwable ignored) {}
+    }
+}
+`;
+
+  fs.writeFileSync(jobServicePath, jobServiceJava, 'utf8');
+  console.log('✅ OtakuBackgroundSyncJobService.java تم إنشاؤه لتشغيل إشعارات الخلفية حتى عند إغلاق التطبيق.');
+}
+
 function patchMainActivityJava() {
   const javaDir = path.join(androidMainDir, 'java');
   const mainActivityPath = findMainActivityJava(javaDir);
@@ -378,23 +1179,26 @@ function patchMainActivityJava() {
   }
 
   const current = fs.readFileSync(mainActivityPath, 'utf8');
-  if (current.includes('MOD_NATIVE_BRIDGE_V6')) {
-    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V6.');
-    return;
-  }
-
   const pkgMatch = current.match(/^package\s+([^;]+);/m);
   const packageName = pkgMatch?.[1]?.trim() || 'com.otakumod.app';
 
+  generateBackgroundSyncJobServiceJava(packageName, path.dirname(mainActivityPath));
+
+  if (current.includes('MOD_NATIVE_BRIDGE_V7')) {
+    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V7.');
+    return;
+  }
+
   const upgradedJava = `package ${packageName};
 
-// MOD_NATIVE_BRIDGE_V6
+// MOD_NATIVE_BRIDGE_V7
 import android.app.DownloadManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
@@ -427,9 +1231,12 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
@@ -453,6 +1260,7 @@ public class MainActivity extends BridgeActivity {
         } catch (Throwable ignored) {}
         attachNativeBridgeAndCutoutListener();
         captureNotificationTapIntent(getIntent());
+        OtakuBackgroundSyncJobService.syncScheduleFromPrefs(this);
     }
 
     @Override
@@ -471,6 +1279,12 @@ public class MainActivity extends BridgeActivity {
                 ViewCompat.requestApplyInsets(decorView);
             }
         } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        OtakuBackgroundSyncJobService.syncScheduleFromPrefs(this);
     }
 
     private void attachNativeBridgeAndCutoutListener() {
@@ -1053,6 +1867,63 @@ public class MainActivity extends BridgeActivity {
             pendingNotificationExtraJson = null;
             return val != null ? val : "";
         }
+
+        @JavascriptInterface
+        public boolean syncBackgroundConfig(String configJson) {
+            try {
+                if (configJson == null || configJson.trim().isEmpty()) return false;
+                SharedPreferences prefs = getSharedPreferences(OtakuBackgroundSyncJobService.PREFS_CONFIG, Context.MODE_PRIVATE);
+                prefs.edit().putString("config_json", configJson).apply();
+
+                JSONObject cfg = new JSONObject(configJson);
+                SharedPreferences statePrefs = getSharedPreferences(OtakuBackgroundSyncJobService.PREFS_STATE, Context.MODE_PRIVATE);
+                mergeKnownKeysIntoState(statePrefs, "known_episodes", cfg.optJSONArray("knownEpisodeKeys"), 160);
+                mergeKnownKeysIntoState(statePrefs, "known_manga", cfg.optJSONArray("knownMangaKeys"), 160);
+
+                OtakuBackgroundSyncJobService.syncScheduleFromPrefs(MainActivity.this);
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public String getBackgroundSyncStatus() {
+            try {
+                boolean scheduled = OtakuBackgroundSyncJobService.isJobScheduled(MainActivity.this);
+                SharedPreferences statePrefs = getSharedPreferences(OtakuBackgroundSyncJobService.PREFS_STATE, Context.MODE_PRIVATE);
+                long lastRun = statePrefs.getLong("last_run_at", 0L);
+                String lastResult = statePrefs.getString("last_result", "");
+                JSONObject res = new JSONObject();
+                res.put("scheduled", scheduled);
+                res.put("lastRunAt", lastRun);
+                res.put("lastResult", lastResult);
+                return res.toString();
+            } catch (Throwable ignored) {
+                return "{\\"scheduled\\":false,\\"lastRunAt\\":0,\\"lastResult\\":\\"\\"}";
+            }
+        }
+    }
+
+    private static void mergeKnownKeysIntoState(SharedPreferences statePrefs, String stateKey, JSONArray incoming, int maxCount) {
+        if (incoming == null || incoming.length() == 0) return;
+        try {
+            JSONArray existing = new JSONArray(statePrefs.getString(stateKey, "[]"));
+            List<String> merged = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            for (int i = 0; i < existing.length(); i++) {
+                String v = existing.optString(i, "");
+                if (!v.isEmpty() && seen.add(v)) merged.add(v);
+            }
+            for (int i = 0; i < incoming.length(); i++) {
+                String v = incoming.optString(i, "");
+                if (!v.isEmpty() && seen.add(v)) merged.add(v);
+            }
+            int start = Math.max(0, merged.size() - maxCount);
+            JSONArray out = new JSONArray();
+            for (int i = start; i < merged.size(); i++) out.put(merged.get(i));
+            statePrefs.edit().putString(stateKey, out.toString()).apply();
+        } catch (Throwable ignored) {}
     }
 
     private void captureNotificationTapIntent(Intent intent) {
@@ -1228,7 +2099,7 @@ public class MainActivity extends BridgeActivity {
 `;
 
   fs.writeFileSync(mainActivityPath, upgradedJava, 'utf8');
-  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V6 (دعم كامل لصور الإشعارات الكبيرة والأيقونات).');
+  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V7 (مجدول إشعارات الخلفية + الصور الكبيرة).');
 }
 
 function findMatchingBraceEnd(source, openBraceIndex) {

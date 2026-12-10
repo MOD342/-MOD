@@ -41,13 +41,16 @@ class ClientCacheManager {
     try {
       if (typeof window === 'undefined') return;
 
-      // 1. Unregister legacy Service Workers & clear CacheStorage
+      // 1. Unregister legacy Service Workers (keep sw-notifications.js active for background/system notifications)
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker
           .getRegistrations()
           .then((registrations) => {
             for (const reg of registrations) {
-              reg.unregister().catch(() => {});
+              const swUrl = reg.active?.scriptURL || reg.waiting?.scriptURL || reg.installing?.scriptURL || '';
+              if (!swUrl.includes('sw-notifications.js')) {
+                reg.unregister().catch(() => {});
+              }
             }
           })
           .catch(() => {});
