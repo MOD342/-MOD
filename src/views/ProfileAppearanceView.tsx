@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   ChevronRight,
   Paintbrush,
-  LayoutGrid,
   Image as ImageIcon,
   ShieldCheck,
   Trophy,
@@ -10,18 +9,21 @@ import {
   MessageSquare,
   CheckCircle2,
   ShoppingBag,
+  Flame,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../firebase';
 import { doc, updateDoc } from 'firebase/firestore';
 import {
   STORE_ITEMS_SORTED,
+  cleanTitleName,
   getAvatarShapeClass,
   getAvatarSizeClass,
   isBadgeUnlocked,
   isTitleUnlocked,
 } from '../data/storeItems';
 import { CommentCardDecorLayer } from '../components/CommentCardVisual';
+import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
 
 interface ProfileAppearanceViewProps {
   onBack: () => void;
@@ -33,7 +35,7 @@ export default function ProfileAppearanceView({
   onNavigateToStore,
 }: ProfileAppearanceViewProps) {
   const { user, userData } = useAuth();
-  const [activeTab, setActiveTab] = useState<'layout' | 'avatar' | 'badges' | 'cards'>('layout');
+  const [activeTab, setActiveTab] = useState<'appearance' | 'badges' | 'cards'>('appearance');
   const [savingKey, setSavingKey] = useState<string | null>(null);
 
   const equipped = useMemo(() => {
@@ -41,6 +43,7 @@ export default function ProfileAppearanceView({
       banner: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedBanner),
       avatar: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedAvatar),
       frame: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedFrame),
+      aura: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedAura),
       commentCard: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedCommentCard),
       title: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedTitle),
       badge: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedBadge),
@@ -70,16 +73,9 @@ export default function ProfileAppearanceView({
   const ownedCommentCards = ownedItems.filter((i) => i.type === 'comment_card');
 
   const avatarAlignment = userData?.avatarAlignment || 'right';
-  const bannerSize = userData?.bannerSize || 'normal';
-  const avatarSize = userData?.avatarSize || 'normal';
-  const avatarShape = userData?.avatarShape || equipped.frame?.avatarShape || 'circle';
-  const avatarShapeClass = getAvatarShapeClass(avatarShape);
-  const avatarSizePreviewClass = getAvatarSizeClass(avatarSize, 'preview');
-
-  const bannerHeightPreview =
-    bannerSize === 'compact' ? 'h-20' : bannerSize === 'cinematic' ? 'h-32' : 'h-24';
-  const previewMarginTopClass =
-    avatarSize === 'xlarge' ? '-mt-14' : avatarSize === 'large' ? '-mt-12' : avatarSize === 'compact' ? '-mt-8' : '-mt-10';
+  const avatarSizePreviewClass = getAvatarSizeClass(undefined, 'preview');
+  const previewMarginTopClass = '-mt-10 sm:-mt-12 md:-mt-14';
+  const resolvedTitleName = cleanTitleName(equipped.title?.name);
 
   const avatarImg =
     equipped.avatar?.img ||
@@ -99,11 +95,13 @@ export default function ProfileAppearanceView({
   };
 
   const tabs = [
-    { id: 'layout' as const, label: 'التخطيط والغلاف', icon: LayoutGrid },
-    { id: 'avatar' as const, label: 'الصورة والإطار', icon: ImageIcon },
+    { id: 'appearance' as const, label: 'المظهر والصورة', icon: ImageIcon },
     { id: 'badges' as const, label: 'الألقاب والأوسمة', icon: Trophy },
     { id: 'cards' as const, label: 'بطاقات التعليق', icon: MessageSquare },
   ];
+
+  const isCentered = avatarAlignment === 'center';
+  const isLeft = avatarAlignment === 'left';
 
   return (
     <div
@@ -129,7 +127,7 @@ export default function ProfileAppearanceView({
                 <Paintbrush size={17} className="text-pink-400 shrink-0" />
                 <span>تخصيص الهوية والمظهر</span>
               </h1>
-              <p className="text-xs text-neutral-400 truncate">عاين التغييرات مباشرة على بطاقتك</p>
+              <p className="text-xs text-neutral-400 truncate">شكل الصورة يتبع الإطار تلقائياً في كل مكان</p>
             </div>
           </div>
 
@@ -146,9 +144,9 @@ export default function ProfileAppearanceView({
       </header>
 
       <main className="max-w-5xl mx-auto px-4 pt-5 space-y-5">
-        {/* Live Interactive Preview Card */}
+        {/* Live Interactive Cinematic Preview Card */}
         <section className="theme-keep-dark rounded-2xl overflow-hidden border border-white/10 bg-[#0d0d13] shadow-2xl">
-          <div className={`relative ${bannerHeightPreview} w-full bg-[#060609] transition-all duration-300 overflow-hidden`}>
+          <div className="relative h-44 sm:h-52 w-full bg-[#060609] transition-all duration-300 overflow-hidden">
             {equipped.banner?.img ? (
               <img
                 src={equipped.banner.img}
@@ -158,7 +156,7 @@ export default function ProfileAppearanceView({
             ) : (
               <div className="w-full h-full bg-gradient-to-tr from-[#090910] via-[#1c1030]/60 to-[#090910]" />
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0d0d13] via-black/30 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0d0d13] via-black/35 to-transparent" />
             {savingKey && (
               <span className="absolute top-2.5 left-2.5 bg-black/75 border border-white/10 text-emerald-300 text-[11px] font-bold px-2.5 py-1 rounded-lg">
                 تم الحفظ
@@ -168,70 +166,135 @@ export default function ProfileAppearanceView({
 
           <div
             className={`px-4 pb-4 ${previewMarginTopClass} relative z-10 flex flex-col transition-all duration-300 ${
-              avatarAlignment === 'center'
+              isCentered
                 ? 'items-center text-center'
-                : avatarAlignment === 'left'
+                : isLeft
                 ? 'items-end text-left'
                 : 'items-start text-right'
             }`}
           >
-            <div className="relative mb-2">
-              <div className={`${avatarSizePreviewClass} ${avatarShapeClass} border-4 border-[#0d0d13] bg-black overflow-hidden relative z-10 transition-all duration-300`}>
-                <img
-                  src={avatarImg}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  className={`w-full h-full object-cover ${equipped.avatar?.imageStyle || ''}`}
-                />
-              </div>
-              {equipped.frame?.frameStyle && (
-                <div
-                  className={`absolute inset-[-4px] pointer-events-none z-20 ${equipped.frame.frameStyle} ${avatarShapeClass}`}
-                />
-              )}
-            </div>
+            {isCentered ? (
+              <>
+                <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2.5 w-full mb-2">
+                  <div className="flex justify-end pb-1 min-w-0">
+                    <span className="inline-flex items-center gap-1 bg-black/70 border border-white/10 rounded-xl px-2 py-1 text-[11px] font-bold text-amber-400 tabular-nums">
+                      <Trophy size={12} />
+                      <span>{userData?.coins || 0}</span>
+                    </span>
+                  </div>
 
-            <div className="space-y-1">
-              <div
-                className={`flex items-center gap-1.5 flex-wrap ${
-                  avatarAlignment === 'center'
-                    ? 'justify-center'
-                    : avatarAlignment === 'left'
-                    ? 'justify-end'
-                    : 'justify-start'
-                }`}
-              >
-                <span className={`text-sm font-black ${equipped.title ? equipped.title.color : 'text-white'}`}>
-                  {userData?.displayName || user?.displayName || 'أوتاكو'}
-                </span>
-                {equipped.title && (
-                  <span className="text-[11px] font-bold text-neutral-300">· {equipped.title.name}</span>
-                )}
-                {equipped.badge?.icon &&
-                  React.createElement(equipped.badge.icon, {
-                    size: 13,
-                    className: equipped.badge.color || 'text-amber-400',
-                  })}
-              </div>
+                  <UserAvatarWithFrame
+                    avatarUrl={avatarImg}
+                    frame={equipped.frame}
+                    aura={equipped.aura}
+                    sizeClass={avatarSizePreviewClass}
+                    imageStyle={equipped.avatar?.imageStyle || ''}
+                    backdropClass="bg-[#0d0d13]"
+                    fallbackBorderClass="border-4 border-[#0d0d13]"
+                  />
 
-              {activeTab === 'cards' && (
-                <div
-                  className={`relative overflow-hidden mt-2 p-2.5 rounded-xl border text-xs text-neutral-200 max-w-sm ${
-                    equipped.commentCard?.commentCardStyle || 'bg-black/60 border-white/10'
-                  }`}
-                >
-                  {equipped.commentCard && <CommentCardDecorLayer card={equipped.commentCard} />}
-                  <div className="relative z-10">
-                    <span className="text-[11px] text-neutral-400 block mb-0.5">معاينة بطاقة التعليق:</span>
-                    أفضل حلقة هذا الموسم بدون منازع!
+                  <div className="flex justify-start pb-1 min-w-0">
+                    <span className="inline-flex items-center gap-1 bg-black/70 border border-white/10 rounded-xl px-2 py-1 text-[11px] font-bold text-rose-400 tabular-nums">
+                      <Flame size={12} />
+                      <span>{userData?.streakDays || 0} يوم</span>
+                    </span>
                   </div>
                 </div>
-              )}
-            </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                    <span className={`text-sm sm:text-base font-black ${equipped.title ? equipped.title.color : 'text-white'}`}>
+                      {userData?.displayName || user?.displayName || 'أوتاكو'}
+                    </span>
+                    {equipped.title?.icon && <equipped.title.icon size={13} className="shrink-0" />}
+                    {equipped.badge?.icon && (
+                      <span title={equipped.badge.name} aria-label={equipped.badge.name} className="inline-flex items-center">
+                        {React.createElement(equipped.badge.icon, {
+                          size: 14,
+                          className: equipped.badge.color || 'text-amber-400',
+                        })}
+                      </span>
+                    )}
+                  </div>
+                  {(userData?.username || resolvedTitleName) && (
+                    <div className="flex items-center justify-center gap-1.5 text-[11px] text-neutral-400 flex-wrap">
+                      {userData?.username && <span className="font-mono">@{userData.username}</span>}
+                      {resolvedTitleName && (
+                        <span className={`font-bold ${equipped.title?.color || 'text-neutral-300'}`}>
+                          · {resolvedTitleName}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className={`flex w-full gap-3.5 items-end ${isLeft ? 'flex-row-reverse' : 'flex-row'}`}>
+                <UserAvatarWithFrame
+                  avatarUrl={avatarImg}
+                  frame={equipped.frame}
+                  aura={equipped.aura}
+                  sizeClass={avatarSizePreviewClass}
+                  imageStyle={equipped.avatar?.imageStyle || ''}
+                  backdropClass="bg-[#0d0d13]"
+                  fallbackBorderClass="border-4 border-[#0d0d13]"
+                />
+
+                <div className={`flex-1 min-w-0 pb-0.5 space-y-1 ${isLeft ? 'text-left' : 'text-right'}`}>
+                  <div
+                    className={`flex items-center gap-1.5 flex-wrap ${
+                      isLeft ? 'justify-end' : 'justify-start'
+                    }`}
+                  >
+                    <span className={`text-sm sm:text-base font-black ${equipped.title ? equipped.title.color : 'text-white'}`}>
+                      {userData?.displayName || user?.displayName || 'أوتاكو'}
+                    </span>
+                    {equipped.title?.icon && <equipped.title.icon size={13} className="shrink-0" />}
+                    {equipped.badge?.icon && (
+                      <span title={equipped.badge.name} aria-label={equipped.badge.name} className="inline-flex items-center">
+                        {React.createElement(equipped.badge.icon, {
+                          size: 14,
+                          className: equipped.badge.color || 'text-amber-400',
+                        })}
+                      </span>
+                    )}
+                  </div>
+
+                  {(userData?.username || resolvedTitleName) && (
+                    <div
+                      className={`flex items-center gap-1.5 text-[11px] text-neutral-400 flex-wrap ${
+                        isLeft ? 'justify-end' : 'justify-start'
+                      }`}
+                    >
+                      {userData?.username && <span className="font-mono">@{userData.username}</span>}
+                      {resolvedTitleName && (
+                        <span className={`font-bold ${equipped.title?.color || 'text-neutral-300'}`}>
+                          · {resolvedTitleName}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'cards' && (
+              <div
+                className={`relative overflow-hidden mt-3 p-2.5 rounded-xl border text-xs text-neutral-200 max-w-sm ${
+                  equipped.commentCard?.commentCardStyle || 'bg-black/60 border-white/10'
+                }`}
+              >
+                {equipped.commentCard && <CommentCardDecorLayer card={equipped.commentCard} />}
+                <div className="relative z-10">
+                  <span className="text-[11px] text-neutral-400 block mb-0.5">معاينة بطاقة التعليق:</span>
+                  أفضل حلقة هذا الموسم بدون منازع!
+                </div>
+              </div>
+            )}
           </div>
         </section>
 
-        {/* Sub-Navigation Tabs */}
+        {/* 3 Sub-Navigation Tabs */}
         <div className="flex gap-2 overflow-x-auto hide-scrollbar pb-1">
           {tabs.map((tab) => {
             const IconComp = tab.icon;
@@ -253,161 +316,37 @@ export default function ProfileAppearanceView({
           })}
         </div>
 
-        {/* Tab 1: Layout & Covers */}
-        {activeTab === 'layout' && (
+        {/* Tab 1: Unified Appearance, Covers, Avatars & Frames */}
+        {activeTab === 'appearance' && (
           <div className="space-y-4">
-            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-5">
-              <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
-                <h2 className="text-sm font-black text-white">تخصيص الصورة الشخصية والغلاف</h2>
-                <span className="text-[11px] font-bold text-neutral-400">تطبيق فوري على الملف</span>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-neutral-300 block">حجم الصورة الشخصية</label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {[
-                    { id: 'compact', label: 'مدمج' },
-                    { id: 'normal', label: 'قياسي' },
-                    { id: 'large', label: 'كبير' },
-                    { id: 'xlarge', label: 'كبير جداً' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => updateField({ avatarSize: opt.id }, 'avatarSize')}
-                      className={`min-h-[44px] rounded-xl border text-xs font-black transition cursor-pointer ${
-                        avatarSize === opt.id
-                          ? 'bg-purple-600/20 border-purple-500 text-purple-300'
-                          : 'bg-[#08080c] border-white/[0.08] text-neutral-400 hover:text-white'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-neutral-300 block">شكل الصورة الشخصية</label>
-                <div className="grid grid-cols-2 gap-2.5">
-                  {[
-                    { id: 'circle', label: 'دائرة', previewClass: 'rounded-full' },
-                    { id: 'squircle', label: 'مربع دائري', previewClass: 'rounded-[26%]' },
-                  ].map((opt) => {
-                    const isSelected = avatarShape === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => updateField({ avatarShape: opt.id }, 'avatarShape')}
-                        className={`min-h-[48px] px-3.5 rounded-xl border text-xs font-black flex items-center justify-center gap-2.5 transition cursor-pointer ${
-                          isSelected
-                            ? 'bg-purple-600/20 border-purple-500 text-purple-300'
-                            : 'bg-[#08080c] border-white/[0.08] text-neutral-400 hover:text-white'
-                        }`}
-                      >
-                        <span
-                          className={`w-5 h-5 border-2 shrink-0 ${opt.previewClass} ${
-                            isSelected ? 'border-purple-300 bg-purple-500/30' : 'border-neutral-500 bg-white/5'
-                          }`}
-                        />
-                        <span>{opt.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-neutral-300 block">موقع الصورة الشخصية</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { id: 'right', label: 'اليمين' },
-                    { id: 'center', label: 'المنتصف' },
-                    { id: 'left', label: 'اليسار' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => updateField({ avatarAlignment: opt.id }, 'avatarAlignment')}
-                      className={`min-h-[44px] rounded-xl border text-xs font-black transition cursor-pointer ${
-                        avatarAlignment === opt.id
-                          ? 'bg-purple-600/20 border-purple-500 text-purple-300'
-                          : 'bg-[#08080c] border-white/[0.08] text-neutral-400 hover:text-white'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-neutral-300 block">ارتفاع الغلاف</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { id: 'compact', label: 'مدمج' },
-                    { id: 'normal', label: 'قياسي' },
-                    { id: 'cinematic', label: 'سينمائي' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => updateField({ bannerSize: opt.id }, 'bannerSize')}
-                      className={`min-h-[44px] rounded-xl border text-xs font-black transition cursor-pointer ${
-                        bannerSize === opt.id
-                          ? 'bg-purple-600/20 border-purple-500 text-purple-300'
-                          : 'bg-[#08080c] border-white/[0.08] text-neutral-400 hover:text-white'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </section>
-
+            {/* Avatar Alignment */}
             <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-black text-white">أغلفة الخلفية ({ownedBanners.length})</h2>
+                <h2 className="text-sm font-black text-white">موقع الصورة الشخصية</h2>
+                <span className="text-[11px] text-neutral-400">يتكيف تلقائياً مع حجم الشاشة</span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                <button
-                  onClick={() => updateField({ equippedBanner: null }, 'equippedBanner')}
-                  className={`h-20 rounded-xl border text-xs font-black flex items-center justify-center cursor-pointer transition ${
-                    !userData?.equippedBanner
-                      ? 'border-purple-500 bg-purple-600/15 text-purple-300'
-                      : 'border-white/[0.08] bg-[#08080c] text-neutral-400 hover:text-white'
-                  }`}
-                >
-                  الغلاف الأساسي
-                </button>
-                {ownedBanners.map((item) => {
-                  const active = userData?.equippedBanner === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => updateField({ equippedBanner: item.id }, 'equippedBanner')}
-                      className={`h-20 rounded-xl overflow-hidden border relative cursor-pointer transition ${
-                        active ? 'border-purple-500 ring-2 ring-purple-500/30' : 'border-white/[0.08]'
-                      }`}
-                    >
-                      <img src={item.img} alt={item.name} className={`w-full h-full object-cover ${item.imageStyle || ''}`} />
-                      <div className="absolute inset-x-0 bottom-0 bg-black/75 px-2 py-1 text-[11px] font-bold text-white truncate">
-                        {item.name}
-                      </div>
-                      {active && <CheckCircle2 size={16} className="absolute top-1.5 left-1.5 text-purple-400 drop-shadow" />}
-                    </button>
-                  );
-                })}
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { id: 'right', label: 'اليمين' },
+                  { id: 'center', label: 'المنتصف' },
+                  { id: 'left', label: 'اليسار' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateField({ avatarAlignment: opt.id }, 'avatarAlignment')}
+                    className={`min-h-[44px] rounded-xl border text-xs font-black transition cursor-pointer ${
+                      avatarAlignment === opt.id
+                        ? 'bg-purple-600/20 border-purple-500 text-purple-300'
+                        : 'bg-[#08080c] border-white/[0.08] text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
             </section>
-          </div>
-        )}
 
-        {/* Tab 2: Avatars & Frames */}
-        {activeTab === 'avatar' && (
-          <div className="space-y-4">
             {/* Avatars */}
             <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 space-y-3">
               <h2 className="text-sm font-black text-white">الصور الرمزية ({ownedAvatars.length})</h2>
@@ -444,37 +383,85 @@ export default function ProfileAppearanceView({
               </div>
             </section>
 
-            {/* Frames */}
+            {/* Frames (with automatic frame-driven shape) */}
             <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 space-y-3">
-              <h2 className="text-sm font-black text-white flex items-center gap-1.5">
-                <ShieldCheck size={16} className="text-amber-400" />
-                <span>الإطارات ({ownedFrames.length})</span>
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-black text-white flex items-center gap-1.5">
+                  <ShieldCheck size={16} className="text-amber-400" />
+                  <span>الإطارات والأشكال ({ownedFrames.length})</span>
+                </h2>
+                <span className="text-[11px] text-neutral-400">يحدد شكل الصورة تلقائياً</span>
+              </div>
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
                 <button
                   onClick={() => updateField({ equippedFrame: null }, 'equippedFrame')}
-                  className={`min-h-[68px] p-2 rounded-xl border text-xs font-black cursor-pointer transition ${
+                  className={`min-h-[76px] p-2 rounded-xl border text-xs font-black flex flex-col items-center justify-center gap-1.5 cursor-pointer transition ${
                     !userData?.equippedFrame
                       ? 'border-amber-500 bg-amber-500/15 text-amber-300'
                       : 'border-white/[0.08] bg-[#08080c] text-neutral-400'
                   }`}
                 >
-                  بدون إطار
+                  <div className="w-7 h-7 rounded-full border-2 border-neutral-600" />
+                  <span>دائرة قياسية</span>
                 </button>
                 {ownedFrames.map((item) => {
                   const active = userData?.equippedFrame === item.id;
+                  const frameShapeCls = getAvatarShapeClass(item.avatarShape);
                   return (
                     <button
                       key={item.id}
                       onClick={() => updateField({ equippedFrame: item.id }, 'equippedFrame')}
-                      className={`min-h-[68px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1.5 cursor-pointer transition ${
+                      className={`min-h-[76px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1.5 cursor-pointer transition ${
                         active
                           ? 'border-amber-500 bg-amber-500/15 text-white'
                           : 'border-white/[0.08] bg-[#08080c] text-neutral-300'
                       }`}
                     >
-                      <div className={`w-6 h-6 rounded-full ${item.frameStyle}`} />
+                      <div
+                        className={`w-7 h-7 ${frameShapeCls} p-[3px] ${
+                          item.frameGradient || 'bg-gradient-to-br from-amber-300 to-purple-600'
+                        } ${item.frameGlow || ''}`}
+                      >
+                        <div className={`w-full h-full ${frameShapeCls} bg-[#08080c]`} />
+                      </div>
                       <span className="text-[11px] font-bold truncate max-w-full">{item.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Cinematic Covers */}
+            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-black text-white">أغلفة الخلفية السينمائية ({ownedBanners.length})</h2>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <button
+                  onClick={() => updateField({ equippedBanner: null }, 'equippedBanner')}
+                  className={`h-24 rounded-xl border text-xs font-black flex items-center justify-center cursor-pointer transition ${
+                    !userData?.equippedBanner
+                      ? 'border-purple-500 bg-purple-600/15 text-purple-300'
+                      : 'border-white/[0.08] bg-[#08080c] text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  الغلاف الأساسي
+                </button>
+                {ownedBanners.map((item) => {
+                  const active = userData?.equippedBanner === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => updateField({ equippedBanner: item.id }, 'equippedBanner')}
+                      className={`h-24 rounded-xl overflow-hidden border relative cursor-pointer transition ${
+                        active ? 'border-purple-500 ring-2 ring-purple-500/30' : 'border-white/[0.08]'
+                      }`}
+                    >
+                      <img src={item.img} alt={item.name} className={`w-full h-full object-cover ${item.imageStyle || ''}`} />
+                      <div className="absolute inset-x-0 bottom-0 bg-black/75 px-2 py-1 text-[11px] font-bold text-white truncate">
+                        {item.name}
+                      </div>
+                      {active && <CheckCircle2 size={16} className="absolute top-1.5 left-1.5 text-purple-400 drop-shadow" />}
                     </button>
                   );
                 })}
@@ -483,7 +470,7 @@ export default function ProfileAppearanceView({
           </div>
         )}
 
-        {/* Tab 3: Titles & Badges */}
+        {/* Tab 2: Titles & Icon-Only Badges */}
         {activeTab === 'badges' && (
           <div className="space-y-4">
             <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 space-y-3">
@@ -500,7 +487,7 @@ export default function ProfileAppearanceView({
                       : 'border-white/[0.08] bg-[#08080c] text-neutral-400'
                   }`}
                 >
-                  بدون لقب
+                  بدون
                 </button>
                 {unlockedTitles.map((item) => {
                   const active = userData?.equippedTitle === item.id;
@@ -515,7 +502,7 @@ export default function ProfileAppearanceView({
                       }`}
                     >
                       {item.icon && <item.icon size={13} className="shrink-0" />}
-                      <span className="truncate">{item.name}</span>
+                      <span className="truncate">{cleanTitleName(item.name)}</span>
                     </button>
                   );
                 })}
@@ -523,20 +510,24 @@ export default function ProfileAppearanceView({
             </section>
 
             <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 space-y-3">
-              <h2 className="text-sm font-black text-white flex items-center gap-1.5">
-                <Award size={16} className="text-amber-400" />
-                <span>الأوسمة والشارات ({unlockedBadges.length})</span>
-              </h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-black text-white flex items-center gap-1.5">
+                  <Award size={16} className="text-amber-400" />
+                  <span>الأوسمة والشارات ({unlockedBadges.length})</span>
+                </h2>
+                <span className="text-[11px] text-neutral-400">رموز فقط</span>
+              </div>
+              <div className="grid grid-cols-4 sm:grid-cols-6 gap-2.5">
                 <button
                   onClick={() => updateField({ equippedBadge: null }, 'equippedBadge')}
-                  className={`min-h-[46px] px-3 rounded-xl border text-xs font-black cursor-pointer transition ${
+                  aria-label="إزالة الشارة"
+                  className={`min-h-[54px] rounded-xl border text-xs font-black flex items-center justify-center cursor-pointer transition ${
                     !userData?.equippedBadge
                       ? 'border-amber-500 bg-amber-500/15 text-amber-300'
                       : 'border-white/[0.08] bg-[#08080c] text-neutral-400'
                   }`}
                 >
-                  بدون وسام
+                  بدون
                 </button>
                 {unlockedBadges.map((item) => {
                   const active = userData?.equippedBadge === item.id;
@@ -544,18 +535,19 @@ export default function ProfileAppearanceView({
                     <button
                       key={item.id}
                       onClick={() => updateField({ equippedBadge: item.id }, 'equippedBadge')}
-                      className={`min-h-[46px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer transition ${
+                      title={item.name}
+                      aria-label={item.name}
+                      className={`min-h-[54px] rounded-xl border flex items-center justify-center cursor-pointer transition ${
                         active
-                          ? 'border-amber-500 bg-amber-500/15 text-white'
-                          : 'border-white/[0.08] bg-[#08080c] text-neutral-300'
+                          ? 'border-amber-500 bg-amber-500/15 text-white ring-1 ring-amber-500/40'
+                          : 'border-white/[0.08] bg-[#08080c] text-neutral-300 hover:border-white/20'
                       }`}
                     >
                       {item.icon &&
                         React.createElement(item.icon, {
-                          size: 13,
+                          size: 20,
                           className: item.color || 'text-amber-400',
                         })}
-                      <span className="truncate">{item.name}</span>
                     </button>
                   );
                 })}
@@ -564,7 +556,7 @@ export default function ProfileAppearanceView({
           </div>
         )}
 
-        {/* Tab 4: Comment Cards */}
+        {/* Tab 3: Comment Cards */}
         {activeTab === 'cards' && (
           <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 space-y-3">
             <h2 className="text-sm font-black text-white flex items-center gap-1.5">

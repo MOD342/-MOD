@@ -20,6 +20,8 @@ import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import type { HomeMode } from '../utils/appPreferences';
 import { isEphemeralSelfActivityNotification } from '../services/notificationsService';
 import { preloadViewChunk } from '../utils/viewPreloader';
+import { STORE_ITEMS_SORTED } from '../data/storeItems';
+import UserAvatarWithFrame from './UserAvatarWithFrame';
 
 export function AppLayout({
   children,
@@ -38,10 +40,18 @@ export function AppLayout({
   onToggleHomeMode?: () => void;
   canToggleHomeMode?: boolean;
 }) {
-  const { user, signIn } = useAuth();
+  const { user, userData, signIn } = useAuth();
   const display = useDeviceDisplay();
   const [showNotifications, setShowNotifications] = useState(false);
   const [unreadNotifsCount, setUnreadNotifsCount] = useState(0);
+
+  const navAvatarItem = userData?.equippedAvatar
+    ? STORE_ITEMS_SORTED.find((i) => i.id === userData.equippedAvatar) || null
+    : null;
+  const navFrameItem = userData?.equippedFrame
+    ? STORE_ITEMS_SORTED.find((i) => i.id === userData.equippedFrame) || null
+    : null;
+  const navAvatarUrl = navAvatarItem?.img || user?.photoURL || '';
 
   const isTvBar = display.isTv;
   // Use Side Rail on tablets, unfolded foldables (book mode), desktop/laptop, and rotated phones (so bottom dock doesn't steal scarce vertical space)
@@ -239,12 +249,16 @@ export function AppLayout({
                 className="min-h-[48px] px-3.5 py-1.5 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 flex items-center gap-2 transition cursor-pointer"
               >
                 {user ? (
-                  user.photoURL ? (
-                    <img
-                      src={user.photoURL}
+                  navAvatarUrl ? (
+                    <UserAvatarWithFrame
+                      avatarUrl={navAvatarUrl}
+                      frame={navFrameItem}
+                      sizeClass="w-8 h-8"
+                      imageStyle={navAvatarItem?.imageStyle || ''}
                       alt="Profile"
-                      className="w-8 h-8 rounded-full object-cover border border-purple-500/40 shrink-0"
-                      referrerPolicy="no-referrer"
+                      backdropClass="bg-[#07070b]"
+                      fallbackBorderClass="border border-purple-500/40"
+                      compact
                     />
                   ) : (
                     <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-purple-600 flex items-center justify-center font-black text-xs text-white shrink-0">
@@ -337,12 +351,16 @@ export function AppLayout({
               title={user ? 'الملف الشخصي' : 'تسجيل الدخول'}
             >
               {user ? (
-                user.photoURL ? (
-                  <img
-                    src={user.photoURL}
+                navAvatarUrl ? (
+                  <UserAvatarWithFrame
+                    avatarUrl={navAvatarUrl}
+                    frame={navFrameItem}
+                    sizeClass={isCompactSideRail ? 'w-8 h-8' : 'w-9 h-9'}
+                    imageStyle={navAvatarItem?.imageStyle || ''}
                     alt="Profile"
-                    className={`${isCompactSideRail ? 'w-8 h-8' : 'w-9 h-9'} rounded-full object-cover border border-purple-500/40 shrink-0`}
-                    referrerPolicy="no-referrer"
+                    backdropClass="bg-[#07070b]"
+                    fallbackBorderClass="border border-purple-500/40"
+                    compact
                   />
                 ) : (
                   <div className={`${isCompactSideRail ? 'w-8 h-8' : 'w-9 h-9'} rounded-full bg-gradient-to-tr from-blue-600 to-purple-600 flex items-center justify-center font-black text-xs text-white shrink-0`}>
@@ -577,12 +595,16 @@ export function AppLayout({
                     className={`${isCompact ? 'w-8 h-8' : 'w-9 h-9'} rounded-full flex items-center justify-center shrink-0 hover:bg-white/10 active:scale-95 transition cursor-pointer`}
                   >
                     {user ? (
-                      user.photoURL ? (
-                        <img
-                          src={user.photoURL}
+                      navAvatarUrl ? (
+                        <UserAvatarWithFrame
+                          avatarUrl={navAvatarUrl}
+                          frame={navFrameItem}
+                          sizeClass={isCompact ? 'w-7 h-7' : 'w-8 h-8'}
+                          imageStyle={navAvatarItem?.imageStyle || ''}
                           alt="Profile"
-                          referrerPolicy="no-referrer"
-                          className={`${isCompact ? 'w-7 h-7' : 'w-8 h-8'} rounded-full object-cover border border-purple-400/60 shrink-0`}
+                          backdropClass="bg-black"
+                          fallbackBorderClass="border border-purple-400/60"
+                          compact
                         />
                       ) : (
                         <div className={`${isCompact ? 'w-7 h-7' : 'w-8 h-8'} rounded-full bg-gradient-to-tr from-blue-600 to-purple-600 flex items-center justify-center font-black text-xs text-white shrink-0`}>

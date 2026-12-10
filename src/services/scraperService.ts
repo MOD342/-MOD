@@ -819,9 +819,15 @@ export class ScraperService {
     }
 
     const cacheKey = `recent_episodes_okanime_primary_v1_page_${safePage}`;
+    const hasBadRecentTitle = (arr?: AnimeItem[] | null) =>
+      !arr ||
+      arr.length === 0 ||
+      arr.some((it) =>
+        /^(?:TV|OVA|ONA|OLA|Movie|Special)(?:[\s·\-:]*\d+(?:\.\d+)?)?$/i.test(String(it?.title || '').trim()),
+      );
     if (!forceBypass) {
       const cached = await this.getCached<AnimeItem[]>(cacheKey);
-      if (cached && cached.length > 0) return cached;
+      if (!hasBadRecentTitle(cached)) return cached!;
     } else {
       await serverCache.delete(cacheKey);
       if (safePage === 1) {

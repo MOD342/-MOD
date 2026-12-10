@@ -20,9 +20,10 @@ import { doc, updateDoc, increment } from "firebase/firestore";
 import { useAuth } from "../contexts/AuthContext";
 import { moderationService, isStaffEmail } from "../services/moderationService";
 import { notificationsService } from "../services/notificationsService";
-import { STORE_ITEMS_SORTED, getAvatarShapeClass } from "../data/storeItems";
+import { STORE_ITEMS_SORTED, cleanTitleName } from "../data/storeItems";
 import { CommentCardDecorLayer } from "./CommentCardVisual";
 import ViewportPortal from "./ViewportPortal";
+import UserAvatarWithFrame from "./UserAvatarWithFrame";
 
 export default function AnimeCommentItem({
   comment,
@@ -365,29 +366,22 @@ export default function AnimeCommentItem({
             className="relative shrink-0 cursor-pointer hover:opacity-85 active:scale-95 transition-all"
             title="عرض الملف الشخصي"
           >
-            {activeAura && (
-              <div
-                className={`absolute -inset-1 rounded-full pointer-events-none z-0 opacity-80 ${activeAura.auraStyle || ""} bg-gradient-to-tr ${activeAura.auraGradient || "from-purple-500/40 to-amber-500/40"} blur-[2px]`}
-              />
-            )}
-            <div className="relative z-10 w-8 h-8 rounded-full overflow-hidden border border-neutral-800/60 bg-neutral-900 flex items-center justify-center">
-              <img
-                src={
-                  activeAvatar?.img ||
-                  comment.userPhotoUrl ||
-                  "https://api.dicebear.com/7.x/avataaars/svg?seed=" +
-                    comment.userId
-                }
-                className={`w-full h-full object-cover ${activeAvatar?.imageStyle || ""}`}
-                alt={comment.userDisplayName || "عضو"}
-                referrerPolicy="no-referrer"
-              />
-            </div>
-            {activeFrame && (
-              <div
-                className={`absolute inset-0 z-20 ${getAvatarShapeClass(activeFrame.avatarShape)} pointer-events-none ${activeFrame.frameStyle}`}
-              />
-            )}
+            <UserAvatarWithFrame
+              avatarUrl={
+                activeAvatar?.img ||
+                comment.userPhotoUrl ||
+                "https://api.dicebear.com/7.x/avataaars/svg?seed=" +
+                  comment.userId
+              }
+              frame={activeFrame}
+              aura={activeAura}
+              sizeClass="w-8 h-8"
+              imageStyle={activeAvatar?.imageStyle || ""}
+              alt={comment.userDisplayName || "عضو"}
+              backdropClass="bg-neutral-900"
+              fallbackBorderClass="border border-neutral-800/60"
+              compact
+            />
           </div>
 
           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
@@ -402,16 +396,17 @@ export default function AnimeCommentItem({
               <span
                 className="inline-flex items-center justify-center shrink-0"
                 title={activeBadge.name}
+                aria-label={activeBadge.name}
               >
                 {React.createElement(activeBadge.icon, {
-                  size: 11,
+                  size: 12,
                   className: activeBadge.color,
                 })}
               </span>
             )}
             {activeTitle && (
               <span className={`text-[11px] font-bold shrink-0 ${activeTitle.color}`}>
-                · {activeTitle.name}
+                · {cleanTitleName(activeTitle.name)}
               </span>
             )}
           </div>

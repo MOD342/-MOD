@@ -42,7 +42,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
 import { moderationService, isStaffEmail } from '../services/moderationService';
-import { STORE_ITEMS_SORTED, getAvatarShapeClass } from '../data/storeItems';
+import { STORE_ITEMS_SORTED, cleanTitleName } from '../data/storeItems';
 import { getActiveNonOverlappingEvent } from '../services/arenaCalendarEngine';
 import { Swords } from 'lucide-react';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
@@ -51,6 +51,7 @@ import { watchHistoryService } from '../services/listService';
 import { mangaListService } from '../services/mangaListService';
 import { MAX_ACCOUNT_LEVEL, getRequiredXpForLevel } from '../utils/progressionEngine';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
+import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
 
 interface MoreViewProps {
   onNavigate: (view: string, props?: any) => void;
@@ -103,12 +104,14 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
   const equipped = useMemo(() => {
     const avatarId = userData?.equippedAvatar || null;
     const frameId = userData?.equippedFrame || null;
+    const auraId = userData?.equippedAura || null;
     const titleId = userData?.equippedTitle || null;
     const badgeId = userData?.equippedBadge || null;
 
     return {
       avatar: STORE_ITEMS_SORTED.find(i => i.id === avatarId),
       frame: STORE_ITEMS_SORTED.find(i => i.id === frameId),
+      aura: STORE_ITEMS_SORTED.find(i => i.id === auraId),
       title: STORE_ITEMS_SORTED.find(i => i.id === titleId),
       badge: STORE_ITEMS_SORTED.find(i => i.id === badgeId),
     };
@@ -210,29 +213,17 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
               <div className="flex items-center gap-3 min-w-0">
                 {/* الصورة الشخصية */}
                 <div className="relative shrink-0">
-                  {(() => {
-                    const resolvedShape = getAvatarShapeClass(userData?.avatarShape || equipped.frame?.avatarShape || 'circle');
-                    return equipped.frame ? (
-                      <div className={`p-1 ${equipped.frame.frameStyle} ${resolvedShape} relative flex items-center justify-center overflow-hidden w-14 h-14 bg-black`}>
-                        <img
-                          src={avatarImg}
-                          className={`w-full h-full object-cover ${resolvedShape}`}
-                          referrerPolicy="no-referrer"
-                          alt=""
-                        />
-                      </div>
-                    ) : (
-                      <div className={`w-14 h-14 ${resolvedShape} ring-2 ring-neutral-800 bg-black overflow-hidden flex items-center justify-center p-0.5`}>
-                        <img
-                          src={avatarImg}
-                          className={`w-full h-full object-cover ${resolvedShape}`}
-                          referrerPolicy="no-referrer"
-                          alt=""
-                        />
-                      </div>
-                    );
-                  })()}
-                  <div className="absolute -bottom-1 -left-1 bg-[#FF1744] text-white text-[9px] font-black px-1.5 py-0.5 rounded-full border border-black flex items-center gap-0.5">
+                  <UserAvatarWithFrame
+                    avatarUrl={avatarImg}
+                    frame={equipped.frame}
+                    aura={equipped.aura}
+                    sizeClass="w-14 h-14"
+                    imageStyle={equipped.avatar?.imageStyle || ''}
+                    backdropClass="bg-black"
+                    fallbackBorderClass="ring-2 ring-neutral-800"
+                    compact
+                  />
+                  <div className="absolute -bottom-1 -left-1 z-30 bg-[#FF1744] text-white text-[9px] font-black px-1.5 py-0.5 rounded-full border border-black flex items-center gap-0.5">
                     <Star size={8} className="fill-white" />
                     <span>{currentLevel}</span>
                   </div>
@@ -241,16 +232,25 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
                 {/* الاسم واللقب */}
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <h3 className="text-white font-bold text-sm truncate">{user.displayName || 'أوتاكو مميز'}</h3>
-                    {equipped.badge && (
-                      <span className="text-[9px] font-bold text-yellow-400">
-                        • {equipped.badge.name}
+                    <h3 className={`font-bold text-sm truncate ${equipped.title ? equipped.title.color : 'text-white'}`}>
+                      {user.displayName || 'أوتاكو مميز'}
+                    </h3>
+                    {equipped.badge?.icon && (
+                      <span
+                        title={equipped.badge.name}
+                        aria-label={equipped.badge.name}
+                        className="inline-flex items-center shrink-0"
+                      >
+                        {React.createElement(equipped.badge.icon, {
+                          size: 13,
+                          className: equipped.badge.color || 'text-yellow-400',
+                        })}
                       </span>
                     )}
                   </div>
                   {equipped.title ? (
-                    <p className="text-[11px] font-bold text-amber-400 truncate">
-                      ★ {equipped.title.name}
+                    <p className={`text-[11px] font-bold truncate ${equipped.title.color || 'text-amber-400'}`}>
+                      {cleanTitleName(equipped.title.name)}
                     </p>
                   ) : (
                     <p className="text-[11px] text-neutral-400 truncate">{user.email}</p>

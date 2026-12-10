@@ -91,19 +91,18 @@ export function getAvatarShapeClass(
   return 'rounded-full';
 }
 
+export function cleanTitleName(name?: string | null): string {
+  if (!name) return '';
+  return name.replace(/^لقب\s*[:：\-]?\s*/u, '').trim();
+}
+
 export type AvatarSizePreset = 'compact' | 'normal' | 'large' | 'xlarge';
 
-export function getAvatarSizeClass(size?: string, context: 'profile' | 'preview' = 'profile') {
+export function getAvatarSizeClass(_size?: string, context: 'profile' | 'preview' = 'profile') {
   if (context === 'preview') {
-    if (size === 'compact') return 'w-14 h-14';
-    if (size === 'large') return 'w-20 h-20';
-    if (size === 'xlarge') return 'w-24 h-24';
-    return 'w-16 h-16';
+    return 'w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28';
   }
-  if (size === 'compact') return 'w-16 h-16';
-  if (size === 'large') return 'w-24 h-24';
-  if (size === 'xlarge') return 'w-32 h-32';
-  return 'w-20 h-20';
+  return 'w-24 h-24 sm:w-28 sm:h-28 md:w-32 md:h-32';
 }
 
 export const RARITY_META: Record<
@@ -1682,8 +1681,8 @@ const baseBoosters: StoreItem[] = [
 const baseTitles: Partial<StoreItem>[] = [
   {
     id: 'title_common_1',
-    name: 'لقب: مبتدئ الأوتاكو',
-    desc: 'لقب بسيط يعبر عن خطواتك الأولى في عالم المشاهدة.',
+    name: 'مبتدئ الأوتاكو',
+    desc: 'رتبة بسيطة تعبر عن خطواتك الأولى في عالم المشاهدة.',
     price: 0,
     type: 'title',
     rarity: 'common',
@@ -1695,8 +1694,8 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_good_1',
-    name: 'لقب: متابع متفاعل',
-    desc: 'لقب رائع لمن يترك أثراً دائماً ورأياً طيباً حول الحلقات.',
+    name: 'متابع متفاعل',
+    desc: 'لمن يترك أثراً دائماً ورأياً طيباً حول الحلقات.',
     price: 0,
     type: 'title',
     rarity: 'good',
@@ -1708,7 +1707,7 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_good_2',
-    name: 'لقب: ناقد الأنمي القدير',
+    name: 'ناقد الأنمي القدير',
     desc: 'يُمنح عند بلوغ مستوى متقدم من المتابعة والآراء المميزة.',
     price: 0,
     type: 'title',
@@ -1721,7 +1720,7 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_1',
-    name: 'لقب: سيد الظلام',
+    name: 'سيد الظلام',
     desc: 'يعكس هدوءك وهيبتك الغامضة في الظل.',
     price: 0,
     type: 'title',
@@ -1734,7 +1733,7 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_2',
-    name: 'لقب: إمبراطور النار',
+    name: 'إمبراطور النار',
     desc: 'يبرز شغفك وإرادتك المشتعلة.',
     price: 0,
     type: 'title',
@@ -1747,7 +1746,7 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_3',
-    name: 'لقب: الشبح الخفي',
+    name: 'الشبح الخفي',
     desc: 'نادر وخفي، ينفذ مهماته بصمت وهيبة.',
     price: 0,
     type: 'title',
@@ -1760,7 +1759,7 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_9',
-    name: 'لقب: شينوبي الرتبة S',
+    name: 'شينوبي الرتبة S',
     desc: 'شينوبي ذو خبرة واسعة وقدرات استثنائية.',
     price: 0,
     type: 'title',
@@ -1773,7 +1772,7 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_4',
-    name: 'لقب: سياف الغسق الأسطوري',
+    name: 'سياف الغسق الأسطوري',
     desc: 'شفرة لا تصدأ عبر الزمن تشق السحاب والبحار.',
     price: 0,
     type: 'title',
@@ -1786,7 +1785,7 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_5',
-    name: 'لقب: إله الدمار الفتاك',
+    name: 'إله الدمار الفتاك',
     desc: 'قوة مفرطة تحطم الحواجز بسطوة الكي الخارق.',
     price: 0,
     type: 'title',
@@ -1799,7 +1798,7 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_10',
-    name: 'لقب: صياد العمالقة الأقوى',
+    name: 'صياد العمالقة الأقوى',
     desc: 'قائد فيلق الاستطلاع الذي لا يعرف التراجع.',
     price: 0,
     type: 'title',
@@ -1812,7 +1811,7 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_6',
-    name: 'لقب: حامل الإرادة العتيقة',
+    name: 'حامل الإرادة العتيقة',
     desc: 'الشعلة التي تفجر فجر العالم الجديد من قلب البحار.',
     price: 0,
     type: 'title',
@@ -1825,7 +1824,7 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_8',
-    name: 'لقب: وريث الهاكي الملكي',
+    name: 'وريث الهاكي الملكي',
     desc: 'حضور مهيب تهابه ساحات الحلبة والمنافسون.',
     price: 0,
     type: 'title',
@@ -1838,8 +1837,8 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_7',
-    name: 'لقب: الأوتاكو الأعظم فريد النظير',
-    desc: 'اللقب الأسمى لمن اعتلى قمة عالم الأنمي والمانجا.',
+    name: 'الأوتاكو الأعظم فريد النظير',
+    desc: 'الأسمى لمن اعتلى قمة عالم الأنمي والمانجا.',
     price: 0,
     type: 'title',
     rarity: 'cosmic',
@@ -1851,7 +1850,7 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_god',
-    name: 'لقب: الـمـاورائـي الإلـهـي',
+    name: 'الـمـاورائـي الإلـهـي',
     desc: 'تجاوز التحديات الكبرى وبلغ المستوى الأعلى في المنصة.',
     price: 0,
     type: 'title',

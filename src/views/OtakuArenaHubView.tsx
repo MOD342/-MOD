@@ -73,6 +73,8 @@ import VisualAnimeGamesSpace, {
 import ThreeAnimeParallaxScene from '../components/ThreeAnimeParallaxScene';
 import ThreeHeaderTrophyEmblem from '../components/ThreeHeaderTrophyEmblem';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
+import { STORE_ITEMS_SORTED } from '../data/storeItems';
+import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
 
 export type ArenaTab = 'games' | 'tournaments' | 'arena' | 'leaderboard';
 
@@ -1928,24 +1930,29 @@ export default function OtakuArenaHubView({
                 {leaders
                   .filter((u) => u.id !== user?.id)
                   .slice(0, 12)
-                  .map((member) => (
+                  .map((member) => {
+                    const mAvatar = member.equippedAvatar ? STORE_ITEMS_SORTED.find((i) => i.id === member.equippedAvatar) : null;
+                    const mFrame = member.equippedFrame ? STORE_ITEMS_SORTED.find((i) => i.id === member.equippedFrame) : null;
+                    return (
                     <div
                       key={member.id}
                       className="w-40 shrink-0 bg-[#161622] border border-white/5 rounded-2xl p-2.5 flex flex-col items-center text-center gap-2"
                     >
-                      <img
-                        src={
-                          member.photoURL ||
-                          `https://api.dicebear.com/7.x/avataaars/svg?seed=${member.id}`
-                        }
-                        onError={(e) => {
-                          e.currentTarget.src = getAnimeSvgFallback(member.displayName, '#FF1744');
-                        }}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        onClick={() => onUserClick?.(member.id)}
-                        className="w-12 h-12 rounded-full object-cover bg-black cursor-pointer ring-2 ring-[#FF1744]/40"
-                      />
+                      <div onClick={() => onUserClick?.(member.id)} className="cursor-pointer">
+                        <UserAvatarWithFrame
+                          avatarUrl={
+                            mAvatar?.img ||
+                            member.photoURL ||
+                            `https://api.dicebear.com/7.x/avataaars/svg?seed=${member.id}`
+                          }
+                          frame={mFrame}
+                          sizeClass="w-12 h-12"
+                          imageStyle={mAvatar?.imageStyle || ''}
+                          backdropClass="bg-[#161622]"
+                          fallbackBorderClass="ring-2 ring-[#FF1744]/40"
+                          compact
+                        />
+                      </div>
                       <div className="min-w-0 w-full">
                         <div className="text-xs font-black text-white truncate">
                           {member.displayName || member.username || 'مقاتل أوتاكو'}
@@ -1970,7 +1977,8 @@ export default function OtakuArenaHubView({
                         </button>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
               </div>
             </div>
           </div>
@@ -2552,21 +2560,21 @@ export default function OtakuArenaHubView({
                           : 'bg-[#101018] border-white/10'
                       }`}
                     >
-                      <div className="relative">
-                        <img
-                          src={u.photoURL || `https://api.dicebear.com/7.x/avataaars/svg?seed=${u.id}`}
-                          onError={(e) => {
-                            e.currentTarget.src = getAnimeSvgFallback(u.displayName, '#f59e0b');
-                          }}
-                          alt=""
-                          referrerPolicy="no-referrer"
-                          onClick={() => onUserClick?.(u.id)}
-                          className={`${
-                            isFirst ? 'w-16 h-16 ring-2 ring-yellow-400' : 'w-13 h-13 ring-1 ring-white/20'
-                          } rounded-full object-cover bg-black cursor-pointer`}
+                      <div className="relative cursor-pointer" onClick={() => onUserClick?.(u.id)}>
+                        <UserAvatarWithFrame
+                          avatarUrl={
+                            (u.equippedAvatar && STORE_ITEMS_SORTED.find((i) => i.id === u.equippedAvatar)?.img) ||
+                            u.photoURL ||
+                            `https://api.dicebear.com/7.x/avataaars/svg?seed=${u.id}`
+                          }
+                          frame={u.equippedFrame ? STORE_ITEMS_SORTED.find((i) => i.id === u.equippedFrame) : null}
+                          sizeClass={isFirst ? 'w-16 h-16' : 'w-13 h-13'}
+                          backdropClass="bg-[#101018]"
+                          fallbackBorderClass={isFirst ? 'ring-2 ring-yellow-400' : 'ring-1 ring-white/20'}
+                          compact={!isFirst}
                         />
                         <span
-                          className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center ${
+                          className={`absolute -bottom-1 -right-1 z-30 w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center ${
                             isFirst
                               ? 'bg-yellow-400 text-black'
                               : rankIdx === 1
@@ -2633,16 +2641,20 @@ export default function OtakuArenaHubView({
                       <span className="w-6 text-center text-xs font-mono font-black text-neutral-500">
                         #{idx + 4}
                       </span>
-                      <img
-                        src={u.photoURL || `https://api.dicebear.com/7.x/avataaars/svg?seed=${u.id}`}
-                        onError={(e) => {
-                          e.currentTarget.src = getAnimeSvgFallback(u.displayName, '#FF1744');
-                        }}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        onClick={() => onUserClick?.(u.id)}
-                        className="w-10 h-10 rounded-full object-cover bg-black cursor-pointer shrink-0"
-                      />
+                      <div onClick={() => onUserClick?.(u.id)} className="cursor-pointer shrink-0">
+                        <UserAvatarWithFrame
+                          avatarUrl={
+                            (u.equippedAvatar && STORE_ITEMS_SORTED.find((i) => i.id === u.equippedAvatar)?.img) ||
+                            u.photoURL ||
+                            `https://api.dicebear.com/7.x/avataaars/svg?seed=${u.id}`
+                          }
+                          frame={u.equippedFrame ? STORE_ITEMS_SORTED.find((i) => i.id === u.equippedFrame) : null}
+                          sizeClass="w-10 h-10"
+                          backdropClass="bg-[#101018]"
+                          fallbackBorderClass="border border-white/15"
+                          compact
+                        />
+                      </div>
                       <div className="min-w-0">
                         <div className="text-xs font-black text-white truncate">
                           {u.displayName || u.username || 'مقاتل أوتاكو'}

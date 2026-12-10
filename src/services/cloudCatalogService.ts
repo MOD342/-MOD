@@ -2443,7 +2443,13 @@ export function isCorruptedRecentState(items: any[]): boolean {
   let missingPosters = 0;
   for (const item of items) {
     const t = String(item?.animeId?.title || item?.title || '').trim();
-    if (/^\d{1,2}:\d{2}\s+/.test(t)) return true;
+    if (
+      /^\d{1,2}:\d{2}\s+/.test(t) ||
+      /^(?:TV|OVA|ONA|OLA|Movie|Special)(?:[\s·\-:]*\d+(?:\.\d+)?)?$/i.test(t) ||
+      /^\d+(?:\.\d+)?$/.test(t)
+    ) {
+      return true;
+    }
     const p = String(item?.animeId?.posterUrl || item?.posterUrl || item?.imageUrl || '');
     if (!/^https?:\/\//i.test(p) || p.includes('item.poster')) {
       missingPosters++;

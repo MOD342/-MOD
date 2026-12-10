@@ -1056,7 +1056,7 @@ export async function fetchAnime4upRecentEpisodesEdge(
     const out: EdgeRecentEpisodeItem[] = [];
     const seen = new Set<string>();
     const cardRe =
-      /<div\b[^>]*class=["'][^"']*episodes-card-container[^"']*["'][^>]*>([\s\S]*?)(?=<div\b[^>]*class=["'][^"']*episodes-card-container|$)/gi;
+      /<div\b[^>]*class=["'][^"']*(?:episodes-card-container|anime-card-container)[^"']*["'][^>]*>([\s\S]*?)(?=<div\b[^>]*class=["'][^"']*(?:episodes-card-container|anime-card-container)|$)/gi;
     let m: RegExpExecArray | null;
     while ((m = cardRe.exec(res.text)) !== null) {
       const chunk = m[1] || '';
@@ -1066,16 +1066,25 @@ export async function fetchAnime4upRecentEpisodesEdge(
 
       const animeTitleMatch =
         chunk.match(/<div\b[^>]*class=["'][^"']*ep-card-anime-title[^"']*["'][^>]*>([\s\S]*?)<\/div>/i) ||
+        chunk.match(/<div\b[^>]*class=["'][^"']*anime-card-title[^"']*["'][^>]*>([\s\S]*?)<\/div>/i) ||
         chunk.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i);
+      const animeTitleAttr =
+        chunk.match(/<div\b[^>]*class=["'][^"']*anime-card-title[^"']*["'][^>]*\btitle=["']([^"']+)["']/i)?.[1] || '';
       const epTitleMatch =
-        chunk.match(/<div\b[^>]*class=["'][^"']*episodes-card-title[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+        chunk.match(/<div\b[^>]*class=["'][^"']*episodes-card-title[^"']*["'][^>]*>([\s\S]*?)<\/div>/i) ||
+        chunk.match(/<div\b[^>]*class=["'][^"']*ep_num[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+      const imgAltMatch =
+        chunk.match(/<img[^>]+alt=["']([^"']+)["']/i)?.[1] || '';
 
-      const rawAnimeTitle = stripHtmlTagsEdge(animeTitleMatch?.[1] || '');
+      const rawAnimeTitle =
+        stripHtmlTagsEdge(animeTitleMatch?.[1] || '') ||
+        decodeHtmlEntitiesEdge(animeTitleAttr).trim() ||
+        decodeHtmlEntitiesEdge(imgAltMatch).trim();
       const rawEpLabel = stripHtmlTagsEdge(epTitleMatch?.[1] || '');
       const epNum = parseEpisodeNumFromHrefOrText(epHref, rawEpLabel) || '1';
 
       const imgMatch =
-        chunk.match(/<img[^>]+(?:data-src|data-lazy-src|src)=["'](https?:[^"']+)["']/i);
+        chunk.match(/<img[^>]+(?:data-image|data-src|data-lazy-src|src)=["'](https?:[^"']+)["']/i);
       const imageUrl = imgMatch?.[1]?.trim() || '';
 
       const slug = extractSlugFromHrefEdge(epHref);
@@ -1084,9 +1093,18 @@ export async function fetchAnime4upRecentEpisodesEdge(
       if (seen.has(key)) continue;
       seen.add(key);
 
+      const cleanedDisplayTitle = rawAnimeTitle
+        .replace(/^انمي\s+/i, '')
+        .replace(/\s*(?:الحلقة|حلقة)\s*\d+.*$/i, '')
+        .replace(/\s*مترجم[ةه]?.*$/i, '')
+        .trim();
+      if (!cleanedDisplayTitle || /^(?:TV|OVA|ONA|Movie|Special)(?:[\s·\-:]*[\d.]+)?$/i.test(cleanedDisplayTitle)) {
+        continue;
+      }
+
       out.push({
         id: encodedEpId,
-        title: rawAnimeTitle || rawEpLabel || slug.replace(/[-_]/g, ' '),
+        title: cleanedDisplayTitle || slug.replace(/[-_]/g, ' '),
         episode: epNum,
         imageUrl,
         link: epHref,
@@ -1936,9 +1954,12 @@ export async function fetchShahiidRecentEpisodesEdge(
         imageUrl = '';
       }
 
-      const altText = decodeHtmlEntitiesEdge(
+      const rawAltText = decodeHtmlEntitiesEdge(
         inner.match(/<img[^>]+alt=["']([^"']+)["']/i)?.[1] || '',
       ).trim();
+      const altText = rawAltText
+        .replace(/^الملصق الرسمي\s*(?:لأنمي|لانمي|لفيلم|لـ)?\s*/i, '')
+        .trim();
 
       const slug = extractSlugFromHrefEdge(epHref);
       const existing = byHref.get(epHref);
@@ -1954,25 +1975,38 @@ export async function fetchShahiidRecentEpisodesEdge(
       }
     }
 
+    const isBadgeOrNonTitleLabel = (val: string): boolean => {
+      const t = val.trim();
+      if (!t || t.length < 2) return true;
+      if (/^(?:مشاهدة الحلقة|مشاهدة|الحلقة\s*\d+|حلقة\s*\d+)$/i.test(t)) return true;
+      if (/^(?:TV|OVA|ONA|OLA|Movie|Special)(?:[\s·\-:]*\d+(?:\.\d+)?)?$/i.test(t)) return true;
+      if (/^\d+(?:\.\d+)?$/.test(t)) return true;
+      return false;
+    };
+
     const seenKeys = new Set<string>();
     for (const item of byHref.values()) {
+      const slugFallback = item.slug
+        .replace(/-(?:ep|episode)-\d+.*$/i, '')
+        .replace(/[-_]+/g, ' ')
+        .trim();
       const meaningfulLabel =
-        item.rawLabels.find(
-          (l) => !/^(?:مشاهدة الحلقة|مشاهدة|الحلقة\s*\d+|TV|OVA|ONA|Movie|\d+)$/i.test(l.trim()) && l.length >= 3,
-        ) ||
-        item.rawLabels[0] ||
-        item.slug.replace(/[-_]/g, ' ');
+        item.rawLabels.find((l) => !isBadgeOrNonTitleLabel(l) && l.length >= 3) ||
+        slugFallback;
 
-      if (/إعلان|تريلر|\btrailer\b/i.test(meaningfulLabel)) continue;
+      if (!meaningfulLabel || /إعلان|تريلر|\btrailer\b/i.test(meaningfulLabel)) continue;
 
       const combinedLabel = item.rawLabels.join(' ');
       const epNum = parseEpisodeNumFromHrefOrText(item.epHref, combinedLabel) || '1';
       const cleanedTitle = meaningfulLabel
         .replace(/^انمي\s+/i, '')
+        .replace(/^الملصق الرسمي\s*(?:لأنمي|لانمي|لفيلم|لـ)?\s*/i, '')
         .replace(/\s*(?:الحلقة|حلقة)\s*\d+.*$/i, '')
         .replace(/\s*مترجم[ةه]?\s*(?:اون\s*لاين)?.*$/i, '')
         .replace(/\s+/g, ' ')
-        .trim() || item.slug.replace(/[-_]/g, ' ');
+        .trim() || slugFallback;
+
+      if (!cleanedTitle || isBadgeOrNonTitleLabel(cleanedTitle)) continue;
 
       const dedupKey = `${cleanedTitle.toLowerCase()}:${epNum}`;
       if (seenKeys.has(dedupKey)) continue;

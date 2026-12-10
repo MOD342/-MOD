@@ -38,7 +38,8 @@ import {
   doc,
   updateDoc
 } from 'firebase/firestore';
-import { STORE_ITEMS_SORTED, getAvatarShapeClass } from '../data/storeItems';
+import { STORE_ITEMS_SORTED, cleanTitleName } from '../data/storeItems';
+import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
 import { clientCache } from '../utils/clientCache';
 import { cloudCatalogService, isExtractableWatchUrlClient } from '../services/cloudCatalogService';
 import {
@@ -2532,19 +2533,16 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                            return (
                              <div key={`${chat.id || cIdx}-${cIdx}`} className="flex gap-2.5 items-start group">
                                 {/* Cosmetic Avatar Container */}
-                                <div className="relative p-0.5 shrink-0">
-                                   <div className={`w-8 h-8 ${getAvatarShapeClass(chatFrame?.avatarShape)} overflow-hidden border border-neutral-800 bg-neutral-900 flex items-center justify-center`}>
-                                      <img 
-                                        src={chatAvatar?.img || chat.userPhotoUrl || "https://api.dicebear.com/7.x/avataaars/svg?seed=" + chat.userId} 
-                                        className={`w-full h-full object-cover ${chatAvatar?.imageStyle || ''}`} 
-                                        alt="chat-avatar"
-                                        referrerPolicy="no-referrer"
-                                      />
-                                   </div>
-                                   {chatFrame && (
-                                      <div className={`absolute inset-0 ${getAvatarShapeClass(chatFrame.avatarShape)} pointer-events-none ${chatFrame.frameStyle}`} />
-                                   )}
-                                </div>
+                                <UserAvatarWithFrame
+                                  avatarUrl={chatAvatar?.img || chat.userPhotoUrl || "https://api.dicebear.com/7.x/avataaars/svg?seed=" + chat.userId}
+                                  frame={chatFrame}
+                                  sizeClass="w-8 h-8"
+                                  imageStyle={chatAvatar?.imageStyle || ''}
+                                  alt="chat-avatar"
+                                  backdropClass="bg-neutral-900"
+                                  fallbackBorderClass="border border-neutral-800"
+                                  compact
+                                />
 
                                 {/* Message block */}
                                 <div className="flex-1 text-right">
@@ -2552,14 +2550,18 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                                       <span className={`text-[11px] font-black ${chatTitle ? chatTitle.color : 'text-neutral-200'}`}>
                                          {chat.userDisplayName}
                                       </span>
-                                      {chatBadge && (
-                                         <span className="p-0.5 bg-yellow-500/10 border border-yellow-500/20 rounded-full inline-flex items-center justify-center" title={chatBadge.name}>
-                                            {React.createElement(chatBadge.icon, { size: 8, className: chatBadge.color })}
+                                      {chatBadge?.icon && (
+                                         <span
+                                           className="inline-flex items-center justify-center shrink-0"
+                                           title={chatBadge.name}
+                                           aria-label={chatBadge.name}
+                                         >
+                                            {React.createElement(chatBadge.icon, { size: 11, className: chatBadge.color })}
                                          </span>
                                       )}
                                       {chatTitle && (
-                                         <span className={`text-[8px] font-black tracking-wide uppercase px-1 bg-purple-950/20 border border-purple-500/10 rounded-md ${chatTitle.color}`}>
-                                            {chatTitle.name}
+                                         <span className={`text-[10px] font-bold ${chatTitle.color}`}>
+                                            · {cleanTitleName(chatTitle.name)}
                                          </span>
                                       )}
                                    </div>

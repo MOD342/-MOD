@@ -9,7 +9,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { listService, AnimeEntry, computeLibraryStats } from '../services/listService';
 import { mangaListService, MangaEntry, computeMangaStats } from '../services/mangaListService';
-import { STORE_ITEMS_SORTED, getAvatarShapeClass, getAvatarSizeClass } from '../data/storeItems';
+import { STORE_ITEMS_SORTED, cleanTitleName, getAvatarSizeClass } from '../data/storeItems';
 import { isStaffEmail } from '../services/moderationService';
 import { doc, getDoc, getDocFromServer } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -19,6 +19,7 @@ import PullToRefresh from '../components/PullToRefresh';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import ImageLightboxModal from '../components/ImageLightboxModal';
+import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
 
 interface ProfileViewProps {
   onAdminClick?: () => void;
@@ -32,7 +33,7 @@ interface ProfileViewProps {
   openSettingsInitially?: boolean;
 }
 
-type ProfileSectionTab = 'overview' | 'stats' | 'achievements';
+type ProfileSectionTab = 'stats' | 'overview' | 'achievements';
 
 export default function ProfileView({
   onAdminClick,
@@ -76,7 +77,7 @@ export default function ProfileView({
   const currentUserDataRef = useRef(currentUserData);
   currentUserDataRef.current = currentUserData;
 
-  const [activeTab, setActiveTab] = useState<ProfileSectionTab>('overview');
+  const [activeTab, setActiveTab] = useState<ProfileSectionTab>('stats');
   const [activeAchievementTab, setActiveAchievementTab] = useState<'all' | 'completed' | 'locked'>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [achievementsLimit, setAchievementsLimit] = useState<number>(30);
@@ -258,24 +259,18 @@ export default function ProfileView({
   }, [activeAchievementTab, selectedCategory, userAchievements]);
 
   const avatarAlignment = userData?.avatarAlignment || 'right';
-  const avatarShape = userData?.avatarShape || equipped.frame?.avatarShape || 'circle';
-  const avatarSize = userData?.avatarSize || 'normal';
-  const bannerSize = userData?.bannerSize || 'normal';
+  const resolvedTitleName = cleanTitleName(equipped.title?.name);
 
   const isCentered = avatarAlignment === 'center';
   const isLeft = avatarAlignment === 'left';
 
-  const bannerHeightClass = bannerSize === 'compact' ? 'h-36' : bannerSize === 'cinematic' ? 'h-60' : 'h-44';
-  const avatarShapeClass = getAvatarShapeClass(avatarShape);
-  const avatarSizeClass = getAvatarSizeClass(avatarSize, 'profile');
-  const avatarOverlapClass =
-    avatarSize === 'xlarge'
-      ? '-mt-16'
-      : avatarSize === 'large'
-      ? '-mt-12'
-      : avatarSize === 'compact'
-      ? '-mt-8'
-      : '-mt-10';
+  const bannerHeightClass = 'h-56 sm:h-64 lg:h-72';
+  const avatarSizeClass = display.isCoverScreen
+    ? 'w-20 h-20'
+    : getAvatarSizeClass(undefined, 'profile');
+  const avatarOverlapClass = display.isCoverScreen
+    ? '-mt-10'
+    : '-mt-12 sm:-mt-14 md:-mt-16';
 
   if (isCurrentUser && !user) {
     return (
@@ -419,6 +414,7 @@ export default function ProfileView({
           ) : (
             <div className="absolute inset-0 w-full h-full bg-gradient-to-tr from-[#06060b] via-[#130d20] to-[#06060b]" />
           )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black via-black/35 to-transparent pointer-events-none" />
         </div>
 
         {/* Responsive Split Grid: Identity Column + Main Content Column (hinge-safe in book mode) */}
@@ -433,94 +429,204 @@ export default function ProfileView({
         } ${
           isCentered ? 'items-center text-center' : isLeft ? 'items-end text-left' : 'items-start text-right'
         }`}>
-          <div className={`flex w-full gap-3 ${
-            isCentered ? 'flex-col items-center justify-center' : isLeft ? 'flex-row-reverse items-end justify-between' : 'flex-row items-end justify-between'
-          }`}>
-            {/* Avatar */}
-            <button
-              type="button"
-              aria-label="تكبير الصورة الشخصية"
-              onClick={() =>
-                setLightboxImage({
-                  src: avatarImg,
-                  caption: userData?.displayName || (isCurrentUser ? user?.displayName : undefined) || 'الصورة الشخصية',
-                })
-              }
-              className="relative shrink-0 cursor-zoom-in group focus:outline-none"
-            >
-              {equipped.aura && (
-                <div className={`absolute -inset-2 ${avatarShapeClass} pointer-events-none z-0 opacity-85 ${equipped.aura.auraStyle || ''} bg-gradient-to-tr ${equipped.aura.auraGradient || 'from-purple-500/40 to-amber-500/40'} blur-[3px]`} />
-              )}
-              <div className={`${avatarSizeClass} ${avatarShapeClass} border-4 border-black bg-[#0c0c0e] overflow-hidden relative z-10 shadow-xl group-hover:brightness-110 transition-all duration-300`}>
-                <img src={avatarImg} alt="Avatar" className={`w-full h-full object-cover ${equipped.avatar?.imageStyle || ''}`} referrerPolicy="no-referrer" />
-              </div>
-              {equipped.frame?.frameStyle && (
-                <div className={`absolute inset-[-4px] pointer-events-none z-20 ${equipped.frame.frameStyle} ${avatarShapeClass}`} />
-              )}
-              <div className="absolute -bottom-1 -right-1 bg-gradient-to-tr from-[#9333ea] to-[#ec4899] text-white font-black text-[11px] w-7 h-7 rounded-full flex items-center justify-center border-2 border-black shadow-lg font-mono tabular-nums z-30">
-                {currentLevel}
-              </div>
-            </button>
-
-            {/* Clean inline currency & streak summary */}
-            {showHistory && (
-              <div className="flex items-center gap-3 bg-[#09090d] border border-white/10 rounded-xl px-3 py-2 text-xs font-bold tabular-nums">
-                <div className="flex items-center gap-1.5 text-amber-400">
-                  <Trophy size={14} />
-                  <span>{userData?.coins || 0}</span>
+          {isCentered ? (
+            <>
+              {/* Centered Hero: Right + Circle + Left */}
+              <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2 sm:gap-3 w-full">
+                {/* Right side of circle (RTL start) */}
+                <div className="flex flex-col items-end justify-end pb-1 min-w-0">
+                  {showHistory ? (
+                    <div className="inline-flex items-center gap-1.5 bg-[#09090d]/95 border border-white/10 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-bold text-amber-400 tabular-nums max-w-full">
+                      <Trophy size={13} className="shrink-0" />
+                      <span className="truncate">{userData?.coins || 0}</span>
+                    </div>
+                  ) : (
+                    <span className="text-[11px] font-bold text-purple-300 font-mono truncate">
+                      LV {currentLevel}
+                    </span>
+                  )}
                 </div>
-                <span className="text-neutral-700">|</span>
-                <div className="flex items-center gap-1.5 text-rose-400">
-                  <Flame size={14} />
-                  <span>{userData?.streakDays || 0} يوم</span>
-                </div>
-              </div>
-            )}
-          </div>
 
-          {/* Name, handle, and title */}
-          <div className={`mt-3 space-y-1 w-full ${
-            isCentered ? 'text-center' : isLeft ? 'text-left' : 'text-right'
-          }`}>
-            <h1 className={`text-base font-black flex items-center gap-1.5 tracking-tight ${
-              isCentered ? 'justify-center' : isLeft ? 'justify-end' : 'justify-start'
-            } ${equipped.title ? equipped.title.color : 'text-white'}`}>
-              <span>{userData?.displayName || (isCurrentUser ? user?.displayName : 'أوتاكو غامض')}</span>
-              {equipped.title?.icon && <equipped.title.icon size={13} className="shrink-0" />}
-              {equipped.badge?.icon && (
-                <span title={equipped.badge.name} className="inline-flex items-center">
-                  {React.createElement(equipped.badge.icon, { size: 13, className: equipped.badge.color })}
-                </span>
-              )}
-            </h1>
-
-            <div className={`flex items-center gap-2 text-[11px] text-neutral-400 flex-wrap ${
-              isCentered ? 'justify-center' : isLeft ? 'justify-end' : 'justify-start'
-            }`}>
-              {userData?.username && <span className="font-mono">@{userData.username}</span>}
-              {equipped.title && (
-                <span className={`font-bold ${equipped.title.color}`}>· {equipped.title.name}</span>
-              )}
-              {isStaff && (
-                <span className="inline-flex items-center gap-1 text-rose-300 font-bold">
-                  <Shield size={11} className="text-rose-400" /> الإدارة
-                </span>
-              )}
-              {isCurrentUser && user && !user.emailVerified && user.email && (
+                {/* Large Avatar Circle / Frame */}
                 <button
-                  onClick={() => onOpenAccountSettings?.()}
-                  className="text-amber-300 hover:underline font-bold cursor-pointer inline-flex items-center gap-1"
+                  type="button"
+                  aria-label="تكبير الصورة الشخصية"
+                  onClick={() =>
+                    setLightboxImage({
+                      src: avatarImg,
+                      caption: userData?.displayName || (isCurrentUser ? user?.displayName : undefined) || 'الصورة الشخصية',
+                    })
+                  }
+                  className="relative shrink-0 cursor-zoom-in group focus:outline-none"
                 >
-                  <AlertCircle size={12} /> تفعيل البريد
+                  <UserAvatarWithFrame
+                    avatarUrl={avatarImg}
+                    frame={equipped.frame}
+                    aura={equipped.aura}
+                    sizeClass={avatarSizeClass}
+                    imageStyle={`${equipped.avatar?.imageStyle || ''} group-hover:brightness-110 transition-all duration-300`}
+                    alt="Avatar"
+                    backdropClass="bg-black"
+                    fallbackBorderClass="border-4 border-black"
+                  />
+                  <div className="absolute -bottom-1 -right-1 bg-gradient-to-tr from-[#9333ea] to-[#ec4899] text-white font-black text-[11px] w-7 h-7 rounded-full flex items-center justify-center border-2 border-black shadow-lg font-mono tabular-nums z-30">
+                    {currentLevel}
+                  </div>
                 </button>
-              )}
-              {isCurrentUser && user?.emailVerified && (
-                <span className="text-emerald-400 inline-flex items-center gap-1 font-bold">
-                  <CheckCircle2 size={11} /> موثق
-                </span>
-              )}
+
+                {/* Left side of circle (RTL end) */}
+                <div className="flex flex-col items-start justify-end pb-1 min-w-0">
+                  {showHistory ? (
+                    <div className="inline-flex items-center gap-1.5 bg-[#09090d]/95 border border-white/10 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-bold text-rose-400 tabular-nums max-w-full">
+                      <Flame size={13} className="shrink-0" />
+                      <span className="truncate">{userData?.streakDays || 0} يوم</span>
+                    </div>
+                  ) : (
+                    <span className={`text-[11px] font-bold truncate ${rankBand.accentClass}`}>
+                      {rankBand.title}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Below Circle: Name, Title (no "لقب"), Icon-only Badge, Handle */}
+              <div className="mt-3 space-y-1 w-full text-center">
+                <h1 className={`text-base sm:text-lg font-black flex items-center justify-center gap-1.5 tracking-tight flex-wrap ${
+                  equipped.title ? equipped.title.color : 'text-white'
+                }`}>
+                  <span>{userData?.displayName || (isCurrentUser ? user?.displayName : 'أوتاكو غامض')}</span>
+                  {equipped.title?.icon && <equipped.title.icon size={14} className="shrink-0" />}
+                  {equipped.badge?.icon && (
+                    <span
+                      title={equipped.badge.name}
+                      aria-label={equipped.badge.name}
+                      className="inline-flex items-center justify-center shrink-0"
+                    >
+                      {React.createElement(equipped.badge.icon, { size: 15, className: equipped.badge.color })}
+                    </span>
+                  )}
+                </h1>
+
+                <div className="flex items-center justify-center gap-2 text-[11px] text-neutral-400 flex-wrap">
+                  {userData?.username && <span className="font-mono">@{userData.username}</span>}
+                  {resolvedTitleName && (
+                    <span className={`font-bold ${equipped.title?.color || 'text-neutral-300'}`}>· {resolvedTitleName}</span>
+                  )}
+                  {isStaff && (
+                    <span className="inline-flex items-center gap-1 text-rose-300 font-bold">
+                      <Shield size={11} className="text-rose-400" /> الإدارة
+                    </span>
+                  )}
+                  {isCurrentUser && user && !user.emailVerified && user.email && (
+                    <button
+                      onClick={() => onOpenAccountSettings?.()}
+                      className="text-amber-300 hover:underline font-bold cursor-pointer inline-flex items-center gap-1"
+                    >
+                      <AlertCircle size={12} /> تفعيل البريد
+                    </button>
+                  )}
+                  {isCurrentUser && user?.emailVerified && (
+                    <span className="text-emerald-400 inline-flex items-center gap-1 font-bold">
+                      <CheckCircle2 size={11} /> موثق
+                    </span>
+                  )}
+                </div>
+              </div>
+            </>
+          ) : (
+            /* Right / Left Aligned: Beside + Below Circle */
+            <div className={`flex w-full gap-3.5 sm:gap-4 items-end ${
+              isLeft ? 'flex-row-reverse' : 'flex-row'
+            }`}>
+              <button
+                type="button"
+                aria-label="تكبير الصورة الشخصية"
+                onClick={() =>
+                  setLightboxImage({
+                    src: avatarImg,
+                    caption: userData?.displayName || (isCurrentUser ? user?.displayName : undefined) || 'الصورة الشخصية',
+                  })
+                }
+                className="relative shrink-0 cursor-zoom-in group focus:outline-none"
+              >
+                <UserAvatarWithFrame
+                  avatarUrl={avatarImg}
+                  frame={equipped.frame}
+                  aura={equipped.aura}
+                  sizeClass={avatarSizeClass}
+                  imageStyle={`${equipped.avatar?.imageStyle || ''} group-hover:brightness-110 transition-all duration-300`}
+                  alt="Avatar"
+                  backdropClass="bg-black"
+                  fallbackBorderClass="border-4 border-black"
+                />
+                <div className="absolute -bottom-1 -right-1 bg-gradient-to-tr from-[#9333ea] to-[#ec4899] text-white font-black text-[11px] w-7 h-7 rounded-full flex items-center justify-center border-2 border-black shadow-lg font-mono tabular-nums z-30">
+                  {currentLevel}
+                </div>
+              </button>
+
+              {/* Space beside the circle: Name, Title, Icon Badge, Coins & Streak */}
+              <div className={`flex-1 min-w-0 pb-0.5 space-y-1.5 ${isLeft ? 'text-left' : 'text-right'}`}>
+                <h1 className={`text-base sm:text-lg font-black flex items-center gap-1.5 tracking-tight flex-wrap ${
+                  isLeft ? 'justify-end' : 'justify-start'
+                } ${equipped.title ? equipped.title.color : 'text-white'}`}>
+                  <span className="truncate max-w-full">{userData?.displayName || (isCurrentUser ? user?.displayName : 'أوتاكو غامض')}</span>
+                  {equipped.title?.icon && <equipped.title.icon size={14} className="shrink-0" />}
+                  {equipped.badge?.icon && (
+                    <span
+                      title={equipped.badge.name}
+                      aria-label={equipped.badge.name}
+                      className="inline-flex items-center justify-center shrink-0"
+                    >
+                      {React.createElement(equipped.badge.icon, { size: 15, className: equipped.badge.color })}
+                    </span>
+                  )}
+                </h1>
+
+                <div className={`flex items-center gap-2 text-[11px] text-neutral-400 flex-wrap ${
+                  isLeft ? 'justify-end' : 'justify-start'
+                }`}>
+                  {userData?.username && <span className="font-mono">@{userData.username}</span>}
+                  {resolvedTitleName && (
+                    <span className={`font-bold ${equipped.title?.color || 'text-neutral-300'}`}>· {resolvedTitleName}</span>
+                  )}
+                  {isStaff && (
+                    <span className="inline-flex items-center gap-1 text-rose-300 font-bold">
+                      <Shield size={11} className="text-rose-400" /> الإدارة
+                    </span>
+                  )}
+                  {isCurrentUser && user && !user.emailVerified && user.email && (
+                    <button
+                      onClick={() => onOpenAccountSettings?.()}
+                      className="text-amber-300 hover:underline font-bold cursor-pointer inline-flex items-center gap-1"
+                    >
+                      <AlertCircle size={12} /> تفعيل البريد
+                    </button>
+                  )}
+                  {isCurrentUser && user?.emailVerified && (
+                    <span className="text-emerald-400 inline-flex items-center gap-1 font-bold">
+                      <CheckCircle2 size={11} /> موثق
+                    </span>
+                  )}
+                </div>
+
+                {showHistory && (
+                  <div className={`inline-flex items-center gap-2.5 bg-[#09090d]/95 border border-white/10 rounded-xl px-2.5 py-1.5 text-[11px] font-bold tabular-nums ${
+                    isLeft ? 'mr-auto' : ''
+                  }`}>
+                    <div className="flex items-center gap-1 text-amber-400">
+                      <Trophy size={13} />
+                      <span>{userData?.coins || 0}</span>
+                    </div>
+                    <span className="text-neutral-700">|</span>
+                    <div className="flex items-center gap-1 text-rose-400">
+                      <Flame size={13} />
+                      <span>{userData?.streakDays || 0} يوم</span>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Challenge button for visiting other profiles */}
           {!isCurrentUser && targetId && onChallengeUser && (
@@ -589,8 +695,8 @@ export default function ProfileView({
         <div className={`${useTwoPaneProfile ? 'mb-4' : 'px-4 mb-4'}`}>
           <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#09090d] border border-white/10 rounded-xl">
             {[
-              { id: 'overview', label: 'نظرة عامة' },
               { id: 'stats', label: 'الإحصائيات' },
+              { id: 'overview', label: 'نظرة عامة' },
               { id: 'achievements', label: `الإنجازات (${userAchievements.completed.length})` },
             ].map((tab) => (
               <button
@@ -620,36 +726,6 @@ export default function ProfileView({
                 transition={{ duration: 0.16 }}
                 className="space-y-3"
               >
-                {/* Compact Snapshot Grid */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  <div className="bg-[#09090d] border border-white/10 rounded-xl p-3 flex items-center justify-between">
-                    <div>
-                      <span className="text-[11px] text-neutral-400 font-bold block">حلقات مشاهدة</span>
-                      <span className="text-base font-black text-white font-mono tabular-nums mt-0.5 block">
-                        {showHistory ? stats.totalEpisodesWatched : '—'}
-                      </span>
-                    </div>
-                    <PlayCircle size={20} className="text-sky-400 shrink-0" />
-                  </div>
-                  <div className="bg-[#09090d] border border-white/10 rounded-xl p-3 flex items-center justify-between">
-                    <div>
-                      <span className="text-[11px] text-neutral-400 font-bold block">فصول مقروءة</span>
-                      <span className="text-base font-black text-white font-mono tabular-nums mt-0.5 block">
-                        {showHistory ? mangaStats.totalChaptersRead : '—'}
-                      </span>
-                    </div>
-                    <BookOpen size={20} className="text-amber-400 shrink-0" />
-                  </div>
-                  <div className="col-span-2 sm:col-span-1 bg-[#09090d] border border-white/10 rounded-xl p-3 flex items-center justify-between">
-                    <div>
-                      <span className="text-[11px] text-neutral-400 font-bold block">أعمال بالمكتبة</span>
-                      <span className="text-base font-black text-white font-mono tabular-nums mt-0.5 block">
-                        {showStats ? stats.totalListCount + mangaStats.totalListCount : '—'}
-                      </span>
-                    </div>
-                    <ListVideo size={20} className="text-emerald-400 shrink-0" />
-                  </div>
-                </div>
 
                 {/* Cloud Storage Status */}
                 {isCurrentUser && user && (
@@ -820,11 +896,42 @@ export default function ProfileView({
                 transition={{ duration: 0.16 }}
                 className="space-y-4"
               >
+                {/* Activity & Library Snapshots inside Statistics */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  <div className="bg-[#09090d] border border-white/10 rounded-xl p-3 flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] text-neutral-400 font-bold block">حلقات مشاهدة</span>
+                      <span className="text-base font-black text-white font-mono tabular-nums mt-0.5 block">
+                        {showHistory ? stats.totalEpisodesWatched : '—'}
+                      </span>
+                    </div>
+                    <PlayCircle size={20} className="text-sky-400 shrink-0" />
+                  </div>
+                  <div className="bg-[#09090d] border border-white/10 rounded-xl p-3 flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] text-neutral-400 font-bold block">فصول مقروءة</span>
+                      <span className="text-base font-black text-white font-mono tabular-nums mt-0.5 block">
+                        {showHistory ? mangaStats.totalChaptersRead : '—'}
+                      </span>
+                    </div>
+                    <BookOpen size={20} className="text-amber-400 shrink-0" />
+                  </div>
+                  <div className="col-span-2 sm:col-span-1 bg-[#09090d] border border-white/10 rounded-xl p-3 flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] text-neutral-400 font-bold block">أعمال بالمكتبة</span>
+                      <span className="text-base font-black text-white font-mono tabular-nums mt-0.5 block">
+                        {showStats ? stats.totalListCount + mangaStats.totalListCount : '—'}
+                      </span>
+                    </div>
+                    <ListVideo size={20} className="text-emerald-400 shrink-0" />
+                  </div>
+                </div>
+
                 {/* Social Engagement Summary */}
                 <div className={`grid gap-2 ${display.isCoverScreen ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`}>
                   {[
                     { label: 'التعليقات', val: userData?.commentsCount || 0, icon: MessageSquare, color: 'text-purple-400' },
-                    { label: 'المعتمدة', val: userData?.approvedRecommendationsCount || 0, icon: CheckSquare, color: 'text-amber-400' },
+                    { label: 'التوصيات', val: userData?.approvedRecommendationsCount || 0, icon: CheckSquare, color: 'text-amber-400' },
                     { label: 'الإعجابات', val: userData?.likesReceived || 0, icon: ThumbsUp, color: 'text-emerald-400' },
                     { label: 'سلبية', val: userData?.dislikesReceived || 0, icon: ThumbsDown, color: 'text-rose-400' },
                   ].map((s) => (
@@ -844,9 +951,17 @@ export default function ProfileView({
                   </div>
                 ) : (
                   <>
-                    {/* Library Donut & 5 Statuses */}
+                    {/* Library Donut & Breakdown Items Below */}
                     <div className="bg-[#09090d] border border-white/10 rounded-2xl p-4 flex flex-col items-center gap-4">
-                      <div className="relative w-28 h-28 flex items-center justify-center shrink-0">
+                      <div className="w-full flex items-center justify-between text-xs font-black text-white">
+                        <span className="flex items-center gap-1.5">
+                          <ListVideo size={14} className="text-sky-400" />
+                          <span>توزيع قائمة الأنمي</span>
+                        </span>
+                        <span className="text-[11px] text-neutral-400 font-mono tabular-nums">{stats.totalListCount} عمل</span>
+                      </div>
+
+                      <div className="relative w-32 h-32 flex items-center justify-center shrink-0">
                         <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
                           <circle cx="50" cy="50" r="40" className="stroke-[#14141b] fill-none" strokeWidth="9" />
                           {(() => {
@@ -879,26 +994,97 @@ export default function ProfileView({
                           })()}
                         </svg>
                         <div className="absolute flex flex-col items-center leading-none text-center">
-                          <span className="text-base font-black text-white font-mono tabular-nums">{stats.totalListCount}</span>
+                          <span className="text-lg font-black text-white font-mono tabular-nums">{stats.totalListCount}</span>
                           <span className="text-[11px] text-neutral-400 mt-1 font-bold">المجموع</span>
                         </div>
                       </div>
 
-                      <div className={`grid gap-1.5 w-full ${display.isCoverScreen ? 'grid-cols-2' : 'grid-cols-3 sm:grid-cols-5'}`}>
+                      <div className={`grid gap-1.5 w-full ${display.isCoverScreen ? 'grid-cols-2' : 'grid-cols-5'}`}>
                         {[
-                          { label: 'أشاهد', count: stats.listCount.watching, color: 'text-sky-400' },
-                          { label: 'مكتمل', count: stats.listCount.completed, color: 'text-emerald-400' },
-                          { label: 'مخطط', count: stats.listCount.plan_to_watch, color: 'text-yellow-400' },
-                          { label: 'متوقف', count: stats.listCount.on_hold, color: 'text-orange-400' },
-                          { label: 'ملغي', count: stats.listCount.dropped, color: 'text-neutral-400' }
+                          { label: 'أشاهد', count: stats.listCount.watching, color: 'text-sky-400', dot: 'bg-sky-400' },
+                          { label: 'مكتمل', count: stats.listCount.completed, color: 'text-emerald-400', dot: 'bg-emerald-500' },
+                          { label: 'مخطط', count: stats.listCount.plan_to_watch, color: 'text-yellow-400', dot: 'bg-yellow-500' },
+                          { label: 'متوقف', count: stats.listCount.on_hold, color: 'text-orange-400', dot: 'bg-orange-500' },
+                          { label: 'ملغي', count: stats.listCount.dropped, color: 'text-neutral-400', dot: 'bg-neutral-500' }
                         ].map(item => (
                           <div key={item.label} className="bg-black/40 border border-white/10 rounded-xl p-2 flex flex-col items-center text-center">
-                            <span className="text-[11px] font-bold text-neutral-300">{item.label}</span>
+                            <span className="flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-neutral-300">
+                              <span className={`w-1.5 h-1.5 rounded-full ${item.dot} shrink-0`} />
+                              <span>{item.label}</span>
+                            </span>
                             <span className={`text-xs font-black font-mono tabular-nums ${item.color} mt-0.5`}>{item.count}</span>
                           </div>
                         ))}
                       </div>
                     </div>
+
+                    {mangaStats.totalListCount > 0 && (
+                      <div className="bg-[#09090d] border border-white/10 rounded-2xl p-4 flex flex-col items-center gap-4">
+                        <div className="w-full flex items-center justify-between text-xs font-black text-white">
+                          <span className="flex items-center gap-1.5">
+                            <BookOpen size={14} className="text-amber-400" />
+                            <span>توزيع قائمة المانجا والمانهوا</span>
+                          </span>
+                          <span className="text-[11px] text-neutral-400 font-mono tabular-nums">{mangaStats.totalListCount} عمل</span>
+                        </div>
+
+                        <div className="relative w-28 h-28 flex items-center justify-center shrink-0">
+                          <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+                            <circle cx="50" cy="50" r="40" className="stroke-[#14141b] fill-none" strokeWidth="9" />
+                            {(() => {
+                              let currentOffset = 0;
+                              const circ = 2 * Math.PI * 40;
+                              return [
+                                { count: mangaStats.listCount.watching, color: '#f59e0b' },
+                                { count: mangaStats.listCount.completed, color: '#10b981' },
+                                { count: mangaStats.listCount.plan_to_watch, color: '#38bdf8' },
+                                { count: mangaStats.listCount.on_hold, color: '#f97316' },
+                                { count: mangaStats.listCount.dropped, color: '#6b7280' }
+                              ].filter(s => s.count > 0).map((s, i) => {
+                                const pct = s.count / Math.max(1, mangaStats.totalListCount);
+                                const startOffset = currentOffset * circ;
+                                const segmentLength = pct * circ;
+                                currentOffset += pct;
+                                return (
+                                  <circle
+                                    key={i}
+                                    cx="50" cy="50" r="40"
+                                    className="fill-none stroke-current"
+                                    strokeWidth="9"
+                                    strokeDasharray={`0 ${startOffset} ${segmentLength} ${circ}`}
+                                    strokeDashoffset={0}
+                                    style={{ color: s.color }}
+                                    strokeLinecap={pct === 1 ? "butt" : "round"}
+                                  />
+                                );
+                              });
+                            })()}
+                          </svg>
+                          <div className="absolute flex flex-col items-center leading-none text-center">
+                            <span className="text-base font-black text-white font-mono tabular-nums">{mangaStats.totalListCount}</span>
+                            <span className="text-[11px] text-neutral-400 mt-1 font-bold">المجموع</span>
+                          </div>
+                        </div>
+
+                        <div className={`grid gap-1.5 w-full ${display.isCoverScreen ? 'grid-cols-2' : 'grid-cols-5'}`}>
+                          {[
+                            { label: 'أقرأ', count: mangaStats.listCount.watching, color: 'text-amber-400', dot: 'bg-amber-400' },
+                            { label: 'مكتمل', count: mangaStats.listCount.completed, color: 'text-emerald-400', dot: 'bg-emerald-500' },
+                            { label: 'مخطط', count: mangaStats.listCount.plan_to_watch, color: 'text-sky-400', dot: 'bg-sky-400' },
+                            { label: 'متوقف', count: mangaStats.listCount.on_hold, color: 'text-orange-400', dot: 'bg-orange-500' },
+                            { label: 'ملغي', count: mangaStats.listCount.dropped, color: 'text-neutral-400', dot: 'bg-neutral-500' }
+                          ].map(item => (
+                            <div key={item.label} className="bg-black/40 border border-white/10 rounded-xl p-2 flex flex-col items-center text-center">
+                              <span className="flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-neutral-300">
+                                <span className={`w-1.5 h-1.5 rounded-full ${item.dot} shrink-0`} />
+                                <span>{item.label}</span>
+                              </span>
+                              <span className={`text-xs font-black font-mono tabular-nums ${item.color} mt-0.5`}>{item.count}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Favorite Genres */}
                     <div className="bg-[#09090d] border border-white/10 rounded-2xl p-4">

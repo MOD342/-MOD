@@ -104,7 +104,11 @@ function isCorruptedRecentEpisodesPayload(items: unknown): boolean {
     }
     const obj = item as Record<string, any>;
     const t = String(obj.animeId?.title || obj.title || '').trim();
-    if (/^\d{1,2}:\d{2}\s+/.test(t)) {
+    if (
+      /^\d{1,2}:\d{2}\s+/.test(t) ||
+      /^(?:TV|OVA|ONA|OLA|Movie|Special)(?:[\s·\-:]*\d+(?:\.\d+)?)?$/i.test(t) ||
+      /^\d+(?:\.\d+)?$/.test(t)
+    ) {
       return true;
     }
     const p = String(

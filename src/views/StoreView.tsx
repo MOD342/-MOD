@@ -39,6 +39,7 @@ import {
   StoreItem,
   GRADE_META,
   getAvatarShapeClass,
+  cleanTitleName,
   isBadgeUnlocked,
   isTitleUnlocked,
   evaluateSeasonalStoreItems,
@@ -993,21 +994,25 @@ export default function StoreView({ onBack }: StoreViewProps) {
                     {previewData.titleObj?.icon && (
                       <previewData.titleObj.icon size={14} className="shrink-0" />
                     )}
+                    {previewData.badgeObj?.icon && (
+                      <span
+                        title={previewData.badgeObj.name}
+                        aria-label={previewData.badgeObj.name}
+                        className="inline-flex items-center shrink-0"
+                      >
+                        {React.createElement(previewData.badgeObj.icon, {
+                          size: 14,
+                          className: previewData.badgeObj.color || 'text-amber-400',
+                        })}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-2 text-xs text-neutral-300 truncate">
                     <span className="font-mono text-neutral-400">@{userData?.username || 'otaku'}</span>
                     {previewData.titleObj && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className="text-neutral-200 truncate">{previewData.titleObj.name}</span>
-                      </>
-                    )}
-                    {previewData.badgeObj && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className={`${previewData.badgeObj.color} truncate`}>
-                          {previewData.badgeObj.name}
-                        </span>
+                        <span className="text-neutral-200 truncate">{cleanTitleName(previewData.titleObj.name)}</span>
                       </>
                     )}
                   </div>
