@@ -434,9 +434,15 @@ export async function extractClientDirectStream(
               refererHint: vnxOrigin,
             };
           }
+        } else if (vnxResp.status === 404 || vnxResp.status === 410) {
+          return { directUrl: '', type: 'iframe', sources: [], isDead: true };
         }
       } catch {}
-      return { directUrl: '', type: 'iframe', sources: [], isDead: true };
+      return {
+        directUrl: targetUrl,
+        type: 'iframe',
+        sources: [{ file: targetUrl, label: 'FHD', type: 'iframe' }],
+      };
     }
 
     if (targetUrl.toLowerCase().includes('uqload') && !targetUrl.includes('/embed-')) {
@@ -635,19 +641,15 @@ export async function extractClientDirectStream(
     }
 
     const resp = await fetcher(targetUrl, { headers: reqHeaders, timeoutMs });
-    const frameBlocked = isFramingBlockedByHeadersPure(resp.headers);
     if (!resp.ok) {
       if (resp.status === 410) {
         return { directUrl: '', type: 'iframe', sources: [], isDead: true };
       }
-      if (resp.status === 404 || resp.status === 403 || resp.status === 503) {
+      if (resp.status === 404) {
         const errBody = resp.text || '';
-        if (frameBlocked || isDeadEmbedHtmlPure(errBody) || isChallengeHtmlPure(errBody) || resp.status === 404) {
+        if (isDeadEmbedHtmlPure(errBody) || errBody.length < 4000) {
           return { directUrl: '', type: 'iframe', sources: [], isDead: true };
         }
-      }
-      if (frameBlocked) {
-        return { directUrl: '', type: 'iframe', sources: [], isDead: true };
       }
       return {
         directUrl: targetUrl,
@@ -673,9 +675,15 @@ export async function extractClientDirectStream(
     }
 
     let currentHtml = resp.text || '';
+    if (isChallengeHtmlPure(currentHtml)) {
+      return {
+        directUrl: targetUrl,
+        type: 'iframe',
+        sources: [{ file: targetUrl, label: 'FHD', type: 'iframe' }],
+      };
+    }
     if (
       isDeadEmbedHtmlPure(currentHtml) ||
-      isChallengeHtmlPure(currentHtml) ||
       (targetUrl.includes('ok.ru') &&
         currentHtml.includes('AnonymVKIDAutologin') &&
         !currentHtml.includes('data-options') &&
@@ -917,7 +925,7 @@ export async function extractClientDirectStream(
           requiresRefererProxy: true,
         };
       }
-      if (!frameBlocked && !isDeadEmbedHtmlPure(html) && !isChallengeHtmlPure(html)) {
+      if (!isDeadEmbedHtmlPure(html)) {
         return {
           directUrl: currentUrl,
           type: 'iframe',
@@ -1130,9 +1138,9 @@ export async function extractClientDirectStream(
     }
 
     if (
-      frameBlocked ||
-      isChallengeHtmlPure(html) ||
-      (currentUrl.includes('ok.ru') && !html.includes('data-options') && !html.includes('flashvars'))
+      currentUrl.includes('ok.ru') &&
+      !html.includes('data-options') &&
+      !html.includes('flashvars')
     ) {
       return { directUrl: '', type: 'iframe', sources: [], isDead: true };
     }

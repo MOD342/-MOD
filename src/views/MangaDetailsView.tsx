@@ -94,13 +94,13 @@ export default function MangaDetailsView({
   } = useAutoHideOnPhoneScroll<HTMLDivElement>({ resetKey: mangaId });
 
   const [manga, setManga] = useState<any>(() =>
-    clientCache.get(`client_manga_details_v10_${mangaId}`),
+    clientCache.get(`client_manga_details_v11_${mangaId}`),
   );
   const [chapters, setChapters] = useState<any[]>(() => {
-    const cached = clientCache.get(`client_manga_chapters_v10_${mangaId}`);
+    const cached = clientCache.get(`client_manga_chapters_v11_${mangaId}`);
     return Array.isArray(cached) && cached.length > 0 ? cached : [];
   });
-  const [loading, setLoading] = useState(() => !clientCache.get(`client_manga_details_v10_${mangaId}`));
+  const [loading, setLoading] = useState(() => !clientCache.get(`client_manga_details_v11_${mangaId}`));
   const [chaptersLoading, setChaptersLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
@@ -109,12 +109,14 @@ export default function MangaDetailsView({
 
   const [chapterQuery, setChapterQuery] = useState('');
   const [chapterLangFilter, setChapterLangFilter] = useState<'all' | 'ar' | 'en'>('all');
+  const userPickedLangFilterRef = React.useRef(false);
   const [sortDesc, setSortDesc] = useState(true);
   const [chapterPageIdx, setChapterPageIdx] = useState(0);
   const CHAPTERS_CHUNK_SIZE = 100;
 
   useEffect(() => {
     setIsDescriptionExpanded(false);
+    userPickedLangFilterRef.current = false;
     setChapterLangFilter('all');
   }, [mangaId]);
 
@@ -186,7 +188,7 @@ export default function MangaDetailsView({
             setManga((prev: any) => {
               if (!prev) return prev;
               const next = { ...prev, description: translatedText };
-              clientCache.set(`client_manga_details_v10_${mangaId}`, next, 6 * 60 * 60 * 1000);
+              clientCache.set(`client_manga_details_v11_${mangaId}`, next, 6 * 60 * 60 * 1000);
               return next;
             });
           }
@@ -205,10 +207,10 @@ export default function MangaDetailsView({
     async (forceBypass = false) => {
       fetchGenRef.current += 1;
       const gen = fetchGenRef.current;
-      const detailsCacheKey = `client_manga_details_v10_${mangaId}`;
-      const chaptersCacheKey = `client_manga_chapters_v10_${mangaId}`;
+      const detailsCacheKey = `client_manga_details_v11_${mangaId}`;
+      const chaptersCacheKey = `client_manga_chapters_v11_${mangaId}`;
 
-      // Clean up legacy v5/v7/v8/v9 client caches for this manga if present
+      // Clean up legacy client caches for this manga if present
       clientCache.delete(`client_manga_details_v5_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v5_${mangaId}`);
       clientCache.delete(`client_manga_details_v7_${mangaId}`);
@@ -217,6 +219,8 @@ export default function MangaDetailsView({
       clientCache.delete(`client_manga_chapters_v8_${mangaId}`);
       clientCache.delete(`client_manga_details_v9_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v9_${mangaId}`);
+      clientCache.delete(`client_manga_details_v10_${mangaId}`);
+      clientCache.delete(`client_manga_chapters_v10_${mangaId}`);
 
       if (forceBypass) {
         clientCache.delete(detailsCacheKey);
@@ -301,8 +305,8 @@ export default function MangaDetailsView({
       setLoadError(true);
       return;
     }
-    const cachedDetails = clientCache.get<any>(`client_manga_details_v10_${cleanId}`);
-    const cachedChapters = clientCache.get<any[]>(`client_manga_chapters_v10_${cleanId}`);
+    const cachedDetails = clientCache.get<any>(`client_manga_details_v11_${cleanId}`);
+    const cachedChapters = clientCache.get<any[]>(`client_manga_chapters_v11_${cleanId}`);
     setManga(cachedDetails && String(cachedDetails.title || '').trim() ? cachedDetails : null);
     setChapters(Array.isArray(cachedChapters) && cachedChapters.length > 0 ? cachedChapters : []);
     void fetchAll(false);
@@ -345,6 +349,13 @@ export default function MangaDetailsView({
     () => ascSortedChapters.filter((c) => c?.language === 'en').length,
     [ascSortedChapters],
   );
+
+  useEffect(() => {
+    if (userPickedLangFilterRef.current) return;
+    if (arChaptersCount > 0 && enChaptersCount > 0 && (arChaptersCount >= 3 || arChaptersCount >= enChaptersCount * 0.25)) {
+      setChapterLangFilter('ar');
+    }
+  }, [arChaptersCount, enChaptersCount]);
 
   const displayedChapters = useMemo(() => {
     let list = [...ascSortedChapters];
@@ -1230,7 +1241,10 @@ export default function MangaDetailsView({
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => setChapterLangFilter(opt.id)}
+                      onClick={() => {
+                        userPickedLangFilterRef.current = true;
+                        setChapterLangFilter(opt.id);
+                      }}
                       className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-black transition cursor-pointer tabular-nums whitespace-nowrap ${
                         chapterLangFilter === opt.id
                           ? 'bg-amber-400 border-amber-400 text-black shadow-md shadow-amber-500/15'

@@ -667,7 +667,7 @@ export async function searchDynamicWpAndGlobalMangaChapters(
 
   if (sources.length === 0 || queryTitles.length === 0) return [];
 
-  const deadlineMs = Math.max(2500, Math.min(10000, Number(options.deadlineMs) || 6800));
+  const deadlineMs = Math.max(2500, Math.min(12000, Number(options.deadlineMs) || 8500));
 
   const tasks = sources.slice(0, 6).map(async (source): Promise<DynamicMangaProviderGroup | null> => {
     try {
@@ -686,19 +686,31 @@ export async function searchDynamicWpAndGlobalMangaChapters(
     }
   });
 
-  const settled = await Promise.race([
-    Promise.allSettled(tasks),
-    new Promise<PromiseSettledResult<DynamicMangaProviderGroup | null>[]>((resolve) =>
-      setTimeout(() => resolve([]), deadlineMs),
-    ),
-  ]);
-
   const groups: DynamicMangaProviderGroup[] = [];
-  for (const r of settled) {
-    if (r.status === 'fulfilled' && r.value && r.value.items.length > 0) {
-      groups.push(r.value);
+  await new Promise<void>((resolve) => {
+    let remaining = tasks.length;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, deadlineMs);
+    for (const task of tasks) {
+      void task
+        .then((res) => {
+          if (res && res.items.length > 0) {
+            groups.push(res);
+          }
+        })
+        .finally(() => {
+          remaining -= 1;
+          if (remaining <= 0) finish();
+        });
     }
-  }
+  });
+
   return groups.sort((a, b) => b.score - a.score);
 }
 

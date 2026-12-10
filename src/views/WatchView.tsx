@@ -76,6 +76,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const [serverSubTab, setServerSubTab] = useState<'watch' | 'download'>('watch');
   const [servers, setServers] = useState<any[]>([]);
   const [activeServerUrl, setActiveServerUrl] = useState<string | null>(null);
+  const [resolvedIframeUrl, setResolvedIframeUrl] = useState<string | null>(null);
   const [extractedStream, setExtractedStream] = useState<{
     url: string;
     type: 'direct' | 'hls';
@@ -112,6 +113,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const failedServerUrlsRef = React.useRef<Set<string>>(new Set());
   const serversRef = React.useRef<any[]>([]);
   const activeEpisodeKeyRef = React.useRef<string>('');
+  const manualServerSelectedRef = React.useRef<boolean>(false);
   const autoBackupEpRef = React.useRef<string>('');
   const backupInFlightEpRef = React.useRef<string>('');
   const warmTimerRef = React.useRef<number | null>(null);
@@ -185,6 +187,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (episode) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       failedServerUrlsRef.current.clear();
+      manualServerSelectedRef.current = false;
+      setResolvedIframeUrl(null);
       setDeadServerError(false);
       setLoadingBackupServers(false);
       setBackupLoadedForEpKey(null);
@@ -199,7 +203,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         window.clearTimeout(warmTimerRef.current);
         warmTimerRef.current = null;
       }
-      const serversCacheKey = `servers_v22_${epScopeKey}`;
+      const serversCacheKey = `servers_v23_${epScopeKey}`;
       const cachedServers = clientCache.get<any[]>(serversCacheKey);
       const hasModernWatch = (arr: any[]) =>
         Array.isArray(arr) &&
@@ -230,6 +234,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         serversRef.current = [];
         setServers([]);
         setActiveServerUrl(null);
+        setResolvedIframeUrl(null);
         setExtractedStream(null);
         setExtractingStream(false);
       }
@@ -262,7 +267,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         if (listHasModern) {
           clientCache.set(serversCacheKey, normalized, 2 * 60 * 60 * 1000);
         }
-        if (!initialized || (!initializedWithModern && listHasModern)) {
+        if (!manualServerSelectedRef.current && (!initialized || (!initializedWithModern && listHasModern))) {
           initialized = true;
           if (listHasModern) initializedWithModern = true;
           const firstWatch = normalized.find((s: any) => s.category !== 'download') || normalized[0];
@@ -285,7 +290,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             const hasWatchServer = normalizedFinal.some(
               (s: any) => s && s.category !== 'download' && s.url && !isDeadLegacyHostUrl(String(s.url)),
             );
-            if (!hasWatchServer && autoBackupEpRef.current !== epScopeKey) {
+            if (!hasWatchServer && !manualServerSelectedRef.current && autoBackupEpRef.current !== epScopeKey) {
               autoBackupEpRef.current = epScopeKey;
               handleFetchBackupServers(true);
             }
@@ -714,11 +719,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const handleRefreshServers = () => {
     if (!episode || loadingServers) return;
     failedServerUrlsRef.current.clear();
+    manualServerSelectedRef.current = false;
+    setResolvedIframeUrl(null);
     setDeadServerError(false);
     setBackupLoadedForEpKey(null);
     const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
     const epScopeKey = `${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
-    const serversCacheKey = `servers_v22_${epScopeKey}`;
+    const serversCacheKey = `servers_v23_${epScopeKey}`;
     clientCache.delete(serversCacheKey);
     const lookupParams = {
       url: episode.id || episode.link || '',
@@ -802,7 +809,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (backupInFlightEpRef.current === epScopeKey) return;
     backupInFlightEpRef.current = epScopeKey;
 
-    const serversCacheKey = `servers_v22_${epScopeKey}`;
+    const serversCacheKey = `servers_v23_${epScopeKey}`;
     const lookupParams = {
       url: episode.id || episode.link || '',
       animeId: anime?._id || anime?.malId,
@@ -846,7 +853,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               ? `تم جلب ${newWatchServers.length} سيرفر من المصدر الاحتياطي تلقائياً.`
               : `تم إضافة ${newWatchServers.length} سيرفر من المصدر الاحتياطي.`,
           );
-          if (deadServerError || currentActiveFailed) {
+          if ((!manualServerSelectedRef.current || !silentAuto) && (deadServerError || currentActiveFailed)) {
             const candidate =
               newWatchServers.find((s: any) => !failedServerUrlsRef.current.has(s.url)) ||
               newWatchServers[0];
@@ -889,10 +896,14 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
 
   const handleServerSelect = (url: string, userInitiated = false, explicitServersList?: any[]) => {
     const epScopeSnapshot = activeEpisodeKeyRef.current;
-    if (userInitiated && url) {
-      cloudCatalogService.setPreferredServerHost(url);
+    if (userInitiated) {
+      manualServerSelectedRef.current = true;
+      if (url) {
+        cloudCatalogService.setPreferredServerHost(url);
+      }
     }
     setActiveServerUrl(url);
+    setResolvedIframeUrl(null);
     setDeadServerError(false);
     setExtractedStream(null);
     if (warmTimerRef.current !== null) {
@@ -986,7 +997,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         lower.includes('mp4upload') ||
         lower.includes('yourupload');
       // Tight client timeout so extraction never blocks playback behind an eternal spinner
-      const extractTimeoutMs = isInstantCleanIframeHost ? 3200 : 4500;
+      const extractTimeoutMs = isInstantCleanIframeHost ? 4200 : 6500;
       const extractTimer = window.setTimeout(() => {
         try { ctrl.abort(); } catch (_) {}
       }, extractTimeoutMs);
@@ -1008,6 +1019,11 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                 url,
                 false,
               );
+            }
+            if (userInitiated) {
+              setDeadServerError(true);
+              setExtractingStream(false);
+              return;
             }
             const pool = explicitServersList || serversRef.current || servers;
             const nextWatch = failedServerUrlsRef.current.size < 3
@@ -1091,7 +1107,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             streamType === 'iframe' &&
             directUrl !== url
           ) {
-            setActiveServerUrl(directUrl);
+            setResolvedIframeUrl(directUrl);
             scheduleNextServerWarm(url, explicitServersList || serversRef.current || servers, epScopeSnapshot);
           } else {
             scheduleNextServerWarm(url, explicitServersList || serversRef.current || servers, epScopeSnapshot);
@@ -2212,6 +2228,26 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                     تعذر تشغيل هذا السيرفر لأن الملف غير متاح حالياً
                   </p>
                   <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+                    {(() => {
+                      const nextCandidate = servers.find(
+                        (s: any) =>
+                          s &&
+                          s.category !== 'download' &&
+                          s.url &&
+                          s.url !== activeServerUrl &&
+                          !failedServerUrlsRef.current.has(s.url),
+                      );
+                      if (!nextCandidate?.url) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => handleServerSelect(nextCandidate.url, true)}
+                          className="px-3.5 py-1.5 rounded-xl bg-emerald-600/85 hover:bg-emerald-500 text-white text-xs font-black transition cursor-pointer"
+                        >
+                          تجربة سيرفر آخر
+                        </button>
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={handleRefreshServers}
@@ -2233,9 +2269,10 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                 </div>
               ) : activeServerUrl ? (
                 (() => {
-                  const lowerSrv = activeServerUrl.toLowerCase();
+                  const effectiveIframeTarget = resolvedIframeUrl || activeServerUrl;
+                  const lowerSrv = effectiveIframeTarget.toLowerCase();
                   const isMegaMax = lowerSrv.includes('megamax') || lowerSrv.includes('share4max');
-                  let iframeSrc = resolveApiUrl(activeServerUrl);
+                  let iframeSrc = resolveApiUrl(effectiveIframeTarget);
                   if (isMegaMax) {
                     iframeSrc = iframeSrc.replace(/\/e\/([A-Za-z0-9_-]+)/i, '/iframe/$1');
                     if (!iframeSrc.includes('nt=')) {
@@ -2243,8 +2280,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                     }
                   }
                   const gDriveId =
-                    activeServerUrl.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/i)?.[1] ||
-                    activeServerUrl.match(/(?:drive\.google\.com|drive\.usercontent\.google\.com|docs\.google\.com)\/.*?[?&]id=([A-Za-z0-9_-]+)/i)?.[1];
+                    effectiveIframeTarget.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/i)?.[1] ||
+                    effectiveIframeTarget.match(/(?:drive\.google\.com|drive\.usercontent\.google\.com|docs\.google\.com)\/.*?[?&]id=([A-Za-z0-9_-]+)/i)?.[1];
                   if (gDriveId) {
                     iframeSrc = `https://drive.google.com/file/d/${gDriveId}/preview`;
                   }

@@ -21,6 +21,7 @@ import {
   fetchAnime4upRecentEpisodesEdge,
   fetchAnime4upDetailsEdge,
   extractAnime4upEpisodeServersEdge,
+  fetchShahiidRecentEpisodesEdge,
   fetchShahiidAnimeDetailsEdge,
   extractShahiidAnimeEpisodeServersEdge,
   fetchMySeedDetailsEdge,
@@ -922,14 +923,8 @@ async function fetchPrimaryRecentClient(page = 1): Promise<any[]> {
   const okPriority = getSourceConfig('okanime')?.priority ?? 9;
   const tryOkFirst = !isSourceCircuitOpen('okanime') && okPriority < a4uPriority;
 
-  if (tryOkFirst) {
-    const okItems = await fetchOkanimeRecentClient(page).catch(() => []);
-    if (okItems.length > 0) return okItems;
-  }
-
-  const a4uItems = await fetchAnime4upRecentEpisodesEdge(page, clientEdgeFetcher).catch(() => []);
-  if (a4uItems.length > 0) {
-    return a4uItems.map((it) => {
+  const mapEdgeRecent = (items: any[]) =>
+    items.map((it) => {
       const cleaned = cleanSourceTitleClient(it.title) || it.title;
       return {
         id: it.id,
@@ -947,7 +942,17 @@ async function fetchPrimaryRecentClient(page = 1): Promise<any[]> {
         animeId: `search-${cleaned}`,
       };
     });
+
+  if (tryOkFirst) {
+    const okItems = await fetchOkanimeRecentClient(page).catch(() => []);
+    if (okItems.length > 0) return okItems;
   }
+
+  const a4uItems = await fetchAnime4upRecentEpisodesEdge(page, clientEdgeFetcher).catch(() => []);
+  if (a4uItems.length > 0) return mapEdgeRecent(a4uItems);
+
+  const shahiidItems = await fetchShahiidRecentEpisodesEdge(page, clientEdgeFetcher).catch(() => []);
+  if (shahiidItems.length > 0) return mapEdgeRecent(shahiidItems);
 
   if (!tryOkFirst) {
     const okItems = await fetchOkanimeRecentClient(page).catch(() => []);
@@ -1263,7 +1268,17 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               }
             }
             popular: Page(page: 1, perPage: 16) {
-              media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) {
+              media(type: ANIME, status: RELEASING, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
+                ${ANILIST_CARD_FRAGMENT}
+              }
+            }
+            movies: Page(page: 1, perPage: 18) {
+              media(type: ANIME, format: MOVIE, sort: [SCORE_DESC, POPULARITY_DESC], isAdult: false) {
+                ${ANILIST_CARD_FRAGMENT}
+              }
+            }
+            topAnime: Page(page: 1, perPage: 18) {
+              media(type: ANIME, sort: [SCORE_DESC, POPULARITY_DESC], isAdult: false) {
                 ${ANILIST_CARD_FRAGMENT}
               }
             }
@@ -1287,12 +1302,20 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             ? releasingCards.slice(0, 14)
             : getCuratedRecentEpisodes();
         const popular = data?.popular?.media?.length > 0
-          ? data.popular.media.map(mapMediaToCard)
+          ? data.popular.media.map((m: any) => ({ ...mapMediaToCard(m), isDailyTrending: true }))
           : getCuratedSeasonAnime().slice(0, 10);
         const scheduleList =
           weekScheduleMap && Array.isArray(weekScheduleMap[currentDay]) && weekScheduleMap[currentDay].length > 0
             ? weekScheduleMap[currentDay]
             : top5;
+        const moviesFallback = (data?.movies?.media || []).map((m: any) => {
+          const card = mapMediaToCard(m);
+          return { ...card, id: card._id, type: 'فيلم' };
+        });
+        const topAnimeFallback = (data?.topAnime?.media || []).map((m: any) => {
+          const card = mapMediaToCard(m);
+          return { ...card, id: card._id, type: 'مسلسل' };
+        });
 
         return createSimulatedResponse({
           success: true,
@@ -1302,8 +1325,12 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             popular,
             currentSeason: releasingCards.length > 0 ? releasingCards : getCuratedSeasonAnime(),
             schedule: scheduleList,
-            movies: (moviesRes?.items || []).slice(0, 18),
-            topAnime: (topAnimeRes?.items || []).slice(0, 18),
+            movies: moviesRes?.items?.length ? moviesRes.items.slice(0, 18) : moviesFallback.slice(0, 18),
+            topAnime: topAnimeRes?.items?.length
+              ? topAnimeRes.items.slice(0, 18)
+              : topAnimeFallback.length > 0
+              ? topAnimeFallback.slice(0, 18)
+              : getCuratedTop5(),
             dubbedAnime: (dubbedRes?.items || []).slice(0, 18)
           }
         });
@@ -1405,12 +1432,47 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       const pageParam = Math.max(1, Number(urlObj.searchParams.get('page')) || 1);
       const path = pageParam > 1 ? `/anime-movies?page=${pageParam}` : '/anime-movies';
       const res = await fetchOkanimeCatalogClient(path, 'فيلم');
+      if (res.items.length > 0) {
+        return createSimulatedResponse({
+          success: true,
+          page: pageParam,
+          hasNext: res.hasNext,
+          hasPrev: pageParam > 1,
+          data: res.items
+        });
+      }
+      try {
+        const gql = `
+          query ($page: Int) {
+            Page(page: $page, perPage: 28) {
+              pageInfo { hasNextPage }
+              media(type: ANIME, format: MOVIE, sort: [SCORE_DESC, POPULARITY_DESC], isAdult: false) {
+                ${ANILIST_CARD_FRAGMENT}
+              }
+            }
+          }
+        `;
+        const data = await queryAniListDirect(gql, { page: pageParam });
+        const list = (data?.Page?.media || []).map((m: any) => {
+          const card = mapMediaToCard(m);
+          return { ...card, id: card._id, type: 'فيلم' };
+        });
+        if (list.length > 0) {
+          return createSimulatedResponse({
+            success: true,
+            page: pageParam,
+            hasNext: Boolean(data?.Page?.pageInfo?.hasNextPage),
+            hasPrev: pageParam > 1,
+            data: list
+          });
+        }
+      } catch {}
       return createSimulatedResponse({
         success: true,
         page: pageParam,
-        hasNext: res.hasNext,
+        hasNext: false,
         hasPrev: pageParam > 1,
-        data: res.items
+        data: []
       });
     }
 
@@ -1418,12 +1480,47 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       const pageParam = Math.max(1, Number(urlObj.searchParams.get('page')) || 1);
       const path = pageParam > 1 ? `/top-anime?page=${pageParam}` : '/top-anime';
       const res = await fetchOkanimeCatalogClient(path, 'مسلسل');
+      if (res.items.length > 0) {
+        return createSimulatedResponse({
+          success: true,
+          page: pageParam,
+          hasNext: res.hasNext,
+          hasPrev: pageParam > 1,
+          data: res.items
+        });
+      }
+      try {
+        const gql = `
+          query ($page: Int) {
+            Page(page: $page, perPage: 28) {
+              pageInfo { hasNextPage }
+              media(type: ANIME, sort: [SCORE_DESC, POPULARITY_DESC], isAdult: false) {
+                ${ANILIST_CARD_FRAGMENT}
+              }
+            }
+          }
+        `;
+        const data = await queryAniListDirect(gql, { page: pageParam });
+        const list = (data?.Page?.media || []).map((m: any) => {
+          const card = mapMediaToCard(m);
+          return { ...card, id: card._id, type: 'مسلسل' };
+        });
+        if (list.length > 0) {
+          return createSimulatedResponse({
+            success: true,
+            page: pageParam,
+            hasNext: Boolean(data?.Page?.pageInfo?.hasNextPage),
+            hasPrev: pageParam > 1,
+            data: list
+          });
+        }
+      } catch {}
       return createSimulatedResponse({
         success: true,
         page: pageParam,
-        hasNext: res.hasNext,
+        hasNext: false,
         hasPrev: pageParam > 1,
-        data: res.items
+        data: pageParam === 1 ? getCuratedTop5() : []
       });
     }
 
@@ -3440,6 +3537,29 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         }
         const workerExtract = await inFlight;
         if (workerExtract && (workerExtract.success || workerExtract.isDead || workerExtract.data?.isDead)) {
+          const workerReturnedIframeOnly =
+            workerExtract.success &&
+            !workerExtract.isDead &&
+            !workerExtract.data?.isDead &&
+            workerExtract.data?.type === 'iframe';
+          if (workerReturnedIframeOnly && !preferClientIpFirst) {
+            const clientUpgrade = await extractClientDirectStream(targetUrl, clientEdgeFetcher, 0, {
+              timeoutMs: 4200,
+            }).catch(() => null);
+            if (
+              clientUpgrade &&
+              !clientUpgrade.isDead &&
+              (clientUpgrade.type === 'direct' || clientUpgrade.type === 'hls') &&
+              clientUpgrade.directUrl
+            ) {
+              const upgradedPayload = { success: true, data: clientUpgrade };
+              clientFallbackExtractCache.set(targetUrl, {
+                payload: upgradedPayload,
+                expireAt: Date.now() + 15 * 60 * 1000,
+              });
+              return createSimulatedResponse(upgradedPayload);
+            }
+          }
           if (workerExtract.success && !workerExtract.isDead && !workerExtract.data?.isDead && workerExtract.data?.directUrl) {
             if (clientFallbackExtractCache.size > 150) {
               const fk = clientFallbackExtractCache.keys().next().value;
@@ -4796,7 +4916,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 fetcher: clientMangaFetcher,
                 includeApkPreferred: Capacitor.isNativePlatform(),
                 includeEnglishGlobal: false,
-                deadlineMs: 6500,
+                deadlineMs: 8500,
               }).catch(() => [])
             : Promise.resolve([]);
 
@@ -4877,7 +4997,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                       const pm = (el.getAttribute('href') || '').match(/[?&]page=(\d+)/);
                       if (pm) maxPage = Math.max(maxPage, Number(pm[1]));
                     });
-                    const cap = Math.min(maxPage, 45);
+                    const cap = Math.min(maxPage, 75);
                     for (let startP = 2; startP <= cap; startP += 4) {
                       const batch: number[] = [];
                       for (let p = startP; p < startP + 4 && p <= cap; p++) batch.push(p);
@@ -4925,7 +5045,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                     const out: any[] = [];
                     const seen = new Set<string>();
                     const take = 500;
-                    for (let skip = 0; skip < 3000; skip += take) {
+                    for (let skip = 0; skip < 4500; skip += take) {
                       const chText = await fetchTextDirectInClient(
                         `${activeAzOrigin}/api/chapters?postId=${hit.p.id}&take=${take}${skip > 0 ? `&skip=${skip}` : ''}`,
                         20,
@@ -5090,7 +5210,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                     const first = parse3asqDoc(r1.text, slug);
                     if (first.items.length > 0) {
                       const all = [...first.items];
-                      const maxT = Math.min(first.maxPage, 30);
+                      const maxT = Math.min(first.maxPage, 50);
                       for (let startT = 2; startT <= maxT; startT += 6) {
                         const batch: number[] = [];
                         for (let t = startT; t < startT + 6 && t <= maxT; t++) batch.push(t);
@@ -5252,7 +5372,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         }
 
         const byNum = new Map<string, any>();
-        const ingestMdFb = async (lang: 'ar' | 'en') => {
+        const ingestMdFb = async (lang: 'ar' | 'en', arBaselineCount = 0) => {
           if (!mdId) return;
           for (let b = 0; b < 4; b++) {
             const offset = b * 500;
@@ -5262,8 +5382,9 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             if (batch.length === 0) break;
             for (const ch of batch) {
               if (Number(ch?.attributes?.pages || 0) <= 0 || ch?.attributes?.externalUrl) continue;
-              const chNumStr = String(ch.attributes.chapter || '0');
+              const chNumStr = String(ch.attributes.chapter || '0').trim();
               const chNum = parseFloat(chNumStr) || 0;
+              if (lang === 'en' && arBaselineCount >= 5 && (chNumStr.includes('.') || chNum === 0)) continue;
               const key = Number.isInteger(chNum) ? String(chNum) : chNumStr;
               const existing = byNum.get(key);
               if (existing && (existing.language === 'ar' || existing.language === lang)) continue;
@@ -5297,26 +5418,29 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           }
         }
 
+        const arCount = byNum.size;
+
         const detectGapsFb = () => {
-          if (byNum.size === 0) return true;
-          if (byNum.size < 8) return true;
-          if (expectedChaptersCount >= 12 && byNum.size < Math.floor(expectedChaptersCount * 0.85)) return true;
+          if (arCount === 0) return true;
+          if (arCount < 5 && (expectedChaptersCount === 0 || expectedChaptersCount >= 5)) return true;
+          if (expectedChaptersCount >= 15 && arCount < Math.floor(expectedChaptersCount * 0.55)) return true;
           const nums = Array.from(byNum.values()).map((c) => Number(c.chapterNumber)).filter((n) => Number.isFinite(n) && n >= 0);
           if (nums.length === 0) return true;
-          if (Math.min(...nums) > 2) return true;
-          if (Math.max(...nums) - byNum.size >= 3) return true;
-          if (!expectedChaptersCount) return true;
+          if (nums.length >= 3 && Math.min(...nums) > 5) return true;
+          const intSet = new Set(nums.filter((n) => n >= 1).map((n) => Math.floor(n)));
+          const maxInt = intSet.size > 0 ? Math.max(...Array.from(intSet)) : 0;
+          if (maxInt >= 10 && maxInt - intSet.size > Math.max(8, Math.floor(maxInt * 0.15))) return true;
           return false;
         };
 
         if (mdId && detectGapsFb()) {
-          await ingestMdFb('en');
+          await ingestMdFb('en', arCount);
         }
 
         const stillNeedsEnglishFb =
-          byNum.size === 0 ||
-          (expectedChaptersCount >= 12 && byNum.size < Math.floor(expectedChaptersCount * 0.6)) ||
-          byNum.size < 5;
+          arCount === 0 ||
+          arCount < 5 ||
+          (expectedChaptersCount >= 15 && byNum.size < Math.floor(expectedChaptersCount * 0.45));
 
         if (stillNeedsEnglishFb && candidatePool.length > 0 && typeof DOMParser !== 'undefined') {
           const enPool = candidatePool.filter((t) => /[a-zA-Z]/.test(t)).slice(0, 3);
@@ -5425,6 +5549,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             const secEn = wcList.length >= mpList.length ? mpList : wcList;
             const mfEn = (mfGroups || []).flatMap((g) => g.items || []);
             for (const ch of [...bestEn, ...secEn, ...mfEn]) {
+              if (arCount >= 5 && (String(ch.num || '').includes('.') || Number(ch.chapterNumber) === 0)) continue;
               const key = Number.isInteger(ch.chapterNumber) ? String(ch.chapterNumber) : ch.num;
               if (!byNum.has(key)) byNum.set(key, ch);
             }

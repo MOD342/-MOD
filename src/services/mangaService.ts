@@ -17,6 +17,7 @@ import {
 } from "../api/helpers/translation";
 import { scoreTitleCandidateUnified } from "../sources/titleMatcher";
 import {
+  extractMangaChapterNumberToken,
   resolveDynamicMangaChapterPages,
   searchDynamicWpAndGlobalMangaChapters,
 } from "../sources/mangaGenericWp";
@@ -1760,7 +1761,7 @@ export const mangaService = {
       return { mangadexId: null, chapters: [] };
     }
 
-    const cacheKey = `manga_chapters_v11_${keySuffix}`;
+    const cacheKey = `manga_chapters_v12_${keySuffix}`;
     if (!bypassCache) {
       const cached = await serverCache.get<MangaChapterItem[]>(cacheKey, false);
       if (cached && cached.length > 0) {
@@ -1828,7 +1829,7 @@ export const mangaService = {
 
     const byChapterKey = new Map<string, MangaChapterItem>();
 
-    const ingest = (rawList: any[], lang: "ar" | "en") => {
+    const ingest = (rawList: any[], lang: "ar" | "en", arBaselineCount = 0) => {
       for (const ch of rawList) {
         const attr = ch?.attributes;
         if (!attr) continue;
@@ -1839,6 +1840,7 @@ export const mangaService = {
         const chStr = attr.chapter ? String(attr.chapter).trim() : "";
         const chNum = chStr ? parseFloat(chStr) : 0;
         if (Number.isNaN(chNum) && !chStr) continue;
+        if (lang === "en" && arBaselineCount >= 5 && (chStr.includes(".") || chNum === 0)) continue;
 
         const dedupKey = toCanonKey(chStr, chNum, ch.id);
         const existing = byChapterKey.get(dedupKey);
@@ -1875,32 +1877,34 @@ export const mangaService = {
       }
     }
 
-    // Arabic always wins for every chapter key; also supplement missing chapter gaps from English sources
+    const arCount = byChapterKey.size;
+
+    // Arabic always wins for every chapter key; supplement from English only when genuinely missing
     const detectGaps = () => {
-      if (byChapterKey.size === 0) return true;
-      if (byChapterKey.size < 8) return true;
-      if (expectedChaptersCount >= 12 && byChapterKey.size < Math.floor(expectedChaptersCount * 0.85)) return true;
+      if (arCount === 0) return true;
+      if (arCount < 5 && (expectedChaptersCount === 0 || expectedChaptersCount >= 5)) return true;
+      if (expectedChaptersCount >= 15 && arCount < Math.floor(expectedChaptersCount * 0.55)) return true;
       const posNums = Array.from(byChapterKey.values())
         .map((c) => Number(c.chapterNumber))
         .filter((n) => Number.isFinite(n) && n >= 0);
       if (posNums.length === 0) return true;
-      const minCh = Math.min(...posNums);
-      const maxCh = Math.max(...posNums);
-      if (minCh > 2) return true;
-      if (maxCh - byChapterKey.size >= 3) return true;
+      if (posNums.length >= 3 && Math.min(...posNums) > 5) return true;
+      const intSet = new Set(posNums.filter((n) => n >= 1).map((n) => Math.floor(n)));
+      const maxInt = intSet.size > 0 ? Math.max(...Array.from(intSet)) : 0;
+      if (maxInt >= 10 && maxInt - intSet.size > Math.max(8, Math.floor(maxInt * 0.15))) return true;
       return false;
     };
 
     if (mdId && detectGaps()) {
       const enRaw = await fetchLangFeed("en", 3, 4200).catch(() => []);
-      ingest(enRaw, "en");
+      ingest(enRaw, "en", arCount);
     }
 
-    // Fallback to WeebCentral / MangaPill when MangaDex & Arabic providers yield 0 readable chapters or leave huge gaps
+    // Fallback to WeebCentral / MangaPill when MangaDex & Arabic providers yield 0 readable chapters or leave major gaps
     const stillNeedsEnglishScrape =
-      byChapterKey.size === 0 ||
-      (expectedChaptersCount >= 12 && byChapterKey.size < Math.floor(expectedChaptersCount * 0.6)) ||
-      (byChapterKey.size < 5);
+      arCount === 0 ||
+      arCount < 5 ||
+      (expectedChaptersCount >= 15 && byChapterKey.size < Math.floor(expectedChaptersCount * 0.45));
 
     if (stillNeedsEnglishScrape && candidateTitles.length > 0) {
       const englishPool = candidateTitles
@@ -2114,7 +2118,7 @@ export const mangaService = {
     const normTargets = Array.from(new Set(cleanTitles.map(stripTitleWrappers).filter((k) => k.length >= 2)));
     if (normTargets.length === 0) return [];
 
-    const cacheKey = `ar_chapters_v9_${normTargets.slice(0, 4).join("|")}`;
+    const cacheKey = `ar_chapters_v10_${normTargets.slice(0, 4).join("|")}`;
     if (!bypassCache) {
       const cached = await serverCache.get<MangaChapterItem[]>(cacheKey, false);
       if (cached && cached.length > 0) return cached;
@@ -2185,7 +2189,7 @@ export const mangaService = {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0",
     };
 
-    const providerDeadlineAt = Date.now() + 8500;
+    const providerDeadlineAt = Date.now() + 12000;
 
     const tryAzora = async (): Promise<{ score: number; items: MangaChapterItem[] }> => {
       const detectAzoraSeasonSplit = (
@@ -2201,9 +2205,10 @@ export const mangaService = {
 
       const searchAzoraPosts = async (
         qTitle: string,
-      ): Promise<{ post: any; score: number; seasonNum?: number }[]> => {
+      ): Promise<{ post: any; origin: string; score: number; seasonNum?: number }[]> => {
         try {
           let qRes: any = null;
+          let matchedAzOrigin = getPrimaryAzoraOrigin();
           for (const azOrigin of getAzoraOrigins()) {
             const candidate = await fetchJsonSafe(
               `${azOrigin}/api/query?searchTerm=${encodeURIComponent(qTitle)}&perPage=12`,
@@ -2212,6 +2217,7 @@ export const mangaService = {
             if (Array.isArray(candidate?.posts)) {
               recordSourceSuccess("azora", azOrigin);
               qRes = candidate;
+              matchedAzOrigin = azOrigin;
               break;
             }
             recordSourceFailure("azora", azOrigin, "empty");
@@ -2244,7 +2250,7 @@ export const mangaService = {
                 }
               }
 
-              return { post: p, score: maxScore, seasonNum };
+              return { post: p, origin: matchedAzOrigin, score: maxScore, seasonNum };
             })
             .filter((x) => x.score >= 58)
             .sort((a, b) => b.score - a.score);
@@ -2254,20 +2260,32 @@ export const mangaService = {
         }
       };
 
-      const fetchAzoraChapters = async (bestPost: any): Promise<MangaChapterItem[]> => {
+      const fetchAzoraChapters = async (bestPost: any, preferredOrigin?: string): Promise<MangaChapterItem[]> => {
         if (!bestPost?.id || !bestPost?.slug) return [];
         const mapped: MangaChapterItem[] = [];
         const seenSlugs = new Set<string>();
         const take = 500;
+        const azCandidates = preferredOrigin
+          ? [preferredOrigin, ...getAzoraOrigins().filter((o) => o !== preferredOrigin)]
+          : getAzoraOrigins();
+        let workingOrigin = azCandidates[0] || getPrimaryAzoraOrigin();
 
-        for (let skip = 0; skip < 3500; skip += take) {
+        for (let skip = 0; skip < 4500; skip += take) {
           const remaining = providerDeadlineAt - Date.now();
           if (remaining < 1000) break;
-          const azOrigin = getPrimaryAzoraOrigin();
-          const chRes = await fetchJsonSafe(
-            `${azOrigin}/api/chapters?postId=${bestPost.id}&take=${take}${skip > 0 ? `&skip=${skip}` : ""}`,
-            Math.min(6000, remaining),
-          ).catch(() => null);
+          let chRes: any = null;
+          const tryList = skip === 0 ? azCandidates : [workingOrigin];
+          for (const azOrigin of tryList) {
+            const candidate = await fetchJsonSafe(
+              `${azOrigin}/api/chapters?postId=${bestPost.id}&take=${take}${skip > 0 ? `&skip=${skip}` : ""}`,
+              Math.min(6000, remaining),
+            ).catch(() => null);
+            if (Array.isArray(candidate?.post?.chapters)) {
+              workingOrigin = azOrigin;
+              chRes = candidate;
+              break;
+            }
+          }
           const rawChaps: any[] = Array.isArray(chRes?.post?.chapters) ? chRes.post.chapters : [];
           if (rawChaps.length === 0) break;
 
@@ -2306,7 +2324,7 @@ export const mangaService = {
       };
 
       const resolveFromRanked = async (
-        ranked: { post: any; score: number; seasonNum?: number }[],
+        ranked: { post: any; origin: string; score: number; seasonNum?: number }[],
       ): Promise<{ score: number; items: MangaChapterItem[] } | null> => {
         if (ranked.length === 0) return null;
 
@@ -2314,7 +2332,7 @@ export const mangaService = {
         const seasonSiblings = ranked.filter(
           (r) => typeof r.seasonNum === "number" && r.score >= 100,
         );
-        const uniqueSeasons = new Map<number, { post: any; score: number; seasonNum: number }>();
+        const uniqueSeasons = new Map<number, { post: any; origin: string; score: number; seasonNum: number }>();
         for (const s of seasonSiblings) {
           if (s.seasonNum && !uniqueSeasons.has(s.seasonNum)) {
             uniqueSeasons.set(s.seasonNum, s as any);
@@ -2329,7 +2347,7 @@ export const mangaService = {
             orderedSeasons.map(async (entry) => ({
               seasonNum: entry.seasonNum,
               score: entry.score,
-              items: await fetchAzoraChapters(entry.post),
+              items: await fetchAzoraChapters(entry.post, entry.origin),
             })),
           );
           const nonEmpty = fetchedAll.filter((x) => x.items.length > 0);
@@ -2379,7 +2397,7 @@ export const mangaService = {
 
         for (const cand of ranked.slice(0, 3)) {
           if (cand?.post) {
-            const ch = await fetchAzoraChapters(cand.post);
+            const ch = await fetchAzoraChapters(cand.post, cand.origin);
             if (ch.length > 0) return { score: cand.score, items: ch };
           }
         }
@@ -2525,7 +2543,7 @@ export const mangaService = {
         const first = await parsePage(1, Math.min(5500, Math.max(1500, providerDeadlineAt - Date.now())));
         const allItems = [...first.items];
         const allLocked = new Set<string>(first.lockedNums);
-        const totalPagesToFetch = Math.min(first.maxPage, 50);
+        const totalPagesToFetch = Math.min(first.maxPage, 75);
 
         // Fetch remaining pages in gentle batches of 4 so long manhwas load cleanly without upstream bursts or losing partial results
         for (let startP = 2; startP <= totalPagesToFetch; startP += 4) {
@@ -2664,9 +2682,8 @@ export const mangaService = {
           } catch {}
           if (matchedNorm !== targetSlugNorm) return;
           const lastSegment = chSlug.split("/").pop() || chSlug;
-          const numMatch = linkText.match(/(\d+(?:\.\d+)?)/) || lastSegment.match(/(\d+(?:\.\d+)?)/);
-          if (!numMatch) return;
-          const numStr = numMatch[1];
+          const numStr = extractMangaChapterNumberToken(linkText, lastSegment);
+          if (!numStr) return;
           const chNum = parseFloat(numStr);
           if (!Number.isFinite(chNum) || seenNum.has(numStr)) return;
           seenNum.add(numStr);
@@ -2705,7 +2722,7 @@ export const mangaService = {
             const first = parse3asqChaptersHtml(ajaxHtml, slug);
             if (first.items.length > 0) {
               const allItems = [...first.items];
-              const maxT = Math.min(first.maxPage, 30);
+              const maxT = Math.min(first.maxPage, 50);
               for (let startT = 2; startT <= maxT; startT += 6) {
                 const rem = providerDeadlineAt - Date.now();
                 if (rem < 900) break;
@@ -2957,9 +2974,8 @@ export const mangaService = {
           const m = href.match(/\/manga\/([^/?#]+)\/([^/?#]+)\/?$/);
           if (!m) return;
           const chSlug = m[2];
-          const nm = chSlug.match(/^(\d+(?:\.\d+)?)$/) || txt.match(/(\d+(?:\.\d+)?)/);
-          if (!nm) return;
-          const numStr = nm[1];
+          const numStr = extractMangaChapterNumberToken(txt, chSlug);
+          if (!numStr) return;
           const chNum = parseFloat(numStr);
           if (!Number.isFinite(chNum) || seen.has(numStr)) return;
           seen.add(numStr);
@@ -3079,7 +3095,7 @@ export const mangaService = {
       const groups = await searchDynamicWpAndGlobalMangaChapters(cleanTitles, {
         includeApkPreferred: false,
         includeEnglishGlobal: false,
-        deadlineMs: 6500,
+        deadlineMs: 8500,
       }).catch(() => []);
       if (!groups.length) return emptyRes;
       const converted = groups.map((g) => ({
@@ -3119,7 +3135,7 @@ export const mangaService = {
         resolve(settledResults);
       };
 
-      const hardCapTimer = setTimeout(done, 8500);
+      const hardCapTimer = setTimeout(done, 11500);
       providerPromises.forEach((p, idx) => {
         void p.then((res) => {
           settledResults[idx] = res || emptyRes;
@@ -3129,12 +3145,11 @@ export const mangaService = {
             done();
             return;
           }
-          // As soon as one Arabic provider returns a strong chapter set, allow a short 1.6s grace window for siblings instead of blocking 8-18s on dead hosts
-          if (!graceTimer && res && res.score >= 80 && res.items.length >= 5) {
+          if (!graceTimer && res && res.score >= 85 && res.items.length >= 25) {
             graceTimer = setTimeout(() => {
               clearTimeout(hardCapTimer);
               done();
-            }, 1600);
+            }, 3500);
           }
         });
       });

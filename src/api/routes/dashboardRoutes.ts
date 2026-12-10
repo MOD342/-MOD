@@ -367,7 +367,7 @@ router.get(
           broadcast: anime.broadcast || undefined,
         }));
 
-      const moviesList = (moviesResRaw?.items || []).slice(0, 18).map((item: any) => ({
+      let moviesList: any[] = (moviesResRaw?.items || []).slice(0, 18).map((item: any) => ({
         _id: String(item._id || item.slug || item.id || item.title),
         slug: item.slug || item.id,
         title: item.title,
@@ -376,8 +376,24 @@ router.get(
         episodesCount: item.episodesCount || 1,
         rating: item.rating || null,
       }));
+      if (moviesList.length === 0) {
+        const globalMovies = await fetchWithTimeout(
+          anilistService.getTopCatalogPage(1, "MOVIE", 18).catch(() => ({ items: [], hasNext: false })),
+          3000,
+          { items: [], hasNext: false }
+        );
+        moviesList = (globalMovies.items || []).map((m: any) => ({
+          _id: String(m.mal_id || m._id || ""),
+          slug: undefined,
+          title: cleanAnimeTitle(m.title_english || m.title) || m.title_english || m.title,
+          posterUrl: m.images?.jpg?.large_image_url || m.images?.jpg?.image_url || "",
+          type: "فيلم",
+          episodesCount: m.episodes || 1,
+          rating: m.score || 8.4,
+        }));
+      }
 
-      const topAnimeList = (topAnimeResRaw?.items || []).slice(0, 18).map((item: any) => ({
+      let topAnimeList: any[] = (topAnimeResRaw?.items || []).slice(0, 18).map((item: any) => ({
         _id: String(item._id || item.slug || item.id || item.title),
         slug: item.slug || item.id,
         title: item.title,
@@ -386,6 +402,22 @@ router.get(
         episodesCount: item.episodesCount || undefined,
         rating: item.rating || null,
       }));
+      if (topAnimeList.length === 0) {
+        const globalTop = await fetchWithTimeout(
+          anilistService.getTopCatalogPage(1, undefined, 18).catch(() => ({ items: [], hasNext: false })),
+          3000,
+          { items: [], hasNext: false }
+        );
+        topAnimeList = (globalTop.items || []).map((m: any) => ({
+          _id: String(m.mal_id || m._id || ""),
+          slug: undefined,
+          title: cleanAnimeTitle(m.title_english || m.title) || m.title_english || m.title,
+          posterUrl: m.images?.jpg?.large_image_url || m.images?.jpg?.image_url || "",
+          type: "مسلسل",
+          episodesCount: m.episodes || undefined,
+          rating: m.score || 8.5,
+        }));
+      }
 
       const dubbedAnimeList = (dubbedResRaw?.items || []).slice(0, 18).map((item: any) => ({
         _id: String(item._id || item.slug || item.id || item.title),
@@ -428,19 +460,41 @@ router.get(
         }
       }
 
+      if (!excludeRecent && finalRecent.length === 0) {
+        finalRecent = (seasonListRaw || []).slice(0, 14).map((anime: any, idx: number) => {
+          const idStr = String(anime.mal_id || `season-recent-${idx}`);
+          const title = cleanAnimeTitle(anime.title_english || anime.title) || anime.title_english || anime.title;
+          const posterUrl = anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url || "";
+          const epNum = String(anime.latestEpisode || anime.episodes || 1);
+          return {
+            _id: `${idStr}-episode-${epNum}`,
+            animeId: {
+              _id: idStr,
+              title,
+              titleAr: title,
+              posterUrl,
+              thumbnailUrl: posterUrl,
+              episodeLink: `${idStr}-episode-${epNum}`,
+            },
+            episodeNumber: epNum,
+            link: `/anime/${idStr}`,
+          };
+        });
+      }
+
       const resultPayload = {
         top5: top5.length > 0 ? top5 : getCuratedTop5(),
-        recentEpisodes: excludeRecent ? [] : finalRecent,
+        recentEpisodes: excludeRecent ? [] : (finalRecent.length > 0 ? finalRecent : getCuratedRecentEpisodes()),
         popular: popular.length > 0 ? popular : getCuratedSeasonAnime(),
         currentSeason: currentSeason.length > 0 ? currentSeason : getCuratedSeasonAnime(),
         schedule: schedule.length > 0 ? schedule : getCuratedTop5(),
         movies: moviesList,
-        topAnime: topAnimeList,
+        topAnime: topAnimeList.length > 0 ? topAnimeList : getCuratedTop5(),
         dubbedAnime: dubbedAnimeList,
       };
 
       // Only cache for full window when live recentEpisodes succeeded (or excludeRecent is requested)
-      if (!excludeRecent && finalRecent.length === 0) {
+      if (!excludeRecent && recentEpisodes.length === 0) {
         setTimeout(() => {
           serverCache.delete(cacheKey).catch(() => {});
         }, 5000);

@@ -687,7 +687,7 @@ router.post(
       return res.status(400).json({ success: false, message: "رابط غير صالح أو غير مسموح" });
     }
 
-    const extractKey = `extract_stream_v12:${url.trim()}`;
+    const extractKey = `extract_stream_v13:${url.trim()}`;
     const cached = await serverCache.get<Awaited<ReturnType<typeof extractDirectStream>>>(extractKey);
     let extracted = cached;
 
@@ -748,11 +748,15 @@ router.post(
             };
           } else {
             const iframeFallback = (extracted.sources || []).find((s: any) => s.type === "iframe" && s.file);
-            if (iframeFallback) {
-              extracted = { ...extracted, directUrl: iframeFallback.file, type: "iframe" };
-            } else {
-              extracted = { directUrl: "", type: "iframe", sources: [], isDead: true };
-            }
+            const fallbackUrl = iframeFallback?.file || url.trim();
+            extracted = {
+              ...extracted,
+              directUrl: fallbackUrl,
+              type: "iframe",
+              sources: iframeFallback
+                ? extracted.sources
+                : [{ file: fallbackUrl, label: "FHD", type: "iframe" }],
+            };
           }
         }
       }

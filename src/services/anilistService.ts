@@ -217,6 +217,38 @@ export const anilistService = {
     return (data?.Page?.media || []).map(mapAniListToJikan).filter(Boolean);
   },
 
+  async getTopCatalogPage(
+    page = 1,
+    format?: "MOVIE",
+    limit = 28,
+  ): Promise<{ items: any[]; hasNext: boolean }> {
+    const safePage = Math.max(1, Math.floor(Number(page) || 1));
+    const safeLimit = Math.min(50, Math.max(1, Math.floor(Number(limit) || 28)));
+    const isMovies = format === "MOVIE";
+    const opName = isMovies ? "TopMoviesCatalogPage" : "TopAnimeCatalogPage";
+    const formatClause = isMovies ? "format: MOVIE, " : "";
+    const q = `
+      query ${opName}($page: Int, $perPage: Int) {
+        Page(page: $page, perPage: $perPage) {
+          pageInfo { hasNextPage }
+          media(type: ANIME, ${formatClause}sort: [SCORE_DESC, POPULARITY_DESC], isAdult: false) {
+            ${MEDIA_FRAGMENT}
+          }
+        }
+      }
+    `;
+    const data = await queryAniList(
+      q,
+      { page: safePage, perPage: safeLimit },
+      6 * 60 * 60 * 1000,
+    );
+    const items = (data?.Page?.media || []).map(mapAniListToJikan).filter(Boolean);
+    return {
+      items,
+      hasNext: Boolean(data?.Page?.pageInfo?.hasNextPage),
+    };
+  },
+
   async getSeasonAnime(season?: string, year?: number, limit = 30): Promise<any[]> {
     const validSeasons = ["WINTER", "SPRING", "SUMMER", "FALL"];
     const upperSeason = season ? season.toUpperCase() : "";

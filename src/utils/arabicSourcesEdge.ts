@@ -70,7 +70,7 @@ export interface EdgeRecentEpisodeItem {
   episode: string;
   imageUrl: string;
   link: string;
-  source: 'anime4up';
+  source: 'anime4up' | 'shahiid';
 }
 
 export interface EdgeSourceFetchInit {
@@ -1042,7 +1042,7 @@ export async function fetchAnime4upRecentEpisodesEdge(
   page = 1,
   fetcher: EdgeSourceFetcher = defaultEdgeFetcher,
 ): Promise<EdgeRecentEpisodeItem[]> {
-  if (!isSourceEnabled('anime4up')) return [];
+  if (!isSourceEnabled('anime4up') || isSourceCircuitOpen('anime4up')) return [];
   try {
     const safePage = Math.max(1, page);
     const baseOrigin = getAnime4upOrigin();
@@ -1123,47 +1123,52 @@ async function searchAnime4upMatchedUrlEdge(
   let bestOverall: { href: string; title: string; slug: string; score: number } | null = null;
 
   if (!isSourceEnabled('anime4up')) return null;
-  const baseOrigin = getAnime4upOrigin();
-  for (const q of queries.slice(0, 3)) {
-    try {
-      const searchUrl = `${baseOrigin}/?search_param=animes&s=${encodeURIComponent(q)}`;
-      const res = await fetcher(searchUrl, { timeoutMs: 5000 });
-      if (!res.ok || !res.text) continue;
+  const a4uOrigins = getSourceOrigins('anime4up', {
+    fallbackOrigins: ['https://animee4up.com', 'https://w1.anime4up.rest'],
+  });
+  for (const baseOrigin of a4uOrigins) {
+    for (const q of queries.slice(0, 3)) {
+      try {
+        const searchUrl = `${baseOrigin}/?search_param=animes&s=${encodeURIComponent(q)}`;
+        const res = await fetcher(searchUrl, { timeoutMs: 5000 });
+        if (!res.ok || !res.text) continue;
 
-      const cardBlocks = res.text.split(/<div\b[^>]*class=["'][^"']*anime-card-container[^"']*["'][^>]*>/i);
-      for (let i = 1; i < cardBlocks.length; i++) {
-        const block = cardBlocks[i].slice(0, 4000);
-        const hrefMatch =
-          block.match(/<a\b[^>]*href=["'](https?:\/\/[^"']*animee?4up\.[^"']*\/anime\/[^"']+)["']/i);
-        const href = hrefMatch?.[1]?.trim() || '';
-        if (!href || !parseSafeEdgePublicUrl(href)) continue;
+        const cardBlocks = res.text.split(/<div\b[^>]*class=["'][^"']*anime-card-container[^"']*["'][^>]*>/i);
+        for (let i = 1; i < cardBlocks.length; i++) {
+          const block = cardBlocks[i].slice(0, 4000);
+          const hrefMatch =
+            block.match(/<a\b[^>]*href=["'](https?:\/\/[^"']*animee?4up\.[^"']*\/anime\/[^"']+)["']/i);
+          const href = hrefMatch?.[1]?.trim() || '';
+          if (!href || !parseSafeEdgePublicUrl(href)) continue;
 
-        const typeText = stripHtmlTagsEdge(
-          block.match(/<div\b[^>]*class=["'][^"']*anime-card-type[^"']*["'][^>]*>([\s\S]*?)<\/div>/i)?.[1] || '',
-        ).toLowerCase();
-        if (!queryHasMovie && typeText.includes('movie')) continue;
+          const typeText = stripHtmlTagsEdge(
+            block.match(/<div\b[^>]*class=["'][^"']*anime-card-type[^"']*["'][^>]*>([\s\S]*?)<\/div>/i)?.[1] || '',
+          ).toLowerCase();
+          if (!queryHasMovie && typeText.includes('movie')) continue;
 
-        const titleHtml =
-          block.match(/<div\b[^>]*class=["'][^"']*anime-card-title[^"']*["'][^>]*>([\s\S]*?)<\/div>/i)?.[1] ||
-          block.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i)?.[1] ||
-          '';
-        const rawTitle =
-          stripHtmlTagsEdge(titleHtml) ||
-          decodeHtmlEntitiesEdge(block.match(/alt=["']([^"']+)["']/i)?.[1] || '') ||
-          extractSlugFromHrefEdge(href).replace(/[-_]/g, ' ');
+          const titleHtml =
+            block.match(/<div\b[^>]*class=["'][^"']*anime-card-title[^"']*["'][^>]*>([\s\S]*?)<\/div>/i)?.[1] ||
+            block.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i)?.[1] ||
+            '';
+          const rawTitle =
+            stripHtmlTagsEdge(titleHtml) ||
+            decodeHtmlEntitiesEdge(block.match(/alt=["']([^"']+)["']/i)?.[1] || '') ||
+            extractSlugFromHrefEdge(href).replace(/[-_]/g, ' ');
 
-        if (!queryHasDub && /مدبلج|\bdub(?:bed)?\b/i.test(`${rawTitle} ${href}`)) continue;
+          if (!queryHasDub && /مدبلج|\bdub(?:bed)?\b/i.test(`${rawTitle} ${href}`)) continue;
 
-        const slug = extractSlugFromHrefEdge(href).replace(/-\d+$/, '').trim();
-        const titleWithType =
-          typeText.includes('movie') && !/movie|فيلم/i.test(rawTitle) ? `${rawTitle} Movie` : rawTitle;
-        const score = scoreTitleCandidate(q, titleWithType, preferredSeasonNum, queryHasDub);
-        if (score > 0 && (!bestOverall || score > bestOverall.score)) {
-          bestOverall = { href, title: rawTitle, slug, score };
+          const slug = extractSlugFromHrefEdge(href).replace(/-\d+$/, '').trim();
+          const titleWithType =
+            typeText.includes('movie') && !/movie|فيلم/i.test(rawTitle) ? `${rawTitle} Movie` : rawTitle;
+          const score = scoreTitleCandidate(q, titleWithType, preferredSeasonNum, queryHasDub);
+          if (score > 0 && (!bestOverall || score > bestOverall.score)) {
+            bestOverall = { href, title: rawTitle, slug, score };
+          }
         }
-      }
-      if (bestOverall && bestOverall.score >= 100) break;
-    } catch {}
+        if (bestOverall && bestOverall.score >= 100) break;
+      } catch {}
+    }
+    if (bestOverall) break;
   }
 
   if (bestOverall) {
@@ -1876,6 +1881,124 @@ function parseShahiidEpisodesFromHtmlEdge(html: string, seasonNum = 1): EdgeSour
     });
   }
   return episodes;
+}
+
+export async function fetchShahiidRecentEpisodesEdge(
+  page = 1,
+  fetcher: EdgeSourceFetcher = defaultEdgeFetcher,
+): Promise<EdgeRecentEpisodeItem[]> {
+  if (!isSourceEnabled('shahiid') || isSourceCircuitOpen('shahiid')) return [];
+  const safePage = Math.max(1, Math.floor(Number(page) || 1));
+  const baseOrigin = getShahiidOrigin();
+  const candidateUrls =
+    safePage > 1
+      ? [`${baseOrigin}/episodes/page/${safePage}/`]
+      : [`${baseOrigin}/episodes/`, `${baseOrigin}/`];
+
+  const parseHtml = (html: string): EdgeRecentEpisodeItem[] => {
+    const out: EdgeRecentEpisodeItem[] = [];
+    const byHref = new Map<
+      string,
+      { epHref: string; slug: string; rawLabels: string[]; imageUrl: string }
+    >();
+
+    const anchorRe =
+      /<a\b[^>]*href=["'](https?:\/\/[^"']*shahiid-anime\.net\/episodes\/([^"'?#]+))["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = anchorRe.exec(html)) !== null) {
+      const epHref = (m[1] || '').trim();
+      const tail = (m[2] || '').trim();
+      if (!epHref || !tail || /^page\//i.test(tail) || !parseSafeEdgePublicUrl(epHref)) continue;
+
+      const inner = m[3] || '';
+      const rawText = stripHtmlTagsEdge(inner);
+      let imageUrl =
+        inner.match(/<img[^>]+(?:data-src|data-lazy-src|data-bg|src)=["'](https?:[^"']+)["']/i)?.[1]?.trim() ||
+        '';
+      if (!imageUrl) {
+        const bgMatch = inner.match(/background-image\s*:\s*url\(["']?(https?:[^"')]+)["']?\)/i);
+        if (bgMatch?.[1]) imageUrl = bgMatch[1].trim();
+      }
+      if (!imageUrl) {
+        const startIdx = Math.max(0, m.index - 850);
+        const endIdx = Math.min(html.length, m.index + m[0].length + 650);
+        const rawWindow = html.slice(startIdx, endIdx);
+        const prevArticleIdx = rawWindow.lastIndexOf('<article', m.index - startIdx);
+        const prevDivCardIdx = rawWindow.lastIndexOf('class="episodes-card', m.index - startIdx);
+        const boundStart = Math.max(0, prevArticleIdx, prevDivCardIdx);
+        const bounded = rawWindow.slice(boundStart);
+        imageUrl =
+          bounded.match(/<img[^>]+(?:data-src|data-lazy-src|data-bg|src)=["'](https?:[^"']+)["']/i)?.[1]?.trim() ||
+          bounded.match(/background-image\s*:\s*url\(["']?(https?:[^"')]+)["']?\)/i)?.[1]?.trim() ||
+          '';
+      }
+      if (imageUrl && !parseSafeEdgePublicUrl(imageUrl)) {
+        imageUrl = '';
+      }
+
+      const altText = decodeHtmlEntitiesEdge(
+        inner.match(/<img[^>]+alt=["']([^"']+)["']/i)?.[1] || '',
+      ).trim();
+
+      const slug = extractSlugFromHrefEdge(epHref);
+      const existing = byHref.get(epHref);
+      if (!existing) {
+        const labels: string[] = [];
+        if (rawText) labels.push(rawText);
+        if (altText) labels.push(altText);
+        byHref.set(epHref, { epHref, slug, rawLabels: labels, imageUrl });
+      } else {
+        if (rawText && !existing.rawLabels.includes(rawText)) existing.rawLabels.push(rawText);
+        if (altText && !existing.rawLabels.includes(altText)) existing.rawLabels.push(altText);
+        if (!existing.imageUrl && imageUrl) existing.imageUrl = imageUrl;
+      }
+    }
+
+    const seenKeys = new Set<string>();
+    for (const item of byHref.values()) {
+      const meaningfulLabel =
+        item.rawLabels.find(
+          (l) => !/^(?:مشاهدة الحلقة|مشاهدة|الحلقة\s*\d+|TV|OVA|ONA|Movie|\d+)$/i.test(l.trim()) && l.length >= 3,
+        ) ||
+        item.rawLabels[0] ||
+        item.slug.replace(/[-_]/g, ' ');
+
+      if (/إعلان|تريلر|\btrailer\b/i.test(meaningfulLabel)) continue;
+
+      const combinedLabel = item.rawLabels.join(' ');
+      const epNum = parseEpisodeNumFromHrefOrText(item.epHref, combinedLabel) || '1';
+      const cleanedTitle = meaningfulLabel
+        .replace(/^انمي\s+/i, '')
+        .replace(/\s*(?:الحلقة|حلقة)\s*\d+.*$/i, '')
+        .replace(/\s*مترجم[ةه]?\s*(?:اون\s*لاين)?.*$/i, '')
+        .replace(/\s+/g, ' ')
+        .trim() || item.slug.replace(/[-_]/g, ' ');
+
+      const dedupKey = `${cleanedTitle.toLowerCase()}:${epNum}`;
+      if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+
+      out.push({
+        id: `shahiid_ep__${encodeBase64UrlUtf8Edge(item.epHref)}`,
+        title: cleanedTitle,
+        episode: epNum,
+        imageUrl: item.imageUrl,
+        link: item.epHref,
+        source: 'shahiid',
+      });
+    }
+    return out;
+  };
+
+  for (const url of candidateUrls) {
+    try {
+      const res = await fetcher(url, { timeoutMs: 5500 });
+      if (!res.ok || !res.text) continue;
+      const parsed = parseHtml(res.text);
+      if (parsed.length > 0) return parsed;
+    } catch {}
+  }
+  return [];
 }
 
 function parseShahiidPaginationInfoEdge(html: string): { maxListedPage: number; hasNext: boolean } {

@@ -1392,8 +1392,8 @@ export async function updateCachedAnimeSynopsis(rawId: string, translatedDesc: s
 // ============================================================================
 // Domain 3: Unified Manga & Chapters (`catalog_manga`)
 // ============================================================================
-const MANGA_CLOUD_SCHEMA_VERSION = 7;
-const MANGA_LOCAL_KEY_PREFIX = 'manga_v10:';
+const MANGA_CLOUD_SCHEMA_VERSION = 8;
+const MANGA_LOCAL_KEY_PREFIX = 'manga_v11:';
 
 function isMangaCacheIncomplete(details: any, chapters: any[], cloudData?: any): boolean {
   if (!Array.isArray(chapters) || chapters.length === 0) return true;
@@ -2003,8 +2003,8 @@ export interface ServerLookupParams {
 
 function buildEpisodeServerKeys(params: ServerLookupParams) {
   const rawEpKey = `${params.animeId || 'unknown'}_s${params.seasonNumber || 1}_ep${params.episodeNum || params.url || '1'}`;
-  const epKey = toCanonicalKey('epv11', rawEpKey);
-  const localKey = `servers_v11:${epKey}`;
+  const epKey = toCanonicalKey('epv12', rawEpKey);
+  const localKey = `servers_v12:${epKey}`;
   return { epKey, localKey };
 }
 
@@ -2031,7 +2031,7 @@ async function fetchLiveServersDeduped(
 
   const task = (async () => {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const abortTimer = controller ? setTimeout(() => controller.abort(), 8500) : null;
+    const abortTimer = controller ? setTimeout(() => controller.abort(), 10500) : null;
     try {
       const res = await fetch('/api/anime/servers', {
         method: 'POST',
@@ -2198,7 +2198,7 @@ export async function extractStreamWithCache(
   if (!sharedPromise) {
     sharedPromise = (async () => {
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), 6500) : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 9500) : null;
       try {
         const res = await fetch(resolveApiUrl('/api/anime/extract'), {
           method: 'POST',

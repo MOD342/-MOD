@@ -26,6 +26,7 @@ import {
   fetchAnime4upRecentEpisodesEdge,
   fetchAnime4upDetailsEdge,
   extractAnime4upEpisodeServersEdge,
+  fetchShahiidRecentEpisodesEdge,
   fetchShahiidAnimeDetailsEdge,
   extractShahiidAnimeEpisodeServersEdge,
   fetchMySeedDetailsEdge,
@@ -48,6 +49,7 @@ import {
   resolveGoogleDriveDirectStreamEdge,
 } from './arabicSourcesEdge';
 import {
+  extractMangaChapterNumberToken,
   resolveDynamicImageReferer,
   resolveDynamicMangaChapterPages,
   searchDynamicWpAndGlobalMangaChapters,
@@ -2889,9 +2891,11 @@ export async function extractEdgeDirectStream(
               subtitles,
             };
           }
+        } else if (vnxResp.status === 404 || vnxResp.status === 410) {
+          return { directUrl: '', type: 'iframe', sources: [], isDead: true };
         }
       } catch {}
-      return { directUrl: '', type: 'iframe', sources: [], isDead: true };
+      return { directUrl: targetUrl, type: 'iframe', sources: [{ file: targetUrl, label: 'FHD', type: 'iframe' }] };
     }
 
     if (targetUrl.toLowerCase().includes('uqload') && !targetUrl.includes('/embed-')) {
@@ -3055,19 +3059,15 @@ export async function extractEdgeDirectStream(
     }
 
     const resp = await fetchEdgeTimeout(targetUrl, { headers: reqHeaders }, 5000);
-    const frameBlockedByHeaders = isFramingBlockedByHeaders(resp.headers);
     if (!resp.ok) {
       if (resp.status === 410) {
         return { directUrl: '', type: 'iframe', sources: [], isDead: true };
       }
-      if (resp.status === 404 || resp.status === 403 || resp.status === 503) {
+      if (resp.status === 404) {
         const errBody = await resp.text().catch(() => '');
-        if (frameBlockedByHeaders || isDeadEmbedHtml(errBody) || isChallengeHtml(errBody) || resp.status === 404) {
+        if (isDeadEmbedHtml(errBody) || errBody.length < 4000) {
           return { directUrl: '', type: 'iframe', sources: [], isDead: true };
         }
-      }
-      if (frameBlockedByHeaders) {
-        return { directUrl: '', type: 'iframe', sources: [], isDead: true };
       }
       return { directUrl: targetUrl, type: 'iframe', sources: [{ file: targetUrl, label: 'FHD', type: 'iframe' }] };
     }
@@ -3088,9 +3088,11 @@ export async function extractEdgeDirectStream(
     }
 
     let currentHtml = await resp.text();
+    if (isChallengeHtml(currentHtml)) {
+      return { directUrl: targetUrl, type: 'iframe', sources: [{ file: targetUrl, label: 'FHD', type: 'iframe' }] };
+    }
     if (
       isDeadEmbedHtml(currentHtml) ||
-      isChallengeHtml(currentHtml) ||
       (targetUrl.includes('ok.ru') &&
         currentHtml.includes('AnonymVKIDAutologin') &&
         !currentHtml.includes('data-options') &&
@@ -3268,7 +3270,7 @@ export async function extractEdgeDirectStream(
         const prox = buildProxyUrl(uqMp4[1], uqReferer);
         return { directUrl: prox, type: 'direct', sources: [{ file: prox, label: 'HD', type: 'mp4' }] };
       }
-      if (!frameBlockedByHeaders && !isDeadEmbedHtml(html) && !isChallengeHtml(html)) {
+      if (!isDeadEmbedHtml(html)) {
         return {
           directUrl: currentUrl,
           type: 'iframe',
@@ -3406,11 +3408,9 @@ export async function extractEdgeDirectStream(
     }
 
     if (
-      frameBlockedByHeaders ||
-      isChallengeHtml(html) ||
-      (currentUrl.includes('ok.ru') &&
-        !html.includes('data-options') &&
-        !html.includes('flashvars'))
+      currentUrl.includes('ok.ru') &&
+      !html.includes('data-options') &&
+      !html.includes('flashvars')
     ) {
       return { directUrl: '', type: 'iframe', sources: [], isDead: true };
     }
@@ -4202,7 +4202,7 @@ export async function handleEdgeExtractPost(request: Request): Promise<Response>
     return edgeJson({ success: false, message: 'رابط غير صالح أو غير مسموح' }, 400);
   }
   const normalizedUrl = String(rawUrl).trim();
-  const extractCacheKey = `edge_ext_v2:${normalizedUrl}`;
+  const extractCacheKey = `edge_ext_v3:${normalizedUrl}`;
   const cached = edgeRamGet<any>(extractCacheKey);
   if (cached) {
     return edgeJson(cached);
@@ -4275,13 +4275,11 @@ export async function handleEdgeExtractPost(request: Request): Promise<Response>
         ];
       } else {
         const iframeFallback = finalSources.find((s) => s.type === 'iframe' && s.file);
-        if (iframeFallback) {
-          finalDirectUrl = iframeFallback.file;
-          finalType = 'iframe';
-        } else {
-          finalIsDead = true;
-          finalDirectUrl = '';
-          finalSources = [];
+        const fallbackUrl = iframeFallback?.file || normalizedUrl;
+        finalDirectUrl = fallbackUrl;
+        finalType = 'iframe';
+        if (!iframeFallback) {
+          finalSources = [{ file: fallbackUrl, label: 'FHD', type: 'iframe' }];
         }
       }
     }
@@ -4523,33 +4521,43 @@ async function fetchEdgeRecentEpisodesList(page = 1): Promise<any[]> {
     return [];
   };
 
+  const mapEdgeRecent = (items: any[]) =>
+    items.map((item) => {
+      const cleanedTitle = cleanAnimeTitle(item.title) || item.title;
+      const slugOrSearch = `search-${cleanedTitle}`;
+      return {
+        _id: item.id,
+        id: item.id,
+        title: cleanedTitle,
+        episode: item.episode,
+        episodeNumber: item.episode,
+        imageUrl: item.imageUrl,
+        posterUrl: item.imageUrl,
+        thumbnailUrl: item.imageUrl,
+        link: item.link,
+        animeId: {
+          _id: slugOrSearch,
+          title: cleanedTitle,
+          titleAr: cleanedTitle,
+          posterUrl: item.imageUrl,
+          thumbnailUrl: item.imageUrl,
+          episodeLink: item.id,
+        },
+      };
+    });
+
   const tryA4uRecent = async (): Promise<any[]> => {
     try {
       const a4uRecent = await fetchAnime4upRecentEpisodesEdge(page);
-      if (a4uRecent.length > 0) {
-        return a4uRecent.map((item) => {
-          const slugOrSearch = `search-${cleanAnimeTitle(item.title) || item.title}`;
-          return {
-            _id: item.id,
-            id: item.id,
-            title: item.title,
-            episode: item.episode,
-            episodeNumber: item.episode,
-            imageUrl: item.imageUrl,
-            posterUrl: item.imageUrl,
-            thumbnailUrl: item.imageUrl,
-            link: item.link,
-            animeId: {
-              _id: slugOrSearch,
-              title: item.title,
-              titleAr: item.title,
-              posterUrl: item.imageUrl,
-              thumbnailUrl: item.imageUrl,
-              episodeLink: item.id,
-            },
-          };
-        });
-      }
+      if (a4uRecent.length > 0) return mapEdgeRecent(a4uRecent);
+    } catch {}
+    return [];
+  };
+
+  const tryShahiidRecent = async (): Promise<any[]> => {
+    try {
+      const shahiidRecent = await fetchShahiidRecentEpisodesEdge(page);
+      if (shahiidRecent.length > 0) return mapEdgeRecent(shahiidRecent);
     } catch {}
     return [];
   };
@@ -4561,9 +4569,13 @@ async function fetchEdgeRecentEpisodesList(page = 1): Promise<any[]> {
     if (okItems.length > 0) return okItems;
     const a4uItems = await tryA4uRecent();
     if (a4uItems.length > 0) return a4uItems;
+    const shahiidItems = await tryShahiidRecent();
+    if (shahiidItems.length > 0) return shahiidItems;
   } else {
     const a4uItems = await tryA4uRecent();
     if (a4uItems.length > 0) return a4uItems;
+    const shahiidItems = await tryShahiidRecent();
+    if (shahiidItems.length > 0) return shahiidItems;
     const okItems = await tryOkRecent();
     if (okItems.length > 0) return okItems;
   }
@@ -6195,7 +6207,7 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
       for (const hit of hits.slice(0, 3)) {
         if (!hit?.p?.id || !hit?.p?.slug) continue;
         const chapters: any[] = [];
-        for (let skip = 0; skip < 3000; skip += 500) {
+        for (let skip = 0; skip < 4500; skip += 500) {
           const chJson = await fetchEdgeJsonSafe(
             `${activeAzOrigin}/api/chapters?postId=${hit.p.id}&take=500${skip > 0 ? `&skip=${skip}` : ''}`,
             6000,
@@ -6295,7 +6307,7 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
           const pgRe = /[?&]page=(\d+)/g;
           let pm: RegExpExecArray | null;
           while ((pm = pgRe.exec(p1)) !== null) maxPage = Math.max(maxPage, Number(pm[1]) || 1);
-          const cap = Math.min(maxPage, 45);
+          const cap = Math.min(maxPage, 75);
           for (let startP = 2; startP <= cap; startP += 4) {
             const batch: number[] = [];
             for (let p = startP; p < startP + 4 && p <= cap; p++) batch.push(p);
@@ -6325,9 +6337,8 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
         const chSlug = cm[3];
         if (!sSlug || !chSlug || /downloads|shrinkme/i.test(cm[1])) continue;
         const txt = stripTags(cm[4]);
-        const nm = chSlug.match(/^(\d+(?:\.\d+)?)$/) || txt.match(/(\d+(?:\.\d+)?)/);
-        if (!nm) continue;
-        const numStr = nm[1];
+        const numStr = extractMangaChapterNumberToken(txt, chSlug);
+        if (!numStr) continue;
         const chNum = parseFloat(numStr);
         if (!Number.isFinite(chNum) || seen.has(numStr)) continue;
         seen.add(numStr);
@@ -6419,9 +6430,8 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
         try { matchedNorm = decodeURIComponent(m[1]).toLowerCase(); } catch {}
         if (matchedNorm !== targetNorm) continue;
         const lastSeg = chSlug.split('/').pop() || chSlug;
-        const nm = txt.match(/(\d+(?:\.\d+)?)/) || lastSeg.match(/(\d+(?:\.\d+)?)/);
-        if (!nm) continue;
-        const numStr = nm[1];
+        const numStr = extractMangaChapterNumberToken(txt, lastSeg);
+        if (!numStr) continue;
         const chNum = parseFloat(numStr);
         if (!Number.isFinite(chNum) || seen.has(numStr)) continue;
         seen.add(numStr);
@@ -6454,7 +6464,7 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
           const first = parse3asqHtml(html, slug);
             if (first.items.length > 0) {
               const all = [...first.items];
-              const maxT = Math.min(first.maxPage, 30);
+              const maxT = Math.min(first.maxPage, 50);
               for (let startT = 2; startT <= maxT; startT += 6) {
                 const batch: number[] = [];
                 for (let t = startT; t < startT + 6 && t <= maxT; t++) batch.push(t);
@@ -6598,7 +6608,7 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
     searchDynamicWpAndGlobalMangaChapters(cleanTitles, {
       includeApkPreferred: false,
       includeEnglishGlobal: false,
-      deadlineMs: 6500,
+      deadlineMs: 8500,
     }).catch(() => []),
   ]);
 
@@ -6606,7 +6616,7 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
   const toCanonKey = (chStr: string, chNum: number, fallbackId: string) =>
     Number.isFinite(chNum) && chStr ? (Number.isInteger(chNum) ? String(chNum) : String(parseFloat(chStr))) : chStr || fallbackId;
 
-  const ingestMd = (rawList: any[], lang: 'ar' | 'en') => {
+  const ingestMd = (rawList: any[], lang: 'ar' | 'en', arBaselineCount = 0) => {
     for (const ch of rawList) {
       const attr = ch?.attributes;
       if (!attr) continue;
@@ -6615,6 +6625,7 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
       const chStr = attr.chapter ? String(attr.chapter).trim() : '';
       const chNum = chStr ? parseFloat(chStr) : 0;
       if (Number.isNaN(chNum) && !chStr) continue;
+      if (lang === 'en' && arBaselineCount >= 5 && (chStr.includes('.') || chNum === 0)) continue;
       const k = toCanonKey(chStr, chNum, ch.id);
       const ex = byKey.get(k);
       if (ex && (ex.language === 'ar' || (ex.language === lang && ex.pagesCount >= pagesCount))) continue;
@@ -6644,27 +6655,32 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
     }
   }
 
-  // Arabic always wins for every chapter key; also supplement missing chapter gaps from English sources
+  const arCount = byKey.size;
+
+  // Arabic always wins for every chapter key; supplement from English only when genuinely missing
   const detectEdgeGaps = () => {
-    if (byKey.size === 0 || byKey.size < 8) return true;
-    if (expectedChaptersCount >= 12 && byKey.size < Math.floor(expectedChaptersCount * 0.85)) return true;
+    if (arCount === 0) return true;
+    if (arCount < 5 && (expectedChaptersCount === 0 || expectedChaptersCount >= 5)) return true;
+    if (expectedChaptersCount >= 15 && arCount < Math.floor(expectedChaptersCount * 0.55)) return true;
     const pos = Array.from(byKey.values()).map((c) => Number(c.chapterNumber)).filter((n) => Number.isFinite(n) && n >= 0);
     if (pos.length === 0) return true;
-    if (Math.min(...pos) > 2 || Math.max(...pos) - byKey.size >= 3) return true;
-    if (!expectedChaptersCount) return true;
+    if (pos.length >= 3 && Math.min(...pos) > 5) return true;
+    const intSet = new Set(pos.filter((n) => n >= 1).map((n) => Math.floor(n)));
+    const maxInt = intSet.size > 0 ? Math.max(...Array.from(intSet)) : 0;
+    if (maxInt >= 10 && maxInt - intSet.size > Math.max(8, Math.floor(maxInt * 0.15))) return true;
     return false;
   };
 
   if (mdId && detectEdgeGaps()) {
     const enRaw = await fetchMdFeed('en').catch(() => []);
-    ingestMd(enRaw, 'en');
+    ingestMd(enRaw, 'en', arCount);
   }
 
   // Fallback for licensed/official works where MangaDex has only externalUrl links or major gaps remain
   const needsEdgeEnScrape =
-    byKey.size === 0 ||
-    (expectedChaptersCount >= 12 && byKey.size < Math.floor(expectedChaptersCount * 0.6)) ||
-    byKey.size < 5;
+    arCount === 0 ||
+    arCount < 5 ||
+    (expectedChaptersCount >= 15 && byKey.size < Math.floor(expectedChaptersCount * 0.45));
 
   if (needsEdgeEnScrape && cleanTitles.length > 0) {
     let enFallback = await fetchEdgeWeebCentralChapters(cleanTitles, scoreMatch).catch(() => []);
@@ -6676,11 +6692,12 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
         includeApkPreferred: false,
         includeEnglishGlobal: true,
         skipBuiltInIds: ['azora', 'olympus', '3asq', 'onma', 'mangadex', 'weebcentral', 'mangapill', 'swatmanga', 'aresnovel', 'dilar'],
-        deadlineMs: 4500,
+        deadlineMs: 5500,
       }).catch(() => []);
       enFallback = mfGroups.flatMap((g) => g.items);
     }
     for (const ch of enFallback) {
+      if (arCount >= 5 && (String(ch.num || '').includes('.') || Number(ch.chapterNumber) === 0)) continue;
       const k = toCanonKey(ch.num, ch.chapterNumber, ch.id);
       if (!byKey.has(k)) byKey.set(k, ch);
     }

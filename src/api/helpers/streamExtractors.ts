@@ -430,9 +430,15 @@ export async function extractDirectStream(
               subtitles: subs,
             };
           }
+        } else if (vnxResp.status === 404 || vnxResp.status === 410) {
+          return { directUrl: "", type: "iframe", sources: [], isDead: true };
         }
       } catch {}
-      return { directUrl: "", type: "iframe", sources: [], isDead: true };
+      return {
+        directUrl: targetUrl,
+        type: "iframe",
+        sources: [{ file: targetUrl, label: "FHD", type: "iframe" }],
+      };
     }
 
     if (targetUrl.toLowerCase().includes("uqload") && !targetUrl.includes("/embed-")) {
@@ -705,24 +711,15 @@ export async function extractDirectStream(
       { headers, method: "GET" },
       3500,
     );
-    const frameBlockedByHeaders = isFramingBlockedByHeaders(response.headers);
     if (!response.ok) {
       if (response.status === 410) {
         return { directUrl: "", type: "iframe", sources: [], isDead: true };
       }
-      if (response.status === 404 || response.status === 403 || response.status === 503) {
+      if (response.status === 404) {
         const errBody = await response.text().catch(() => "");
-        if (
-          frameBlockedByHeaders ||
-          isDeadEmbedHtml(errBody) ||
-          isChallengeHtml(errBody) ||
-          response.status === 404
-        ) {
+        if (isDeadEmbedHtml(errBody) || errBody.length < 4000) {
           return { directUrl: "", type: "iframe", sources: [], isDead: true };
         }
-      }
-      if (frameBlockedByHeaders) {
-        return { directUrl: "", type: "iframe", sources: [], isDead: true };
       }
       return {
         directUrl: targetUrl,
@@ -752,9 +749,15 @@ export async function extractDirectStream(
     }
 
     let html = await response.text();
+    if (isChallengeHtml(html)) {
+      return {
+        directUrl: targetUrl,
+        type: "iframe",
+        sources: [{ file: targetUrl, label: "FHD", type: "iframe" }],
+      };
+    }
     if (
       isDeadEmbedHtml(html) ||
-      isChallengeHtml(html) ||
       (targetUrl.includes("ok.ru") &&
         html.includes("AnonymVKIDAutologin") &&
         !html.includes("data-options") &&
@@ -1448,11 +1451,9 @@ export async function extractDirectStream(
     }
 
     if (
-      frameBlockedByHeaders ||
-      isChallengeHtml(html) ||
-      (currentUrl.includes("ok.ru") &&
-        !html.includes("data-options") &&
-        !html.includes("flashvars"))
+      currentUrl.includes("ok.ru") &&
+      !html.includes("data-options") &&
+      !html.includes("flashvars")
     ) {
       return { directUrl: "", type: "iframe", sources: [], isDead: true };
     }

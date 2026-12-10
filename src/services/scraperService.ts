@@ -1,5 +1,6 @@
 import * as cheerio from 'cheerio';
 import { serverCache } from './cacheService';
+import { anilistService } from './anilistService';
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import {
   CURATED_ANIME_LIST,
@@ -26,6 +27,7 @@ import {
   fetchAnime4upRecentEpisodesEdge,
   fetchAnime4upDetailsEdge,
   extractAnime4upEpisodeServersEdge,
+  fetchShahiidRecentEpisodesEdge,
   fetchShahiidAnimeDetailsEdge,
   extractShahiidAnimeEpisodeServersEdge,
   fetchMySeedDetailsEdge,
@@ -777,9 +779,10 @@ export class ScraperService {
     } catch {}
 
     try {
-      const a4uRecent = await fetchAnime4upRecentEpisodesEdge(1);
-      if (a4uRecent.length > 0) {
-        const mapped: AnimeItem[] = a4uRecent.slice(0, 18).map((r) => ({
+      const a4uRecent = await fetchAnime4upRecentEpisodesEdge(1).catch(() => []);
+      const backupList = a4uRecent.length > 0 ? a4uRecent : await fetchShahiidRecentEpisodesEdge(1).catch(() => []);
+      if (backupList.length > 0) {
+        const mapped: AnimeItem[] = backupList.slice(0, 18).map((r) => ({
           id: `search-${cleanAnimeTitle(r.title) || r.title}`,
           title: cleanAnimeTitle(r.title) || r.title,
           episode: r.episode,
@@ -906,11 +909,29 @@ export class ScraperService {
         }
       };
 
+      const tryFetchShahiidRecent = async () => {
+        const shahiidRecent = await fetchShahiidRecentEpisodesEdge(safePage).catch(() => []);
+        for (const item of shahiidRecent) {
+          if (seenSlugs.has(item.id)) continue;
+          seenSlugs.add(item.id);
+          validItems.push({
+            id: item.id,
+            title: cleanAnimeTitle(item.title) || item.title,
+            episode: item.episode,
+            link: item.link,
+            imageUrl: item.imageUrl,
+            rating: 8.5,
+          });
+        }
+      };
+
       if (tryOkFirst) {
         await tryFetchOkanimeRecent();
         if (validItems.length === 0) await tryFetchAnime4upRecent();
+        if (validItems.length === 0) await tryFetchShahiidRecent();
       } else {
         await tryFetchAnime4upRecent();
+        if (validItems.length === 0) await tryFetchShahiidRecent();
         if (validItems.length === 0) await tryFetchOkanimeRecent();
       }
 
@@ -922,13 +943,27 @@ export class ScraperService {
         return validItems;
       }
 
-      throw new Error('No recent episodes found from OkAnime or Anime4up');
+      throw new Error('No recent episodes found from OkAnime, Anime4up, or Shahiid');
     } catch {
       const stale = await serverCache.get<AnimeItem[]>(cacheKey, true);
       if (stale && stale.length > 0) return stale;
       if (safePage === 1) {
         const stalePage1 = await serverCache.get<AnimeItem[]>('recent_episodes', true);
         if (stalePage1 && stalePage1.length > 0) return stalePage1;
+        try {
+          const airing = await anilistService.getSeasonAnime(undefined, undefined, 20);
+          if (airing.length > 0) {
+            return airing.map((a: any) => ({
+              id: `${a.mal_id}-episode-${Math.max(1, Number(a.latestEpisode || a.episodes || 1))}`,
+              title: cleanAnimeTitle(a.title_english || a.title) || a.title_english || a.title,
+              episode: String(a.latestEpisode || a.episodes || 1),
+              link: `/anime/${a.mal_id}`,
+              imageUrl: a.images?.jpg?.large_image_url || a.images?.jpg?.image_url || '',
+              rating: a.score || 8.4,
+              malId: a.mal_id ? String(a.mal_id) : undefined,
+            }));
+          }
+        } catch {}
       }
       if (safePage > 1) return [];
       return [];
@@ -1173,6 +1208,34 @@ export class ScraperService {
       }
     } catch {}
 
+    try {
+      const globalMovies = await anilistService.getTopCatalogPage(safePage, 'MOVIE', 28);
+      if (globalMovies.items.length > 0) {
+        const mapped = {
+          items: globalMovies.items.map((m: any) => {
+            const idStr = String(m.mal_id || m._id || '');
+            const poster = m.images?.jpg?.large_image_url || m.images?.jpg?.image_url || '';
+            const title = cleanAnimeTitle(m.title_english || m.title) || m.title_english || m.title;
+            return {
+              _id: idStr,
+              id: idStr,
+              mal_id: m.mal_id,
+              title,
+              posterUrl: poster,
+              imageUrl: poster,
+              rating: m.score || 8.4,
+              type: 'فيلم',
+              episodesCount: m.episodes || 1,
+              genres: Array.isArray(m.genres) ? m.genres.map((g: any) => g.name).filter(Boolean) : [],
+            };
+          }),
+          hasNext: globalMovies.hasNext,
+        };
+        await this.setCache(cacheKey, mapped, 30 * 60 * 1000);
+        return mapped;
+      }
+    } catch {}
+
     const stale = await serverCache.get<{ items: any[]; hasNext: boolean }>(cacheKey, true);
     if (stale && stale.items?.length > 0) return stale;
     return { items: [], hasNext: false };
@@ -1199,8 +1262,52 @@ export class ScraperService {
       }
     } catch {}
 
+    try {
+      const globalTop = await anilistService.getTopCatalogPage(safePage, undefined, 28);
+      if (globalTop.items.length > 0) {
+        const mapped = {
+          items: globalTop.items.map((m: any) => {
+            const idStr = String(m.mal_id || m._id || '');
+            const poster = m.images?.jpg?.large_image_url || m.images?.jpg?.image_url || '';
+            const title = cleanAnimeTitle(m.title_english || m.title) || m.title_english || m.title;
+            return {
+              _id: idStr,
+              id: idStr,
+              mal_id: m.mal_id,
+              title,
+              posterUrl: poster,
+              imageUrl: poster,
+              rating: m.score || 8.5,
+              type: 'مسلسل',
+              episodesCount: m.episodes || undefined,
+              genres: Array.isArray(m.genres) ? m.genres.map((g: any) => g.name).filter(Boolean) : [],
+            };
+          }),
+          hasNext: globalTop.hasNext,
+        };
+        await this.setCache(cacheKey, mapped, 30 * 60 * 1000);
+        return mapped;
+      }
+    } catch {}
+
     const stale = await serverCache.get<{ items: any[]; hasNext: boolean }>(cacheKey, true);
     if (stale && stale.items?.length > 0) return stale;
+    if (safePage === 1) {
+      return {
+        items: CURATED_ANIME_LIST.map((a) => ({
+          _id: String(a.mal_id),
+          id: String(a.mal_id),
+          mal_id: a.mal_id,
+          title: a.title_english || a.title,
+          posterUrl: a.posterUrl,
+          imageUrl: a.posterUrl,
+          rating: a.rating,
+          type: 'مسلسل',
+          episodesCount: a.latestEpisode,
+        })),
+        hasNext: false,
+      };
+    }
     return { items: [], hasNext: false };
     });
   }
@@ -1695,7 +1802,7 @@ export class ScraperService {
       }
     }
 
-    const cacheKey = `servers_v19_multi:${sourceMode}:${episodeId}:${jikanId}:${okanimeSlug || ''}:${romajiTitle || animeTitle || englishTitle || ''}:${explicitSeason}:${epNum}`;
+    const cacheKey = `servers_v20_multi:${sourceMode}:${episodeId}:${jikanId}:${okanimeSlug || ''}:${romajiTitle || animeTitle || englishTitle || ''}:${explicitSeason}:${epNum}`;
     const cachedServers = await this.getCached<EpisodeServer[]>(cacheKey);
     if (cachedServers && Array.isArray(cachedServers) && cachedServers.length > 0) {
       return cachedServers;
@@ -1904,7 +2011,7 @@ export class ScraperService {
               clearTimeout(hardTimer);
               resolve();
             };
-            const hardTimer = setTimeout(finish, 3400);
+            const hardTimer = setTimeout(finish, 6200);
 
             const checkEarlyReady = () => {
               settled += 1;
@@ -1916,7 +2023,7 @@ export class ScraperService {
                 isReliableModernWatchHost(s.serverName || '', s.url || ''),
               ).length;
               if (!graceTimer && modernCount >= 2) {
-                graceTimer = setTimeout(finish, 900);
+                graceTimer = setTimeout(finish, 1200);
               }
             };
 
