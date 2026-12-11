@@ -10,18 +10,24 @@ import {
   CheckCircle2,
   ShoppingBag,
   Flame,
+  Lock,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../firebase';
 import { doc, updateDoc } from 'firebase/firestore';
 import {
-  STORE_ITEMS_SORTED,
   cleanTitleName,
   getAvatarShapeClass,
   getAvatarSizeClass,
+  getBadgeRequirementDesc,
   isBadgeUnlocked,
   isTitleUnlocked,
 } from '../data/storeItems';
+import {
+  getAllKnownStoreItems,
+  hasActiveAdTrial,
+  useStoreCatalog,
+} from '../services/storeCatalogService';
 import { CommentCardDecorLayer } from '../components/CommentCardVisual';
 import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
 
@@ -38,33 +44,57 @@ export default function ProfileAppearanceView({
   const [activeTab, setActiveTab] = useState<'appearance' | 'badges' | 'cards'>('appearance');
   const [savingKey, setSavingKey] = useState<string | null>(null);
 
+  const { resolveItem, customItems } = useStoreCatalog();
+
+  const allCatalog = useMemo(() => {
+    return getAllKnownStoreItems();
+  }, [customItems]);
+
   const equipped = useMemo(() => {
     return {
-      banner: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedBanner),
-      avatar: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedAvatar),
-      frame: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedFrame),
-      aura: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedAura),
-      commentCard: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedCommentCard),
-      title: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedTitle),
-      badge: STORE_ITEMS_SORTED.find((i) => i.id === userData?.equippedBadge),
+      banner: resolveItem(userData?.equippedBanner),
+      avatar: resolveItem(userData?.equippedAvatar),
+      frame: resolveItem(userData?.equippedFrame),
+      aura: resolveItem(userData?.equippedAura),
+      commentCard: resolveItem(userData?.equippedCommentCard),
+      title: resolveItem(userData?.equippedTitle),
+      badge: resolveItem(userData?.equippedBadge),
     };
-  }, [userData]);
+  }, [userData, resolveItem]);
 
   const ownedItems = useMemo(() => {
     const purchasedIds: string[] = Array.isArray(userData?.purchasedItems)
       ? userData.purchasedItems
       : [];
-    return STORE_ITEMS_SORTED.filter((i) => purchasedIds.includes(i.id));
-  }, [userData?.purchasedItems]);
+    return allCatalog.filter(
+      (i) => purchasedIds.includes(i.id) || hasActiveAdTrial(userData, i.id)
+    );
+  }, [userData, allCatalog]);
 
   const unlockedTitles = useMemo(
-    () => STORE_ITEMS_SORTED.filter((i) => i.type === 'title' && isTitleUnlocked(i, userData)),
-    [userData]
+    () => allCatalog.filter((i) => i.type === 'title' && isTitleUnlocked(i, userData)),
+    [userData, allCatalog]
+  );
+
+  const lockedTitles = useMemo(
+    () =>
+      allCatalog
+        .filter((i) => i.type === 'title' && !isTitleUnlocked(i, userData))
+        .sort((a, b) => (a.minLevel || 1) - (b.minLevel || 1)),
+    [userData, allCatalog]
   );
 
   const unlockedBadges = useMemo(
-    () => STORE_ITEMS_SORTED.filter((i) => i.type === 'badge' && isBadgeUnlocked(i.id, userData)),
-    [userData]
+    () => allCatalog.filter((i) => i.type === 'badge' && isBadgeUnlocked(i.id, userData)),
+    [userData, allCatalog]
+  );
+
+  const lockedBadges = useMemo(
+    () =>
+      allCatalog
+        .filter((i) => i.type === 'badge' && !isBadgeUnlocked(i.id, userData))
+        .sort((a, b) => (a.minLevel || 1) - (b.minLevel || 1)),
+    [userData, allCatalog]
   );
 
   const ownedAvatars = ownedItems.filter((i) => i.type === 'avatar');
@@ -506,6 +536,21 @@ export default function ProfileAppearanceView({
                     </button>
                   );
                 })}
+                {lockedTitles.map((item) => (
+                  <div
+                    key={item.id}
+                    title={`يُكتسب عند المستوى ${item.minLevel || 1}`}
+                    className="min-h-[46px] px-2.5 rounded-xl border border-white/[0.05] bg-[#06060a]/70 text-neutral-500 flex items-center justify-between gap-1.5 text-xs font-semibold opacity-70"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Lock size={11} className="shrink-0 text-neutral-500" />
+                      <span className="truncate">{cleanTitleName(item.name)}</span>
+                    </div>
+                    <span className="text-[10px] font-mono tabular-nums text-neutral-500 shrink-0">
+                      LV {item.minLevel || 1}
+                    </span>
+                  </div>
+                ))}
               </div>
             </section>
 
@@ -513,9 +558,9 @@ export default function ProfileAppearanceView({
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-black text-white flex items-center gap-1.5">
                   <Award size={16} className="text-amber-400" />
-                  <span>الأوسمة والشارات ({unlockedBadges.length})</span>
+                  <span>الأوسمة والشارات ({unlockedBadges.length}/{unlockedBadges.length + lockedBadges.length})</span>
                 </h2>
-                <span className="text-[11px] text-neutral-400">رموز فقط</span>
+                <span className="text-[11px] text-neutral-400">تُكتسب بالتفاعل</span>
               </div>
               <div className="grid grid-cols-4 sm:grid-cols-6 gap-2.5">
                 <button
@@ -551,7 +596,27 @@ export default function ProfileAppearanceView({
                     </button>
                   );
                 })}
+                {lockedBadges.map((item) => (
+                  <div
+                    key={item.id}
+                    title={`${item.name} — ${getBadgeRequirementDesc(item.id)}`}
+                    aria-label={`${item.name} — مقفول`}
+                    className="relative min-h-[54px] rounded-xl border border-white/[0.05] bg-[#06060a]/70 text-neutral-600 flex items-center justify-center opacity-55"
+                  >
+                    {item.icon &&
+                      React.createElement(item.icon, {
+                        size: 18,
+                        className: 'text-neutral-500',
+                      })}
+                    <Lock size={9} className="absolute bottom-1.5 left-1.5 text-neutral-400" />
+                  </div>
+                ))}
               </div>
+              {lockedBadges.length > 0 && (
+                <p className="text-[11px] text-neutral-500 leading-relaxed">
+                  الألقاب والشارات تُكتسب بالتفاعل والمستوى ولا تُشترى من المتجر.
+                </p>
+              )}
             </section>
           </div>
         )}

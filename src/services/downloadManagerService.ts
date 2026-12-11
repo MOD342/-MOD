@@ -461,6 +461,7 @@ class DownloadManagerService {
   private manualAbortReasons = new Map<string, 'paused' | 'removed'>();
   private activeJobIds = new Set<string>();
   private pumping = false;
+  private liveNotifMeta = new Map<string, { at: number; progress: number; stage: string }>();
 
   constructor() {
     this.loadFromStorage();
@@ -690,7 +691,9 @@ class DownloadManagerService {
       this.manualAbortReasons.delete(id);
       return;
     }
+    const pausedItem: DownloadQueueItem = { ...current, status: 'paused', speedBps: 0 };
     this.updateItem(id, { status: 'paused', speedBps: 0 });
+    this.emitLiveDownloadNotification(pausedItem, true);
   }
 
   public resumeItem(id: string) {
@@ -758,6 +761,12 @@ class DownloadManagerService {
     this.activeJobIds.delete(id);
     this.items = this.items.filter((x) => x.id !== id);
     this.emit();
+    this.liveNotifMeta.delete(id);
+    if (typeof window !== 'undefined') {
+      void import('../utils/systemPermissions')
+        .then(({ cancelLiveDownloadNotification }) => cancelLiveDownloadNotification(id))
+        .catch(() => {});
+    }
     if (target?.itemType === 'chapter') {
       void deleteChapterPackOffline(id);
     } else {
@@ -767,6 +776,7 @@ class DownloadManagerService {
   }
 
   public pauseAll() {
+    const pausedTargets: DownloadQueueItem[] = [];
     for (const item of this.items) {
       if (item.status === 'downloading' || item.status === 'resolving' || item.status === 'queued') {
         this.manualAbortReasons.set(item.id, 'paused');
@@ -778,6 +788,9 @@ class DownloadManagerService {
           this.activeControllers.delete(item.id);
         }
         this.activeJobIds.delete(item.id);
+        if (item.status === 'downloading' || item.status === 'resolving') {
+          pausedTargets.push({ ...item, status: 'paused', speedBps: 0 });
+        }
       }
     }
     this.items = this.items.map((item) =>
@@ -786,6 +799,7 @@ class DownloadManagerService {
         : item,
     );
     this.emit();
+    pausedTargets.forEach((p) => this.emitLiveDownloadNotification(p, true));
   }
 
   public resumeAll() {
@@ -1251,6 +1265,10 @@ class DownloadManagerService {
       progress: 0,
       downloadedBytes: 0,
     });
+    this.emitLiveDownloadNotification(
+      { ...item, status: 'downloading', totalPages, downloadedPages: 0, progress: 0 },
+      true,
+    );
 
     const blobs: (Blob | null)[] = new Array(totalPages).fill(null);
     let completedCount = 0;
@@ -1302,18 +1320,17 @@ class DownloadManagerService {
       const speedBps = Math.round(blob.size / elapsedSec);
       const progress = Math.min(99, Math.round((completedCount / totalPages) * 100));
 
-      this.updateItem(
-        id,
-        {
-          downloadedPages: completedCount,
-          totalPages,
-          downloadedBytes: totalBytes,
-          totalBytes,
-          progress,
-          speedBps,
-        },
-        false,
-      );
+      const patch: Partial<DownloadQueueItem> = {
+        status: 'downloading',
+        downloadedPages: completedCount,
+        totalPages,
+        downloadedBytes: totalBytes,
+        totalBytes,
+        progress,
+        speedBps,
+      };
+      this.updateItem(id, patch, false);
+      this.emitLiveDownloadNotification({ ...item, ...patch });
     };
 
     const workers = Array.from({ length: concurrency }, async () => {
@@ -1355,8 +1372,74 @@ class DownloadManagerService {
     });
   }
 
+  private emitLiveDownloadNotification(item: DownloadQueueItem, force = false) {
+    if (typeof window === 'undefined') return;
+    const prefs = getNotificationPreferences();
+    if (!prefs.downloads || !prefs.systemEnabled) return;
+
+    const stage: 'resolving' | 'downloading' | 'paused' =
+      item.status === 'resolving'
+        ? 'resolving'
+        : item.status === 'paused'
+        ? 'paused'
+        : 'downloading';
+    const progress = Math.max(0, Math.min(99, Math.round(item.progress || 0)));
+    const now = Date.now();
+    const prev = this.liveNotifMeta.get(item.id);
+    if (
+      !force &&
+      prev &&
+      prev.stage === stage &&
+      now - prev.at < 1800 &&
+      Math.abs(progress - prev.progress) < 5
+    ) {
+      return;
+    }
+    this.liveNotifMeta.set(item.id, { at: now, progress, stage });
+
+    const isChapter = item.itemType === 'chapter';
+    const unitLabel = isChapter
+      ? `الفصل ${item.chapterNum || item.episodeNum || ''}`
+      : `الحلقة ${item.episodeNum || ''}`;
+
+    let title = '';
+    let body = '';
+    if (stage === 'resolving') {
+      title = isChapter ? `⏳ تجهيز الفصل: ${item.animeTitle}` : `⏳ تجهيز الحلقة: ${item.animeTitle}`;
+      body = `جاري تحضير ${unitLabel} للبدء بالتنزيل...`;
+    } else if (stage === 'paused') {
+      title = `⏸️ متوقف مؤقتاً: ${item.animeTitle}`;
+      body = `${unitLabel} — التقدم المحفوظ ${progress}%`;
+    } else {
+      title = `⬇️ جاري التنزيل (${progress}%): ${item.animeTitle}`;
+      const speedTxt = formatSpeed(item.speedBps || 0);
+      if (isChapter && item.totalPages && item.totalPages > 0) {
+        body = `${unitLabel} · صفحة ${item.downloadedPages || 0} من ${item.totalPages}${speedTxt ? ` · ${speedTxt}` : ''}`;
+      } else {
+        const dlText = formatBytes(item.downloadedBytes || 0);
+        const totalText = item.totalBytes > 0 ? ` / ${formatBytes(item.totalBytes)}` : '';
+        body = `${unitLabel} · ${dlText}${totalText}${speedTxt ? ` · ${speedTxt}` : ''}`;
+      }
+    }
+
+    void import('../utils/systemPermissions')
+      .then(({ dispatchLiveDownloadNotification }) =>
+        dispatchLiveDownloadNotification({
+          id: item.id,
+          title,
+          body,
+          stage,
+          progress,
+          indeterminate: stage === 'resolving' || (stage === 'downloading' && progress === 0),
+          imageUrl: item.posterUrl,
+        }),
+      )
+      .catch(() => {});
+  }
+
   private notifyDownloadCompleted(item: DownloadQueueItem) {
     if (typeof window === 'undefined') return;
+    this.liveNotifMeta.delete(item.id);
     const prefs = getNotificationPreferences();
     if (!prefs.downloads) return;
 
@@ -1381,21 +1464,48 @@ class DownloadManagerService {
           },
         }),
       );
-    } else if (prefs.systemEnabled) {
+    }
+
+    if (prefs.systemEnabled) {
       void import('../utils/systemPermissions')
-        .then(({ dispatchNativeSystemNotification }) =>
-          dispatchNativeSystemNotification({
-            id: notifId,
+        .then(({ dispatchLiveDownloadNotification }) =>
+          dispatchLiveDownloadNotification({
+            id: item.id,
             title,
             body,
+            stage: 'completed',
+            progress: 100,
+            indeterminate: false,
             imageUrl: item.posterUrl,
-            tag: notifId,
-            channel: 'downloads',
-            extra: { linkTo: 'downloads' },
           }),
         )
         .catch(() => {});
     }
+  }
+
+  private notifyDownloadFailed(item: DownloadQueueItem, errorMessage: string) {
+    if (typeof window === 'undefined') return;
+    this.liveNotifMeta.delete(item.id);
+    const prefs = getNotificationPreferences();
+    if (!prefs.downloads || !prefs.systemEnabled) return;
+
+    const isChapter = item.itemType === 'chapter';
+    const numLabel = isChapter
+      ? `الفصل ${item.chapterNum || item.episodeNum || ''}`
+      : `الحلقة ${item.episodeNum || ''}`;
+    void import('../utils/systemPermissions')
+      .then(({ dispatchLiveDownloadNotification }) =>
+        dispatchLiveDownloadNotification({
+          id: item.id,
+          title: isChapter ? '⚠️ تعذر تنزيل الفصل' : '⚠️ تعذر تنزيل الحلقة',
+          body: `${numLabel} من "${item.animeTitle}": ${errorMessage}`,
+          stage: 'failed',
+          progress: item.progress || 0,
+          indeterminate: false,
+          imageUrl: item.posterUrl,
+        }),
+      )
+      .catch(() => {});
   }
 
   private async processItem(id: string) {
@@ -1408,6 +1518,7 @@ class DownloadManagerService {
 
     try {
       this.updateItem(id, { status: 'resolving', speedBps: 0, errorMessage: undefined });
+      this.emitLiveDownloadNotification({ ...item, status: 'resolving', progress: 0 }, true);
 
       if (item.itemType === 'chapter') {
         await this.processChapterItem(item, controller);
@@ -1446,11 +1557,18 @@ class DownloadManagerService {
           progress: 100,
           speedBps: 0,
         });
+        this.notifyDownloadCompleted({
+          ...item,
+          status: 'completed',
+          progress: 100,
+          filename: resolved.filename,
+        });
         return;
       }
 
       // Internal Download Manager streaming download
       this.updateItem(id, { status: 'downloading', progress: 0, downloadedBytes: 0 });
+      this.emitLiveDownloadNotification({ ...item, status: 'downloading', progress: 0 }, true);
 
       let streamUrl = resolveApiUrl(resolved.downloadUrl);
       let resp = await fetchWithTimeout(
@@ -1519,16 +1637,15 @@ class DownloadManagerService {
           streamUrl,
           controller.signal,
           (dlBytes, estTotal, progress, speedBps) => {
-            this.updateItem(
-              id,
-              {
-                downloadedBytes: dlBytes,
-                totalBytes: estTotal,
-                progress,
-                speedBps,
-              },
-              false,
-            );
+            const patch: Partial<DownloadQueueItem> = {
+              status: 'downloading',
+              downloadedBytes: dlBytes,
+              totalBytes: estTotal,
+              progress,
+              speedBps,
+            };
+            this.updateItem(id, patch, false);
+            this.emitLiveDownloadNotification({ ...item, ...patch });
           },
         );
         blob = hlsResult.blob;
@@ -1566,16 +1683,15 @@ class DownloadManagerService {
                 : Math.min(92, Math.max(5, Math.round((downloaded / (downloaded + 90 * 1024 * 1024)) * 92)));
             lastUpdate = now;
             lastBytes = downloaded;
-            this.updateItem(
-              id,
-              {
-                downloadedBytes: downloaded,
-                totalBytes,
-                progress,
-                speedBps,
-              },
-              false,
-            );
+            const patch: Partial<DownloadQueueItem> = {
+              status: 'downloading',
+              downloadedBytes: downloaded,
+              totalBytes,
+              progress,
+              speedBps,
+            };
+            this.updateItem(id, patch, false);
+            this.emitLiveDownloadNotification({ ...item, ...patch });
           }
         }
 
@@ -1614,14 +1730,16 @@ class DownloadManagerService {
       if (this.manualAbortReasons.has(id)) {
         return;
       }
+      const errMsg =
+        err?.name === 'AbortError'
+          ? 'انتهت مهلة الاتصال أو انقطع التنزيل، أعد المحاولة.'
+          : err?.message || 'تعذر إكمال تنزيل الحلقة، يمكنك إعادة المحاولة.';
       this.updateItem(id, {
         status: 'failed',
         speedBps: 0,
-        errorMessage:
-          err?.name === 'AbortError'
-            ? 'انتهت مهلة الاتصال أو انقطع التنزيل، أعد المحاولة.'
-            : err?.message || 'تعذر إكمال تنزيل الحلقة، يمكنك إعادة المحاولة.',
+        errorMessage: errMsg,
       });
+      this.notifyDownloadFailed(item, errMsg);
     } finally {
       this.manualAbortReasons.delete(id);
     }

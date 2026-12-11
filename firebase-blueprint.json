@@ -35,7 +35,11 @@
         "antiCheatHintCount": { "type": "number" },
         "lastSyncedAt": { "type": "number" },
         "totalChaptersRead": { "type": "number" },
-        "completedMangaCount": { "type": "number" }
+        "completedMangaCount": { "type": "number" },
+        "purchasedItems": { "type": "array" },
+        "adTrialItems": { "type": "object" },
+        "vipUntil": { "type": "number" },
+        "vipTier": { "type": "string" }
       },
       "required": ["role", "createdAt", "xp", "level", "modPoints", "streakDays", "likesReceived", "commentsCount", "recommendationsAccepted", "aiGamesPoints", "ratingsCount", "chatMessagesCount", "lastActiveDate"]
     },

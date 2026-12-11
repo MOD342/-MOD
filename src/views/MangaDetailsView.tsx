@@ -890,17 +890,6 @@ export default function MangaDetailsView({
               <span>{currentStatusLabel}</span>
             </button>
 
-            {chapters.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowBatchModal(true)}
-                className="min-h-[48px] px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-xs font-black flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
-              >
-                <Download size={16} className="text-amber-400" />
-                <span>تنزيل عدة فصول</span>
-              </button>
-            )}
-
             {manga.adaptedAnime?.id && (
               <button
                 type="button"

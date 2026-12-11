@@ -349,6 +349,31 @@ export function initTvRemoteNavigation(): void {
     if (!action) {
       if (e.key === 'Tab') {
         setInputMode(isTvDevice ? 'remote' : 'keyboard');
+        return;
+      }
+      if (!isEditableElement(document.activeElement)) {
+        if (e.key === 'Home') {
+          setInputMode(isTvDevice ? 'remote' : 'keyboard');
+          e.preventDefault();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
+        if (e.key === 'End') {
+          setInputMode(isTvDevice ? 'remote' : 'keyboard');
+          e.preventDefault();
+          window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+          return;
+        }
+        if (e.key === ' ' && document.activeElement && document.activeElement !== document.body) {
+          const el = document.activeElement as HTMLElement;
+          const tag = el.tagName.toLowerCase();
+          if (tag !== 'button' && tag !== 'a' && tag !== 'video' && (el.getAttribute('role') === 'button' || el.dataset.tvFocusable === 'true' || el.classList.contains('cursor-pointer'))) {
+            setInputMode(isTvDevice ? 'remote' : 'keyboard');
+            e.preventDefault();
+            el.click();
+            return;
+          }
+        }
       }
       return;
     }
@@ -397,7 +422,23 @@ export function initTvRemoteNavigation(): void {
         e.preventDefault();
         return;
       }
-      // Try closing topmost modal backdrop or back button if visible
+      // Close topmost open modal/dialog first via close button or backdrop click
+      const dialogs = Array.from(
+        document.querySelectorAll<HTMLElement>('[role="dialog"], [aria-modal="true"], [data-tv-scope="modal"]'),
+      ).filter((el) => {
+        const st = window.getComputedStyle(el);
+        return st.display !== 'none' && st.visibility !== 'hidden' && el.getBoundingClientRect().width > 20;
+      });
+      if (dialogs.length > 0) {
+        const topDialog = dialogs[dialogs.length - 1];
+        const closeBtn = topDialog.querySelector<HTMLElement>('[data-tv-back="true"], button[aria-label*="إغلاق"], button[aria-label*="close" i]');
+        if (closeBtn && isElementVisibleAndFocusable(closeBtn)) {
+          e.preventDefault();
+          closeBtn.click();
+          return;
+        }
+      }
+      // Try closing topmost visible back button
       const backBtn = document.querySelector<HTMLElement>('[data-tv-back="true"]');
       if (backBtn && isElementVisibleAndFocusable(backBtn)) {
         e.preventDefault();
@@ -483,4 +524,18 @@ export function initTvRemoteNavigation(): void {
       });
     }
   });
+
+  // Mouse ergonomic enhancements: Shift+Wheel scrolls horizontal shelves smoothly on desktop
+  window.addEventListener(
+    'wheel',
+    (e: WheelEvent) => {
+      if (!e.shiftKey || Math.abs(e.deltaY) < 1) return;
+      const target = e.target as HTMLElement | null;
+      const horiz = target?.closest('.overflow-x-auto, .overflow-x-scroll') as HTMLElement | null;
+      if (!horiz || horiz.scrollWidth <= horiz.clientWidth + 4) return;
+      e.preventDefault();
+      horiz.scrollBy({ left: e.deltaY, behavior: 'auto' });
+    },
+    { passive: false },
+  );
 }

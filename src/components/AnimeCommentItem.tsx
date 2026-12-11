@@ -20,7 +20,8 @@ import { doc, updateDoc, increment } from "firebase/firestore";
 import { useAuth } from "../contexts/AuthContext";
 import { moderationService, isStaffEmail } from "../services/moderationService";
 import { notificationsService } from "../services/notificationsService";
-import { STORE_ITEMS_SORTED, cleanTitleName } from "../data/storeItems";
+import { cleanTitleName } from "../data/storeItems";
+import { useStoreCatalog } from "../services/storeCatalogService";
 import { CommentCardDecorLayer } from "./CommentCardVisual";
 import ViewportPortal from "./ViewportPortal";
 import UserAvatarWithFrame from "./UserAvatarWithFrame";
@@ -120,24 +121,14 @@ export default function AnimeCommentItem({
   const [dislikes, setDislikes] = useState(comment.dislikes || 0);
   const [userVote, setUserVote] = useState<"like" | "dislike" | null>(null);
 
-  const activeAvatar = STORE_ITEMS_SORTED.find(
-    (i) => i.id === comment.equippedAvatar,
-  );
-  const activeFrame = STORE_ITEMS_SORTED.find(
-    (i) => i.id === comment.equippedFrame,
-  );
-  const activeAura = STORE_ITEMS_SORTED.find(
-    (i) => i.id === comment.equippedAura,
-  );
-  const activeCommentCard = STORE_ITEMS_SORTED.find(
-    (i) => i.id === comment.equippedCommentCard,
-  );
-  const activeTitle = STORE_ITEMS_SORTED.find(
-    (i) => i.id === comment.equippedTitle,
-  );
-  const activeBadge = STORE_ITEMS_SORTED.find(
-    (i) => i.id === comment.equippedBadge,
-  );
+  const { resolveItem } = useStoreCatalog();
+
+  const activeAvatar = resolveItem(comment.equippedAvatar);
+  const activeFrame = resolveItem(comment.equippedFrame);
+  const activeAura = resolveItem(comment.equippedAura);
+  const activeCommentCard = resolveItem(comment.equippedCommentCard);
+  const activeTitle = resolveItem(comment.equippedTitle);
+  const activeBadge = resolveItem(comment.equippedBadge);
 
   const handleLike = async () => {
     if (!user) return;
@@ -418,11 +409,6 @@ export default function AnimeCommentItem({
 
         {/* Timestamp */}
         <div className="flex items-center gap-2 shrink-0">
-          {activeCommentCard?.commentCardBadge && (
-            <span className="text-[10px] font-bold text-amber-300">
-              {activeCommentCard.commentCardBadge}
-            </span>
-          )}
           <span className="text-[11px] text-neutral-500 font-medium tabular-nums">
             {getArabicRelativeTime()}
           </span>

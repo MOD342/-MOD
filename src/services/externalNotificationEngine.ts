@@ -8,6 +8,7 @@ import { listService } from './listService';
 import { mangaListService } from './mangaListService';
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import {
+  DATA_SAVER_CHANGED_EVENT,
   getDataSaverEnabled,
   getNotificationPreferences,
   NOTIFICATION_PREFS_CHANGED_EVENT,
@@ -697,6 +698,8 @@ export function initExternalDiscoveryNotifications(options: {
         firebaseDbId: firebaseClientConfig.firestoreDatabaseId || '(default)',
         firebaseApiKey: firebaseClientConfig.apiKey,
         systemEnabled: prefs.systemEnabled,
+        lightweightBgEnabled: prefs.lightweightBackgroundMode,
+        dataSaver: getDataSaverEnabled(),
         episodes: prefs.episodes,
         manga: prefs.manga,
         systemBroadcasts: prefs.systemBroadcasts,
@@ -885,8 +888,9 @@ export function initExternalDiscoveryNotifications(options: {
     void syncBackgroundEngineState();
   };
 
-  // Clear pending re-engagement reminders immediately when user opens the app
+  // Clear pending re-engagement reminders immediately when user opens the app & sync background engine config immediately
   void cancelNativeSystemNotifications(SCHEDULED_DISCOVERY_IDS);
+  void syncBackgroundEngineState();
   const initialTimer = window.setTimeout(() => {
     void warmPool();
   }, 3500);
@@ -901,6 +905,7 @@ export function initExternalDiscoveryNotifications(options: {
 
   document.addEventListener('visibilitychange', handleVisibilityChange);
   window.addEventListener(NOTIFICATION_PREFS_CHANGED_EVENT, handleBackgroundResync);
+  window.addEventListener(DATA_SAVER_CHANGED_EVENT, handleBackgroundResync);
   window.addEventListener('otaku:library-updated', handleBackgroundResync);
   window.addEventListener('manga-library-updated', handleBackgroundResync);
   window.addEventListener(GLOBAL_API_URL_CHANGED_EVENT, handleBackgroundResync);
@@ -911,6 +916,7 @@ export function initExternalDiscoveryNotifications(options: {
     window.clearInterval(pollTimer);
     document.removeEventListener('visibilitychange', handleVisibilityChange);
     window.removeEventListener(NOTIFICATION_PREFS_CHANGED_EVENT, handleBackgroundResync);
+    window.removeEventListener(DATA_SAVER_CHANGED_EVENT, handleBackgroundResync);
     window.removeEventListener('otaku:library-updated', handleBackgroundResync);
     window.removeEventListener('manga-library-updated', handleBackgroundResync);
     window.removeEventListener(GLOBAL_API_URL_CHANGED_EVENT, handleBackgroundResync);

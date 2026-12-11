@@ -1355,16 +1355,59 @@ export const anilistService = {
       }
     }
 
-    const recommendations = (media.recommendations?.nodes || [])
+    let recommendations = (media.recommendations?.nodes || [])
       .map((n: any) => n.mediaRecommendation)
       .filter(Boolean)
-      .map((rec: any) => ({
-        id: rec.idMal ? String(rec.idMal) : `al-${rec.id}`,
-        anilistId: rec.id || undefined,
-        title: rec.title?.english || rec.title?.romaji || "Anime",
-        posterUrl: rec.coverImage?.extraLarge || rec.coverImage?.large || "",
-        rating: rec.averageScore ? Number((rec.averageScore / 10).toFixed(1)) : 8.0,
-      }));
+      .map((rec: any) => {
+        const recTitleRaw = rec.title?.english || rec.title?.romaji || "Anime";
+        return {
+          id: rec.idMal ? String(rec.idMal) : `al-${rec.id}`,
+          anilistId: rec.id || undefined,
+          title: cleanAnimeTitle(recTitleRaw) || recTitleRaw,
+          posterUrl: rec.coverImage?.extraLarge || rec.coverImage?.large || "",
+          rating: rec.averageScore ? Number((rec.averageScore / 10).toFixed(1)) : 8.0,
+        };
+      });
+
+    if (recommendations.length === 0) {
+      try {
+        const primaryGenres =
+          Array.isArray(media.genres) && media.genres.length > 0
+            ? media.genres.slice(0, 2)
+            : ["Action", "Adventure"];
+        const simQuery = `
+          query ($genres: [String], $excludeId: Int) {
+            Page(page: 1, perPage: 10) {
+              media(type: ANIME, genre_in: $genres, id_not: $excludeId, isAdult: false, sort: [SCORE_DESC, POPULARITY_DESC]) {
+                id
+                idMal
+                title { english romaji }
+                coverImage { large extraLarge }
+                averageScore
+              }
+            }
+          }
+        `;
+        const simData = await queryAniList(
+          simQuery,
+          { genres: primaryGenres, excludeId: Number(media.id || 0) || 0 },
+          12 * 60 * 60 * 1000
+        ).catch(() => null);
+        recommendations = (simData?.Page?.media || [])
+          .filter((m: any) => m && !seenRelIds.has(Number(m.id || 0)) && !seenRelIds.has(Number(m.idMal || 0)))
+          .slice(0, 10)
+          .map((m: any) => {
+            const sTitle = m.title?.english || m.title?.romaji || "Anime";
+            return {
+              id: m.idMal ? String(m.idMal) : `al-${m.id}`,
+              anilistId: m.id || undefined,
+              title: cleanAnimeTitle(sTitle) || sTitle,
+              posterUrl: m.coverImage?.extraLarge || m.coverImage?.large || "",
+              rating: m.averageScore ? Number((m.averageScore / 10).toFixed(1)) : 8.0,
+            };
+          });
+      } catch {}
+    }
 
     const pictures: string[] = [];
     if (media.coverImage?.extraLarge) pictures.push(media.coverImage.extraLarge);

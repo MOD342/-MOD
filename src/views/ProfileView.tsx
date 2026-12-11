@@ -4,12 +4,13 @@ import {
   Settings, ChevronLeft, ChevronRight, Lock, ChevronDown,
   ListVideo, Flame, Trophy, PlayCircle, BarChart3,
   Shield, User, ThumbsUp, ThumbsDown, MessageSquare, CheckSquare, Paintbrush,
-  AlertCircle, UserPlus, LogIn, Swords, Cloud, HardDrive, CheckCircle2, Loader2, Award, BookOpen
+  AlertCircle, UserPlus, LogIn, Swords, CheckCircle2, Loader2, Award, BookOpen
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { listService, AnimeEntry, computeLibraryStats } from '../services/listService';
 import { mangaListService, MangaEntry, computeMangaStats } from '../services/mangaListService';
-import { STORE_ITEMS_SORTED, cleanTitleName, getAvatarSizeClass } from '../data/storeItems';
+import { cleanTitleName, getAvatarSizeClass } from '../data/storeItems';
+import { useStoreCatalog, isUserVipActive } from '../services/storeCatalogService';
 import { isStaffEmail } from '../services/moderationService';
 import { doc, getDoc, getDocFromServer } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -191,6 +192,9 @@ export default function ProfileView({
   const showHistory = isCurrentUser || userData?.privacySettings?.showHistory !== false;
   const showStore = isCurrentUser || userData?.privacySettings?.showStore !== false;
 
+  const { resolveItem } = useStoreCatalog();
+  const isVip = isUserVipActive(userData);
+
   const equipped = useMemo(() => {
     const bannerId = showStore ? userData?.equippedBanner : null;
     const avatarId = showStore ? userData?.equippedAvatar : null;
@@ -201,15 +205,15 @@ export default function ProfileView({
     const badgeId = showStore ? userData?.equippedBadge : null;
 
     return {
-      banner: STORE_ITEMS_SORTED.find(i => i.id === bannerId),
-      avatar: STORE_ITEMS_SORTED.find(i => i.id === avatarId),
-      frame: STORE_ITEMS_SORTED.find(i => i.id === frameId),
-      aura: STORE_ITEMS_SORTED.find(i => i.id === auraId),
-      commentCard: STORE_ITEMS_SORTED.find(i => i.id === commentCardId),
-      title: STORE_ITEMS_SORTED.find(i => i.id === titleId),
-      badge: STORE_ITEMS_SORTED.find(i => i.id === badgeId),
+      banner: resolveItem(bannerId),
+      avatar: resolveItem(avatarId),
+      frame: resolveItem(frameId),
+      aura: resolveItem(auraId),
+      commentCard: resolveItem(commentCardId),
+      title: resolveItem(titleId),
+      badge: resolveItem(badgeId),
     };
-  }, [userData, showStore]);
+  }, [userData, showStore, resolveItem]);
 
   const bannerImg = equipped.banner?.img || '';
   const avatarImg = equipped.avatar?.img || (isCurrentUser ? user?.photoURL : userData?.photoURL) || "https://api.dicebear.com/7.x/avataaars/svg?seed=Felix";
@@ -512,6 +516,11 @@ export default function ProfileView({
                   {resolvedTitleName && (
                     <span className={`font-bold ${equipped.title?.color || 'text-neutral-300'}`}>· {resolvedTitleName}</span>
                   )}
+                  {isVip && (
+                    <span className="inline-flex items-center gap-1 text-amber-300 font-black">
+                      · ★ {userData?.vipTier === 'vip_plus' ? 'VIP+' : 'VIP'}
+                    </span>
+                  )}
                   {isStaff && (
                     <span className="inline-flex items-center gap-1 text-rose-300 font-bold">
                       <Shield size={11} className="text-rose-400" /> الإدارة
@@ -726,39 +735,6 @@ export default function ProfileView({
                 transition={{ duration: 0.16 }}
                 className="space-y-3"
               >
-
-                {/* Cloud Storage Status */}
-                {isCurrentUser && user && (
-                  <div className="bg-[#09090d] border border-white/10 rounded-xl p-3 flex items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
-                        isCloudAccount
-                          ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
-                          : 'bg-amber-500/15 border-amber-500/30 text-amber-400'
-                      }`}>
-                        {isCloudAccount ? <Cloud size={16} /> : <HardDrive size={16} />}
-                      </div>
-                      <div className="text-right min-w-0">
-                        <h3 className="font-black text-white text-xs truncate">
-                          {isCloudAccount ? 'مكتبتك محفوظة سحابياً' : 'حفظ محلي (وضع الضيف)'}
-                        </h3>
-                        <p className="text-[11px] text-neutral-400 mt-0.5 truncate tabular-nums">
-                          {isCloudAccount
-                            ? `${stats.totalListCount} أنمي · ${stats.completedAnimeCount} مكتمل`
-                            : 'اربط حسابك لحفظ مكتبتك على السحابة'}
-                        </p>
-                      </div>
-                    </div>
-                    {!isCloudAccount && (
-                      <button
-                        onClick={() => signInWithGoogleAdaptive()}
-                        className="min-h-[36px] px-3 rounded-lg text-xs font-black bg-amber-400 hover:bg-amber-300 text-black shrink-0 cursor-pointer transition"
-                      >
-                        ربط الحساب
-                      </button>
-                    )}
-                  </div>
-                )}
 
                 {/* Quick Navigation Actions */}
                 {isCurrentUser && (

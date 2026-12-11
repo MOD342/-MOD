@@ -679,19 +679,35 @@ export default function HomeView({
         </div>
       )}
 
-      {/* 2. Quick Navigation / Categories */}
-      <section className="px-3.5 sm:px-4 md:px-8 space-y-3">
-        <div className="flex gap-2 overflow-x-auto hide-scrollbar pb-1 pt-1 max-w-7xl mx-auto snap-x snap-proximity">
-          {categories.map((cat, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => onSearchCategory?.(cat)}
-              className="snap-start flex-shrink-0 min-h-[42px] px-4 py-2 bg-neutral-900/75 border border-neutral-800 hover:border-purple-500 hover:bg-neutral-800 hover:text-white rounded-xl text-xs font-bold text-neutral-300 transition-transform duration-150 hover:-translate-y-0.5 active:scale-95 whitespace-nowrap cursor-pointer"
-            >
-              {cat}
-            </button>
-          ))}
+      {/* 2. Quick Navigation / Compact Semi-Connected Artistic Categories Strip */}
+      <section className="px-3.5 sm:px-4 md:px-8 -mt-1.5">
+        <div className="max-w-7xl mx-auto">
+          <div className="relative overflow-hidden rounded-2xl bg-neutral-900/80 border border-white/10 backdrop-blur-md shadow-[0_6px_22px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)]">
+            <div
+              className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-purple-400/55 to-transparent"
+              aria-hidden="true"
+            />
+            <div
+              className="pointer-events-none absolute inset-x-10 bottom-0 h-px bg-gradient-to-r from-transparent via-rose-400/45 to-transparent"
+              aria-hidden="true"
+            />
+            <div className="flex items-stretch overflow-x-auto hide-scrollbar snap-x snap-proximity divide-x divide-x-reverse divide-white/[0.08]">
+              {categories.map((cat, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => onSearchCategory?.(cat)}
+                  className="group relative snap-start flex-shrink-0 min-h-[36px] px-3.5 py-1.5 text-[11px] sm:text-xs font-bold text-neutral-300 hover:text-white hover:bg-white/[0.06] active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5"
+                >
+                  <span
+                    className="w-1 h-1 rotate-45 rounded-[1px] bg-purple-400/60 group-hover:bg-rose-400 group-hover:scale-125 transition-all shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>{cat}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 

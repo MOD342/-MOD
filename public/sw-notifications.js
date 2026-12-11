@@ -107,7 +107,7 @@ function cleanTitleSimple(raw) {
     .trim();
 }
 
-function resolveSwAssetUrl(rawUrl, fallbackUrl, apiBaseUrl) {
+function resolveSwAssetUrl(rawUrl, fallbackUrl, apiBaseUrl, isBodyImage = false) {
   var trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
   if (!trimmed) return fallbackUrl;
   try {
@@ -117,6 +117,9 @@ function resolveSwAssetUrl(rawUrl, fallbackUrl, apiBaseUrl) {
       : new URL(trimmed, self.location.origin).toString();
     var resolved = new URL(candidate);
     if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') {
+      return fallbackUrl;
+    }
+    if (isBodyImage && /\/(app_icon|notif_badge)\.png$/i.test(resolved.pathname)) {
       return fallbackUrl;
     }
     var hostLower = resolved.hostname.toLowerCase();
@@ -201,6 +204,8 @@ async function runBackgroundNotificationCheck() {
 
     const apiBase = String(cfg.apiBaseUrl || self.location.origin).replace(/\/+$/, '');
     const defaultIconUrl = new URL('./app_icon.png', self.location.origin).toString();
+    const defaultBadgeUrl = new URL('./notif_badge.png', self.location.origin).toString();
+    const skipHeavyImages = Boolean(cfg.dataSaver);
     const trackedAnimeIds = new Set(Array.isArray(cfg.trackedAnimeIds) ? cfg.trackedAnimeIds : []);
     const trackedAnimeTitles = new Set(
       (Array.isArray(cfg.trackedAnimeTitles) ? cfg.trackedAnimeTitles : []).map(normalizeMatchKey).filter(Boolean),
@@ -239,11 +244,14 @@ async function runBackgroundNotificationCheck() {
             const rawEp = item?.episode ?? item?.episodeNumber ?? item?.num ?? item?.ep ?? (rawTitle.match(/الحلقة\s*(\d+)/)?.[1] || '');
             const epStr = rawEp !== undefined && rawEp !== null && String(rawEp).trim() !== '' ? String(rawEp).trim() : '';
             const key = `ep:${animeId}:${epStr || 'latest'}`;
-            const poster = resolveSwAssetUrl(
-              animeObj?.posterUrl || item?.posterUrl || item?.thumbnailUrl || animeObj?.thumbnailUrl || item?.image,
-              undefined,
-              apiBase,
-            );
+            const poster = skipHeavyImages
+              ? undefined
+              : resolveSwAssetUrl(
+                  animeObj?.posterUrl || item?.posterUrl || item?.thumbnailUrl || animeObj?.thumbnailUrl || item?.image,
+                  undefined,
+                  apiBase,
+                  true,
+                );
             candidates.push({
               key,
               animeId,
@@ -280,7 +288,7 @@ async function runBackgroundNotificationCheck() {
                       ? `نزلت الحلقة ${ep.epStr} الآن بجودة عالية — لا تفوّت الأحداث وافتح المشاهدة!`
                       : `تحديث جديد لحلقات "${ep.title}" متاح الآن على اوتاكو MOD.`,
                     icon: defaultIconUrl,
-                    badge: defaultIconUrl,
+                    badge: defaultBadgeUrl,
                     ...(ep.poster ? { image: ep.poster } : {}),
                     dir: 'rtl',
                     tag: ep.key,
@@ -320,11 +328,14 @@ async function runBackgroundNotificationCheck() {
             const chRaw = item?.latestChapterNum ?? item?.chaptersCount;
             const chStr = chRaw !== undefined && chRaw !== null && String(chRaw).trim() !== '' ? String(chRaw).trim() : '';
             const key = `manga:${mangaId}:${chStr || 'hot'}`;
-            const poster = resolveSwAssetUrl(
-              item?.posterUrl || item?.coverImage || item?.image,
-              undefined,
-              apiBase,
-            );
+            const poster = skipHeavyImages
+              ? undefined
+              : resolveSwAssetUrl(
+                  item?.posterUrl || item?.coverImage || item?.image,
+                  undefined,
+                  apiBase,
+                  true,
+                );
             candidates.push({
               key,
               mangaId,
@@ -361,7 +372,7 @@ async function runBackgroundNotificationCheck() {
                       ? `توفر الفصل ${m.chStr} الآن — افتح القارئ واستمتع بالمتابعة!`
                       : `فصول جديدة وحماسية متاحة للقراءة الآن على اوتاكو MOD!`,
                     icon: defaultIconUrl,
-                    badge: defaultIconUrl,
+                    badge: defaultBadgeUrl,
                     ...(m.poster ? { image: m.poster } : {}),
                     dir: 'rtl',
                     tag: m.key,
@@ -398,7 +409,7 @@ async function runBackgroundNotificationCheck() {
               id: docId,
               title: fields.title?.stringValue || 'إعلان جديد ⚡',
               body: fields.body?.stringValue || '',
-              imageUrl: resolveSwAssetUrl(fields.imageUrl?.stringValue, undefined, apiBase),
+              imageUrl: skipHeavyImages ? undefined : resolveSwAssetUrl(fields.imageUrl?.stringValue, undefined, apiBase, true),
               linkTo: fields.linkTo?.stringValue || 'notifications',
             };
           }).filter((x) => x.id);
@@ -414,7 +425,7 @@ async function runBackgroundNotificationCheck() {
               await self.registration.showNotification(item.title, {
                 body: item.body,
                 icon: defaultIconUrl,
-                badge: defaultIconUrl,
+                badge: defaultBadgeUrl,
                 ...(item.imageUrl ? { image: item.imageUrl } : {}),
                 dir: 'rtl',
                 tag: gKey,
@@ -489,15 +500,18 @@ self.addEventListener('push', (event) => {
   }
 
   const defaultIconUrl = new URL('./app_icon.png', self.location.origin).toString();
+  const defaultBadgeUrl = new URL('./notif_badge.png', self.location.origin).toString();
   const title = payload.title || 'اوتاكو MOD ⚡';
-  const resolvedImage = resolveSwAssetUrl(payload.imageUrl || payload.image, undefined);
+  const resolvedImage = resolveSwAssetUrl(payload.imageUrl || payload.image, undefined, undefined, true);
   const options = {
     body: payload.body || '',
     icon: resolveSwAssetUrl(payload.icon, defaultIconUrl),
-    badge: defaultIconUrl,
+    badge: defaultBadgeUrl,
     ...(resolvedImage ? { image: resolvedImage } : {}),
     dir: 'rtl',
     tag: payload.tag || undefined,
+    renotify: Boolean(payload.renotify),
+    silent: Boolean(payload.silent),
     data: {
       linkTo: payload.linkTo || '',
       metadata: payload.metadata || null,

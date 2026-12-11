@@ -52,6 +52,9 @@ interface RewardedVideoAdModalProps {
   watchedToday: number;
   streakStep: number;
   streakBonusCoins: number;
+  rewardHeadline?: string;
+  rewardBadgeLabel?: string;
+  closeButtonLabel?: string;
 }
 
 const SHOWCASE_SCENES = [
@@ -92,7 +95,10 @@ export default function RewardedVideoAdModal({
   monetization,
   watchedToday,
   streakStep,
-  streakBonusCoins
+  streakBonusCoins,
+  rewardHeadline,
+  rewardBadgeLabel,
+  closeButtonLabel
 }: RewardedVideoAdModalProps) {
   const display = useDeviceDisplay();
   const baseDuration = Math.max(30, Number(monetization.stayTime) || 30);
@@ -514,24 +520,35 @@ export default function RewardedVideoAdModal({
                       <CheckCircle2 size={32} />
                     </div>
                     <div className="space-y-1.5">
-                      <h3 className="text-lg sm:text-xl font-black text-white">شكراً لدعمك التطبيق!</h3>
+                      <h3 className="text-lg sm:text-xl font-black text-white">
+                        {rewardHeadline || 'شكراً لدعمك التطبيق!'}
+                      </h3>
                       <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
                         اكتملت مدة الإعلان داخل التطبيق وتمت إضافة مكافأتك بنجاح.
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                      <div className="bg-amber-500/10 border border-amber-500/25 px-4 py-2 rounded-xl flex items-center gap-2 text-amber-300 font-black text-sm tabular-nums">
-                        <Coins size={16} />
-                        <span>+{expectedCoins} كوينز</span>
+                    {rewardBadgeLabel ? (
+                      <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                        <div className="bg-emerald-500/15 border border-emerald-500/30 px-4 py-2 rounded-xl flex items-center gap-2 text-emerald-300 font-black text-sm">
+                          <Sparkles size={16} />
+                          <span>{rewardBadgeLabel}</span>
+                        </div>
                       </div>
-                      <div className="bg-sky-500/10 border border-sky-500/25 px-4 py-2 rounded-xl flex items-center gap-2 text-sky-300 font-black text-sm tabular-nums">
-                        <Sparkles size={16} />
-                        <span>+{expectedXp} XP</span>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                        <div className="bg-amber-500/10 border border-amber-500/25 px-4 py-2 rounded-xl flex items-center gap-2 text-amber-300 font-black text-sm tabular-nums">
+                          <Coins size={16} />
+                          <span>+{expectedCoins} كوينز</span>
+                        </div>
+                        <div className="bg-sky-500/10 border border-sky-500/25 px-4 py-2 rounded-xl flex items-center gap-2 text-sky-300 font-black text-sm tabular-nums">
+                          <Sparkles size={16} />
+                          <span>+{expectedXp} XP</span>
+                        </div>
                       </div>
-                    </div>
+                    )}
 
-                    {isNextStreakBonus && (
+                    {!rewardBadgeLabel && isNextStreakBonus && (
                       <p className="text-xs font-bold text-amber-300">
                         شمل مكافأة إكمال السلسلة (+{streakBonusCoins} كوينز إضافية)
                       </p>
@@ -542,7 +559,7 @@ export default function RewardedVideoAdModal({
                       onClick={onClose}
                       className="w-full min-h-[46px] bg-emerald-500 hover:bg-emerald-400 text-black font-black text-sm rounded-xl transition cursor-pointer shadow-lg shadow-emerald-500/20"
                     >
-                      العودة إلى مركز الدعم
+                      {closeButtonLabel || 'العودة إلى مركز الدعم'}
                     </button>
                   </motion.div>
                 ) : activeVideoSrc ? (

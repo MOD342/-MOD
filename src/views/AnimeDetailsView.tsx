@@ -21,6 +21,8 @@ import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
 import { preloadViewChunk } from '../utils/viewPreloader';
+import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
+import CharacterDetailsModal, { type CharacterPreviewInput } from '../components/CharacterDetailsModal';
 
 function RecommendationItem({ rec, user, isMod, onDelete }: any) {
   const [likes, setLikes] = useState(rec.likes || 0);
@@ -257,6 +259,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   const [creatingCustomList, setCreatingCustomList] = useState(false);
   const [isLoadingLists, setIsLoadingLists] = useState(false);
   const [activeTab, setActiveTab] = useState<'story' | 'episodes' | 'characters' | 'photos' | 'recommendations'>('story');
+  const [selectedCharacter, setSelectedCharacter] = useState<CharacterPreviewInput | null>(null);
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
 
   useEffect(() => {
@@ -536,7 +539,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           hintMatchesCache &&
           hasValidEpisodes &&
           hasSections &&
-          Number(cached.catalogSchemaVersion || 0) >= 7 &&
+          Number(cached.catalogSchemaVersion || 0) >= 10 &&
           cached.description &&
           cached.description !== 'جاري تحديث قصة وتفاصيل هذا الأنمي قريباً.'
         ) {
@@ -763,17 +766,45 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
   const currentSeasonNumber = React.useMemo(() => {
     if (!anime) return 1;
-    const titleStr = `${anime.englishTitle || ''} ${anime.title || ''}`;
+    const titleStr = `${anime.englishTitle || ''} ${anime.title || ''} ${anime.romajiTitle || ''}`;
     const m =
-      titleStr.match(/(?:season|s|cour)\s*(\d+)/i) ||
+      titleStr.match(/(?:season|cour)\s*(\d+)/i) ||
+      titleStr.match(/(?:^|\s|[:-])s(\d+)(?:\s|$|:|-)/i) ||
       titleStr.match(/(\d+)(?:nd|rd|th)\s*season/i) ||
       titleStr.match(/(?:الموسم|موسم)\s*(\d+)/i);
     if (m && m[1]) return parseInt(m[1], 10);
-    if (/second season|الموسم الثاني/i.test(titleStr)) return 2;
-    if (/third season|الموسم الثالث/i.test(titleStr)) return 3;
-    if (/fourth season|الموسم الرابع|final season/i.test(titleStr)) return 4;
+    if (/(?:^|\s|:)II(?:\s|$|:)/i.test(titleStr) || /second season|الموسم الثاني/i.test(titleStr)) return 2;
+    if (/(?:^|\s|:)III(?:\s|$|:)/i.test(titleStr) || /third season|الموسم الثالث/i.test(titleStr)) return 3;
+    if (/(?:^|\s|:)IV(?:\s|$|:)/i.test(titleStr) || /fourth season|الموسم الرابع|final season/i.test(titleStr)) return 4;
+    if (/(?:^|\s|:)V(?:\s|$|:)/i.test(titleStr) || /fifth season|الموسم الخامس/i.test(titleStr)) return 5;
+    if (Array.isArray(anime.related) && anime.related.length > 0) {
+      const tvPrequelCount = anime.related.filter((rel: any) => {
+        const fmt = String(rel?.format || rel?.type || 'TV').toUpperCase();
+        const rk = String(rel?.relation || '').toLowerCase().trim();
+        const yearOk = !anime.releaseYear || !rel?.year || Number(rel.year) <= Number(anime.releaseYear);
+        return (fmt === 'TV' || fmt === 'ONA' || fmt === 'ANIME') && yearOk && (rk === 'prequel' || rk === 'قصة سابقة');
+      }).length;
+      if (tvPrequelCount > 0) return tvPrequelCount + 1;
+    }
     return Number(selectedSeasonNum || anime.activeSeason || 1);
   }, [anime, selectedSeasonNum]);
+
+  const currentSeasonLabelAr = React.useMemo(() => {
+    const n = currentSeasonNumber;
+    const ordinals: Record<number, string> = {
+      1: 'الموسم الأول',
+      2: 'الموسم الثاني',
+      3: 'الموسم الثالث',
+      4: 'الموسم الرابع',
+      5: 'الموسم الخامس',
+      6: 'الموسم السادس',
+      7: 'الموسم السابع',
+      8: 'الموسم الثامن',
+      9: 'الموسم التاسع',
+      10: 'الموسم العاشر',
+    };
+    return ordinals[n] || `الموسم ${n}`;
+  }, [currentSeasonNumber]);
 
   const fetchQuiz = async () => {
     setQuizLoading(true);
@@ -1348,7 +1379,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 onClick={() => {
                   if (randomLoading || loading) return;
                   recordRandomAnimeSeen(anime?._id, anime?.malId);
-                  if (onAnimeClick) onAnimeClick('random');
+                  if (id === 'random') {
+                    void fetchDetails(true);
+                  } else if (onAnimeClick) {
+                    onAnimeClick('random');
+                  }
                 }}
                 title="أنمي عشوائي"
                 aria-label="أنمي عشوائي"
@@ -1478,54 +1513,63 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               />
             </button>
           )}
-          <div className="space-y-2 flex-1 min-w-0">
-            <h1
-              onClick={(e) => e.stopPropagation()}
-              className="pointer-events-auto text-xl sm:text-2xl md:text-3xl lg:text-4xl font-black text-white leading-tight drop-shadow-2xl"
-            >
-              <LongPressCopy text={anime.title}>
-                {anime.title}
-              </LongPressCopy>
-            </h1>
-            {anime.englishTitle && anime.englishTitle !== anime.title && (
-              <p
+          {(() => {
+            const displayAnimeTitle = cleanAnimeTitle(anime.title || anime.englishTitle || '') || anime.title || 'Anime';
+            const displayEnglishTitle = cleanAnimeTitle(anime.englishTitle || anime.romajiTitle || '') || anime.englishTitle || '';
+            const showSeasonBadge = !['MOVIE', 'OVA', 'SPECIAL', 'MUSIC'].includes(String(anime.type || 'TV').toUpperCase());
+            return (
+              <div
                 onClick={(e) => e.stopPropagation()}
-                className="pointer-events-auto text-[11px] sm:text-xs text-neutral-300 font-semibold tracking-wider truncate"
+                className="pointer-events-auto space-y-2 flex-1 min-w-0"
               >
-                <LongPressCopy text={anime.englishTitle}>
-                  {anime.englishTitle}
-                </LongPressCopy>
-              </p>
-            )}
-            <div className="flex flex-row justify-center md:justify-start items-center gap-2 flex-wrap text-xs font-bold">
-              <span className="text-yellow-400 flex items-center justify-center gap-1 bg-black/80 px-2.5 py-1 rounded-lg border border-white/10 tabular-nums">
-                <Star size={14} fill="currentColor" /> {anime.rating || anime.score || '?'}
-              </span>
-              <span className="bg-black/80 px-2.5 py-1 rounded-lg border border-white/10 text-purple-300">
-                {(() => {
-                  const s = String(anime.season || '').toLowerCase().trim();
-                  const yr = anime.releaseYear && String(anime.releaseYear) !== 'غير معروف' ? String(anime.releaseYear) : '';
-                  if (s === 'winter') return yr ? `شتاء ${yr}` : 'شتاء';
-                  if (s === 'spring') return yr ? `ربيع ${yr}` : 'ربيع';
-                  if (s === 'summer') return yr ? `صيف ${yr}` : 'صيف';
-                  if (s === 'fall' || s === 'autumn') return yr ? `خريف ${yr}` : 'خريف';
-                  return anime.season || (yr ? `عام ${yr}` : 'غير محدد');
-                })()}
-              </span>
-              <span className="bg-black/80 px-2.5 py-1 rounded-lg border border-white/10 text-blue-300 tabular-nums">
-                {anime.episodes?.length || anime.episodesCount || '?'} حلقة
-              </span>
-              <span className="bg-black/80 px-2.5 py-1 rounded-lg border border-white/10 text-green-300">
-                {(() => {
-                  const st = String(anime.status || '').toLowerCase().trim();
-                  if (st.includes('now') || st.includes('airing') || st.includes('releasing') || st.includes('ongoing') || st.includes('مستمر') || st.includes('يعرض')) return 'مستمر';
-                  if (st.includes('finished') || st.includes('complete') || st.includes('مكتمل') || st.includes('منتهي')) return 'مكتمل';
-                  if (st.includes('not yet') || st.includes('upcoming') || st.includes('قادم')) return 'قادم';
-                  return anime.status || 'مستمر';
-                })()}
-              </span>
-            </div>
-          </div>
+                <h1 className="text-xl sm:text-2xl md:text-3xl lg:text-4xl font-black text-white leading-tight drop-shadow-2xl">
+                  <LongPressCopy text={displayAnimeTitle}>
+                    {displayAnimeTitle}
+                  </LongPressCopy>
+                </h1>
+                {displayEnglishTitle && displayEnglishTitle !== displayAnimeTitle && (
+                  <p className="text-[11px] sm:text-xs text-neutral-300 font-semibold tracking-wider truncate">
+                    <LongPressCopy text={displayEnglishTitle}>
+                      {displayEnglishTitle}
+                    </LongPressCopy>
+                  </p>
+                )}
+                <div className="flex flex-row justify-center md:justify-start items-center gap-2 flex-wrap text-xs font-bold">
+                  <span className="text-yellow-400 flex items-center justify-center gap-1 bg-black/80 px-2.5 py-1 rounded-lg border border-white/10 tabular-nums">
+                    <Star size={14} fill="currentColor" /> {anime.rating || anime.score || '?'}
+                  </span>
+                  {showSeasonBadge && (
+                    <span className="bg-purple-950/85 px-2.5 py-1 rounded-lg border border-purple-400/35 text-purple-200">
+                      {currentSeasonLabelAr}
+                    </span>
+                  )}
+                  <span className="bg-black/80 px-2.5 py-1 rounded-lg border border-white/10 text-purple-300">
+                    {(() => {
+                      const s = String(anime.season || '').toLowerCase().trim();
+                      const yr = anime.releaseYear && String(anime.releaseYear) !== 'غير معروف' ? String(anime.releaseYear) : '';
+                      if (s === 'winter') return yr ? `شتاء ${yr}` : 'شتاء';
+                      if (s === 'spring') return yr ? `ربيع ${yr}` : 'ربيع';
+                      if (s === 'summer') return yr ? `صيف ${yr}` : 'صيف';
+                      if (s === 'fall' || s === 'autumn') return yr ? `خريف ${yr}` : 'خريف';
+                      return anime.season || (yr ? `عام ${yr}` : 'غير محدد');
+                    })()}
+                  </span>
+                  <span className="bg-black/80 px-2.5 py-1 rounded-lg border border-white/10 text-blue-300 tabular-nums">
+                    {anime.episodes?.length || anime.episodesCount || '?'} حلقة
+                  </span>
+                  <span className="bg-black/80 px-2.5 py-1 rounded-lg border border-white/10 text-green-300">
+                    {(() => {
+                      const st = String(anime.status || '').toLowerCase().trim();
+                      if (st.includes('now') || st.includes('airing') || st.includes('releasing') || st.includes('ongoing') || st.includes('مستمر') || st.includes('يعرض')) return 'مستمر';
+                      if (st.includes('finished') || st.includes('complete') || st.includes('مكتمل') || st.includes('منتهي')) return 'مكتمل';
+                      if (st.includes('not yet') || st.includes('upcoming') || st.includes('قادم')) return 'قادم';
+                      return anime.status || 'مستمر';
+                    })()}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
 
@@ -1638,9 +1682,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   if (!rawDesc) {
                     return <p className="text-neutral-300 text-xs leading-relaxed">لا توجد قصة متاحة لهذا العمل حالياً.</p>;
                   }
-                  const isLongDesc = rawDesc.length > 220;
+                  const canCollapseOnSmallScreen = !display.isWideOrUnfolded && rawDesc.length > 220;
                   let displayDesc = rawDesc;
-                  if (isLongDesc && !isDescriptionExpanded) {
+                  if (canCollapseOnSmallScreen && !isDescriptionExpanded) {
                     const sliced = rawDesc.slice(0, 200);
                     const lastSpace = sliced.lastIndexOf(' ');
                     displayDesc = (lastSpace > 130 ? sliced.slice(0, lastSpace) : sliced).trimEnd() + '... ';
@@ -1648,7 +1692,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   return (
                     <p className="text-neutral-300 text-xs sm:text-[13px] leading-relaxed whitespace-pre-line">
                       {displayDesc}
-                      {isLongDesc && (
+                      {canCollapseOnSmallScreen && (
                         <button
                           type="button"
                           onClick={() => setIsDescriptionExpanded((prev) => !prev)}
@@ -2082,7 +2126,24 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             {anime.characters && anime.characters.length > 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {anime.characters.map((char: any, idx: number) => (
-                  <div key={`${char.id}-${idx}`} className="cv-row bg-[#121212] flex justify-between items-stretch rounded-xl overflow-hidden border border-neutral-800 shadow-sm h-16 relative group hover:border-[#FF1744] transition-colors">
+                  <button
+                    key={`${char.id}-${idx}`}
+                    type="button"
+                    onClick={() =>
+                      setSelectedCharacter({
+                        ...char,
+                        anime: {
+                          id: anime._id || anime.malId,
+                          title: anime.englishTitle || anime.title,
+                          posterUrl: anime.posterUrl || anime.thumbnailUrl,
+                          rating: anime.rating,
+                          type: anime.type,
+                          year: anime.releaseYear || anime.year || null,
+                        },
+                      })
+                    }
+                    className="cv-row bg-[#121212] hover:bg-[#17171d] flex justify-between items-stretch rounded-xl overflow-hidden border border-neutral-800 shadow-sm min-h-16 relative group hover:border-[#FF1744] transition-colors cursor-pointer text-right w-full"
+                  >
                     <div className="flex gap-2 w-1/2 overflow-hidden">
                        <img
                          src={char.imageUrl || FALLBACK_POSTER_DATA_URL}
@@ -2097,7 +2158,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                          className="w-12 h-16 object-cover shrink-0"
                        />
                        <div className="flex flex-col py-1.5 justify-between min-w-0 pr-1">
-                          <h4 className="text-[10px] md:text-[11px] font-bold text-white truncate">{char.name}</h4>
+                          <h4 className="text-[10px] md:text-[11px] font-bold text-white group-hover:text-[#FF1744] transition-colors truncate">{char.name}</h4>
                           <span className="text-[9px] text-[#FF1744] font-bold">{char.role}</span>
                        </div>
                     </div>
@@ -2121,7 +2182,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                          />
                       </div>
                     )}
-                  </div>
+                  </button>
                 ))}
               </div>
             ) : (
@@ -2955,6 +3016,24 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           }}
         />
       )}
+      <CharacterDetailsModal
+        character={selectedCharacter}
+        onClose={() => setSelectedCharacter(null)}
+        onAnimeClick={(targetId) => onAnimeClick?.(targetId)}
+        onMangaClick={(targetId) => onMangaClick?.(targetId)}
+        onOpenStoreItem={(searchQuery, itemType) => {
+          onNavigate?.('store', {
+            initialSearch: searchQuery,
+            initialTab:
+              itemType === 'avatar' ||
+              itemType === 'banner' ||
+              itemType === 'frame' ||
+              itemType === 'comment_card'
+                ? itemType
+                : 'avatar',
+          });
+        }}
+      />
     </motion.div>
     </PullToRefresh>
   );

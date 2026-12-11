@@ -1,12 +1,16 @@
-import React from "react";
-import { UserX, Users, Trash2, Search, Copy, Coins, VolumeX, Gamepad2, Crown, Gift, Ticket, X } from "lucide-react";
+import React, { useState, useMemo } from "react";
+import { UserX, Users, Trash2, Search, Copy, Coins, VolumeX, Gamepad2, Crown, Gift, Ticket, X, Sparkles, Plus } from "lucide-react";
 import { RoleLevel, isStaffEmail } from "../../services/moderationService";
 import { auth, db } from "../../firebase";
 import { doc, getDoc } from "firebase/firestore";
 import { useAdminDashboard } from "./AdminDashboardContext";
 import { EditableNumberInput } from "../../components/EditableNumberInput";
+import { isUserVipActive, getVipRemainingLabel } from "../../services/storeCatalogService";
 
 export const AdminCommunityTab: React.FC = () => {
+  const [itemSearchQuery, setItemSearchQuery] = useState("");
+  const [itemTypeFilter, setItemTypeFilter] = useState<"all" | "custom" | "avatar" | "banner" | "frame" | "comment_card" | "title" | "badge">("all");
+  const [grantBusyId, setGrantBusyId] = useState<string | null>(null);
   const {
     role,
     workspace,
@@ -86,8 +90,30 @@ export const AdminCommunityTab: React.FC = () => {
     handleTogglePromo,
     handleDeletePromo,
     handleMassGrant,
-    suggestedRoleUsers
+    suggestedRoleUsers,
+    allKnownStoreItems,
+    handleGrantStoreItemToUser,
+    handleRevokeStoreItemFromUser,
+    handleSetUserVip
   } = useAdminDashboard();
+
+  const filteredGrantItems = useMemo(() => {
+    const list = Array.isArray(allKnownStoreItems) ? allKnownStoreItems : [];
+    return list
+      .filter((item: any) => {
+        if (item.type === "booster") return false;
+        if (itemTypeFilter === "custom") return Boolean(item.isCustom);
+        if (itemTypeFilter !== "all" && item.type !== itemTypeFilter) return false;
+        const q = itemSearchQuery.trim().toLowerCase();
+        if (!q) return true;
+        return (
+          (item.name || "").toLowerCase().includes(q) ||
+          (item.id || "").toLowerCase().includes(q) ||
+          (item.animeOrigin || "").toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 30);
+  }, [allKnownStoreItems, itemSearchQuery, itemTypeFilter]);
 
   return (
     <>
@@ -299,6 +325,156 @@ export const AdminCommunityTab: React.FC = () => {
                       </button>
                     </div>
 
+                    {/* VIP Membership Controls */}
+                    <div className="bg-zinc-900/70 border border-amber-500/25 rounded-xl p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                          <Crown size={14} />
+                          <span>إدارة العضوية المميزة (VIP)</span>
+                        </span>
+                        <span className="text-[11px] font-bold text-zinc-300">
+                          {isUserVipActive(editingUser)
+                            ? `نشط (${editingUser.vipTier === 'vip_plus' ? 'VIP+' : 'VIP'} · ${getVipRemainingLabel(editingUser)})`
+                            : 'غير مشترك'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          { label: 'VIP 7 أيام', tier: 'vip' as const, days: 7 },
+                          { label: 'VIP 30 يوم', tier: 'vip' as const, days: 30 },
+                          { label: 'VIP+ 30 يوم', tier: 'vip_plus' as const, days: 30 },
+                          { label: 'VIP+ دائم', tier: 'vip_plus' as const, days: -1 },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => handleSetUserVip(editingUser, preset.tier, preset.days)}
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[11px] font-bold cursor-pointer transition"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                        {isUserVipActive(editingUser) && (
+                          <button
+                            type="button"
+                            onClick={() => handleSetUserVip(editingUser, 'none', 0)}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-[11px] font-bold cursor-pointer transition"
+                          >
+                            إزالة VIP
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Direct Store & Custom Items Grant / Revoke Manager */}
+                    <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-black text-white flex items-center gap-1.5">
+                          <Sparkles size={14} className="text-amber-400" />
+                          <span>منح / سحب عناصر المتجر والعناصر الخاصة (يتجاوز قيود المستوى)</span>
+                        </span>
+                        <span className="text-[11px] text-zinc-400 tabular-nums">
+                          في الحقيبة: {(editingUser.purchasedItems || []).length}
+                        </span>
+                      </div>
+
+                      {/* Existing Member Items */}
+                      {Array.isArray(editingUser.purchasedItems) && editingUser.purchasedItems.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-1 bg-zinc-950/70 rounded-lg border border-zinc-800/70">
+                          {editingUser.purchasedItems.map((itemId: string) => {
+                            const matched = (allKnownStoreItems || []).find((i: any) => i.id === itemId);
+                            return (
+                              <span
+                                key={itemId}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-200"
+                              >
+                                <span className="truncate max-w-[140px]">{matched?.name || itemId}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRevokeStoreItemFromUser(editingUser, itemId)}
+                                  title="سحب العنصر"
+                                  className="text-rose-400 hover:text-rose-300 cursor-pointer"
+                                >
+                                  <X size={12} />
+                                </button>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Search & Filter Items to Grant */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div className="sm:col-span-2 relative">
+                          <Search size={13} className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+                          <input
+                            type="text"
+                            value={itemSearchQuery}
+                            onChange={(e) => setItemSearchQuery(e.target.value)}
+                            placeholder="ابحث عن عنصر عالي المستوى أو عنصر خاص..."
+                            className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pr-8 pl-3 py-1.5 text-xs text-white focus:outline-none"
+                          />
+                        </div>
+                        <select
+                          value={itemTypeFilter}
+                          onChange={(e) => setItemTypeFilter(e.target.value as any)}
+                          className="bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-xs text-zinc-200 font-bold focus:outline-none"
+                        >
+                          <option value="all">جميع الأقسام</option>
+                          <option value="custom">العناصر الخاصة بالطلب</option>
+                          <option value="avatar">الصور</option>
+                          <option value="banner">الأغلفة</option>
+                          <option value="frame">الإطارات</option>
+                          <option value="comment_card">البطاقات</option>
+                          <option value="title">الألقاب</option>
+                          <option value="badge">الشارات</option>
+                        </select>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto">
+                        {filteredGrantItems.map((item: any) => {
+                          const alreadyHas = (editingUser.purchasedItems || []).includes(item.id);
+                          return (
+                            <div
+                              key={`grant-${item.id}`}
+                              className="flex items-center justify-between gap-2 p-2 rounded-lg bg-zinc-950/80 border border-zinc-800/80"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-bold text-white truncate flex items-center gap-1">
+                                  {item.isCustom && (
+                                    <span className="text-[9px] px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 shrink-0">
+                                      خاص
+                                    </span>
+                                  )}
+                                  <span className="truncate">{item.name}</span>
+                                </div>
+                                <div className="text-[10px] text-zinc-500 font-mono">
+                                  {item.type} · LV {item.minLevel || 1}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={alreadyHas || grantBusyId === item.id}
+                                onClick={async () => {
+                                  setGrantBusyId(item.id);
+                                  await handleGrantStoreItemToUser(editingUser, item);
+                                  setGrantBusyId(null);
+                                }}
+                                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold shrink-0 flex items-center gap-1 transition ${
+                                  alreadyHas
+                                    ? 'bg-emerald-500/15 text-emerald-400 cursor-default'
+                                    : 'bg-white text-black hover:bg-neutral-200 cursor-pointer'
+                                }`}
+                              >
+                                <Plus size={11} />
+                                <span>{alreadyHas ? 'مملوك' : 'منح'}</span>
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <div className="flex justify-end gap-2 pt-1">
                       <button
                         onClick={() => setEditingUser(null)}
@@ -384,6 +560,11 @@ export const AdminCommunityTab: React.FC = () => {
                                 <span className="text-[10px] bg-amber-500/10 text-amber-400 px-1.5 py-0.5 rounded font-bold">
                                   {u.coins || 0} كوينز
                                 </span>
+                                {isUserVipActive(u) && (
+                                  <span className="text-[9px] bg-amber-400/20 border border-amber-400/40 text-amber-300 px-1.5 py-0.5 rounded font-bold">
+                                    {u.vipTier === 'vip_plus' ? 'VIP+' : 'VIP'}
+                                  </span>
+                                )}
                                 {u.isMuted && (
                                   <span className="text-[9px] bg-rose-500/15 text-rose-400 px-1.5 py-0.5 rounded font-bold">
                                     مكتوم

@@ -23,13 +23,21 @@ import {
   Plus,
   Minus,
   Check,
-  Globe
+  Globe,
+  Crown,
+  Gift
 } from "lucide-react";
 import { useAdminDashboard } from "./AdminDashboardContext";
 import { useDeviceDisplay } from "../../hooks/useDeviceDisplay";
 import RewardedVideoAdModal from "../../components/RewardedVideoAdModal";
 import { EditableNumberInput } from "../../components/EditableNumberInput";
 import type { BannerStyle, DualHomeConfig } from "../../types/platformConfig";
+import {
+  STORE_ICON_OPTIONS,
+  CUSTOM_FRAME_PRESETS,
+  CUSTOM_CARD_PRESETS,
+  type CustomStoreItemRecord,
+} from "../../services/storeCatalogService";
 import {
   DEFAULT_SOURCES_REGISTRY,
   sanitizeSourceOriginUrl,
@@ -119,9 +127,30 @@ export const AdminPlatformTab: React.FC = () => {
   const [newCustomSourceApkOnly, setNewCustomSourceApkOnly] = useState(false);
   const [originTextDrafts, setOriginTextDrafts] = useState<Record<string, string>>({});
 
+  // On-demand Custom Store Item Form State
+  const [customType, setCustomType] = useState<CustomStoreItemRecord["type"]>("avatar");
+  const [customName, setCustomName] = useState("");
+  const [customDesc, setCustomDesc] = useState("");
+  const [customOrigin, setCustomOrigin] = useState("إصدار خاص بالطلب");
+  const [customImg, setCustomImg] = useState("");
+  const [customPrice, setCustomPrice] = useState(5000);
+  const [customMinLevel, setCustomMinLevel] = useState(80);
+  const [customGrade, setCustomGrade] = useState<"SSS+" | "SS" | "S" | "A+" | "A">("SSS+");
+  const [customVisibility, setCustomVisibility] = useState<"exclusive_gift" | "public">("exclusive_gift");
+  const [customFramePresetId, setCustomFramePresetId] = useState(CUSTOM_FRAME_PRESETS[0].id);
+  const [customCardPresetId, setCustomCardPresetId] = useState(CUSTOM_CARD_PRESETS[0].id);
+  const [customCardBadge, setCustomCardBadge] = useState("★ إصدار خاص");
+  const [customIconName, setCustomIconName] = useState("Crown");
+  const [customColorClass, setCustomColorClass] = useState("text-amber-300");
+  const [customAdTrialEligible, setCustomAdTrialEligible] = useState(false);
+  const [customVipOnly, setCustomVipOnly] = useState(false);
+  const [isSavingCustomItem, setIsSavingCustomItem] = useState(false);
+
   const {
     role,
     workspace,
+    setWorkspace,
+    setCommSubTab,
     platformSubTab,
     setPlatformSubTab,
     pinnedAnimeList,
@@ -205,6 +234,10 @@ export const AdminPlatformTab: React.FC = () => {
     setAdRewardXp,
     adDailyLimit,
     setAdDailyLimit,
+    enableAdCosmeticTrials,
+    setEnableAdCosmeticTrials,
+    enableVipShowcase,
+    setEnableVipShowcase,
     customAdsList,
     setCustomAdsList,
     newAdSponsor,
@@ -219,6 +252,8 @@ export const AdminPlatformTab: React.FC = () => {
     setNewAdButtonText,
     adStatsData,
     isSavingSettings,
+    customStoreItems,
+    saveCustomStoreCatalog,
     queueStatus,
     queueTaskName,
     setQueueTaskName,
@@ -331,6 +366,17 @@ export const AdminPlatformTab: React.FC = () => {
 
             {(role === "owner" || role === "admin") && (
               <>
+                <button
+                  type="button"
+                  onClick={() => setPlatformSubTab("custom_store")}
+                  className={`min-h-[44px] flex items-center gap-2 px-4 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                    platformSubTab === "custom_store" ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  <Sparkles size={15} className="text-amber-400" />
+                  <span>عناصر المتجر الخاصة</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setPlatformSubTab("sources")}
@@ -1491,6 +1537,39 @@ export const AdminPlatformTab: React.FC = () => {
                   </label>
                 </div>
 
+                {/* Safe Cosmetic Trial & VIP Showcase Controls */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-zinc-950/80 border border-amber-500/20 rounded-xl p-3.5">
+                  <label className="flex items-center justify-between gap-3 cursor-pointer">
+                    <div>
+                      <span className="text-xs font-black text-amber-300 block">تجربة مظاهر المتجر 24 ساعة بإعلان</span>
+                      <span className="text-[11px] text-zinc-400 block mt-0.5">
+                        تتيح تجربة الصور والإطارات والبطاقات العالية مجاناً ليوم واحد بعد مشاهدة إعلان اختياري
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(enableAdCosmeticTrials)}
+                      onChange={e => setEnableAdCosmeticTrials(e.target.checked)}
+                      className="w-5 h-5 accent-amber-400 rounded cursor-pointer shrink-0"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between gap-3 cursor-pointer">
+                    <div>
+                      <span className="text-xs font-black text-white block">عرض بطاقة VIP وطلبات المتجر في مركز الدعم</span>
+                      <span className="text-[11px] text-zinc-400 block mt-0.5">
+                        تعريف الأعضاء بمزايا VIP الداعمة وطلب عناصر مخصصة دون التأثير على مجانية المشاهدة
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(enableVipShowcase)}
+                      onChange={e => setEnableVipShowcase(e.target.checked)}
+                      className="w-5 h-5 accent-amber-400 rounded cursor-pointer shrink-0"
+                    />
+                  </label>
+                </div>
+
                 {/* Card 2 inside: In-App Ad Code & Video Sources */}
                 {(monetizationMode === "script" || monetizationMode === "hybrid") && (
                   <div className="bg-zinc-950 border border-zinc-800/80 rounded-2xl p-4 space-y-2.5">
@@ -1794,6 +1873,451 @@ export const AdminPlatformTab: React.FC = () => {
               )}
             </div>
           )}
+
+          {/* ============================================================
+              SUB-TAB 3.5: ON-DEMAND CUSTOM STORE ITEMS BUILDER
+             ============================================================ */}
+          {platformSubTab === "custom_store" && (role === "owner" || role === "admin") && (() => {
+            const list: any[] = Array.isArray(customStoreItems) ? customStoreItems : [];
+
+            const toRecordList = (itemsToKeep: any[]): CustomStoreItemRecord[] =>
+              itemsToKeep.map((it) => ({
+                id: it.id,
+                name: it.name,
+                desc: it.desc || "",
+                type: it.type,
+                price: Number(it.price) || 0,
+                minLevel: Number(it.minLevel) || 1,
+                valuationGrade: it.valuationGrade || "SSS+",
+                animeOrigin: it.animeOrigin || "إصدار خاص",
+                ...(it.img ? { img: it.img } : {}),
+                ...(it.color ? { color: it.color } : {}),
+                ...(it.iconName ? { iconName: it.iconName } : {}),
+                ...(it.frameGradient ? { frameGradient: it.frameGradient } : {}),
+                ...(it.frameGlow ? { frameGlow: it.frameGlow } : {}),
+                ...(it.avatarShape ? { avatarShape: it.avatarShape } : {}),
+                ...(it.commentCardStyle ? { commentCardStyle: it.commentCardStyle } : {}),
+                ...(it.commentCardBadge ? { commentCardBadge: it.commentCardBadge } : {}),
+                ...(it.commentCardDecor ? { commentCardDecor: it.commentCardDecor } : {}),
+                ...(it.commentCardAccent ? { commentCardAccent: it.commentCardAccent } : {}),
+                ...(it.commentCardKind ? { commentCardKind: it.commentCardKind } : {}),
+                visibility: it.customVisibility === "public" ? "public" : "exclusive_gift",
+                adTrialEligible: Boolean(it.adTrialEligible),
+                vipOnly: Boolean(it.vipOnly),
+              }));
+
+            const handleCreateCustomItem = async () => {
+              if (!customName.trim()) {
+                notify("يرجى إدخال اسم العنصر المخصص أولاً.", "error");
+                return;
+              }
+              if ((customType === "avatar" || customType === "banner") && !/^https?:\/\//i.test(customImg.trim())) {
+                notify("يرجى إدخال رابط صورة مباشر وصحيح للصور والأغلفة.", "error");
+                return;
+              }
+
+              const framePreset = CUSTOM_FRAME_PRESETS.find((p) => p.id === customFramePresetId) || CUSTOM_FRAME_PRESETS[0];
+              const cardPreset = CUSTOM_CARD_PRESETS.find((p) => p.id === customCardPresetId) || CUSTOM_CARD_PRESETS[0];
+
+              const newRecord: CustomStoreItemRecord = {
+                id: `custom_${customType}_${Date.now()}`,
+                name: customName.trim(),
+                desc: customDesc.trim() || "عنصر خاص مضاف بالطلب من إدارة اوتاكو MOD",
+                type: customType,
+                price: Math.max(0, Number(customPrice) || 0),
+                minLevel: Math.max(1, Math.min(100, Number(customMinLevel) || 1)),
+                valuationGrade: customGrade,
+                animeOrigin: customOrigin.trim() || "إصدار بالطلب",
+                visibility: customVisibility,
+                adTrialEligible: customAdTrialEligible,
+                vipOnly: customVipOnly,
+                createdAt: new Date().toISOString(),
+                ...(customImg.trim() ? { img: customImg.trim() } : {}),
+                ...(customType === "frame"
+                  ? {
+                      frameGradient: framePreset.frameGradient,
+                      frameGlow: framePreset.frameGlow,
+                      avatarShape: framePreset.avatarShape,
+                    }
+                  : {}),
+                ...(customType === "comment_card"
+                  ? {
+                      commentCardStyle: cardPreset.commentCardStyle,
+                      commentCardDecor: cardPreset.commentCardDecor,
+                      commentCardAccent: cardPreset.commentCardAccent,
+                      commentCardKind: cardPreset.commentCardKind,
+                      commentCardBadge: customCardBadge.trim() || undefined,
+                    }
+                  : {}),
+                ...(customType === "title" || customType === "badge"
+                  ? {
+                      iconName: customIconName,
+                      color: customColorClass,
+                    }
+                  : {}),
+              };
+
+              try {
+                setIsSavingCustomItem(true);
+                await saveCustomStoreCatalog([newRecord, ...toRecordList(list)]);
+                setCustomName("");
+                setCustomDesc("");
+                setCustomImg("");
+                notify(`تمت إضافة "${newRecord.name}" ومزامنته لجميع المستخدمين فوراً دون تحديث التطبيق!`);
+              } catch (err: any) {
+                notify(err?.message || "تعذر حفظ العنصر الخاص", "error");
+              } finally {
+                setIsSavingCustomItem(false);
+              }
+            };
+
+            return (
+              <div className="space-y-5">
+                <div className="bg-[#121215] border border-amber-500/25 rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+                        <Sparkles size={18} />
+                      </div>
+                      <div>
+                        <h2 className="text-sm font-black text-white">إضافة عناصر المتجر بالطلب (تحديث فوري عبر السحابة)</h2>
+                        <p className="text-xs text-zinc-400 mt-0.5">
+                          أضف صوراً أو أغلفة أو إطارات أو بطاقات أو ألقاباً جديدة في أي وقت — يمكن جعلها حصرية للإهداء/التجارة أو عرضها بالمتجر
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 tabular-nums">
+                      {list.length} عنصر مخصص
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">النوع</label>
+                      <select
+                        value={customType}
+                        onChange={(e) => setCustomType(e.target.value as any)}
+                        className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold focus:outline-none focus:border-amber-400"
+                      >
+                        <option value="avatar">صورة حساب (Avatar)</option>
+                        <option value="banner">غلاف ملف (Banner)</option>
+                        <option value="frame">إطار هندسي (Frame)</option>
+                        <option value="comment_card">بطاقة نقاش (Comment Card)</option>
+                        <option value="title">لقب (Title)</option>
+                        <option value="badge">شارة (Badge)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">الظهور في المتجر</label>
+                      <select
+                        value={customVisibility}
+                        onChange={(e) => setCustomVisibility(e.target.value as any)}
+                        className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold focus:outline-none focus:border-amber-400"
+                      >
+                        <option value="exclusive_gift">حصري للإهداء والطلبات الخاصة (مخفي)</option>
+                        <option value="public">ظاهر للجميع في المتجر العام</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">السعر بالكوينز</label>
+                      <EditableNumberInput
+                        min={0}
+                        value={customPrice}
+                        onValueChange={setCustomPrice}
+                        className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-amber-400 font-bold text-center tabular-nums focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">المستوى المطلوب (1 - 100)</label>
+                      <EditableNumberInput
+                        min={1}
+                        max={100}
+                        value={customMinLevel}
+                        onValueChange={setCustomMinLevel}
+                        className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold text-center tabular-nums focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">اسم العنصر</label>
+                      <input
+                        type="text"
+                        value={customName}
+                        onChange={(e) => setCustomName(e.target.value)}
+                        placeholder="مثال: غلاف غوجو الملكي الخاص"
+                        className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">الأنمي / المصدر</label>
+                      <input
+                        type="text"
+                        value={customOrigin}
+                        onChange={(e) => setCustomOrigin(e.target.value)}
+                        placeholder="إصدار بالطلب"
+                        className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">درجة الندرة</label>
+                      <select
+                        value={customGrade}
+                        onChange={(e) => setCustomGrade(e.target.value as any)}
+                        className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-amber-300 font-bold focus:outline-none"
+                      >
+                        <option value="SSS+">SSS+ (أسطوري مطلق)</option>
+                        <option value="SS">SS (نادر جداً)</option>
+                        <option value="S">S (مميز)</option>
+                        <option value="A+">A+ (متقدم)</option>
+                        <option value="A">A (قياسي)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {(customType === "avatar" || customType === "banner") && (
+                    <div>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">رابط الصورة المباشر (HTTPS URL)</label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={customImg}
+                        onChange={(e) => setCustomImg(e.target.value)}
+                        placeholder="https://..."
+                        className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-mono focus:outline-none focus:border-amber-400"
+                      />
+                    </div>
+                  )}
+
+                  {customType === "frame" && (
+                    <div>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">قالب الإطار الهندسي والألوان</label>
+                      <select
+                        value={customFramePresetId}
+                        onChange={(e) => setCustomFramePresetId(e.target.value)}
+                        className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold focus:outline-none"
+                      >
+                        {CUSTOM_FRAME_PRESETS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {customType === "comment_card" && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs text-zinc-400 font-bold mb-1.5">تصميم وتأثير البطاقة</label>
+                        <select
+                          value={customCardPresetId}
+                          onChange={(e) => setCustomCardPresetId(e.target.value)}
+                          className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold focus:outline-none"
+                        >
+                          {CUSTOM_CARD_PRESETS.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs text-zinc-400 font-bold mb-1.5">شارة البطاقة الجانبية (اختياري)</label>
+                        <input
+                          type="text"
+                          value={customCardBadge}
+                          onChange={(e) => setCustomCardBadge(e.target.value)}
+                          placeholder="★ إصدار خاص"
+                          className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-amber-300 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {(customType === "title" || customType === "badge") && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs text-zinc-400 font-bold mb-1.5">الأيقونة</label>
+                        <select
+                          value={customIconName}
+                          onChange={(e) => setCustomIconName(e.target.value)}
+                          className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold focus:outline-none"
+                        >
+                          {STORE_ICON_OPTIONS.map((ic) => (
+                            <option key={ic} value={ic}>
+                              {ic}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs text-zinc-400 font-bold mb-1.5">لون النص والرمز</label>
+                        <select
+                          value={customColorClass}
+                          onChange={(e) => setCustomColorClass(e.target.value)}
+                          className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold focus:outline-none"
+                        >
+                          <option value="text-amber-300">ذهبي ملكي</option>
+                          <option value="text-rose-400">قرمزي نيون</option>
+                          <option value="text-cyan-300">سماوي نيون</option>
+                          <option value="text-purple-400">بنفسجي إمبراطوري</option>
+                          <option value="text-emerald-400">زمردي</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs text-zinc-400 font-bold mb-1.5">وصف مختصر</label>
+                    <input
+                      type="text"
+                      value={customDesc}
+                      onChange={(e) => setCustomDesc(e.target.value)}
+                      placeholder="تصميم حصري تم إنشاؤه حسب الطلب..."
+                      className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-5 pt-1">
+                    <label className="flex items-center gap-2 text-xs text-zinc-300 font-bold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={customAdTrialEligible}
+                        onChange={(e) => setCustomAdTrialEligible(e.target.checked)}
+                        className="w-4 h-4 accent-amber-400 cursor-pointer"
+                      />
+                      <span>سماح بالتجربة 24 ساعة بإعلان (إذا كان معروضاً بالمتجر)</span>
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-zinc-300 font-bold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={customVipOnly}
+                        onChange={(e) => setCustomVipOnly(e.target.checked)}
+                        className="w-4 h-4 accent-amber-400 cursor-pointer"
+                      />
+                      <span className="flex items-center gap-1">
+                        <Crown size={12} className="text-amber-400" />
+                        شراء بالكوينز حصري لـ VIP فقط
+                      </span>
+                    </label>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isSavingCustomItem}
+                    onClick={handleCreateCustomItem}
+                    className="w-full min-h-[46px] rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-black font-black text-xs flex items-center justify-center gap-2 transition cursor-pointer"
+                  >
+                    <Plus size={16} />
+                    <span>{isSavingCustomItem ? "جاري الحفظ والمزامنة..." : "إضافة العنصر ونشره في السحابة فوراً"}</span>
+                  </button>
+                </div>
+
+                {/* Existing Custom Items List */}
+                <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-3">
+                  <h3 className="text-xs font-black text-white">العناصر المخصصة الحالية ({list.length})</h3>
+                  {list.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-zinc-500">
+                      لم تُضف أي عناصر مخصصة بالطلب بعد.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {list.map((item) => (
+                        <div
+                          key={item.id}
+                          className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3 flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {item.img ? (
+                              <img
+                                src={item.img}
+                                alt={item.name}
+                                className="w-11 h-11 rounded-lg object-cover shrink-0 bg-zinc-900 border border-zinc-800"
+                                referrerPolicy="no-referrer"
+                              />
+                            ) : (
+                              <div className="w-11 h-11 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-center justify-center shrink-0">
+                                <Sparkles size={16} className="text-amber-400" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-white truncate">{item.name}</div>
+                              <div className="text-[10px] text-zinc-400 flex flex-wrap items-center gap-1.5 mt-0.5">
+                                <span>{item.type}</span>
+                                <span>·</span>
+                                <span className="font-mono">LV {item.minLevel}</span>
+                                <span>·</span>
+                                <span
+                                  className={
+                                    item.customVisibility === "public"
+                                      ? "text-emerald-400 font-bold"
+                                      : "text-amber-400 font-bold"
+                                  }
+                                >
+                                  {item.customVisibility === "public" ? "معروض بالمتجر" : "حصري للإهداء/الطلبات"}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setWorkspace("community");
+                                setCommSubTab("members");
+                              }}
+                              title="الانتقال للأعضاء لمنح العنصر"
+                              className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Gift size={12} />
+                              <span>منح</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const toggled = list.map((it) =>
+                                  it.id === item.id
+                                    ? {
+                                        ...it,
+                                        customVisibility:
+                                          it.customVisibility === "public" ? "exclusive_gift" : "public",
+                                      }
+                                    : it
+                                );
+                                await saveCustomStoreCatalog(toRecordList(toggled));
+                                notify("تم تحديث ظهور العنصر بالمتجر");
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-[10px] font-bold cursor-pointer"
+                            >
+                              {item.customVisibility === "public" ? "إخفاء" : "نشر"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const remaining = list.filter((it) => it.id !== item.id);
+                                await saveCustomStoreCatalog(toRecordList(remaining));
+                                notify("تم حذف العنصر المخصص");
+                              }}
+                              className="w-8 h-8 rounded-lg bg-zinc-900 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 border border-zinc-800 flex items-center justify-center cursor-pointer"
+                              title="حذف"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* ============================================================
               SUB-TAB 4.5: DYNAMIC SOURCES REGISTRY & CIRCUIT BREAKER

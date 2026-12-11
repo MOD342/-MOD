@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Bookmark,
@@ -6,7 +6,8 @@ import {
   Plus,
   FolderPlus,
   LogIn,
-  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
   Calendar,
   CheckCircle2,
   Star,
@@ -19,6 +20,11 @@ import {
   Check,
   X,
   Palette,
+  LayoutGrid,
+  Grid3x3,
+  LayoutList,
+  ChevronDown,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -45,7 +51,8 @@ import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import {
   useGlobalLayoutMode,
-  LayoutModeToggleButton,
+  setSavedLayoutMode,
+  type GlobalViewLayoutMode,
   getLayoutGridClasses,
   getShortTypeCode,
   getArabicSeasonLabel,
@@ -153,11 +160,33 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
   const [confirmDeleteListId, setConfirmDeleteListId] = useState<string | null>(null);
   const [savingList, setSavingList] = useState(false);
 
-  const [sortBy, setSortBy] = useState<'alpha' | 'date' | 'year'>('date');
+  const [sortBy, setSortBy] = useState<'date' | 'alpha' | 'score' | 'progress' | 'year'>('date');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
-  const [layoutMode, cycleLayoutMode] = useGlobalLayoutMode();
+  const [showViewSortMenu, setShowViewSortMenu] = useState(false);
+  const viewSortMenuRef = useRef<HTMLDivElement>(null);
+  const [layoutMode] = useGlobalLayoutMode();
   const display = useDeviceDisplay();
   const [fetchError, setFetchError] = useState(false);
+
+  useEffect(() => {
+    if (!showViewSortMenu) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (viewSortMenuRef.current && !viewSortMenuRef.current.contains(e.target as Node)) {
+        setShowViewSortMenu(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowViewSortMenu(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [showViewSortMenu]);
 
   const isCloudAccount = Boolean(
     user && !user.id.startsWith('otaku_guest_') && user.providerIds?.[0] !== 'custom'
@@ -370,10 +399,22 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
       return e.customLists?.[activeListId] === true;
     });
 
-    return [...filtered].sort((a, b) => {
+    return [...filtered].sort((a: any, b: any) => {
       let comparison = 0;
       if (sortBy === 'alpha') {
         comparison = (a.title || '').localeCompare(b.title || '', 'ar');
+      } else if (sortBy === 'score') {
+        const sA = Number(a.score || 0);
+        const sB = Number(b.score || 0);
+        comparison = sA - sB;
+      } else if (sortBy === 'progress') {
+        const pA = libraryTab === 'manga'
+          ? Number(a.lastReadChapter || (Array.isArray(a.readChapters) ? a.readChapters.length : 0) || a.progress || 0)
+          : Number(Array.isArray(a.watchedEpisodes) && a.watchedEpisodes.length > 0 ? a.watchedEpisodes.length : (a.progress || 0));
+        const pB = libraryTab === 'manga'
+          ? Number(b.lastReadChapter || (Array.isArray(b.readChapters) ? b.readChapters.length : 0) || b.progress || 0)
+          : Number(Array.isArray(b.watchedEpisodes) && b.watchedEpisodes.length > 0 ? b.watchedEpisodes.length : (b.progress || 0));
+        comparison = pA - pB;
       } else if (sortBy === 'year') {
         comparison = parseInt(a.releaseYear || '0') - parseInt(b.releaseYear || '0');
       } else {
@@ -388,9 +429,12 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
         };
         comparison = getMillis(a.updatedAt || a.addedAt) - getMillis(b.updatedAt || b.addedAt);
       }
+      if (comparison === 0) {
+        comparison = (a.title || '').localeCompare(b.title || '', 'ar');
+      }
       return sortOrder === 'desc' ? -comparison : comparison;
     });
-  }, [activeSourceEntries, activeLists, activeListId, sortBy, sortOrder]);
+  }, [activeSourceEntries, activeLists, activeListId, sortBy, sortOrder, libraryTab]);
 
   if (!user) {
     return (
@@ -480,7 +524,6 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                     <span>{isFlankCenter ? 'القراءة' : 'مكتبة القراءة'}</span>
                   </button>
                 </div>
-                {!isFlankCenter && <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />}
               </div>
 
               {isFlankCenter && (
@@ -497,7 +540,6 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                 className={`${isFlankCenter ? '' : 'flex-1'} flex items-center justify-between gap-1.5 min-w-0`}
               >
                 <h1 className="font-black text-sm sm:text-base md:text-lg text-white whitespace-normal leading-tight">مكتبتي</h1>
-                {isFlankCenter && <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />}
               </div>
             </div>
 
@@ -522,23 +564,144 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                   )}
                 </div>
 
-                <div className="flex items-center bg-neutral-900 border border-neutral-800 rounded-xl px-1.5 py-0.5 shrink-0">
-                  <select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as any)}
-                    className="bg-transparent text-[11px] text-white py-1 px-1.5 font-bold outline-none cursor-pointer"
-                  >
-                    <option value="date" className="bg-neutral-900">تاريخ التحديث</option>
-                    <option value="alpha" className="bg-neutral-900">أبجدياً</option>
-                    <option value="year" className="bg-neutral-900">سنة الإصدار</option>
-                  </select>
+                {/* قائمة موحدة قابلة للفتح والإغلاق تجمع التخطيط والفرز المتعدد وزر الاتجاه المتغير */}
+                <div className="relative shrink-0" ref={viewSortMenuRef}>
                   <button
-                    onClick={() => setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
-                    className="p-1 text-neutral-400 hover:text-white transition cursor-pointer"
-                    title="عكس الترتيب"
+                    type="button"
+                    onClick={() => setShowViewSortMenu((prev) => !prev)}
+                    aria-expanded={showViewSortMenu}
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-[11px] font-black flex items-center gap-2 transition cursor-pointer ${
+                      showViewSortMenu
+                        ? libraryTab === 'manga'
+                          ? 'bg-amber-400 text-black border-amber-300 shadow-lg shadow-amber-500/20'
+                          : 'bg-purple-600 text-white border-purple-400 shadow-lg shadow-purple-600/25'
+                        : 'bg-neutral-900 border-neutral-800 text-neutral-200 hover:text-white hover:border-neutral-700'
+                    }`}
                   >
-                    <ArrowUpDown size={14} className={sortOrder === 'desc' ? 'rotate-180' : ''} />
+                    {layoutMode === 'grid3' && <Grid3x3 size={14} />}
+                    {layoutMode === 'grid2' && <LayoutGrid size={14} />}
+                    {layoutMode === 'list' && <LayoutList size={14} />}
+                    <span>
+                      {sortBy === 'date'
+                        ? 'التحديث'
+                        : sortBy === 'alpha'
+                        ? 'الاسم'
+                        : sortBy === 'score'
+                        ? 'التقييم'
+                        : sortBy === 'progress'
+                        ? 'التقدم'
+                        : 'السنة'}
+                    </span>
+                    {sortOrder === 'desc' ? <ArrowDown size={13} /> : <ArrowUp size={13} />}
+                    <ChevronDown size={13} className={`transition-transform duration-200 ${showViewSortMenu ? 'rotate-180' : ''}`} />
                   </button>
+
+                  <AnimatePresence>
+                    {showViewSortMenu && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -6, scale: 0.97 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -6, scale: 0.97 }}
+                        transition={{ duration: 0.14 }}
+                        className="absolute left-0 top-full mt-2 w-[280px] sm:w-[300px] bg-[#101016] border border-white/15 rounded-2xl shadow-2xl shadow-black/95 p-3 z-50 space-y-3"
+                      >
+                        {/* قسم تخطيط العرض */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] font-black text-neutral-400 px-0.5">
+                            <span className="flex items-center gap-1.5">
+                              <SlidersHorizontal size={12} className={libraryTab === 'manga' ? 'text-amber-400' : 'text-purple-400'} />
+                              <span>تخطيط العرض</span>
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {(
+                              [
+                                { id: 'grid3', label: 'مصغّر', Icon: Grid3x3 },
+                                { id: 'grid2', label: 'كبير', Icon: LayoutGrid },
+                                { id: 'list', label: 'قائمة', Icon: LayoutList },
+                              ] as { id: GlobalViewLayoutMode; label: string; Icon: any }[]
+                            ).map(({ id, label, Icon }) => {
+                              const active = layoutMode === id;
+                              return (
+                                <button
+                                  key={id}
+                                  type="button"
+                                  onClick={() => setSavedLayoutMode(id)}
+                                  className={`min-h-[42px] px-2 py-1.5 rounded-xl border text-[11px] font-black flex flex-col items-center justify-center gap-1 transition cursor-pointer ${
+                                    active
+                                      ? libraryTab === 'manga'
+                                        ? 'bg-amber-400 text-black border-amber-300'
+                                        : 'bg-purple-600 text-white border-purple-400'
+                                      : 'bg-white/[0.04] border-white/10 text-neutral-300 hover:bg-white/[0.08] hover:text-white'
+                                  }`}
+                                >
+                                  <Icon size={14} />
+                                  <span>{label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="border-t border-white/10 pt-2.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-black text-neutral-400">فرز الأعمال حسب</span>
+                            {/* زر متغير يجمع وضعي الترتيب التنازلي والتصاعدي */}
+                            <button
+                              type="button"
+                              onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+                              className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-[11px] font-black flex items-center gap-1.5 transition cursor-pointer ${
+                                sortOrder === 'desc'
+                                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25'
+                                  : 'bg-sky-500/15 border-sky-500/35 text-sky-300 hover:bg-sky-500/25'
+                              }`}
+                            >
+                              {sortOrder === 'desc' ? <ArrowDown size={13} /> : <ArrowUp size={13} />}
+                              <span>{sortOrder === 'desc' ? 'تنازلي (الأعلى/الأحدث)' : 'تصاعدي (الأدنى/الأقدم)'}</span>
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {(
+                              [
+                                { id: 'date', label: 'تاريخ التحديث' },
+                                { id: 'alpha', label: 'الاسم أبجدياً' },
+                                { id: 'score', label: 'التقييم' },
+                                { id: 'progress', label: libraryTab === 'manga' ? 'الفصول المقروءة' : 'الحلقات المشاهدة' },
+                                { id: 'year', label: 'سنة الإصدار' },
+                              ] as { id: 'date' | 'alpha' | 'score' | 'progress' | 'year'; label: string }[]
+                            ).map((opt) => {
+                              const active = sortBy === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => {
+                                    if (sortBy === opt.id) {
+                                      setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+                                    } else {
+                                      setSortBy(opt.id);
+                                      setSortOrder(opt.id === 'alpha' ? 'asc' : 'desc');
+                                    }
+                                  }}
+                                  className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border text-[11px] font-black flex items-center justify-between gap-1.5 transition cursor-pointer ${
+                                    active
+                                      ? libraryTab === 'manga'
+                                        ? 'bg-amber-400/20 border-amber-400/50 text-amber-300'
+                                        : 'bg-purple-600/25 border-purple-400/60 text-purple-200'
+                                      : 'bg-white/[0.04] border-white/10 text-neutral-300 hover:bg-white/[0.08] hover:text-white'
+                                  } ${opt.id === 'year' ? 'col-span-2' : ''}`}
+                                >
+                                  <span className="truncate">{opt.label}</span>
+                                  {active && (sortOrder === 'desc' ? <ArrowDown size={12} /> : <ArrowUp size={12} />)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               </div>
 

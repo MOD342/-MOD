@@ -87,6 +87,7 @@ export interface NotificationPreferences {
   systemBroadcasts: boolean;
   downloads: boolean;
   soundAndVibrate: boolean;
+  lightweightBackgroundMode: boolean;
 }
 
 const NOTIF_PREFS_KEY = 'anime_mod_notif_prefs_v1';
@@ -100,6 +101,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   systemBroadcasts: true,
   downloads: true,
   soundAndVibrate: true,
+  lightweightBackgroundMode: true,
 };
 
 export function getNotificationPreferences(): NotificationPreferences {
@@ -141,6 +143,10 @@ export function getNotificationPreferences(): NotificationPreferences {
         typeof parsed?.soundAndVibrate === 'boolean'
           ? parsed.soundAndVibrate
           : DEFAULT_NOTIFICATION_PREFERENCES.soundAndVibrate,
+      lightweightBackgroundMode:
+        typeof parsed?.lightweightBackgroundMode === 'boolean'
+          ? parsed.lightweightBackgroundMode
+          : DEFAULT_NOTIFICATION_PREFERENCES.lightweightBackgroundMode,
     };
   } catch {
     return { ...DEFAULT_NOTIFICATION_PREFERENCES };

@@ -630,8 +630,8 @@ service cloud.firestore {
       allow update: if isSignedIn() && isValidId(userId) && (
         isModeratorAuth() || (
           isOwner(userId) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['xp', 'level', 'streakDays', 'likesReceived', 'commentsCount', 'recommendationsAccepted', 'aiGamesPoints', 'ratingsCount', 'chatMessagesCount', 'lastActiveDate', 'coins', 'purchasedItems', 'claimedAchievements', 'dailyStats', 'equippedBanner', 'equippedAvatar', 'equippedFrame', 'equippedTitle', 'equippedBadge', 'equippedAura', 'equippedCommentCard', 'lastSpinTimestamp', 'listCount', 'username', 'displayName', 'lastUsernameChange', 'lastDisplayNameChange', 'totalEpisodesWatched', 'completedAnimeCount', 'totalChaptersRead', 'completedMangaCount', 'privacySettings', 'avatarAlignment', 'avatarShape', 'avatarSize', 'bannerSize', 'dislikesReceived', 'approvedRecommendationsCount', 'email', 'photoURL', 'id', 'modPoints', 'lastSpinDate', 'lastDailyClaim', 'dailyClaimStreak', 'claimedSeasonMilestones', 'boosters', 'lastBossDefeatDate', 'unlockedRewards', 'hasClaimedCorrectionBadge', 'redeemedPromoCodes', 'doubleXpUntil', 'doubleCoinsUntil', 'streakShieldCount', 'antiCheatHintCount', 'lastSyncedAt']) &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['role'])) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['xp', 'level', 'streakDays', 'likesReceived', 'commentsCount', 'recommendationsAccepted', 'aiGamesPoints', 'ratingsCount', 'chatMessagesCount', 'lastActiveDate', 'coins', 'purchasedItems', 'claimedAchievements', 'dailyStats', 'equippedBanner', 'equippedAvatar', 'equippedFrame', 'equippedTitle', 'equippedBadge', 'equippedAura', 'equippedCommentCard', 'lastSpinTimestamp', 'listCount', 'username', 'displayName', 'lastUsernameChange', 'lastDisplayNameChange', 'totalEpisodesWatched', 'completedAnimeCount', 'totalChaptersRead', 'completedMangaCount', 'privacySettings', 'avatarAlignment', 'avatarShape', 'avatarSize', 'bannerSize', 'dislikesReceived', 'approvedRecommendationsCount', 'email', 'photoURL', 'id', 'modPoints', 'lastSpinDate', 'lastDailyClaim', 'dailyClaimStreak', 'claimedSeasonMilestones', 'boosters', 'lastBossDefeatDate', 'unlockedRewards', 'hasClaimedCorrectionBadge', 'redeemedPromoCodes', 'doubleXpUntil', 'doubleCoinsUntil', 'streakShieldCount', 'antiCheatHintCount', 'lastSyncedAt', 'adTrialItems']) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['role', 'vipUntil', 'vipTier'])) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['doubleXpUntil']) || incoming().doubleXpUntil is number) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['doubleCoinsUntil']) || incoming().doubleCoinsUntil is number) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['streakShieldCount']) || incoming().streakShieldCount is number) &&
@@ -680,7 +680,8 @@ service cloud.firestore {
           (!incoming().diff(existing()).affectedKeys().hasAny(['bannerSize']) || incoming().bannerSize is string) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['dislikesReceived']) || incoming().dislikesReceived is number) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['approvedRecommendationsCount']) || incoming().approvedRecommendationsCount is number) &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['lastActiveDate']) || incoming().lastActiveDate is string)
+          (!incoming().diff(existing()).affectedKeys().hasAny(['lastActiveDate']) || incoming().lastActiveDate is string) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['adTrialItems']) || incoming().adTrialItems is map)
         ) || (
           !exists(/databases/$(database)/documents/bannedUsers/$(request.auth.uid)) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['likesReceived', 'dislikesReceived', 'xp', 'level', 'modPoints', 'coins', 'dailyStats', 'purchasedItems'])

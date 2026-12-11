@@ -49,7 +49,7 @@ import { moderationService, RoleLevel, GlobalRole, ModPermissions, AuditLogEntry
 import { notificationsService } from '../services/notificationsService';
 import { Recommendation } from '../services/animeInteractionService';
 import { auth, db } from '../firebase';
-import { collection, query, limit, onSnapshot, doc, getDoc, updateDoc, deleteDoc, deleteField, increment, serverTimestamp } from 'firebase/firestore';
+import { collection, query, limit, onSnapshot, doc, getDoc, updateDoc, deleteDoc, deleteField, increment, serverTimestamp, arrayUnion, arrayRemove, addDoc } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { AdminDashboardProvider } from './admin/AdminDashboardContext';
 import { AdminOverviewTab } from './admin/AdminOverviewTab';
@@ -59,6 +59,13 @@ import { AdminBroadcastTab } from './admin/AdminBroadcastTab';
 import { AdminPlatformTab } from './admin/AdminPlatformTab';
 import ViewportPortal from '../components/ViewportPortal';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import {
+  useStoreCatalog,
+  getAllKnownStoreItems,
+  saveCustomStoreCatalog,
+  CustomStoreItemRecord,
+} from '../services/storeCatalogService';
+import type { StoreItem } from '../data/storeItems';
 import {
   DEFAULT_PRODUCTION_API_URL,
   getEffectivePermanentApiUrl,
@@ -94,7 +101,7 @@ import {
 type MainWorkspace = 'overview' | 'moderation' | 'community' | 'broadcast' | 'platform';
 type ModerationSubTab = 'live_content' | 'reports' | 'recommendations' | 'suggestions' | 'audit';
 type CommunitySubTab = 'members' | 'roles' | 'bans' | 'promos';
-type PlatformSubTab = 'slider' | 'homes' | 'curation' | 'links_ads' | 'sources' | 'queue' | 'maintenance';
+type PlatformSubTab = 'slider' | 'homes' | 'curation' | 'links_ads' | 'custom_store' | 'sources' | 'queue' | 'maintenance';
 
 export default function AdminDashboardView({
   onBack,
@@ -107,6 +114,8 @@ export default function AdminDashboardView({
 }) {
   const { user: authUser, userRole: contextRole } = useAuth();
   const display = useDeviceDisplay();
+  const { customItems } = useStoreCatalog();
+  const allKnownStoreItems = useMemo(() => getAllKnownStoreItems().filter((i) => i.type !== 'aura'), [customItems]);
   const isDirectStaff = isStaffEmail(authUser?.email) || isStaffEmail(auth.currentUser?.email);
   const [role, setRole] = useState<RoleLevel | null>(
     isDirectStaff ? 'owner' : contextRole && contextRole !== 'user' ? contextRole : null
@@ -296,6 +305,8 @@ export default function AdminDashboardView({
   const [newAdBannerUrl, setNewAdBannerUrl] = useState('');
   const [newAdTargetUrl, setNewAdTargetUrl] = useState('');
   const [newAdButtonText, setNewAdButtonText] = useState('انضم الآن');
+  const [enableAdCosmeticTrials, setEnableAdCosmeticTrials] = useState(true);
+  const [enableVipShowcase, setEnableVipShowcase] = useState(true);
   const [adStatsData, setAdStatsData] = useState<{
     totalViews: number;
     totalCoinsDistributed: number;
@@ -516,6 +527,8 @@ export default function AdminDashboardView({
           if (monCfg.rewardCoins !== undefined) setAdRewardCoins(Number(monCfg.rewardCoins) || 35);
           if (monCfg.rewardXp !== undefined) setAdRewardXp(Number(monCfg.rewardXp) || 120);
           if (monCfg.dailyLimit !== undefined) setAdDailyLimit(Number(monCfg.dailyLimit) || 20);
+          if (monCfg.enableAdCosmeticTrials !== undefined) setEnableAdCosmeticTrials(Boolean(monCfg.enableAdCosmeticTrials));
+          if (monCfg.enableVipShowcase !== undefined) setEnableVipShowcase(Boolean(monCfg.enableVipShowcase));
           if (Array.isArray(monCfg.customAds)) setCustomAdsList(monCfg.customAds);
         }
 
@@ -1324,6 +1337,125 @@ export default function AdminDashboardView({
     }
   };
 
+  const handleGrantStoreItemToUser = async (targetUser: any, item: StoreItem) => {
+    if (!targetUser?.uid || !item?.id) return;
+    try {
+      await updateDoc(doc(db, 'users', targetUser.uid), {
+        purchasedItems: arrayUnion(item.id),
+      });
+      await addDoc(collection(db, 'storeGiftLogs'), {
+        senderId: auth.currentUser?.uid || authUser?.id || 'admin',
+        senderName: authUser?.displayName || 'الإدارة',
+        recipientId: targetUser.uid,
+        recipientName: targetUser.displayName || targetUser.username || 'عضو',
+        itemId: item.id,
+        itemName: item.name,
+        price: 0,
+        giftMode: 'admin_grant',
+        recipientLevelAtGift: Number(targetUser.level || 1),
+        createdAt: serverTimestamp(),
+      }).catch(() => {});
+      await notificationsService.createUserNotification(targetUser.uid, {
+        title: 'منحة خاصة من الإدارة',
+        body: `تم منحك عنصر "${item.name}" مباشرة في حقيبتك بالمتجر. يمكنك تجهيزه الآن مهما كان مستواك.`,
+        type: 'reward',
+        linkTo: 'store',
+        metadata: { isStoreGift: true, itemId: item.id },
+      });
+      writeAudit(
+        'member_edit',
+        targetUser.displayName || targetUser.username || targetUser.uid,
+        `منح عنصر متجر مجاني: ${item.name} (${item.id})`
+      );
+      setEditingUser((prev: any) =>
+        prev && prev.uid === targetUser.uid
+          ? {
+              ...prev,
+              purchasedItems: Array.from(new Set([...(prev.purchasedItems || []), item.id])),
+            }
+          : prev
+      );
+      notify(`تم منح "${item.name}" إلى ${targetUser.displayName || targetUser.username}`);
+    } catch (err: any) {
+      notify(err?.message || 'تعذر منح العنصر للعضو', 'error');
+    }
+  };
+
+  const handleRevokeStoreItemFromUser = async (targetUser: any, itemId: string) => {
+    if (!targetUser?.uid || !itemId) return;
+    try {
+      const updates: Record<string, any> = {
+        purchasedItems: arrayRemove(itemId),
+      };
+      if (targetUser.equippedAvatar === itemId) updates.equippedAvatar = null;
+      if (targetUser.equippedBanner === itemId) updates.equippedBanner = null;
+      if (targetUser.equippedFrame === itemId) updates.equippedFrame = null;
+      if (targetUser.equippedCommentCard === itemId) updates.equippedCommentCard = null;
+      if (targetUser.equippedTitle === itemId) updates.equippedTitle = null;
+      if (targetUser.equippedBadge === itemId) updates.equippedBadge = null;
+
+      await updateDoc(doc(db, 'users', targetUser.uid), updates);
+      writeAudit(
+        'member_edit',
+        targetUser.displayName || targetUser.username || targetUser.uid,
+        `سحب عنصر متجر: ${itemId}`
+      );
+      setEditingUser((prev: any) =>
+        prev && prev.uid === targetUser.uid
+          ? {
+              ...prev,
+              purchasedItems: (prev.purchasedItems || []).filter((id: string) => id !== itemId),
+            }
+          : prev
+      );
+      notify('تم سحب العنصر من حقيبة العضو');
+    } catch (err: any) {
+      notify(err?.message || 'تعذر سحب العنصر', 'error');
+    }
+  };
+
+  const handleSetUserVip = async (
+    targetUser: any,
+    tier: 'none' | 'vip' | 'vip_plus',
+    days: number
+  ) => {
+    if (!targetUser?.uid) return;
+    try {
+      const vipUntil =
+        tier === 'none'
+          ? 0
+          : days === -1
+            ? -1
+            : Date.now() + Math.max(1, days) * 24 * 60 * 60 * 1000;
+      await updateDoc(doc(db, 'users', targetUser.uid), {
+        vipTier: tier,
+        vipUntil,
+      });
+      if (tier !== 'none') {
+        await notificationsService.createUserNotification(targetUser.uid, {
+          title: 'تم تفعيل عضوية VIP في حسابك!',
+          body:
+            days === -1
+              ? 'حصلت على عضوية VIP دائمة! استمتع بتجاوز قيود المستوى بالمتجر وتجربة العناصر فوراً.'
+              : `تم تفعيل عضوية ${tier === 'vip_plus' ? 'VIP+' : 'VIP'} لحسابك لمدة ${days} يوماً.`,
+          type: 'reward',
+          linkTo: 'store',
+        });
+      }
+      writeAudit(
+        'member_edit',
+        targetUser.displayName || targetUser.username || targetUser.uid,
+        tier === 'none' ? 'إزالة عضوية VIP' : `منح عضوية ${tier} (${days === -1 ? 'دائم' : `${days} يوم`})`
+      );
+      setEditingUser((prev: any) =>
+        prev && prev.uid === targetUser.uid ? { ...prev, vipTier: tier, vipUntil } : prev
+      );
+      notify(tier === 'none' ? 'تمت إزالة عضوية VIP' : 'تم تحديث عضوية VIP بنجاح');
+    } catch (err: any) {
+      notify(err?.message || 'تعذر تحديث حالة VIP', 'error');
+    }
+  };
+
   const handleAssignRole = async () => {
     if (!userIdInput.trim()) {
       notify('يرجى اختيار عضو أو كتابة المعرّف أولاً', 'error');
@@ -1638,6 +1770,8 @@ export default function AdminDashboardView({
         rewardCoins: adRewardCoins,
         rewardXp: adRewardXp,
         dailyLimit: adDailyLimit,
+        enableAdCosmeticTrials,
+        enableVipShowcase,
         customAds: customAdsList,
         updatedAt: new Date().toISOString()
       });
@@ -2470,6 +2604,10 @@ export default function AdminDashboardView({
             setAdRewardXp,
             adDailyLimit,
             setAdDailyLimit,
+            enableAdCosmeticTrials,
+            setEnableAdCosmeticTrials,
+            enableVipShowcase,
+            setEnableVipShowcase,
             customAdsList,
             setCustomAdsList,
             newAdSponsor,
@@ -2486,6 +2624,15 @@ export default function AdminDashboardView({
             setAdStatsData,
             isSavingSettings,
             setIsSavingSettings,
+            customStoreItems: customItems,
+            allKnownStoreItems,
+            saveCustomStoreCatalog: async (items: CustomStoreItemRecord[]) => {
+              await saveCustomStoreCatalog(items);
+              writeAudit('settings', 'عناصر المتجر الخاصة', `حفظ ${items.length} عنصر مخصص`);
+            },
+            handleGrantStoreItemToUser,
+            handleRevokeStoreItemFromUser,
+            handleSetUserVip,
             queueStatus,
             setQueueStatus,
             queueTaskName,

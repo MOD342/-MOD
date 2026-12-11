@@ -20,7 +20,7 @@ import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import type { HomeMode } from '../utils/appPreferences';
 import { isEphemeralSelfActivityNotification } from '../services/notificationsService';
 import { preloadViewChunk } from '../utils/viewPreloader';
-import { STORE_ITEMS_SORTED } from '../data/storeItems';
+import { useStoreCatalog } from '../services/storeCatalogService';
 import UserAvatarWithFrame from './UserAvatarWithFrame';
 
 export function AppLayout({
@@ -45,11 +45,13 @@ export function AppLayout({
   const [showNotifications, setShowNotifications] = useState(false);
   const [unreadNotifsCount, setUnreadNotifsCount] = useState(0);
 
+  const { resolveItem } = useStoreCatalog();
+
   const navAvatarItem = userData?.equippedAvatar
-    ? STORE_ITEMS_SORTED.find((i) => i.id === userData.equippedAvatar) || null
+    ? resolveItem(userData.equippedAvatar) || null
     : null;
   const navFrameItem = userData?.equippedFrame
-    ? STORE_ITEMS_SORTED.find((i) => i.id === userData.equippedFrame) || null
+    ? resolveItem(userData.equippedFrame) || null
     : null;
   const navAvatarUrl = navAvatarItem?.img || user?.photoURL || '';
 
@@ -690,7 +692,7 @@ export function AppLayout({
       {!isTvBar && !useSideRail && (
         <div
           style={{ bottom: 'calc(var(--safe-bottom, 0px) + 0.75rem)' }}
-          className={`app-bottom-dock fixed left-0 right-0 mx-auto w-[calc(100%-1.5rem)] max-w-[440px] bg-[#07070b]/[0.97] border border-white/10 rounded-2xl py-1.5 px-2 shadow-[0_10px_36px_rgba(0,0,0,0.85)] z-50 ${
+          className={`app-bottom-dock fixed left-0 right-0 mx-auto w-[calc(100%-1.5rem)] max-w-[440px] bg-[#090b12]/45 backdrop-blur-2xl backdrop-saturate-150 border border-white/15 rounded-2xl py-1.5 px-2 shadow-[0_12px_36px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)] z-50 ${
             autoHidePhoneNav
               ? `transition-all duration-200 ${
                   showPhoneNav ? 'translate-y-0 opacity-100' : 'translate-y-24 opacity-0 pointer-events-none'
@@ -708,20 +710,25 @@ export function AppLayout({
                   onPointerDown={() => preloadViewChunk(tab.id)}
                   onMouseEnter={() => preloadViewChunk(tab.id)}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex flex-col items-center justify-center min-h-[44px] py-1 px-1 rounded-xl transition-all duration-200 flex-1 cursor-pointer ${
+                  aria-label={tab.label}
+                  className={`flex flex-col items-center justify-center min-h-[44px] py-0.5 px-1 rounded-xl transition-all duration-200 flex-1 cursor-pointer ${
                     isActive
                       ? 'text-blue-400'
-                      : 'text-neutral-500 hover:text-neutral-300'
+                      : 'text-neutral-400/85 hover:text-neutral-200'
                   }`}
                 >
-                  <Icon strokeWidth={isActive ? 2.5 : 2} size={isActive ? 22 : 20} className="transition-all" />
-                  <span
-                    className={`text-[10px] font-bold mt-0.5 whitespace-nowrap ${
-                      isActive ? 'opacity-100' : display.isCoverScreen ? 'hidden' : 'opacity-70'
+                  <Icon
+                    strokeWidth={isActive ? 2.5 : 1.9}
+                    size={isActive ? 25 : 20}
+                    className={`transition-all duration-200 ${
+                      isActive ? 'drop-shadow-[0_0_8px_rgba(96,165,250,0.45)]' : ''
                     }`}
-                  >
-                    {tab.label}
-                  </span>
+                  />
+                  {isActive && (
+                    <span className="text-[11px] font-black leading-none mt-0.5 whitespace-nowrap">
+                      {tab.label}
+                    </span>
+                  )}
                 </button>
               );
             })}

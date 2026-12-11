@@ -17,17 +17,24 @@ import {
   Zap,
   Shield,
   Eye,
+  Crown,
+  Clock,
+  ArrowLeftRight,
+  Play,
 } from 'lucide-react';
 import {
   doc,
   updateDoc,
   increment,
   arrayUnion,
+  arrayRemove,
   collection,
   query,
   where,
   getDocs,
-  addDoc,
+  getDoc,
+  setDoc,
+  writeBatch,
   serverTimestamp,
   limit,
 } from 'firebase/firestore';
@@ -35,20 +42,30 @@ import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { notificationsService } from '../services/notificationsService';
 import {
-  STORE_ITEMS_SORTED,
   StoreItem,
   GRADE_META,
   getAvatarShapeClass,
   cleanTitleName,
   isBadgeUnlocked,
   isTitleUnlocked,
+  getBadgeRequirementDesc,
   evaluateSeasonalStoreItems,
   getDailyFlashDeals,
 } from '../data/storeItems';
+import {
+  useStoreCatalog,
+  getAllKnownStoreItems,
+  isUserVipActive,
+  hasActiveAdTrial,
+  isAdTrialEligibleItem,
+  getVipRemainingLabel,
+} from '../services/storeCatalogService';
+import { isStaffEmail } from '../services/moderationService';
 import { MAX_ACCOUNT_LEVEL } from '../utils/progressionEngine';
 import ViewportPortal from '../components/ViewportPortal';
 import PullToRefresh from '../components/PullToRefresh';
 import ImageLightboxModal from '../components/ImageLightboxModal';
+import RewardedVideoAdModal, { MonetizationConfig } from '../components/RewardedVideoAdModal';
 import { CommentCardDecorLayer } from '../components/CommentCardVisual';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
@@ -56,6 +73,8 @@ import { clientCache } from '../utils/clientCache';
 
 interface StoreViewProps {
   onBack: () => void;
+  initialTab?: MainTab;
+  initialSearch?: string;
 }
 
 type MainTab =
@@ -165,13 +184,19 @@ export const GeometricAvatar = ({
   );
 };
 
-export default function StoreView({ onBack }: StoreViewProps) {
-  const { user, userData } = useAuth();
+export default function StoreView({ onBack, initialTab, initialSearch }: StoreViewProps) {
+  const { user, userData, userRole } = useAuth();
   const display = useDeviceDisplay();
+  const { customItems } = useStoreCatalog();
 
   const coins = userData?.coins || 0;
   const userLevel = Math.min(MAX_ACCOUNT_LEVEL, Math.max(1, Number(userData?.level || 1)));
   const purchasedItems: string[] = userData?.purchasedItems || [];
+  const isVip = isUserVipActive(userData);
+  const vipRemainingLabel = getVipRemainingLabel(userData);
+  const isStaffGiftPrivileged =
+    isStaffEmail(user?.email) || userRole === 'owner' || userRole === 'admin';
+  const canBypassLevelLock = isVip || isStaffGiftPrivileged;
 
   // Active equips
   const equippedBannerId = userData?.equippedBanner || null;
@@ -181,7 +206,10 @@ export default function StoreView({ onBack }: StoreViewProps) {
   const equippedTitleId = userData?.equippedTitle || null;
   const equippedBadgeId = userData?.equippedBadge || null;
 
-  const [activeTab, setActiveTab] = useState<MainTab>('seasonal');
+  const [activeTab, setActiveTab] = useState<MainTab>(() => {
+    const allowed: MainTab[] = ['seasonal', 'avatar', 'banner', 'frame', 'comment_card', 'booster', 'inventory'];
+    return initialTab && allowed.includes(initialTab) ? initialTab : 'seasonal';
+  });
   const [inventorySubTab, setInventorySubTab] = useState<InventorySubTab>('avatar');
   const [commentCardFilter, setCommentCardFilter] = useState<CommentCardFilter>('all');
   const [purchasing, setPurchasing] = useState<string | null>(null);
@@ -205,7 +233,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
   const [seasonalSubFilter, setSeasonalSubFilter] = useState<'all' | 'avatar' | 'banner' | 'special'>('all');
 
   // Search & Icon Sort Popover
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => initialSearch || '');
   const [sortBy, setSortBy] = useState<
     'default' | 'popularity_desc' | 'price_asc' | 'price_desc' | 'level_asc'
   >('default');
@@ -242,13 +270,43 @@ export default function StoreView({ onBack }: StoreViewProps) {
   // Toast feedback
   const [storeNotice, setStoreNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // Gifting Modal State
+  // Gifting & Trading Modal State
   const [giftModalItem, setGiftModalItem] = useState<StoreItem | null>(null);
+  const [giftMode, setGiftMode] = useState<'buy_gift' | 'transfer_owned' | 'admin_free'>('buy_gift');
   const [giftSearchInput, setGiftSearchInput] = useState('');
   const [giftSearchResults, setGiftSearchResults] = useState<any[]>([]);
   const [searchingRecipient, setSearchingRecipient] = useState(false);
   const [selectedRecipient, setSelectedRecipient] = useState<any | null>(null);
   const [sendingGift, setSendingGift] = useState(false);
+
+  // 24h Rewarded-Ad Cosmetic Trial State
+  const [enableAdCosmeticTrials, setEnableAdCosmeticTrials] = useState(true);
+  const [monetizationConfig, setMonetizationConfig] = useState<MonetizationConfig>({
+    mode: 'simulation',
+    directLinkUrl: '',
+    scriptCode: '',
+    stayTime: 30,
+    rewardCoins: 25,
+    rewardXp: 120,
+    dailyLimit: 10,
+  });
+  const [adTrialTarget, setAdTrialTarget] = useState<StoreItem | null>(null);
+  const [isTrialAdOpen, setIsTrialAdOpen] = useState(false);
+  const [activatingTrial, setActivatingTrial] = useState(false);
+
+  useEffect(() => {
+    getDoc(doc(db, 'globalSettings', 'monetization'))
+      .then((snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as any;
+          if (typeof data.enableAdCosmeticTrials === 'boolean') {
+            setEnableAdCosmeticTrials(data.enableAdCosmeticTrials);
+          }
+          setMonetizationConfig((prev) => ({ ...prev, ...data }));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const showToast = (type: 'success' | 'error', text: string) => {
     setStoreNotice({ type, text });
@@ -315,22 +373,22 @@ export default function StoreView({ onBack }: StoreViewProps) {
     fetchSeasonalStore(false);
   }, [fetchSeasonalStore]);
 
-  // Combined catalog (excluding any legacy aura entries)
+  // Combined catalog (base + seasonal + dynamic custom catalog, excluding legacy aura)
   const allCatalogItems = useMemo(() => {
-    const map = new Map<string, StoreItem>();
-    STORE_ITEMS_SORTED.forEach((item) => {
-      if (item.type !== 'aura') map.set(item.id, item);
-    });
-    seasonalItems.forEach((item) => {
-      if (item.type !== 'aura') map.set(item.id, item);
-    });
-    return Array.from(map.values());
-  }, [seasonalItems]);
+    return getAllKnownStoreItems(seasonalItems).filter((item) => item.type !== 'aura');
+  }, [seasonalItems, customItems]);
+
+  // Publicly browseable items (excludes unlisted custom items tagged 'exclusive_gift')
+  const publicBrowseItems = useMemo(() => {
+    return allCatalogItems.filter(
+      (item) => !(item.isCustom && item.customVisibility === 'exclusive_gift')
+    );
+  }, [allCatalogItems]);
 
   // Daily Flash Deals
   const flashDeals = useMemo(() => {
-    return getDailyFlashDeals(allCatalogItems);
-  }, [allCatalogItems]);
+    return getDailyFlashDeals(publicBrowseItems);
+  }, [publicBrowseItems]);
 
   // Top current-season trending showcase for Seasonal overview
   const featuredSeasonal = useMemo(() => {
@@ -340,20 +398,20 @@ export default function StoreView({ onBack }: StoreViewProps) {
     const pool =
       fromSeason.length > 0
         ? fromSeason
-        : allCatalogItems.filter(
+        : publicBrowseItems.filter(
             (i) => i.valuationGrade === 'SSS+' && (i.type === 'avatar' || i.type === 'banner')
           );
     return [...pool]
       .sort((a, b) => b.popularityIndex - a.popularityIndex || b.price - a.price)
       .slice(0, 4);
-  }, [seasonalItems, allCatalogItems]);
+  }, [seasonalItems, publicBrowseItems]);
 
   // Reset pagination when filters/tab change
   useEffect(() => {
     setDisplayLimit(40);
   }, [activeTab, seasonalSubFilter, commentCardFilter, inventorySubTab, searchQuery, sortBy]);
 
-  // Check ownership or unlock status
+  // Check ownership, unlock, or active 24h ad-trial status
   const isItemOwnedOrUnlocked = useCallback(
     (item: StoreItem): boolean => {
       if (item.type === 'title') return isTitleUnlocked(item, userData);
@@ -363,6 +421,29 @@ export default function StoreView({ onBack }: StoreViewProps) {
     },
     [userData, purchasedItems]
   );
+
+  const isItemTrialActive = useCallback(
+    (item: StoreItem): boolean => {
+      if (item.type === 'booster' || item.type === 'title' || item.type === 'badge') return false;
+      return !isItemOwnedOrUnlocked(item) && hasActiveAdTrial(userData, item.id);
+    },
+    [userData, isItemOwnedOrUnlocked]
+  );
+
+  const canEquipItem = useCallback(
+    (item: StoreItem): boolean => {
+      return isItemOwnedOrUnlocked(item) || isItemTrialActive(item);
+    },
+    [isItemOwnedOrUnlocked, isItemTrialActive]
+  );
+
+  const hasAnyInventoryOrTrial = useMemo(() => {
+    if (purchasedItems.length > 0) return true;
+    const trials = userData?.adTrialItems;
+    if (!trials || typeof trials !== 'object') return false;
+    const now = Date.now();
+    return Object.values(trials).some((exp) => Number(exp) > now);
+  }, [purchasedItems, userData]);
 
   const isItemEquipped = useCallback(
     (item: StoreItem): boolean => {
@@ -406,7 +487,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
     let baseList: StoreItem[] = [];
 
     if (activeTab === 'seasonal') {
-      baseList = seasonalItems.length > 0 ? [...seasonalItems] : allCatalogItems.slice(0, 20);
+      baseList = seasonalItems.length > 0 ? [...seasonalItems] : publicBrowseItems.slice(0, 20);
       if (seasonalSubFilter === 'avatar') baseList = baseList.filter((i) => i.type === 'avatar');
       else if (seasonalSubFilter === 'banner') baseList = baseList.filter((i) => i.type === 'banner');
       else if (seasonalSubFilter === 'special')
@@ -414,16 +495,28 @@ export default function StoreView({ onBack }: StoreViewProps) {
           (i) => i.type === 'frame' || i.type === 'comment_card'
         );
     } else if (activeTab === 'inventory') {
-      baseList = allCatalogItems.filter(
-        (i) => i.type === inventorySubTab && isItemOwnedOrUnlocked(i)
-      );
+      if (inventorySubTab === 'title' || inventorySubTab === 'badge') {
+        baseList = allCatalogItems
+          .filter((i) => i.type === inventorySubTab)
+          .sort((a, b) => {
+            const unlockedA = canEquipItem(a) ? 0 : 1;
+            const unlockedB = canEquipItem(b) ? 0 : 1;
+            if (unlockedA !== unlockedB) return unlockedA - unlockedB;
+            return (a.minLevel || 1) - (b.minLevel || 1);
+          });
+      } else {
+        // Bag ALWAYS includes gifted/owned custom exclusive items and active ad trials!
+        baseList = allCatalogItems.filter(
+          (i) => i.type === inventorySubTab && canEquipItem(i)
+        );
+      }
     } else if (activeTab === 'comment_card') {
-      baseList = allCatalogItems.filter((i) => i.type === 'comment_card');
+      baseList = publicBrowseItems.filter((i) => i.type === 'comment_card');
       if (commentCardFilter !== 'all') {
         baseList = baseList.filter((i) => (i.commentCardKind || 'fx') === commentCardFilter);
       }
     } else {
-      baseList = allCatalogItems.filter((i) => i.type === activeTab);
+      baseList = publicBrowseItems.filter((i) => i.type === activeTab);
     }
 
     if (searchQuery.trim()) {
@@ -461,12 +554,13 @@ export default function StoreView({ onBack }: StoreViewProps) {
     activeTab,
     seasonalItems,
     allCatalogItems,
+    publicBrowseItems,
     seasonalSubFilter,
     commentCardFilter,
     inventorySubTab,
     searchQuery,
     sortBy,
-    isItemOwnedOrUnlocked,
+    canEquipItem,
     getEffectivePrice,
   ]);
 
@@ -526,12 +620,39 @@ export default function StoreView({ onBack }: StoreViewProps) {
     userData,
   ]);
 
+  const getEquipFieldKey = (type: StoreItem['type']): string | null => {
+    switch (type) {
+      case 'banner':
+        return 'equippedBanner';
+      case 'avatar':
+        return 'equippedAvatar';
+      case 'frame':
+        return 'equippedFrame';
+      case 'comment_card':
+        return 'equippedCommentCard';
+      case 'title':
+        return 'equippedTitle';
+      case 'badge':
+        return 'equippedBadge';
+      default:
+        return null;
+    }
+  };
+
   // Purchase handler
   const handlePurchase = async (item: StoreItem) => {
+    if (item.type === 'title' || item.type === 'badge') {
+      showToast('error', 'الألقاب والشارات تُكتسب بالتفاعل والمستوى ولا تُشترى.');
+      return;
+    }
     const { price: effectivePrice } = getEffectivePrice(item);
     if (!user || coins < effectivePrice || isPurchasingRef.current) return;
     if (item.type !== 'booster' && purchasedItems.includes(item.id)) return;
-    if (item.minLevel && userLevel < item.minLevel) return;
+    if (item.vipOnly && !isVip && !isStaffGiftPrivileged) {
+      showToast('error', 'هذا العنصر مخصص لأعضاء VIP أو عبر الإهداء الخاص.');
+      return;
+    }
+    if (item.minLevel && userLevel < item.minLevel && !canBypassLevelLock) return;
 
     try {
       isPurchasingRef.current = true;
@@ -574,26 +695,12 @@ export default function StoreView({ onBack }: StoreViewProps) {
     }
   };
 
-  // Equip / Unequip handler
+  // Equip / Unequip handler (works for owned, gifted regardless of level, and active 24h ad trials)
   const handleEquipToggle = async (item: StoreItem, forceUnequip = false) => {
     if (!user) return;
-    if (!isItemOwnedOrUnlocked(item) && !forceUnequip) return;
+    if (!canEquipItem(item) && !forceUnequip) return;
 
-    const key =
-      item.type === 'banner'
-        ? 'equippedBanner'
-        : item.type === 'avatar'
-        ? 'equippedAvatar'
-        : item.type === 'frame'
-        ? 'equippedFrame'
-        : item.type === 'comment_card'
-        ? 'equippedCommentCard'
-        : item.type === 'title'
-        ? 'equippedTitle'
-        : item.type === 'badge'
-        ? 'equippedBadge'
-        : null;
-
+    const key = getEquipFieldKey(item.type);
     if (!key) return;
 
     try {
@@ -610,6 +717,60 @@ export default function StoreView({ onBack }: StoreViewProps) {
     } catch (err) {
       console.error('Failed toggling item equip:', err);
       showToast('error', 'تعذر تحديث المظهر.');
+    }
+  };
+
+  // Activate 24h cosmetic trial (either instant via VIP or after rewarded ad)
+  const activateTrialForItem = useCallback(
+    async (item: StoreItem) => {
+      if (!user || !item) return;
+      setActivatingTrial(true);
+      try {
+        const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+        const equipKey = getEquipFieldKey(item.type);
+        const updates: Record<string, any> = {
+          [`adTrialItems.${item.id}`]: expiresAt,
+        };
+        if (equipKey) {
+          updates[equipKey] = item.id;
+        }
+        await updateDoc(doc(db, 'users', user.id), updates);
+        setPreviewItem(item);
+        setDetailItem(null);
+        showToast('success', `تم تفعيل تجربة "${item.name}" لمدة 24 ساعة وتجهيزها!`);
+
+        // Best-effort ad stat tracking (never blocks UX)
+        setDoc(
+          doc(db, 'globalSettings', 'adStats'),
+          { totalViews: increment(1), cosmeticTrialViews: increment(1) },
+          { merge: true }
+        ).catch(() => {});
+      } catch (err) {
+        console.error('Failed to activate 24h cosmetic trial:', err);
+        showToast('error', 'تعذر تفعيل التجربة المؤقتة حالياً.');
+      } finally {
+        setActivatingTrial(false);
+      }
+    },
+    [user]
+  );
+
+  // Open Gift / Transfer Modal with smart default mode
+  const openGiftModal = (item: StoreItem) => {
+    setGiftModalItem(item);
+    setSelectedRecipient(null);
+    setGiftSearchResults([]);
+    setGiftSearchInput('');
+    if (isStaffGiftPrivileged) {
+      setGiftMode('admin_free');
+    } else if (
+      purchasedItems.includes(item.id) &&
+      item.type !== 'title' &&
+      item.type !== 'badge'
+    ) {
+      setGiftMode('transfer_owned');
+    } else {
+      setGiftMode('buy_gift');
     }
   };
 
@@ -652,53 +813,111 @@ export default function StoreView({ onBack }: StoreViewProps) {
     }
   };
 
-  // Send Gift
+  // Send Gift / Transfer Owned / Staff Free Grant (recipient level never blocks usage!)
   const handleSendGift = async () => {
     if (!user || !giftModalItem || !selectedRecipient || sendingGift) return;
     const { price: effectivePrice } = getEffectivePrice(giftModalItem);
-    if (coins < effectivePrice) {
-      showToast('error', 'رصيد الكوينز غير كافٍ لإرسال الهدية.');
-      return;
-    }
-
     const recipientOwned: string[] = selectedRecipient.purchasedItems || [];
+
     if (recipientOwned.includes(giftModalItem.id)) {
       showToast('error', 'هذا العضو يمتلك هذا العنصر بالفعل.');
       return;
     }
 
+    const activeMode =
+      giftMode === 'admin_free' && isStaffGiftPrivileged
+        ? 'admin_free'
+        : giftMode === 'transfer_owned' &&
+            purchasedItems.includes(giftModalItem.id) &&
+            giftModalItem.type !== 'title' &&
+            giftModalItem.type !== 'badge'
+          ? 'transfer_owned'
+          : 'buy_gift';
+
+    if (activeMode === 'buy_gift') {
+      if (giftModalItem.type === 'title' || giftModalItem.type === 'badge') {
+        showToast('error', 'الألقاب والشارات تُكتسب بالنشاط والمستوى ولا تُشترى.');
+        return;
+      }
+      if (!canBypassLevelLock && giftModalItem.minLevel && userLevel < giftModalItem.minLevel) {
+        showToast(
+          'error',
+          `شراء هذا العنصر كهدية يتطلب وصول المُرسل إلى المستوى ${giftModalItem.minLevel}.`
+        );
+        return;
+      }
+      if (coins < effectivePrice) {
+        showToast('error', 'رصيد الكوينز غير كافٍ لإرسال الهدية.');
+        return;
+      }
+    }
+
     setSendingGift(true);
     try {
-      await updateDoc(doc(db, 'users', user.id), {
-        coins: increment(-effectivePrice),
-      });
+      const batch = writeBatch(db);
+      const senderRef = doc(db, 'users', user.id);
+      const recipientRef = doc(db, 'users', selectedRecipient.id);
 
-      await updateDoc(doc(db, 'users', selectedRecipient.id), {
+      if (activeMode === 'transfer_owned') {
+        const senderUpdates: Record<string, any> = {
+          purchasedItems: arrayRemove(giftModalItem.id),
+        };
+        const equipKey = getEquipFieldKey(giftModalItem.type);
+        if (equipKey && userData?.[equipKey] === giftModalItem.id) {
+          senderUpdates[equipKey] = null;
+        }
+        batch.update(senderRef, senderUpdates);
+      } else if (activeMode === 'buy_gift') {
+        batch.update(senderRef, {
+          coins: increment(-effectivePrice),
+        });
+      }
+
+      batch.update(recipientRef, {
         purchasedItems: arrayUnion(giftModalItem.id),
       });
 
-      await addDoc(collection(db, 'storeGiftLogs'), {
+      const logRef = doc(collection(db, 'storeGiftLogs'));
+      batch.set(logRef, {
         senderId: user.id,
         senderName: userData?.displayName || user.displayName || 'أوتاكو',
         recipientId: selectedRecipient.id,
         recipientName: selectedRecipient.displayName || 'عضو',
         itemId: giftModalItem.id,
         itemName: giftModalItem.name,
-        price: effectivePrice,
+        price: activeMode === 'buy_gift' ? effectivePrice : 0,
+        giftMode: activeMode,
+        recipientLevelAtGift: Number(selectedRecipient.level || 1),
         createdAt: serverTimestamp(),
       });
 
+      await batch.commit();
+
+      if (activeMode === 'transfer_owned' && previewItem?.id === giftModalItem.id) {
+        setPreviewItem(null);
+      }
+
       await notificationsService.createUserNotification(selectedRecipient.id, {
-        title: 'وصلتك هدية من المتجر',
-        body: `أهدى إليك ${userData?.displayName || user.displayName || 'صديقك'} عنصر "${giftModalItem.name}". تفقد حقيبتك الآن.`,
+        title:
+          activeMode === 'admin_free'
+            ? 'منحة خاصة من إدارة اوتاكو MOD'
+            : activeMode === 'transfer_owned'
+              ? 'وصلك عنصر منقول من عضو'
+              : 'وصلتك هدية من المتجر',
+        body:
+          activeMode === 'transfer_owned'
+            ? `أرسل إليك ${userData?.displayName || user.displayName || 'عضو'} عنصر "${giftModalItem.name}" إلى حقيبتك مباشرة — يمكنك تجهيزه الآن مهما كان مستواك.`
+            : `أهدى إليك ${userData?.displayName || user.displayName || 'الإدارة'} عنصر "${giftModalItem.name}". افتح حقيبتك بالمتجر وجهّزه مباشرة!`,
         type: 'reward',
         linkTo: 'store',
-        metadata: { isStoreGift: true },
+        metadata: { isStoreGift: true, itemId: giftModalItem.id },
       });
 
       showToast(
         'success',
-        `تم إرسال "${giftModalItem.name}" إلى ${selectedRecipient.displayName || selectedRecipient.username}`
+        activeMode === 'transfer_owned'
+          ? `تم نقل "${giftModalItem.name}" إلى حقيبة ${selectedRecipient.displayName || selectedRecipient.username}`
+          : `تم إرسال "${giftModalItem.name}" إلى ${selectedRecipient.displayName || selectedRecipient.username}`
       );
       setGiftModalItem(null);
       setSelectedRecipient(null);
@@ -743,11 +962,6 @@ export default function StoreView({ onBack }: StoreViewProps) {
                 <span className="text-xs font-bold text-white truncate">
                   {userData?.displayName || 'عضو'}
                 </span>
-                {item.commentCardBadge && (
-                  <span className="text-[11px] font-bold text-amber-300 shrink-0">
-                    {item.commentCardBadge}
-                  </span>
-                )}
               </div>
               <p className="text-xs text-neutral-200 leading-relaxed">
                 {large ? item.desc : 'مثال لمظهر تعليقك داخل صفحات النقاشات والأنمي'}
@@ -935,6 +1149,15 @@ export default function StoreView({ onBack }: StoreViewProps) {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {isVip && (
+              <span
+                title={vipRemainingLabel ? `متبقي: ${vipRemainingLabel}` : 'عضوية VIP'}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-400/35 text-amber-300 text-[11px] font-bold whitespace-nowrap"
+              >
+                <Crown size={12} />
+                <span>{userData?.vipTier === 'vip_plus' ? 'VIP+' : 'VIP'}</span>
+              </span>
+            )}
             {!display.isCoverScreen && (
               <>
                 <span className="text-xs text-neutral-400 font-mono tabular-nums whitespace-nowrap">
@@ -1044,7 +1267,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
                 )}
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {isItemOwnedOrUnlocked(previewItem) ? (
+                {canEquipItem(previewItem) ? (
                   <button
                     onClick={() => handleEquipToggle(previewItem, isItemEquipped(previewItem))}
                     className={`min-h-[34px] px-3 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
@@ -1059,18 +1282,25 @@ export default function StoreView({ onBack }: StoreViewProps) {
                   <button
                     disabled={
                       coins < getEffectivePrice(previewItem).price ||
-                      Boolean(previewItem.minLevel && userLevel < previewItem.minLevel) ||
+                      Boolean(previewItem.minLevel && userLevel < previewItem.minLevel && !canBypassLevelLock) ||
+                      Boolean(previewItem.vipOnly && !isVip && !isStaffGiftPrivileged) ||
                       purchasing !== null
                     }
                     onClick={() => handlePurchase(previewItem)}
                     className={`min-h-[34px] px-3 rounded-lg text-xs font-bold font-mono tabular-nums flex items-center gap-1.5 transition whitespace-nowrap ${
                       coins >= getEffectivePrice(previewItem).price &&
-                      !(previewItem.minLevel && userLevel < previewItem.minLevel)
+                      !(previewItem.minLevel && userLevel < previewItem.minLevel && !canBypassLevelLock) &&
+                      !(previewItem.vipOnly && !isVip && !isStaffGiftPrivileged)
                         ? 'bg-amber-400 text-black hover:bg-amber-300 cursor-pointer'
                         : 'bg-white/[0.06] text-neutral-500 cursor-not-allowed'
                     }`}
                   >
-                    {previewItem.minLevel && userLevel < previewItem.minLevel ? (
+                    {previewItem.vipOnly && !isVip && !isStaffGiftPrivileged ? (
+                      <>
+                        <Crown size={12} />
+                        <span>VIP</span>
+                      </>
+                    ) : previewItem.minLevel && userLevel < previewItem.minLevel && !canBypassLevelLock ? (
                       <>
                         <Lock size={12} />
                         <span>LV {previewItem.minLevel}</span>
@@ -1106,11 +1336,6 @@ export default function StoreView({ onBack }: StoreViewProps) {
                         <MessageSquare size={12} className="text-neutral-300" />
                         <span>{userData?.displayName || 'عضو'}</span>
                       </span>
-                      {previewData.commentCardObj.commentCardBadge && (
-                        <span className="text-[11px] font-bold text-amber-300">
-                          {previewData.commentCardObj.commentCardBadge}
-                        </span>
-                      )}
                     </div>
                     <p className="text-xs text-neutral-200">
                       معاينة لشكل تعليقك عند تفعيل هذه البطاقة في النقاشات.
@@ -1215,7 +1440,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
           </div>
 
           {/* Contextual Sub-filters */}
-          {activeTab === 'seasonal' && userLevel >= 5 && (
+          {activeTab === 'seasonal' && (userLevel >= 5 || canBypassLevelLock) && (
             <div className="flex items-center justify-between gap-3 flex-wrap pt-0.5">
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 {[
@@ -1243,7 +1468,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
             </div>
           )}
 
-          {activeTab === 'comment_card' && userLevel >= 5 && (
+          {activeTab === 'comment_card' && (userLevel >= 5 || canBypassLevelLock) && (
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
               {[
                 { id: 'all', label: 'الكل' },
@@ -1286,8 +1511,8 @@ export default function StoreView({ onBack }: StoreViewProps) {
           )}
         </section>
 
-        {/* Locked State for Level < 5 (Non-inventory tabs) */}
-        {userLevel < 5 && activeTab !== 'inventory' ? (
+        {/* Locked State for Level < 5 (Non-inventory tabs, unless VIP/Staff) */}
+        {userLevel < 5 && !canBypassLevelLock && activeTab !== 'inventory' ? (
           <section className="rounded-2xl border border-white/[0.08] bg-[#101015] p-8 text-center space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center mx-auto">
               <Lock size={22} />
@@ -1295,7 +1520,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
             <div className="space-y-1.5 max-w-sm mx-auto">
               <h2 className="text-base font-bold text-white">المتجر يُفتح عند المستوى 5</h2>
               <p className="text-xs text-neutral-400 leading-relaxed">
-                مستواك الحالي {userLevel}. استمر في المشاهدة والتفاعل للوصول إلى المستوى 5 وفتح جميع العناصر.
+                مستواك الحالي {userLevel}. استمر في المشاهدة والتفاعل للوصول إلى المستوى 5، أو افتح حقيبتك لتجهيز أي هدايا وصلتك مباشرة.
               </p>
             </div>
             <div className="max-w-xs mx-auto space-y-1.5">
@@ -1310,6 +1535,18 @@ export default function StoreView({ onBack }: StoreViewProps) {
                 <span>الهدف: 5</span>
               </div>
             </div>
+            {hasAnyInventoryOrTrial && (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('inventory')}
+                  className="min-h-[42px] px-5 rounded-xl bg-white text-black hover:bg-neutral-200 text-xs font-bold inline-flex items-center gap-2 transition cursor-pointer"
+                >
+                  <Gift size={15} />
+                  <span>فتح حقيبتي واستخدام الهدايا ({purchasedItems.length})</span>
+                </button>
+              </div>
+            )}
           </section>
         ) : (
           <>
@@ -1330,7 +1567,12 @@ export default function StoreView({ onBack }: StoreViewProps) {
                 >
                   {flashDeals.map(({ item, originalPrice, discountedPrice, discountPercent }) => {
                     const owned = isItemOwnedOrUnlocked(item);
-                    const locked = Boolean(item.minLevel && userLevel < item.minLevel);
+                    const trialActive = isItemTrialActive(item);
+                    const locked =
+                      !owned &&
+                      !trialActive &&
+                      !canBypassLevelLock &&
+                      Boolean(item.minLevel && userLevel < item.minLevel);
                     return (
                       <div
                         key={`deal_${item.id}`}
@@ -1383,6 +1625,8 @@ export default function StoreView({ onBack }: StoreViewProps) {
                           </span>
                           {owned ? (
                             <span className="text-xs font-bold text-emerald-400">مملوك</span>
+                          ) : trialActive ? (
+                            <span className="text-xs font-bold text-sky-400">تجربة نشطة</span>
                           ) : (
                             <button
                               disabled={coins < discountedPrice || locked || purchasing !== null}
@@ -1440,7 +1684,12 @@ export default function StoreView({ onBack }: StoreViewProps) {
                   >
                     {featuredSeasonal.map((item) => {
                       const owned = isItemOwnedOrUnlocked(item);
-                      const levelLock = Boolean(item.minLevel && userLevel < item.minLevel);
+                      const trialActive = isItemTrialActive(item);
+                      const levelLock =
+                        !owned &&
+                        !trialActive &&
+                        !canBypassLevelLock &&
+                        Boolean(item.minLevel && userLevel < item.minLevel);
                       return (
                         <div
                           key={`legend_${item.id}`}
@@ -1478,6 +1727,10 @@ export default function StoreView({ onBack }: StoreViewProps) {
                             {owned ? (
                               <span className="text-[11px] font-bold text-emerald-400 shrink-0">
                                 مملوك
+                              </span>
+                            ) : trialActive ? (
+                              <span className="text-[11px] font-bold text-sky-400 shrink-0">
+                                تجربة 24س
                               </span>
                             ) : (
                               <span className="text-[11px] font-mono tabular-nums font-bold text-amber-400 flex items-center gap-1 shrink-0">
@@ -1580,8 +1833,14 @@ export default function StoreView({ onBack }: StoreViewProps) {
                 >
                   {visibleItems.map((item) => {
                     const owned = isItemOwnedOrUnlocked(item);
+                    const trialActive = isItemTrialActive(item);
+                    const canEquip = owned || trialActive;
                     const equipped = isItemEquipped(item);
-                    const levelLock = Boolean(item.minLevel && userLevel < item.minLevel);
+                    const levelLock =
+                      !canEquip &&
+                      !canBypassLevelLock &&
+                      Boolean(item.minLevel && userLevel < item.minLevel);
+                    const vipLocked = Boolean(item.vipOnly && !isVip && !isStaffGiftPrivileged && !canEquip);
                     const { price: effectivePrice } = getEffectivePrice(item);
                     const isWideItem = item.type === 'banner' || item.type === 'comment_card';
                     const spanWideInMixedGrid =
@@ -1607,8 +1866,8 @@ export default function StoreView({ onBack }: StoreViewProps) {
                       >
                         {renderItemVisual(item)}
 
-                        {/* Top-right corner: Required Level badge */}
-                        {item.minLevel && (
+                        {/* Top-right corner: Required Level / Custom / VIP badge */}
+                        {item.minLevel ? (
                           <span
                             className={`absolute top-2.5 right-2.5 z-20 px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold tabular-nums backdrop-blur-md border flex items-center gap-1 ${
                               levelLock
@@ -1619,16 +1878,30 @@ export default function StoreView({ onBack }: StoreViewProps) {
                             {levelLock && <Lock size={9} />}
                             <span>LV {item.minLevel}</span>
                           </span>
-                        )}
+                        ) : item.isCustom ? (
+                          <span className="absolute top-2.5 right-2.5 z-20 px-2 py-0.5 rounded-lg text-[10px] font-bold backdrop-blur-md border bg-amber-500/20 border-amber-400/40 text-amber-300">
+                            خاص
+                          </span>
+                        ) : null}
 
-                        {/* Top-left corner: Quick Preview + Equipped status */}
+                        {/* Top-left corner: Quick Preview + Equipped / Trial status */}
                         <div className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5">
-                          {equipped && (
+                          {equipped ? (
                             <span className="px-2 py-0.5 rounded-lg bg-black/80 border border-emerald-500/35 text-emerald-400 text-[10px] font-bold flex items-center gap-1 backdrop-blur-md">
                               <Check size={10} />
                               <span>مجهّز</span>
                             </span>
-                          )}
+                          ) : trialActive ? (
+                            <span className="px-2 py-0.5 rounded-lg bg-black/80 border border-sky-400/35 text-sky-300 text-[10px] font-bold flex items-center gap-1 backdrop-blur-md">
+                              <Clock size={10} />
+                              <span>تجربة 24س</span>
+                            </span>
+                          ) : vipLocked ? (
+                            <span className="px-2 py-0.5 rounded-lg bg-black/80 border border-amber-400/40 text-amber-300 text-[10px] font-bold flex items-center gap-1 backdrop-blur-md">
+                              <Crown size={10} />
+                              <span>VIP</span>
+                            </span>
+                          ) : null}
                           <button
                             type="button"
                             onClick={(e) => {
@@ -1657,7 +1930,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
                             {item.name}
                           </h3>
 
-                          {owned ? (
+                          {canEquip ? (
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1671,15 +1944,20 @@ export default function StoreView({ onBack }: StoreViewProps) {
                             >
                               {equipped ? 'إلغاء' : 'تجهيز'}
                             </button>
+                          ) : item.type === 'title' || item.type === 'badge' ? (
+                            <span className="min-h-[30px] px-2.5 rounded-xl text-[11px] font-bold bg-black/75 border border-white/10 text-neutral-300 backdrop-blur-md flex items-center gap-1 whitespace-nowrap shrink-0">
+                              <Lock size={11} className="shrink-0 text-amber-400" />
+                              <span>بالاكتساب</span>
+                            </span>
                           ) : (
                             <button
-                              disabled={coins < effectivePrice || levelLock || purchasing !== null}
+                              disabled={coins < effectivePrice || levelLock || vipLocked || purchasing !== null}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 handlePurchase(item);
                               }}
                               className={`min-h-[30px] px-2.5 rounded-xl text-[11px] font-bold font-mono tabular-nums transition whitespace-nowrap shrink-0 flex items-center justify-center gap-1 shadow-md ${
-                                coins >= effectivePrice && !levelLock
+                                coins >= effectivePrice && !levelLock && !vipLocked
                                   ? 'bg-amber-400 text-black hover:bg-amber-300 cursor-pointer'
                                   : 'bg-black/75 border border-white/10 text-neutral-400 backdrop-blur-md cursor-not-allowed'
                               }`}
@@ -1751,7 +2029,9 @@ export default function StoreView({ onBack }: StoreViewProps) {
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-3">
                     <h3 className="text-base font-bold text-white">{detailItem.name}</h3>
-                    {!isItemOwnedOrUnlocked(detailItem) && (
+                    {!isItemOwnedOrUnlocked(detailItem) &&
+                      detailItem.type !== 'title' &&
+                      detailItem.type !== 'badge' && (
                       <div className="flex items-center gap-1 text-amber-400 font-mono tabular-nums font-bold text-sm shrink-0">
                         <Coins size={14} />
                         <span>{getEffectivePrice(detailItem).price.toLocaleString()}</span>
@@ -1806,81 +2086,133 @@ export default function StoreView({ onBack }: StoreViewProps) {
                   </p>
                 )}
 
-                <div className="flex items-center gap-2.5 pt-1">
-                  {isItemOwnedOrUnlocked(detailItem) ? (
-                    <button
-                      onClick={() => handleEquipToggle(detailItem, isItemEquipped(detailItem))}
-                      className={`flex-1 min-h-[44px] rounded-xl text-sm font-bold transition cursor-pointer ${
-                        isItemEquipped(detailItem)
-                          ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25'
-                          : 'bg-white text-black hover:bg-neutral-200'
-                      }`}
-                    >
-                      {isItemEquipped(detailItem) ? 'إلغاء التجهيز' : 'تجهيز الآن'}
-                    </button>
-                  ) : (
-                    <button
-                      disabled={
-                        coins < getEffectivePrice(detailItem).price ||
-                        Boolean(detailItem.minLevel && userLevel < detailItem.minLevel) ||
-                        purchasing !== null
-                      }
-                      onClick={() => handlePurchase(detailItem)}
-                      className={`flex-1 min-h-[44px] rounded-xl text-sm font-bold font-mono tabular-nums transition flex items-center justify-center gap-2 ${
-                        coins >= getEffectivePrice(detailItem).price &&
-                        !(detailItem.minLevel && userLevel < detailItem.minLevel)
-                          ? 'bg-amber-400 text-black hover:bg-amber-300 cursor-pointer'
-                          : 'bg-white/[0.06] text-neutral-500 cursor-not-allowed'
-                      }`}
-                    >
-                      {purchasing === detailItem.id ? (
-                        <RefreshCw size={15} className="animate-spin" />
-                      ) : detailItem.minLevel && userLevel < detailItem.minLevel ? (
-                        <>
-                          <Lock size={14} />
-                          <span>LV {detailItem.minLevel}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Coins size={15} />
-                          <span>{getEffectivePrice(detailItem).price.toLocaleString()}</span>
-                        </>
-                      )}
-                    </button>
-                  )}
+                <div className="space-y-2.5 pt-1">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    {canEquipItem(detailItem) ? (
+                      <button
+                        onClick={() => handleEquipToggle(detailItem, isItemEquipped(detailItem))}
+                        className={`flex-1 min-h-[44px] rounded-xl text-sm font-bold transition cursor-pointer ${
+                          isItemEquipped(detailItem)
+                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25'
+                            : 'bg-white text-black hover:bg-neutral-200'
+                        }`}
+                      >
+                        {isItemEquipped(detailItem) ? 'إلغاء التجهيز' : 'تجهيز الآن'}
+                      </button>
+                    ) : detailItem.type === 'title' || detailItem.type === 'badge' ? (
+                      <div className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-200 text-xs font-bold flex items-center gap-2 leading-snug">
+                        <Lock size={14} className="shrink-0 text-amber-400" />
+                        <span>
+                          {detailItem.type === 'badge'
+                            ? `تُكتسب: ${getBadgeRequirementDesc(detailItem.id)}`
+                            : `يُكتسب بالوصول إلى المستوى ${detailItem.minLevel || 1}`}
+                        </span>
+                      </div>
+                    ) : (
+                      <button
+                        disabled={
+                          coins < getEffectivePrice(detailItem).price ||
+                          Boolean(detailItem.minLevel && userLevel < detailItem.minLevel && !canBypassLevelLock) ||
+                          Boolean(detailItem.vipOnly && !isVip && !isStaffGiftPrivileged) ||
+                          purchasing !== null
+                        }
+                        onClick={() => handlePurchase(detailItem)}
+                        className={`flex-1 min-h-[44px] rounded-xl text-sm font-bold font-mono tabular-nums transition flex items-center justify-center gap-2 ${
+                          coins >= getEffectivePrice(detailItem).price &&
+                          !(detailItem.minLevel && userLevel < detailItem.minLevel && !canBypassLevelLock) &&
+                          !(detailItem.vipOnly && !isVip && !isStaffGiftPrivileged)
+                            ? 'bg-amber-400 text-black hover:bg-amber-300 cursor-pointer'
+                            : 'bg-white/[0.06] text-neutral-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {purchasing === detailItem.id ? (
+                          <RefreshCw size={15} className="animate-spin" />
+                        ) : detailItem.vipOnly && !isVip && !isStaffGiftPrivileged ? (
+                          <>
+                            <Crown size={14} />
+                            <span>حصري لأعضاء VIP</span>
+                          </>
+                        ) : detailItem.minLevel && userLevel < detailItem.minLevel && !canBypassLevelLock ? (
+                          <>
+                            <Lock size={14} />
+                            <span>LV {detailItem.minLevel}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Coins size={15} />
+                            <span>{getEffectivePrice(detailItem).price.toLocaleString()}</span>
+                          </>
+                        )}
+                      </button>
+                    )}
 
-                  {detailItem.type !== 'booster' && (
-                    <button
-                      onClick={() => {
-                        setPreviewItem(detailItem);
-                        setDetailItem(null);
-                        previewSectionRef.current?.scrollIntoView({
-                          behavior: 'smooth',
-                          block: 'nearest',
-                        });
-                      }}
-                      title="معاينة على حسابك"
-                      aria-label="معاينة على حسابك"
-                      className="min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-neutral-200 border border-white/10 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
-                    >
-                      <Eye size={15} />
-                      <span>معاينة</span>
-                    </button>
-                  )}
-
-                  {detailItem.type !== 'booster' &&
-                    detailItem.type !== 'title' &&
-                    detailItem.type !== 'badge' && (
+                    {detailItem.type !== 'booster' && (
                       <button
                         onClick={() => {
-                          const target = detailItem;
+                          setPreviewItem(detailItem);
                           setDetailItem(null);
-                          setGiftModalItem(target);
+                          previewSectionRef.current?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'nearest',
+                          });
                         }}
-                        className="min-h-[44px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-neutral-200 border border-white/10 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                        title="معاينة على حسابك"
+                        aria-label="معاينة على حسابك"
+                        className="min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-neutral-200 border border-white/10 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
                       >
-                        <Gift size={15} />
-                        <span>إهداء</span>
+                        <Eye size={15} />
+                        <span>معاينة</span>
+                      </button>
+                    )}
+
+                    {detailItem.type !== 'booster' &&
+                      ((detailItem.type !== 'title' && detailItem.type !== 'badge') ||
+                        isStaffGiftPrivileged) && (
+                        <button
+                          onClick={() => {
+                            const target = detailItem;
+                            setDetailItem(null);
+                            openGiftModal(target);
+                          }}
+                          className="min-h-[44px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-neutral-200 border border-white/10 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                        >
+                          {isItemOwnedOrUnlocked(detailItem) && !isStaffGiftPrivileged ? (
+                            <ArrowLeftRight size={15} />
+                          ) : (
+                            <Gift size={15} />
+                          )}
+                          <span>
+                            {isItemOwnedOrUnlocked(detailItem) && !isStaffGiftPrivileged
+                              ? 'نقل / إهداء'
+                              : 'إهداء'}
+                          </span>
+                        </button>
+                      )}
+                  </div>
+
+                  {/* Optional 24h Rewarded-Ad Cosmetic Trial */}
+                  {!canEquipItem(detailItem) &&
+                    enableAdCosmeticTrials &&
+                    isAdTrialEligibleItem(detailItem) && (
+                      <button
+                        type="button"
+                        disabled={activatingTrial}
+                        onClick={() => {
+                          if (isVip) {
+                            activateTrialForItem(detailItem);
+                          } else {
+                            setAdTrialTarget(detailItem);
+                            setIsTrialAdOpen(true);
+                          }
+                        }}
+                        className="w-full min-h-[42px] rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-400/30 text-sky-300 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+                      >
+                        {isVip ? <Crown size={14} className="text-amber-300" /> : <Play size={14} />}
+                        <span>
+                          {isVip
+                            ? 'تفعيل تجربة VIP الفورية (24 ساعة مجاناً)'
+                            : 'جرّب هذا المظهر 24 ساعة مجاناً (بمشاهدة إعلان)'}
+                        </span>
                       </button>
                     )}
                 </div>
@@ -1890,7 +2222,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
         )}
       </ViewportPortal>
 
-      {/* GIFTING MODAL */}
+      {/* GIFTING & TRADING MODAL */}
       <ViewportPortal>
         {giftModalItem && (
           <div
@@ -1920,7 +2252,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
                     <Gift size={18} />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-white">إهداء لصديق</h3>
+                    <h3 className="text-sm font-bold text-white">إهداء أو نقل عنصر</h3>
                     <p className="text-xs text-neutral-400">{giftModalItem.name}</p>
                   </div>
                 </div>
@@ -1937,15 +2269,81 @@ export default function StoreView({ onBack }: StoreViewProps) {
                 </button>
               </div>
 
+              {/* Mode Selector (Staff Free Grant / Transfer Owned Bag Item / Coin Purchase Gift) */}
+              {(isStaffGiftPrivileged ||
+                (purchasedItems.includes(giftModalItem.id) &&
+                  giftModalItem.type !== 'title' &&
+                  giftModalItem.type !== 'badge')) && (
+                <div className="flex flex-wrap gap-1.5">
+                  {isStaffGiftPrivileged && (
+                    <button
+                      type="button"
+                      onClick={() => setGiftMode('admin_free')}
+                      className={`flex-1 min-h-[36px] px-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        giftMode === 'admin_free'
+                          ? 'bg-amber-400 text-black border-amber-300'
+                          : 'bg-black/40 text-neutral-300 border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      منح إداري مجاني
+                    </button>
+                  )}
+                  {purchasedItems.includes(giftModalItem.id) &&
+                    giftModalItem.type !== 'title' &&
+                    giftModalItem.type !== 'badge' && (
+                      <button
+                        type="button"
+                        onClick={() => setGiftMode('transfer_owned')}
+                        className={`flex-1 min-h-[36px] px-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                          giftMode === 'transfer_owned'
+                            ? 'bg-emerald-400 text-black border-emerald-300'
+                            : 'bg-black/40 text-neutral-300 border-white/10 hover:border-white/25'
+                        }`}
+                      >
+                        نقل من حقيبتي (مجاني)
+                      </button>
+                    )}
+                  {giftModalItem.type !== 'title' && giftModalItem.type !== 'badge' && (
+                    <button
+                      type="button"
+                      onClick={() => setGiftMode('buy_gift')}
+                      className={`flex-1 min-h-[36px] px-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        giftMode === 'buy_gift'
+                          ? 'bg-white text-black border-white'
+                          : 'bg-black/40 text-neutral-300 border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      شراء وإهداء بالكوينز
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="p-3 rounded-xl bg-black/40 border border-white/[0.06] flex items-center justify-between">
                 <span className="text-xs font-semibold text-neutral-300">
                   {CATEGORY_LABELS[giftModalItem.type]}
+                  {giftModalItem.minLevel ? ` · LV ${giftModalItem.minLevel}` : ''}
                 </span>
                 <span className="text-xs font-mono tabular-nums font-bold text-amber-400 flex items-center gap-1">
-                  <Coins size={12} />
-                  {getEffectivePrice(giftModalItem).price}
+                  {giftMode === 'admin_free' || giftMode === 'transfer_owned' ? (
+                    <span className="text-emerald-400">0 كوينز (مجاني)</span>
+                  ) : (
+                    <>
+                      <Coins size={12} />
+                      <span>{getEffectivePrice(giftModalItem).price.toLocaleString()}</span>
+                    </>
+                  )}
                 </span>
               </div>
+
+              {giftMode === 'buy_gift' &&
+                !canBypassLevelLock &&
+                giftModalItem.minLevel &&
+                userLevel < giftModalItem.minLevel && (
+                  <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-200 leading-relaxed">
+                    شراء هذا العنصر كهدية يتطلب وصول المُرسل إلى المستوى {giftModalItem.minLevel} (أو نقله من حقيبتك إذا كنت تملكه).
+                  </div>
+                )}
 
               <div className="space-y-2">
                 <label className="text-xs font-semibold text-neutral-300 block">
@@ -2003,7 +2401,7 @@ export default function StoreView({ onBack }: StoreViewProps) {
                               {u.displayName || 'عضو'}
                             </div>
                             <div className="text-[11px] text-neutral-500 font-mono truncate">
-                              @{u.username || 'user'}
+                              @{u.username || 'user'} · LV {u.level || 1}
                             </div>
                           </div>
                         </div>
@@ -2014,15 +2412,30 @@ export default function StoreView({ onBack }: StoreViewProps) {
                 </div>
               )}
 
+              {selectedRecipient && (
+                <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-200 leading-relaxed">
+                  مستوى المستلم: <strong>LV {selectedRecipient.level || 1}</strong> — سيعمل العنصر لديه بشكل طبيعي وفوري بغض النظر عن مستواه.
+                </div>
+              )}
+
               <button
                 disabled={
                   !selectedRecipient ||
                   sendingGift ||
-                  coins < getEffectivePrice(giftModalItem).price
+                  (giftMode === 'buy_gift' &&
+                    (coins < getEffectivePrice(giftModalItem).price ||
+                      Boolean(
+                        !canBypassLevelLock &&
+                          giftModalItem.minLevel &&
+                          userLevel < giftModalItem.minLevel
+                      )))
                 }
                 onClick={handleSendGift}
                 className={`w-full min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition ${
-                  selectedRecipient && coins >= getEffectivePrice(giftModalItem).price
+                  selectedRecipient &&
+                  (giftMode !== 'buy_gift' ||
+                    (coins >= getEffectivePrice(giftModalItem).price &&
+                      !(!canBypassLevelLock && giftModalItem.minLevel && userLevel < giftModalItem.minLevel)))
                     ? 'bg-amber-400 text-black hover:bg-amber-300 cursor-pointer'
                     : 'bg-white/[0.05] text-neutral-500 cursor-not-allowed'
                 }`}
@@ -2033,7 +2446,11 @@ export default function StoreView({ onBack }: StoreViewProps) {
                   <>
                     <Send size={13} />
                     <span>
-                      إرسال الهدية ({getEffectivePrice(giftModalItem).price})
+                      {giftMode === 'admin_free'
+                        ? 'منح العنصر مجاناً للعضو'
+                        : giftMode === 'transfer_owned'
+                          ? 'نقل العنصر من حقيبتي (مجاني)'
+                          : `إرسال الهدية (${getEffectivePrice(giftModalItem).price.toLocaleString()})`}
                     </span>
                   </>
                 )}
@@ -2042,6 +2459,27 @@ export default function StoreView({ onBack }: StoreViewProps) {
           </div>
         )}
       </ViewportPortal>
+
+      <RewardedVideoAdModal
+        isOpen={isTrialAdOpen && Boolean(adTrialTarget)}
+        onClose={() => {
+          setIsTrialAdOpen(false);
+          setAdTrialTarget(null);
+        }}
+        onRewardEarned={async () => {
+          if (adTrialTarget) {
+            await activateTrialForItem(adTrialTarget);
+          }
+        }}
+        monetization={monetizationConfig}
+        watchedToday={0}
+        streakStep={5}
+        streakBonusCoins={0}
+        rewardHeadline="تم فتح التجربة المجانية 24 ساعة!"
+        rewardBadgeLabel={adTrialTarget ? `تجربة "${adTrialTarget.name}" لمدة 24 ساعة` : 'تجربة 24 ساعة'}
+        closeButtonLabel="العودة إلى المتجر"
+      />
+
       <ImageLightboxModal
         src={lightboxSrc?.src || null}
         caption={lightboxSrc?.caption}

@@ -130,6 +130,7 @@ const FULLSCREEN_VIEW_NAMES = new Set([
   'legal_about',
   'legal_safety',
   'legal_view',
+  'characters',
 ]);
 
 const BASE_TAB_NAMES = new Set(['home', 'watch', 'community', 'lists', 'more']);
@@ -1084,8 +1085,21 @@ export default function App() {
         return (
           <CommunityView
             focusCommentId={entry.props?.focusCommentId}
+            initialTab={entry.props?.initialTab}
             onUserClick={(userId) => navigateTo('other_profile', { userId })}
             onAnimeClick={(id) => navigateTo('anime_details', { id })}
+            onMangaClick={(id) => navigateTo('manga_details', { id })}
+            onNavigate={navigateTo}
+          />
+        );
+      case 'characters':
+        return (
+          <CommunityView
+            initialTab="characters"
+            onBack={goBack}
+            onUserClick={(userId) => navigateTo('other_profile', { userId })}
+            onAnimeClick={(id) => navigateTo('anime_details', { id })}
+            onMangaClick={(id) => navigateTo('manga_details', { id })}
             onNavigate={navigateTo}
           />
         );
@@ -1284,7 +1298,13 @@ export default function App() {
       case 'schedule':
         return <ScheduleView onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} initialDay={entry.props?.initialDay} />;
       case 'store':
-        return <StoreView onBack={goBack} />;
+        return (
+          <StoreView
+            onBack={goBack}
+            initialTab={entry.props?.initialTab}
+            initialSearch={entry.props?.initialSearch}
+          />
+        );
       case 'recent_episodes':
         return <RecentEpisodesView onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} />;
       case 'current_season':

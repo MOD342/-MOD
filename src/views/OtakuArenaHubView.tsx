@@ -74,6 +74,7 @@ import ThreeAnimeParallaxScene from '../components/ThreeAnimeParallaxScene';
 import ThreeHeaderTrophyEmblem from '../components/ThreeHeaderTrophyEmblem';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { STORE_ITEMS_SORTED } from '../data/storeItems';
+import { resolveStoreItemById } from '../services/storeCatalogService';
 import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
 
 export type ArenaTab = 'games' | 'tournaments' | 'arena' | 'leaderboard';
@@ -1931,8 +1932,8 @@ export default function OtakuArenaHubView({
                   .filter((u) => u.id !== user?.id)
                   .slice(0, 12)
                   .map((member) => {
-                    const mAvatar = member.equippedAvatar ? STORE_ITEMS_SORTED.find((i) => i.id === member.equippedAvatar) : null;
-                    const mFrame = member.equippedFrame ? STORE_ITEMS_SORTED.find((i) => i.id === member.equippedFrame) : null;
+                    const mAvatar = member.equippedAvatar ? resolveStoreItemById(member.equippedAvatar) : null;
+                    const mFrame = member.equippedFrame ? resolveStoreItemById(member.equippedFrame) : null;
                     return (
                     <div
                       key={member.id}
@@ -2563,11 +2564,11 @@ export default function OtakuArenaHubView({
                       <div className="relative cursor-pointer" onClick={() => onUserClick?.(u.id)}>
                         <UserAvatarWithFrame
                           avatarUrl={
-                            (u.equippedAvatar && STORE_ITEMS_SORTED.find((i) => i.id === u.equippedAvatar)?.img) ||
+                            (u.equippedAvatar && resolveStoreItemById(u.equippedAvatar)?.img) ||
                             u.photoURL ||
                             `https://api.dicebear.com/7.x/avataaars/svg?seed=${u.id}`
                           }
-                          frame={u.equippedFrame ? STORE_ITEMS_SORTED.find((i) => i.id === u.equippedFrame) : null}
+                          frame={u.equippedFrame ? resolveStoreItemById(u.equippedFrame) : null}
                           sizeClass={isFirst ? 'w-16 h-16' : 'w-13 h-13'}
                           backdropClass="bg-[#101018]"
                           fallbackBorderClass={isFirst ? 'ring-2 ring-yellow-400' : 'ring-1 ring-white/20'}
@@ -2644,11 +2645,11 @@ export default function OtakuArenaHubView({
                       <div onClick={() => onUserClick?.(u.id)} className="cursor-pointer shrink-0">
                         <UserAvatarWithFrame
                           avatarUrl={
-                            (u.equippedAvatar && STORE_ITEMS_SORTED.find((i) => i.id === u.equippedAvatar)?.img) ||
+                            (u.equippedAvatar && resolveStoreItemById(u.equippedAvatar)?.img) ||
                             u.photoURL ||
                             `https://api.dicebear.com/7.x/avataaars/svg?seed=${u.id}`
                           }
-                          frame={u.equippedFrame ? STORE_ITEMS_SORTED.find((i) => i.id === u.equippedFrame) : null}
+                          frame={u.equippedFrame ? resolveStoreItemById(u.equippedFrame) : null}
                           sizeClass="w-10 h-10"
                           backdropClass="bg-[#101018]"
                           fallbackBorderClass="border border-white/15"

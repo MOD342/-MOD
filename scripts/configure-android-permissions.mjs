@@ -31,6 +31,9 @@ const REQUIRED_PERMISSIONS = [
   '<uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />',
   '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
   '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
+  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />',
+  '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />',
   '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
   '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />',
   '<uses-permission android:name="android.permission.VIBRATE" />',
@@ -214,6 +217,33 @@ function patchAndroidManifest() {
     content = content.replace('</application>', `${jobServiceDeclaration}</application>`);
   }
 
+  if (!content.includes('OtakuLightweightBgService') && content.includes('</application>')) {
+    const lightweightServiceDeclaration = `
+        <service
+            android:name=".OtakuLightweightBgService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false" />
+    `;
+    content = content.replace('</application>', `${lightweightServiceDeclaration}</application>`);
+  }
+
+  if (!content.includes('OtakuBackgroundAlarmReceiver') && content.includes('</application>')) {
+    const alarmReceiverDeclaration = `
+        <receiver
+            android:name=".OtakuBackgroundAlarmReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="com.otakumod.app.ACTION_PERIODIC_BG_ALARM" />
+            </intent-filter>
+        </receiver>
+    `;
+    content = content.replace('</application>', `${alarmReceiverDeclaration}</application>`);
+  }
+
   const existingQueryPackages = ['com.dv.adm', 'idm.internet.download.manager', 'org.courville.nova'];
   const needsQueriesUpdate = existingQueryPackages.some((pkg) => !content.includes(pkg));
   if (needsQueriesUpdate && content.includes('</manifest>')) {
@@ -382,16 +412,11 @@ function findMainActivityJava(dir) {
 
 function generateBackgroundSyncJobServiceJava(packageName, targetDir) {
   const jobServicePath = path.join(targetDir, 'OtakuBackgroundSyncJobService.java');
-  if (fs.existsSync(jobServicePath)) {
-    const existing = fs.readFileSync(jobServicePath, 'utf8');
-    if (existing.includes('OTAKU_BG_JOB_V1')) {
-      return;
-    }
-  }
+  const existingJob = fs.existsSync(jobServicePath) ? fs.readFileSync(jobServicePath, 'utf8') : '';
+  if (!existingJob.includes('OTAKU_BG_JOB_V2')) {
+    const jobServiceJava = `package ${packageName};
 
-  const jobServiceJava = `package ${packageName};
-
-// OTAKU_BG_JOB_V1
+// OTAKU_BG_JOB_V2
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -406,7 +431,6 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.net.Uri;
 import android.os.Build;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -425,6 +449,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -433,8 +458,9 @@ public class OtakuBackgroundSyncJobService extends JobService {
     public static final String PREFS_CONFIG = "otakumod_bg_prefs";
     public static final String PREFS_STATE = "otakumod_bg_state";
     private static final String DEFAULT_API_BASE = "https://mod.z-mod342.workers.dev";
+    private static final Object SYNC_LOCK = new Object();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private volatile boolean cancelled = false;
+    private final AtomicBoolean cancelled = new AtomicBoolean(false);
 
     public static void syncScheduleFromPrefs(Context ctx) {
         if (ctx == null) return;
@@ -442,14 +468,20 @@ public class OtakuBackgroundSyncJobService extends JobService {
             SharedPreferences prefs = ctx.getSharedPreferences(PREFS_CONFIG, Context.MODE_PRIVATE);
             String raw = prefs.getString("config_json", "");
             boolean enabled = false;
+            boolean lightweightBgEnabled = true;
             if (raw != null && !raw.trim().isEmpty()) {
                 JSONObject obj = new JSONObject(raw);
                 enabled = obj.optBoolean("systemEnabled", false);
+                lightweightBgEnabled = obj.optBoolean("lightweightBgEnabled", true);
             }
             if (enabled) {
                 schedule(ctx);
+                OtakuBackgroundAlarmReceiver.schedule(ctx);
+                OtakuLightweightBgService.syncWithPrefs(ctx, lightweightBgEnabled);
             } else {
                 cancel(ctx);
+                OtakuBackgroundAlarmReceiver.cancel(ctx);
+                OtakuLightweightBgService.syncWithPrefs(ctx, false);
             }
         } catch (Throwable ignored) {}
     }
@@ -500,10 +532,10 @@ public class OtakuBackgroundSyncJobService extends JobService {
 
     @Override
     public boolean onStartJob(final JobParameters params) {
-        cancelled = false;
+        cancelled.set(false);
         executor.execute(() -> {
             try {
-                runSyncWork();
+                runSyncWorkForContext(getApplicationContext(), cancelled);
             } catch (Throwable ignored) {
             } finally {
                 try {
@@ -516,12 +548,18 @@ public class OtakuBackgroundSyncJobService extends JobService {
 
     @Override
     public boolean onStopJob(JobParameters params) {
-        cancelled = true;
+        cancelled.set(true);
         return true;
     }
 
-    private void runSyncWork() {
-        Context ctx = getApplicationContext();
+    public static int runSyncWorkForContext(Context ctx, AtomicBoolean cancelFlag) {
+        if (ctx == null) return 0;
+        synchronized (SYNC_LOCK) {
+            return runSyncWorkInternal(ctx.getApplicationContext(), cancelFlag);
+        }
+    }
+
+    private static int runSyncWorkInternal(Context ctx, AtomicBoolean cancelFlag) {
         SharedPreferences statePrefs = ctx.getSharedPreferences(PREFS_STATE, Context.MODE_PRIVATE);
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, "android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
@@ -529,29 +567,36 @@ public class OtakuBackgroundSyncJobService extends JobService {
                 .putLong("last_run_at", System.currentTimeMillis())
                 .putString("last_result", "permission_denied")
                 .apply();
-            return;
+            return 0;
         }
 
         SharedPreferences cfgPrefs = ctx.getSharedPreferences(PREFS_CONFIG, Context.MODE_PRIVATE);
         String rawCfg = cfgPrefs.getString("config_json", "");
         if (rawCfg == null || rawCfg.trim().isEmpty()) {
-            return;
+            return 0;
         }
 
         JSONObject cfg;
         try {
             cfg = new JSONObject(rawCfg);
         } catch (Throwable ignored) {
-            return;
+            return 0;
         }
 
         if (!cfg.optBoolean("systemEnabled", false)) {
-            return;
+            return 0;
+        }
+
+        long now = System.currentTimeMillis();
+        long lastRunAt = statePrefs.getLong("last_run_at", 0L);
+        if (lastRunAt > 0L && (now - lastRunAt) < 180000L) {
+            return 0;
         }
 
         String episodesMode = cfg.optString("episodes", "all");
         String mangaMode = cfg.optString("manga", "all");
         boolean systemBroadcasts = cfg.optBoolean("systemBroadcasts", true);
+        boolean dataSaver = cfg.optBoolean("dataSaver", false);
         String apiBase = normalizeApiBase(cfg.optString("apiBaseUrl", DEFAULT_API_BASE));
 
         Set<String> trackedAnimeIds = readJsonStringSet(cfg.optJSONArray("trackedAnimeIds"), false);
@@ -571,29 +616,29 @@ public class OtakuBackgroundSyncJobService extends JobService {
 
         int postedCount = 0;
 
-        if (!cancelled && !"off".equalsIgnoreCase(episodesMode)) {
+        if ((cancelFlag == null || !cancelFlag.get()) && !"off".equalsIgnoreCase(episodesMode)) {
             postedCount += checkRecentEpisodes(
-                ctx, apiBase, episodesMode,
+                ctx, apiBase, episodesMode, dataSaver,
                 trackedAnimeIds, trackedAnimeTitles,
                 knownEpisodes, knownEpisodesList, sentKeys, sentKeysList
             );
         }
 
-        if (!cancelled && !"off".equalsIgnoreCase(mangaMode)) {
+        if ((cancelFlag == null || !cancelFlag.get()) && !"off".equalsIgnoreCase(mangaMode)) {
             postedCount += checkRecentManga(
-                ctx, apiBase, mangaMode,
+                ctx, apiBase, mangaMode, dataSaver,
                 trackedMangaIds, trackedMangaTitles,
                 knownManga, knownMangaList, sentKeys, sentKeysList
             );
         }
 
-        if (!cancelled && systemBroadcasts) {
+        if ((cancelFlag == null || !cancelFlag.get()) && systemBroadcasts) {
             String fbProj = cfg.optString("firebaseProjectId", "").trim();
             String fbDb = cfg.optString("firebaseDbId", "").trim();
             String fbKey = cfg.optString("firebaseApiKey", "").trim();
             if (!fbProj.isEmpty() && !fbDb.isEmpty() && !fbKey.isEmpty()) {
                 postedCount += checkGlobalNotifications(
-                    ctx, apiBase, fbProj, fbDb, fbKey,
+                    ctx, apiBase, dataSaver, fbProj, fbDb, fbKey,
                     knownGlobals, knownGlobalsList, sentKeys, sentKeysList
                 );
             }
@@ -607,12 +652,14 @@ public class OtakuBackgroundSyncJobService extends JobService {
             .putLong("last_run_at", System.currentTimeMillis())
             .putString("last_result", "ok_posted_" + postedCount)
             .apply();
+        return postedCount;
     }
 
-    private int checkRecentEpisodes(
+    private static int checkRecentEpisodes(
         Context ctx,
         String apiBase,
         String mode,
+        boolean dataSaver,
         Set<String> trackedIds,
         Set<String> trackedTitles,
         Set<String> knownSet,
@@ -734,17 +781,18 @@ public class OtakuBackgroundSyncJobService extends JobService {
                 extra.put("linkTo", !epStr.isEmpty() ? ("watch_episode:" + animeId + ":" + epStr) : ("anime_details:" + animeId));
                 extra.put("metadata", meta);
 
-                showRichNotification(ctx, Math.abs(key.hashCode()), notifTitle, notifBody, "animemod_episodes", p.optString("poster", ""), extra.toString());
+                showRichNotification(ctx, Math.abs(key.hashCode()), notifTitle, notifBody, "animemod_episodes", dataSaver ? "" : p.optString("poster", ""), extra.toString());
                 posted++;
             }
         } catch (Throwable ignored) {}
         return posted;
     }
 
-    private int checkRecentManga(
+    private static int checkRecentManga(
         Context ctx,
         String apiBase,
         String mode,
+        boolean dataSaver,
         Set<String> trackedIds,
         Set<String> trackedTitles,
         Set<String> knownSet,
@@ -839,16 +887,17 @@ public class OtakuBackgroundSyncJobService extends JobService {
                 extra.put("linkTo", "manga_details:" + mangaId);
                 extra.put("metadata", meta);
 
-                showRichNotification(ctx, Math.abs(key.hashCode()), notifTitle, notifBody, "animemod_episodes", p.optString("poster", ""), extra.toString());
+                showRichNotification(ctx, Math.abs(key.hashCode()), notifTitle, notifBody, "animemod_episodes", dataSaver ? "" : p.optString("poster", ""), extra.toString());
                 posted++;
             }
         } catch (Throwable ignored) {}
         return posted;
     }
 
-    private int checkGlobalNotifications(
+    private static int checkGlobalNotifications(
         Context ctx,
         String apiBase,
+        boolean dataSaver,
         String proj,
         String db,
         String apiKey,
@@ -903,7 +952,7 @@ public class OtakuBackgroundSyncJobService extends JobService {
                 extra.put("linkTo", linkTo);
                 extra.put("notifId", docId);
 
-                showRichNotification(ctx, Math.abs(gKey.hashCode()), title, msgBody, "animemod_system", img, extra.toString());
+                showRichNotification(ctx, Math.abs(gKey.hashCode()), title, msgBody, "animemod_system", dataSaver ? "" : img, extra.toString());
                 posted++;
             }
         } catch (Throwable ignored) {}
@@ -1106,25 +1155,28 @@ public class OtakuBackgroundSyncJobService extends JobService {
         } catch (Throwable ignored) {}
     }
 
+    private static boolean isAppIconAssetUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
+        String lower = rawUrl.trim().toLowerCase(Locale.ROOT);
+        return lower.endsWith("/app_icon.png")
+            || lower.contains("/app_icon.png?")
+            || lower.endsWith("/notif_badge.png")
+            || lower.contains("/notif_badge.png?");
+    }
+
     private static void showRichNotification(Context ctx, int notifId, String title, String body, String channelId, String imageUrl, String extraJson) {
         try {
             ensureChannelExists(ctx, channelId);
             int smallIconRes = ctx.getResources().getIdentifier("ic_stat_otakumod", "drawable", ctx.getPackageName());
             if (smallIconRes == 0) smallIconRes = ctx.getApplicationInfo().icon;
 
-            int largeIconRes = ctx.getResources().getIdentifier("ic_notification_large", "drawable", ctx.getPackageName());
-            Bitmap appLargeBitmap = null;
-            if (largeIconRes != 0) {
-                try { appLargeBitmap = BitmapFactory.decodeResource(ctx.getResources(), largeIconRes); } catch (Throwable ignored) {}
-            }
-            if (appLargeBitmap == null) {
-                try { appLargeBitmap = BitmapFactory.decodeResource(ctx.getResources(), ctx.getApplicationInfo().icon); } catch (Throwable ignored) {}
-            }
-
-            Bitmap posterBitmap = (imageUrl != null && !imageUrl.isEmpty()) ? downloadBitmapBounded(imageUrl) : null;
+            Bitmap posterBitmap = (imageUrl != null && !imageUrl.isEmpty() && !isAppIconAssetUrl(imageUrl))
+                ? downloadBitmapBounded(imageUrl)
+                : null;
             NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, channelId)
                 .setSmallIcon(smallIconRes)
                 .setColor(0xFFFF1744)
+                .setSubText("اوتاكو MOD")
                 .setContentTitle(title)
                 .setContentText(body)
                 .setAutoCancel(true)
@@ -1135,15 +1187,12 @@ public class OtakuBackgroundSyncJobService extends JobService {
                 builder.setLargeIcon(posterBitmap);
                 NotificationCompat.BigPictureStyle style = new NotificationCompat.BigPictureStyle()
                     .bigPicture(posterBitmap)
-                    .bigLargeIcon((Bitmap) appLargeBitmap);
+                    .bigLargeIcon((Bitmap) null);
                 if (title != null && !title.isEmpty()) style.setBigContentTitle(title);
                 if (body != null && !body.isEmpty()) style.setSummaryText(body);
                 builder.setStyle(style);
-            } else {
-                if (appLargeBitmap != null) builder.setLargeIcon(appLargeBitmap);
-                if (body != null && body.length() > 40) {
-                    builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
-                }
+            } else if (body != null && body.length() > 40) {
+                builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
             }
 
             Intent tapIntent = new Intent(ctx, MainActivity.class);
@@ -1166,8 +1215,264 @@ public class OtakuBackgroundSyncJobService extends JobService {
 }
 `;
 
-  fs.writeFileSync(jobServicePath, jobServiceJava, 'utf8');
-  console.log('✅ OtakuBackgroundSyncJobService.java تم إنشاؤه لتشغيل إشعارات الخلفية حتى عند إغلاق التطبيق.');
+    fs.writeFileSync(jobServicePath, jobServiceJava, 'utf8');
+    console.log('✅ OtakuBackgroundSyncJobService.java تم تحديثه إلى OTAKU_BG_JOB_V2.');
+  }
+
+  const alarmReceiverPath = path.join(targetDir, 'OtakuBackgroundAlarmReceiver.java');
+  const existingAlarm = fs.existsSync(alarmReceiverPath) ? fs.readFileSync(alarmReceiverPath, 'utf8') : '';
+  if (!existingAlarm.includes('OTAKU_BG_ALARM_V1')) {
+    const alarmReceiverJava = `package ${packageName};
+
+// OTAKU_BG_ALARM_V1
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.SystemClock;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONObject;
+
+public class OtakuBackgroundAlarmReceiver extends BroadcastReceiver {
+    public static final String ACTION_PERIODIC_ALARM = "com.otakumod.app.ACTION_PERIODIC_BG_ALARM";
+    private static final int ALARM_REQ_CODE = 9402;
+    private static final long INTERVAL_MS = 20L * 60L * 1000L;
+    private static final ExecutorService RECEIVER_EXECUTOR = Executors.newSingleThreadExecutor();
+
+    private static PendingIntent buildAlarmIntent(Context ctx, int flags) {
+        Intent intent = new Intent(ctx, OtakuBackgroundAlarmReceiver.class);
+        intent.setAction(ACTION_PERIODIC_ALARM);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        return PendingIntent.getBroadcast(ctx, ALARM_REQ_CODE, intent, flags);
+    }
+
+    public static void schedule(Context ctx) {
+        if (ctx == null) return;
+        try {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            PendingIntent pi = buildAlarmIntent(ctx, PendingIntent.FLAG_UPDATE_CURRENT);
+            long triggerAt = SystemClock.elapsedRealtime() + INTERVAL_MS;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi);
+            } else {
+                am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public static void cancel(Context ctx) {
+        if (ctx == null) return;
+        try {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            PendingIntent pi = buildAlarmIntent(ctx, PendingIntent.FLAG_NO_CREATE);
+            if (pi != null) {
+                am.cancel(pi);
+                pi.cancel();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onReceive(final Context context, final Intent intent) {
+        if (context == null) return;
+        final PendingResult pendingResult = goAsync();
+        RECEIVER_EXECUTOR.execute(() -> {
+            try {
+                Context appCtx = context.getApplicationContext();
+                SharedPreferences cfgPrefs = appCtx.getSharedPreferences(
+                    OtakuBackgroundSyncJobService.PREFS_CONFIG,
+                    Context.MODE_PRIVATE
+                );
+                String raw = cfgPrefs.getString("config_json", "");
+                boolean enabled = false;
+                if (raw != null && !raw.trim().isEmpty()) {
+                    enabled = new JSONObject(raw).optBoolean("systemEnabled", false);
+                }
+                if (enabled) {
+                    OtakuBackgroundSyncJobService.syncScheduleFromPrefs(appCtx);
+                    OtakuBackgroundSyncJobService.runSyncWorkForContext(appCtx, null);
+                } else {
+                    cancel(appCtx);
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                try {
+                    if (pendingResult != null) pendingResult.finish();
+                } catch (Throwable ignored) {}
+            }
+        });
+    }
+}
+`;
+    fs.writeFileSync(alarmReceiverPath, alarmReceiverJava, 'utf8');
+    console.log('✅ OtakuBackgroundAlarmReceiver.java تم إنشاؤه لاستمرار الإشعارات بعد الإغلاق وإعادة التشغيل.');
+  }
+
+  const lightweightPath = path.join(targetDir, 'OtakuLightweightBgService.java');
+  const existingLightweight = fs.existsSync(lightweightPath) ? fs.readFileSync(lightweightPath, 'utf8') : '';
+  if (!existingLightweight.includes('OTAKU_LIGHT_BG_V1')) {
+    const lightweightJava = `package ${packageName};
+
+// OTAKU_LIGHT_BG_V1
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.IBinder;
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONObject;
+
+public class OtakuLightweightBgService extends Service {
+    public static final int FOREGROUND_NOTIF_ID = 9405;
+    public static final String CHANNEL_ID = "animemod_bg_monitor";
+    private ScheduledExecutorService scheduler;
+    private final AtomicBoolean stopped = new AtomicBoolean(false);
+
+    public static void syncWithPrefs(Context ctx, boolean shouldRun) {
+        if (ctx == null) return;
+        try {
+            Intent intent = new Intent(ctx, OtakuLightweightBgService.class);
+            if (!shouldRun) {
+                ctx.stopService(intent);
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(ctx, "android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ContextCompat.startForegroundService(ctx, intent);
+            } else {
+                ctx.startService(intent);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        stopped.set(false);
+        startForegroundSafely();
+        scheduler = Executors.newSingleThreadScheduledExecutor();
+        scheduler.scheduleAtFixedRate(() -> {
+            try {
+                if (stopped.get()) return;
+                SharedPreferences cfgPrefs = getApplicationContext().getSharedPreferences(
+                    OtakuBackgroundSyncJobService.PREFS_CONFIG,
+                    Context.MODE_PRIVATE
+                );
+                String raw = cfgPrefs.getString("config_json", "");
+                boolean active = false;
+                if (raw != null && !raw.trim().isEmpty()) {
+                    JSONObject obj = new JSONObject(raw);
+                    active = obj.optBoolean("systemEnabled", false) && obj.optBoolean("lightweightBgEnabled", true);
+                }
+                if (!active) {
+                    stopSelf();
+                    return;
+                }
+                OtakuBackgroundSyncJobService.runSyncWorkForContext(getApplicationContext(), stopped);
+            } catch (Throwable ignored) {}
+        }, 90L, 900L, TimeUnit.SECONDS);
+    }
+
+    private void startForegroundSafely() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
+                    NotificationChannel ch = new NotificationChannel(
+                        CHANNEL_ID,
+                        "المزامنة الخفيفة بالخلفية",
+                        NotificationManager.IMPORTANCE_MIN
+                    );
+                    ch.setShowBadge(false);
+                    ch.setSound(null, null);
+                    ch.enableVibration(false);
+                    nm.createNotificationChannel(ch);
+                }
+            }
+
+            int smallIconRes = getResources().getIdentifier("ic_stat_otakumod", "drawable", getPackageName());
+            if (smallIconRes == 0) smallIconRes = getApplicationInfo().icon;
+
+            Intent openIntent = new Intent(this, MainActivity.class);
+            openIntent.setAction(Intent.ACTION_MAIN);
+            openIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+            openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                piFlags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent pi = PendingIntent.getActivity(this, FOREGROUND_NOTIF_ID, openIntent, piFlags);
+
+            Notification notif = new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(smallIconRes)
+                .setColor(0xFFFF1744)
+                .setSubText("اوتاكو MOD")
+                .setContentTitle("متابعة التحديثات بالخلفية")
+                .setContentText("التطبيق يعمل بشكل طفيف لاكتشاف الحلقات والفصول الجديدة")
+                .setOngoing(true)
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setContentIntent(pi)
+                .build();
+
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(FOREGROUND_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } else {
+                startForeground(FOREGROUND_NOTIF_ID, notif);
+            }
+        } catch (Throwable ignored) {
+            stopSelf();
+        }
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        stopped.set(true);
+        if (scheduler != null) {
+            try { scheduler.shutdownNow(); } catch (Throwable ignored) {}
+            scheduler = null;
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}
+`;
+    fs.writeFileSync(lightweightPath, lightweightJava, 'utf8');
+    console.log('✅ OtakuLightweightBgService.java تم إنشاؤه لوضع التشغيل الطفيف بالخلفية.');
+  }
 }
 
 function patchMainActivityJava() {
@@ -1184,14 +1489,14 @@ function patchMainActivityJava() {
 
   generateBackgroundSyncJobServiceJava(packageName, path.dirname(mainActivityPath));
 
-  if (current.includes('MOD_NATIVE_BRIDGE_V7')) {
-    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V7.');
+  if (current.includes('MOD_NATIVE_BRIDGE_V8')) {
+    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V8.');
     return;
   }
 
   const upgradedJava = `package ${packageName};
 
-// MOD_NATIVE_BRIDGE_V7
+// MOD_NATIVE_BRIDGE_V8
 import android.app.DownloadManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -1208,6 +1513,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.view.View;
 import android.view.WindowManager;
@@ -1233,6 +1539,7 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -1903,6 +2210,83 @@ public class MainActivity extends BridgeActivity {
                 return "{\\"scheduled\\":false,\\"lastRunAt\\":0,\\"lastResult\\":\\"\\"}";
             }
         }
+
+        @JavascriptInterface
+        public boolean showDownloadProgressNotification(String payloadJson) {
+            try {
+                if (payloadJson == null || payloadJson.trim().isEmpty()) return false;
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(MainActivity.this, "android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                    return false;
+                }
+                final JSONObject obj = new JSONObject(payloadJson);
+                final int notifId = obj.optInt("id", 980001);
+                final String title = obj.optString("title", "جاري التنزيل...");
+                final String body = obj.optString("body", "");
+                final int progress = Math.max(0, Math.min(100, obj.optInt("progress", 0)));
+                final boolean indeterminate = obj.optBoolean("indeterminate", false);
+                final boolean ongoing = obj.optBoolean("ongoing", false);
+                final boolean silent = obj.optBoolean("silent", true);
+                final boolean autoCancel = obj.optBoolean("autoCancel", !ongoing);
+                final String channelId = obj.optString(
+                    "channelId",
+                    ongoing ? "animemod_downloads_progress" : "animemod_downloads"
+                );
+                final String extraJson = (obj.has("extra") && !obj.isNull("extra"))
+                    ? String.valueOf(obj.get("extra"))
+                    : "";
+
+                notifExecutor.execute(() -> showDownloadProgressNotificationInternal(
+                    notifId, title, body, progress, indeterminate, ongoing, silent, autoCancel, channelId, extraJson
+                ));
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean cancelDownloadNotification(int notifId) {
+            try {
+                NotificationManagerCompat.from(MainActivity.this).cancel(notifId);
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean isIgnoringBatteryOptimizations() {
+            try {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+            } catch (Throwable ignored) {
+                return true;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean requestIgnoreBatteryOptimizations() {
+            try {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false;
+                final boolean[] launched = new boolean[] { false };
+                runOnUiThread(() -> {
+                    try {
+                        Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                        intent.setData(Uri.parse("package:" + getPackageName()));
+                        if (!safeStartIntent(intent)) {
+                            Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                            safeStartIntent(fallback);
+                        }
+                    } catch (Throwable ignored) {}
+                });
+                launched[0] = true;
+                return launched[0];
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
     }
 
     private static void mergeKnownKeysIntoState(SharedPreferences statePrefs, String stateKey, JSONArray incoming, int maxCount) {
@@ -1957,12 +2341,26 @@ public class MainActivity extends BridgeActivity {
             if (nm == null) return;
             if (nm.getNotificationChannel(channelId) != null) return;
             String label = "تنبيهات اوتاكو MOD";
+            int importance = NotificationManager.IMPORTANCE_HIGH;
             if ("animemod_episodes".equals(channelId)) label = "الحلقات والفصول الجديدة";
             else if ("animemod_social".equals(channelId)) label = "الردود والتفاعلات";
             else if ("animemod_system".equals(channelId)) label = "إعلانات النظام والبطولات";
-            else if ("animemod_downloads".equals(channelId)) label = "التنزيلات المكتملة";
-            NotificationChannel ch = new NotificationChannel(channelId, label, NotificationManager.IMPORTANCE_HIGH);
-            ch.enableVibration(!"animemod_downloads".equals(channelId));
+            else if ("animemod_downloads".equals(channelId)) label = "حالة التنزيلات";
+            else if ("animemod_downloads_progress".equals(channelId)) {
+                label = "شريط تقدم التنزيلات الحية";
+                importance = NotificationManager.IMPORTANCE_LOW;
+            } else if ("animemod_bg_monitor".equals(channelId)) {
+                label = "المزامنة الخفيفة بالخلفية";
+                importance = NotificationManager.IMPORTANCE_MIN;
+            }
+            NotificationChannel ch = new NotificationChannel(channelId, label, importance);
+            if ("animemod_downloads_progress".equals(channelId) || "animemod_bg_monitor".equals(channelId)) {
+                ch.enableVibration(false);
+                ch.setSound(null, null);
+                ch.setShowBadge(false);
+            } else {
+                ch.enableVibration(!"animemod_downloads".equals(channelId));
+            }
             nm.createNotificationChannel(ch);
         } catch (Throwable ignored) {}
     }
@@ -2030,6 +2428,73 @@ public class MainActivity extends BridgeActivity {
         return null;
     }
 
+    private static boolean isAppIconAssetUrlNative(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
+        String lower = rawUrl.trim().toLowerCase(Locale.ROOT);
+        return lower.endsWith("/app_icon.png")
+            || lower.contains("/app_icon.png?")
+            || lower.endsWith("/notif_badge.png")
+            || lower.contains("/notif_badge.png?");
+    }
+
+    private void showDownloadProgressNotificationInternal(
+        int notifId,
+        String title,
+        String body,
+        int progress,
+        boolean indeterminate,
+        boolean ongoing,
+        boolean silent,
+        boolean autoCancel,
+        String channelId,
+        String extraJson
+    ) {
+        try {
+            ensureChannelExistsNative(channelId);
+            int smallIconRes = getResources().getIdentifier("ic_stat_otakumod", "drawable", getPackageName());
+            if (smallIconRes == 0) smallIconRes = getApplicationInfo().icon;
+
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, channelId)
+                .setSmallIcon(smallIconRes)
+                .setColor(0xFFFF1744)
+                .setSubText("اوتاكو MOD • التنزيلات")
+                .setContentTitle(title)
+                .setContentText(body)
+                .setOngoing(ongoing)
+                .setAutoCancel(autoCancel)
+                .setOnlyAlertOnce(true)
+                .setSilent(silent)
+                .setPriority(ongoing ? NotificationCompat.PRIORITY_LOW : NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+
+            if (ongoing || (!indeterminate && progress > 0 && progress < 100)) {
+                builder.setProgress(100, progress, indeterminate);
+            } else {
+                builder.setProgress(0, 0, false);
+            }
+
+            if (body != null && body.length() > 48) {
+                builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
+            }
+
+            Intent tapIntent = new Intent(MainActivity.this, MainActivity.class);
+            tapIntent.setAction(Intent.ACTION_MAIN);
+            tapIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+            tapIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            if (extraJson != null && !extraJson.isEmpty()) {
+                tapIntent.putExtra("otakuNotificationExtra", extraJson);
+            }
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                piFlags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent contentIntent = PendingIntent.getActivity(MainActivity.this, notifId, tapIntent, piFlags);
+            builder.setContentIntent(contentIntent);
+
+            NotificationManagerCompat.from(MainActivity.this).notify(notifId, builder.build());
+        } catch (Throwable ignored) {}
+    }
+
     private void showRichNotificationInternal(
         int notifId,
         String title,
@@ -2043,20 +2508,14 @@ public class MainActivity extends BridgeActivity {
             int smallIconRes = getResources().getIdentifier("ic_stat_otakumod", "drawable", getPackageName());
             if (smallIconRes == 0) smallIconRes = getApplicationInfo().icon;
 
-            int largeIconRes = getResources().getIdentifier("ic_notification_large", "drawable", getPackageName());
-            Bitmap appLargeBitmap = null;
-            if (largeIconRes != 0) {
-                try { appLargeBitmap = BitmapFactory.decodeResource(getResources(), largeIconRes); } catch (Throwable ignored) {}
-            }
-            if (appLargeBitmap == null) {
-                try { appLargeBitmap = BitmapFactory.decodeResource(getResources(), getApplicationInfo().icon); } catch (Throwable ignored) {}
-            }
-
-            Bitmap posterBitmap = (imageUrl != null && !imageUrl.isEmpty()) ? downloadBitmapBounded(imageUrl) : null;
+            Bitmap posterBitmap = (imageUrl != null && !imageUrl.isEmpty() && !isAppIconAssetUrlNative(imageUrl))
+                ? downloadBitmapBounded(imageUrl)
+                : null;
 
             NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, channelId)
                 .setSmallIcon(smallIconRes)
                 .setColor(0xFFFF1744)
+                .setSubText("اوتاكو MOD")
                 .setContentTitle(title)
                 .setContentText(body)
                 .setAutoCancel(true)
@@ -2067,15 +2526,12 @@ public class MainActivity extends BridgeActivity {
                 builder.setLargeIcon(posterBitmap);
                 NotificationCompat.BigPictureStyle style = new NotificationCompat.BigPictureStyle()
                     .bigPicture(posterBitmap)
-                    .bigLargeIcon((Bitmap) appLargeBitmap);
+                    .bigLargeIcon((Bitmap) null);
                 if (title != null && !title.isEmpty()) style.setBigContentTitle(title);
                 if (body != null && !body.isEmpty()) style.setSummaryText(body);
                 builder.setStyle(style);
-            } else {
-                if (appLargeBitmap != null) builder.setLargeIcon(appLargeBitmap);
-                if (body != null && body.length() > 40) {
-                    builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
-                }
+            } else if (body != null && body.length() > 40) {
+                builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
             }
 
             Intent tapIntent = new Intent(MainActivity.this, MainActivity.class);
@@ -2099,7 +2555,7 @@ public class MainActivity extends BridgeActivity {
 `;
 
   fs.writeFileSync(mainActivityPath, upgradedJava, 'utf8');
-  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V7 (مجدول إشعارات الخلفية + الصور الكبيرة).');
+  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V8 (أيقونة الشريط + تنزيلات حية + خلفية طفيفة).');
 }
 
 function findMatchingBraceEnd(source, openBraceIndex) {
@@ -2466,7 +2922,7 @@ function patchAppIcons() {
     android:viewportHeight="24">
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M13,2L4,14h7l-1,8 9,-12h-7l1,-8z" />
+        android:pathData="M12,2L4,5.5v6.2c0,5.2 3.4,9.9 8,11.3c4.6,-1.4 8,-6.1 8,-11.3V5.5L12,2zM16.5,15.5h-2.1v-4.2L12,14.2L9.6,11.3v4.2H7.5V8.3h2.1l2.4,3.1l2.4,-3.1h2.1V15.5z" />
 </vector>
 `;
   fs.writeFileSync(path.join(resDrawableDir, 'ic_stat_otakumod.xml'), statNotifVectorXml, 'utf8');

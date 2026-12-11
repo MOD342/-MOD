@@ -21,7 +21,9 @@ import {
   RefreshCw,
   X,
   ChevronRight,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { isStaffEmail } from '../services/moderationService';
@@ -38,7 +40,8 @@ import {
   doc,
   updateDoc
 } from 'firebase/firestore';
-import { STORE_ITEMS_SORTED, cleanTitleName } from '../data/storeItems';
+import { cleanTitleName } from '../data/storeItems';
+import { resolveStoreItemById } from '../services/storeCatalogService';
 import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
 import { clientCache } from '../utils/clientCache';
 import { cloudCatalogService, isExtractableWatchUrlClient } from '../services/cloudCatalogService';
@@ -96,6 +99,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const [qualityPickerMode, setQualityPickerMode] = useState<'play' | 'download' | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [isPlayerFullscreen, setIsPlayerFullscreen] = useState(false);
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const isAnyFullscreenRef = React.useRef(false);
   const [hlsLevels, setHlsLevels] = useState<HlsQualityLevelOption[]>([]);
   const [selectedHlsLevel, setSelectedHlsLevel] = useState<number>(-1);
   const [activeAutoHeight, setActiveAutoHeight] = useState<number | null>(null);
@@ -534,30 +539,38 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     };
   }, []);
 
-  // Sync fullscreen state & Escape handler & HLS playback wiring
+  // Sync fullscreen state & Escape handler
   useEffect(() => {
     const onFsChange = () => {
       const fsEl =
         document.fullscreenElement ||
         (document as any).webkitFullscreenElement ||
         (document as any).mozFullScreenElement;
-      if (!fsEl) {
+      const activeNative = Boolean(fsEl);
+      setIsNativeFullscreen(activeNative);
+      if (!activeNative) {
         try { (screen.orientation as any)?.unlock?.(); } catch (_) {}
+        // Only clear CSS fallback when user exited native fullscreen that was attached to our container
+        setIsPlayerFullscreen((prev) => (prev ? false : prev));
+      } else {
+        // Lock landscape softly when browser enters fullscreen on mobile if permitted
+        try { (screen.orientation as any)?.lock?.('landscape')?.catch?.(() => {}); } catch (_) {}
       }
-      setIsPlayerFullscreen(Boolean(fsEl));
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && isAnyFullscreenRef.current) {
         setIsPlayerFullscreen(false);
         try { (screen.orientation as any)?.unlock?.(); } catch (_) {}
       }
     };
     document.addEventListener('fullscreenchange', onFsChange);
     document.addEventListener('webkitfullscreenchange', onFsChange);
+    document.addEventListener('mozfullscreenchange', onFsChange);
     window.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('fullscreenchange', onFsChange);
       document.removeEventListener('webkitfullscreenchange', onFsChange);
+      document.removeEventListener('mozfullscreenchange', onFsChange);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, []);
@@ -696,14 +709,47 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     onBack();
   }, [exitAnyFullscreenAndOrientation, onBack]);
 
-  // Expose fullscreen exit interceptor so hardware/browser Back cleanly exits player fullscreen first instead of trapping the user
+  const togglePlayerFullscreen = React.useCallback(async () => {
+    const fsEl =
+      document.fullscreenElement ||
+      (document as any).webkitFullscreenElement ||
+      (document as any).mozFullScreenElement;
+    if (fsEl || isPlayerFullscreen || isNativeFullscreen) {
+      await exitAnyFullscreenAndOrientation();
+      return;
+    }
+
+    // Activate CSS theater fullscreen immediately and attempt native OS fullscreen without breaking playback
+    setIsPlayerFullscreen(true);
+    try { (screen.orientation as any)?.lock?.('landscape')?.catch?.(() => {}); } catch (_) {}
+
+    const target = playerContainerRef.current || videoRef.current;
+    if (!target) return;
+    try {
+      if (typeof target.requestFullscreen === 'function') {
+        await target.requestFullscreen();
+      } else if (typeof (target as any).webkitRequestFullscreen === 'function') {
+        (target as any).webkitRequestFullscreen();
+      } else if (videoRef.current && typeof (videoRef.current as any).webkitEnterFullscreen === 'function') {
+        (videoRef.current as any).webkitEnterFullscreen();
+      }
+    } catch {
+      // Keep CSS theater fullscreen active seamlessly when WebView/platform declines native requestFullscreen
+    }
+  }, [isPlayerFullscreen, isNativeFullscreen, exitAnyFullscreenAndOrientation]);
+
+  useEffect(() => {
+    isAnyFullscreenRef.current = Boolean(isPlayerFullscreen || isNativeFullscreen);
+  }, [isPlayerFullscreen, isNativeFullscreen]);
+
+  // Expose fullscreen exit interceptor using ref so state changes NEVER trigger premature unmount cleanup
   useEffect(() => {
     (window as any).__otakuExitWatchFullscreen = () => {
       const fsEl =
         document.fullscreenElement ||
         (document as any).webkitFullscreenElement ||
         (document as any).mozFullScreenElement;
-      if (fsEl || isPlayerFullscreen) {
+      if (fsEl || isAnyFullscreenRef.current) {
         void exitAnyFullscreenAndOrientation();
         return true;
       }
@@ -715,7 +761,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       }
       void exitAnyFullscreenAndOrientation();
     };
-  }, [isPlayerFullscreen, exitAnyFullscreenAndOrientation]);
+  }, [exitAnyFullscreenAndOrientation]);
 
   const handleRefreshServers = () => {
     if (!episode || loadingServers) return;
@@ -1653,29 +1699,6 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
 
   // Smart TV Remote & Keyboard Playback Controls
   useEffect(() => {
-    const togglePlayerFullscreen = () => {
-      const fsEl =
-        document.fullscreenElement ||
-        (document as any).webkitFullscreenElement ||
-        (document as any).mozFullScreenElement;
-      if (fsEl || isPlayerFullscreen) {
-        void exitAnyFullscreenAndOrientation();
-        return;
-      }
-      const target = playerContainerRef.current || videoRef.current;
-      if (!target) return;
-      try {
-        if (target.requestFullscreen) {
-          void target.requestFullscreen();
-        } else if ((target as any).webkitRequestFullscreen) {
-          (target as any).webkitRequestFullscreen();
-        }
-        setIsPlayerFullscreen(true);
-      } catch {
-        setIsPlayerFullscreen(true);
-      }
-    };
-
     const seekVideoBy = (deltaSeconds: number) => {
       const videoEl = videoRef.current;
       if (!videoEl || !Number.isFinite(videoEl.duration || 0)) return;
@@ -1782,7 +1805,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         videoEl.muted = !videoEl.muted;
       } else if (key === 'f' && (videoEl || playerContainerRef.current)) {
         e.preventDefault();
-        togglePlayerFullscreen();
+        void togglePlayerFullscreen();
       } else if (key === 'j' && videoEl) {
         e.preventDefault();
         seekVideoBy(-10);
@@ -1801,6 +1824,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   }, [
     qualityPickerMode,
     isPlayerFullscreen,
+    togglePlayerFullscreen,
     exitAnyFullscreenAndOrientation,
     handleSafeBack,
     nextEpisode,
@@ -1997,6 +2021,20 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           <div className={`theme-keep-dark w-full bg-black relative flex flex-col justify-between overflow-hidden group ${
             isPlayerFullscreen || display.isTabletopPosture ? 'h-full' : 'aspect-video'
           }`}>
+            {(extractedStream || activeServerUrl) && !loadingServers && !extractingStream && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void togglePlayerFullscreen();
+                }}
+                aria-label={isPlayerFullscreen ? 'تصغير الشاشة' : 'تكبير ملء الشاشة'}
+                title={isPlayerFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة'}
+                className="absolute top-3 left-3 z-40 w-9 h-9 rounded-xl bg-black/70 hover:bg-black/90 text-white border border-white/15 backdrop-blur-md flex items-center justify-center transition opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 cursor-pointer"
+              >
+                {isPlayerFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              </button>
+            )}
             <div className="absolute inset-0 flex items-center justify-center bg-neutral-950">
               {loadingServers || extractingStream ? (
                 <div className="flex flex-col items-center gap-3 px-4 text-center">
@@ -2309,7 +2347,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                         src={iframeSrc}
                         title={episode?.title || `الحلقة ${episode?.num}`}
                         className="w-full h-full border-0"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen *; autoplay *"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                         allowFullScreen
                         referrerPolicy="no-referrer"
                         sandbox={
@@ -2525,10 +2563,10 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                          </div>
                        ) : (
                          liveComments.map((chat: any, cIdx: number) => {
-                           const chatAvatar = STORE_ITEMS_SORTED.find(i => i.id === chat.equippedAvatar);
-                           const chatFrame = STORE_ITEMS_SORTED.find(i => i.id === chat.equippedFrame);
-                           const chatTitle = STORE_ITEMS_SORTED.find(i => i.id === chat.equippedTitle);
-                           const chatBadge = STORE_ITEMS_SORTED.find(i => i.id === chat.equippedBadge);
+                           const chatAvatar = resolveStoreItemById(chat.equippedAvatar);
+                           const chatFrame = resolveStoreItemById(chat.equippedFrame);
+                           const chatTitle = resolveStoreItemById(chat.equippedTitle);
+                           const chatBadge = resolveStoreItemById(chat.equippedBadge);
                            
                            return (
                              <div key={`${chat.id || cIdx}-${cIdx}`} className="flex gap-2.5 items-start group">

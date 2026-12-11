@@ -865,8 +865,8 @@ async function fetchLiveAndSyncBundle<T>(
 // ============================================================================
 // Domain 2: Unified Anime Details + Episodes Segmentation (`catalog_anime`)
 // ============================================================================
-const ANIME_CATALOG_SCHEMA_VERSION = 9;
-const ANIME_LOCAL_KEY_PREFIX = 'anime_v9:';
+const ANIME_CATALOG_SCHEMA_VERSION = 10;
+const ANIME_LOCAL_KEY_PREFIX = 'anime_v10:';
 const SLUG_HINTS_STORAGE_KEY = 'otaku_anime_slug_hints_v1';
 const animeSlugHintsMap = new Map<string, { okanimeSlug?: string; title?: string; anilistId?: number | string }>();
 
@@ -1015,7 +1015,7 @@ function isAnimeDetailsIncomplete(data: any): boolean {
       /(?:season|s|cour|part)\s*(?:2|3|4|5|6)|\b(?:2nd|3rd|4th|ii|iii|iv|v)\b|الموسم\s*(?:2|3|4|الثاني|الثالث)/i.test(
         `${data.title || ''} ${data.englishTitle || ''} ${data.romajiTitle || ''}`,
       ) || Number(data.activeSeason || 1) >= 2;
-    if ((noChars && noRel && noRecs && fewGenres) || (looksLikeSequel && noRel)) return true;
+    if (noRecs || (noChars && noRel && fewGenres) || (looksLikeSequel && noRel)) return true;
   }
   const eps: any[] = Array.isArray(data.episodes) ? data.episodes : [];
   if (eps.length === 0) return true;

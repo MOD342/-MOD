@@ -63,6 +63,27 @@ export function resolveNotificationAppIconUrl(): string {
   }
 }
 
+export function resolveNotificationBadgeUrl(): string {
+  if (typeof window === 'undefined') {
+    return `${getEffectivePermanentApiUrl()}/notif_badge.png`;
+  }
+  const protocol = window.location.protocol;
+  const host = window.location.hostname;
+  if (
+    Capacitor.isNativePlatform() ||
+    isRunningInAPKOrExternalShell() ||
+    (protocol !== 'http:' && protocol !== 'https:') ||
+    (host === 'localhost' && !window.location.port)
+  ) {
+    return `${getEffectivePermanentApiUrl()}/notif_badge.png`;
+  }
+  try {
+    return new URL('notif_badge.png', `${window.location.origin}/`).toString();
+  } catch {
+    return `${getEffectivePermanentApiUrl()}/notif_badge.png`;
+  }
+}
+
 export function resolveNotificationImageUrl(rawUrl?: string | null): string | undefined {
   const trimmed = String(rawUrl || '').trim();
   if (!trimmed) return undefined;
@@ -91,6 +112,9 @@ export function resolveNotificationImageUrl(rawUrl?: string | null): string | un
   try {
     const parsed = new URL(candidate);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return undefined;
+    }
+    if (/\/(app_icon|notif_badge)\.png$/i.test(parsed.pathname)) {
       return undefined;
     }
     const cleanUrl = parsed.toString();
@@ -286,6 +310,14 @@ export async function ensureNotificationChannel(): Promise<void> {
       visibility: 1 as const,
       vibration: false,
     },
+    {
+      id: 'animemod_downloads_progress',
+      name: 'تقدم التنزيلات المباشر',
+      description: 'شريط التقدم الحي للتنزيلات الجارية بدون إزعاج صوتي',
+      importance: 2 as const,
+      visibility: 1 as const,
+      vibration: false,
+    },
   ];
   for (const ch of channels) {
     try {
@@ -460,6 +492,7 @@ export async function dispatchNativeSystemNotification(params: {
   }
 
   const resolvedIconUrl = resolveNotificationAppIconUrl();
+  const resolvedBadgeUrl = resolveNotificationBadgeUrl();
   const resolvedImageUrl = resolveNotificationImageUrl(params.imageUrl);
 
   if (Capacitor.isNativePlatform()) {
@@ -552,7 +585,7 @@ export async function dispatchNativeSystemNotification(params: {
     const webOptions: NotificationOptions = {
       body: params.body || '',
       icon: resolvedIconUrl,
-      badge: resolvedIconUrl,
+      badge: resolvedBadgeUrl,
       dir: 'rtl',
       tag: params.tag,
       silent: !prefs.soundAndVibrate,
@@ -570,8 +603,17 @@ export async function dispatchNativeSystemNotification(params: {
     try {
       const swReg = await registerNotificationServiceWorker();
       if (swReg && typeof swReg.showNotification === 'function') {
-        await swReg.showNotification(title, webOptions);
-        return true;
+        try {
+          await swReg.showNotification(title, webOptions);
+          return true;
+        } catch {
+          if ((webOptions as any).image) {
+            const noImgOptions = { ...webOptions };
+            delete (noImgOptions as any).image;
+            await swReg.showNotification(title, noImgOptions);
+            return true;
+          }
+        }
       }
     } catch {}
 
@@ -618,7 +660,6 @@ export async function sendTestSystemNotification(): Promise<{
     id: `test_sys_${Date.now()}`,
     title: 'اوتاكو MOD — تجربة إشعار النظام ⚡',
     body: 'تم التأكد من عمل إشعارات النظام بنجاح! ستصلك تنبيهات الحلقات والفصول والردود فور توفرها.',
-    imageUrl: resolveNotificationAppIconUrl(),
     tag: 'otaku_system_test',
     channel: 'system',
     bypassPreferences: true,
@@ -725,12 +766,162 @@ export function registerNativeNotificationTapListener(
   };
 }
 
+function getDownloadNotifNumericId(dlId: string): number {
+  let h = 17;
+  for (let i = 0; i < dlId.length; i++) {
+    h = (h * 31 + dlId.charCodeAt(i)) | 0;
+  }
+  return 700_000_000 + (Math.abs(h) % 90_000_000);
+}
+
+export async function dispatchLiveDownloadNotification(params: {
+  id: string;
+  title: string;
+  body: string;
+  stage: 'resolving' | 'downloading' | 'paused' | 'completed' | 'failed';
+  progress?: number;
+  indeterminate?: boolean;
+  imageUrl?: string;
+}): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  const prefs = getNotificationPreferences();
+  if (!prefs.downloads || !prefs.systemEnabled) return false;
+
+  const safeId = getDownloadNotifNumericId(params.id);
+  const tag = `dl_live_${params.id}`;
+  const isOngoing = params.stage === 'resolving' || params.stage === 'downloading';
+  const isSilent = isOngoing || params.stage === 'paused' || !prefs.soundAndVibrate;
+  const resolvedImageUrl = resolveNotificationImageUrl(params.imageUrl);
+  const resolvedIconUrl = resolveNotificationAppIconUrl();
+  const resolvedBadgeUrl = resolveNotificationBadgeUrl();
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const bridge = getNativeBridge();
+      if (bridge?.showDownloadProgressNotification) {
+        return Boolean(
+          bridge.showDownloadProgressNotification(
+            JSON.stringify({
+              id: safeId,
+              title: params.title,
+              body: params.body,
+              stage: params.stage,
+              progress: Math.max(0, Math.min(100, Math.round(params.progress ?? 0))),
+              indeterminate: Boolean(params.indeterminate),
+              ongoing: isOngoing,
+              silent: isSilent,
+              imageUrl: !isOngoing ? resolvedImageUrl || '' : '',
+              extra: { linkTo: 'downloads' },
+            }),
+          ),
+        );
+      }
+      if (!isOngoing) {
+        return await dispatchNativeSystemNotification({
+          id: safeId,
+          title: params.title,
+          body: params.body,
+          imageUrl: resolvedImageUrl,
+          tag,
+          channel: 'downloads',
+          extra: { linkTo: 'downloads' },
+        });
+      }
+    } catch {}
+    return false;
+  }
+
+  if ('Notification' in window && Notification.permission === 'granted') {
+    const webOptions: NotificationOptions & Record<string, any> = {
+      body: params.body,
+      icon: resolvedIconUrl,
+      badge: resolvedBadgeUrl,
+      dir: 'rtl',
+      tag,
+      silent: isSilent,
+      renotify: params.stage === 'completed' || params.stage === 'failed',
+      requireInteraction: isOngoing,
+      data: {
+        linkTo: 'downloads',
+        notifId: tag,
+      },
+    };
+    if (!isOngoing && resolvedImageUrl) {
+      webOptions.image = resolvedImageUrl;
+    }
+
+    try {
+      const swReg = await registerNotificationServiceWorker();
+      if (swReg && typeof swReg.showNotification === 'function') {
+        await swReg.showNotification(params.title, webOptions);
+        return true;
+      }
+    } catch {}
+  }
+
+  return false;
+}
+
+export async function cancelLiveDownloadNotification(id: string): Promise<void> {
+  if (typeof window === 'undefined' || !id) return;
+  const safeId = getDownloadNotifNumericId(id);
+  const tag = `dl_live_${id}`;
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const bridge = getNativeBridge();
+      bridge?.cancelDownloadNotification?.(safeId);
+    } catch {}
+    await cancelNativeSystemNotifications([safeId]);
+    return;
+  }
+
+  if ('serviceWorker' in navigator) {
+    try {
+      const reg = await registerNotificationServiceWorker();
+      const notifs = await reg?.getNotifications?.({ tag });
+      if (Array.isArray(notifs)) {
+        notifs.forEach((n) => n.close());
+      }
+    } catch {}
+  }
+}
+
+export function getBatteryOptimizationStatus(): { supported: boolean; ignoring: boolean } {
+  if (typeof window === 'undefined' || !Capacitor.isNativePlatform()) {
+    return { supported: false, ignoring: false };
+  }
+  try {
+    const bridge = getNativeBridge();
+    if (typeof bridge?.isIgnoringBatteryOptimizations === 'function') {
+      return {
+        supported: true,
+        ignoring: Boolean(bridge.isIgnoringBatteryOptimizations()),
+      };
+    }
+  } catch {}
+  return { supported: false, ignoring: false };
+}
+
+export function requestBatteryOptimizationExemption(): boolean {
+  if (typeof window === 'undefined' || !Capacitor.isNativePlatform()) return false;
+  try {
+    const bridge = getNativeBridge();
+    if (typeof bridge?.requestIgnoreBatteryOptimizations === 'function') {
+      return Boolean(bridge.requestIgnoreBatteryOptimizations());
+    }
+  } catch {}
+  return false;
+}
+
 export interface BackgroundSyncConfig {
   apiBaseUrl: string;
   firebaseProjectId: string;
   firebaseDbId: string;
   firebaseApiKey: string;
   systemEnabled: boolean;
+  lightweightBgEnabled?: boolean;
+  dataSaver?: boolean;
   episodes: 'all' | 'tracked' | 'off';
   manga: 'all' | 'tracked' | 'off';
   systemBroadcasts: boolean;

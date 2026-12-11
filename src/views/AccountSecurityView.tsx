@@ -17,8 +17,6 @@ import {
   Paintbrush,
   ChevronDown,
   Loader2,
-  Cloud,
-  HardDrive,
   Info,
   AlertTriangle,
   X,
@@ -30,6 +28,8 @@ import {
   BellRing,
   ExternalLink,
   Volume2,
+  BatteryCharging,
+  Cpu,
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
@@ -55,6 +55,8 @@ import {
   requestSystemNotificationsPermission,
   openSystemAppSettings,
   sendTestSystemNotification,
+  getBatteryOptimizationStatus,
+  requestBatteryOptimizationExemption,
   type UnifiedPermissionStatus,
 } from '../utils/systemPermissions';
 
@@ -97,8 +99,10 @@ export default function AccountSecurityView({
   const [securityLoading, setSecurityLoading] = useState(false);
   const [securityMessage, setSecurityMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const [settingsTab, setSettingsTab] = useState<'app' | 'account' | 'privacy'>('app');
+  const [settingsTab, setSettingsTab] = useState<'app' | 'account'>('app');
   const [openSection, setOpenSection] = useState<'none' | 'email' | 'password'>('none');
+  const [privacySectionOpen, setPrivacySectionOpen] = useState(false);
+  const [sessionSectionOpen, setSessionSectionOpen] = useState(false);
   const [newEmailInput, setNewEmailInput] = useState('');
   const [emailCurrentPassword, setEmailCurrentPassword] = useState('');
   const [currentPasswordInput, setCurrentPasswordInput] = useState('');
@@ -114,6 +118,7 @@ export default function AccountSecurityView({
     getNotificationPreferences(),
   );
   const [osNotifStatus, setOsNotifStatus] = useState<UnifiedPermissionStatus>('default');
+  const [batteryOptExempt, setBatteryOptExempt] = useState<boolean | null>(null);
   const [notifTestBusy, setNotifTestBusy] = useState(false);
   const [notifFeedback, setNotifFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -129,6 +134,9 @@ export default function AccountSecurityView({
       void checkSystemPermissionsStatus().then((s) => {
         if (active) setOsNotifStatus(s.notifications);
       });
+      if (Capacitor.isNativePlatform()) {
+        setBatteryOptExempt(getBatteryOptimizationStatus());
+      }
     };
     syncOsPerms();
 
@@ -183,10 +191,6 @@ export default function AccountSecurityView({
       setUsername(userData?.username || '');
     }
   }, [userData, user]);
-
-  const isCloudAccount = Boolean(
-    user && !user.id.startsWith('otaku_guest_') && user.providerIds?.[0] !== 'custom'
-  );
 
   const privacySettings = userData?.privacySettings || {
     showStats: true,
@@ -446,8 +450,7 @@ export default function AccountSecurityView({
 
   const settingsTabs = [
     { id: 'app' as const, label: 'إعدادات التطبيق', icon: SlidersHorizontal },
-    { id: 'account' as const, label: 'الحساب والأمان', icon: User },
-    { id: 'privacy' as const, label: 'الخصوصية والجلسة', icon: Lock },
+    { id: 'account' as const, label: 'الحساب والخصوصية', icon: ShieldCheck },
   ];
 
   return (
@@ -488,7 +491,7 @@ export default function AccountSecurityView({
 
         {/* Organized Settings Category Tabs */}
         <div className="max-w-5xl mx-auto px-4 pb-3">
-          <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#101016] border border-white/[0.08] rounded-xl">
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#101016] border border-white/[0.08] rounded-xl">
             {settingsTabs.map((tab) => {
               const Icon = tab.icon;
               const active = settingsTab === tab.id;
@@ -824,8 +827,8 @@ export default function AccountSecurityView({
                   },
                   {
                     key: 'downloads' as const,
-                    title: 'اكتمال التنزيلات',
-                    desc: 'تنبيه فور انتهاء تنزيل حلقة أو فصل مانجا',
+                    title: 'إشعارات التنزيلات الحية',
+                    desc: 'شريط تقدم مباشر للتنزيلات + إشعار الاكتمال',
                   },
                   {
                     key: 'systemBroadcasts' as const,
@@ -870,6 +873,82 @@ export default function AccountSecurityView({
                     </button>
                   );
                 })}
+              </div>
+
+              {/* Lightweight Background Service + Battery Optimization */}
+              <div className="space-y-2.5 pt-1 border-t border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const updated = setNotificationPreferences({
+                      lightweightBackgroundMode: !notifPrefs.lightweightBackgroundMode,
+                    });
+                    setNotifPrefs(updated);
+                  }}
+                  className="w-full min-h-[62px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] border border-white/[0.06] rounded-xl px-4 py-3 text-right transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-lg bg-purple-500/12 border border-purple-500/25 flex items-center justify-center text-purple-400 shrink-0">
+                      <Cpu size={16} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-white">التشغيل الطفيف بالخلفية</div>
+                      <div className="text-[11px] text-neutral-400 mt-0.5 leading-snug">
+                        يفحص الحلقات والفصول والإعلانات الجديدة بعد إغلاق التطبيق باستهلاك ضئيل للبطارية والبيانات
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
+                      notifPrefs.lightweightBackgroundMode ? 'bg-emerald-500' : 'bg-neutral-700'
+                    }`}
+                  >
+                    <span
+                      className={`w-5 h-5 bg-white rounded-full shadow absolute top-0.5 transition-all ${
+                        notifPrefs.lightweightBackgroundMode ? 'left-0.5' : 'right-0.5'
+                      }`}
+                    />
+                  </div>
+                </button>
+
+                {Capacitor.isNativePlatform() && batteryOptExempt !== null && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#08080c] border border-white/[0.06] rounded-xl px-4 py-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-lg bg-amber-500/12 border border-amber-500/25 flex items-center justify-center text-amber-400 shrink-0">
+                        <BatteryCharging size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-white">ضمان وصول الإشعارات بعد الإغلاق</div>
+                        <div className="text-[11px] text-neutral-400 mt-0.5">
+                          {batteryOptExempt
+                            ? 'التطبيق مستثنى من قيود البطارية — تصل الإشعارات فوراً.'
+                            : 'بعض الهواتف توقف الإشعارات عند إغلاق التطبيق؛ فعّل الاستثناء لضمان الوصول.'}
+                        </div>
+                      </div>
+                    </div>
+                    {batteryOptExempt ? (
+                      <span className="text-[11px] font-black px-2.5 py-1.5 rounded-lg bg-emerald-500/12 border border-emerald-500/25 text-emerald-300 shrink-0">
+                        مستثنى ✓
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const opened = requestBatteryOptimizationExemption();
+                          if (!opened) {
+                            setNotifFeedback({
+                              type: 'error',
+                              text: 'افتح إعدادات الهاتف > البطارية > اوتاكو MOD واختر "بدون قيود".',
+                            });
+                          }
+                        }}
+                        className="min-h-[44px] px-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-black transition cursor-pointer shrink-0"
+                      >
+                        استثناء من توفير البطارية
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </section>
 
@@ -927,6 +1006,15 @@ export default function AccountSecurityView({
                 >
                   تسجيل الدخول بالبريد وكلمة المرور
                 </button>
+                {onOpenLegal && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenLegal('privacy')}
+                    className="w-full min-h-[42px] bg-white/5 hover:bg-white/10 border border-white/10 text-emerald-400 text-xs font-bold rounded-xl cursor-pointer transition"
+                  >
+                    سياسة الخصوصية
+                  </button>
+                )}
               </div>
             </div>
           ) : (
@@ -934,52 +1022,6 @@ export default function AccountSecurityView({
               className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start"
               style={display.isBookPosture ? { gap: 'var(--fold-hinge-gap, 24px)' } : undefined}
             >
-              {/* Account Connection & Appearance Shortcut Banner */}
-              <section className="lg:col-span-2 bg-[#101016] border border-white/[0.08] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 border ${
-                      isCloudAccount
-                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
-                        : 'bg-amber-500/15 border-amber-500/30 text-amber-400'
-                    }`}
-                  >
-                    {isCloudAccount ? <Cloud size={20} /> : <HardDrive size={20} />}
-                  </div>
-                  <div className="min-w-0">
-                    <h2 className="text-sm font-black text-white truncate">
-                      {isCloudAccount ? 'حساب سحابي متزامن' : 'حساب محلي مؤقت'}
-                    </h2>
-                    <p className="text-xs text-neutral-400 truncate mt-0.5">
-                      {isCloudAccount
-                        ? 'مكتبتك وإنجازاتك محفوظة تلقائياً في السحابة.'
-                        : 'اربط حسابك بجوجل لحفظ تقدمك عند تغيير الجهاز.'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  {!isCloudAccount && (
-                    <button
-                      type="button"
-                      onClick={signInWithGoogleAdaptive}
-                      className="min-h-[42px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-black shrink-0 cursor-pointer transition"
-                    >
-                      ربط بحساب Google
-                    </button>
-                  )}
-                  {onOpenAppearance && (
-                    <button
-                      type="button"
-                      onClick={onOpenAppearance}
-                      className="min-h-[42px] px-3.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-neutral-200 flex items-center gap-1.5 cursor-pointer transition"
-                    >
-                      <Paintbrush size={14} className="text-pink-400" />
-                      <span>تخصيص الصورة والغلاف</span>
-                    </button>
-                  )}
-                </div>
-              </section>
-
               {/* Global Security Feedback */}
               {securityMessage && (
                 <div
@@ -1240,138 +1282,134 @@ export default function AccountSecurityView({
                   )}
                 </div>
               </section>
-            </div>
-          )
-        )}
 
-        {/* ==================== TAB 3: PRIVACY & SESSION ==================== */}
-        {settingsTab === 'privacy' && (
-          !user ? (
-            <div className="max-w-lg mx-auto bg-[#101016] border border-white/10 rounded-3xl p-6 text-center space-y-4">
-              <ShieldCheck size={30} className="mx-auto text-emerald-400" />
-              <div className="space-y-1">
-                <h2 className="text-base font-black text-white">الخصوصية والجلسة</h2>
-                <p className="text-xs text-neutral-400">سجل دخولك للتحكم في ظهور ملفك الشخصي وإحصائياتك للآخرين.</p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              {/* Collapsible Privacy Toggles */}
+              <section className="bg-[#101016] border border-white/[0.08] rounded-2xl overflow-hidden">
                 <button
                   type="button"
-                  onClick={() => signIn('login')}
-                  className="min-h-[44px] px-5 bg-[#FF1744] hover:bg-[#e1143c] text-white text-xs font-black rounded-xl cursor-pointer transition"
+                  onClick={() => setPrivacySectionOpen((prev) => !prev)}
+                  aria-expanded={privacySectionOpen}
+                  className="w-full min-h-[58px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-right hover:bg-white/[0.02] transition cursor-pointer"
                 >
-                  تسجيل الدخول
-                </button>
-                {onOpenLegal && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenLegal('privacy')}
-                    className="min-h-[44px] px-4 bg-white/5 hover:bg-white/10 border border-white/10 text-emerald-400 text-xs font-bold rounded-xl cursor-pointer transition"
-                  >
-                    سياسة الخصوصية
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div
-              className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start"
-              style={display.isBookPosture ? { gap: 'var(--fold-hinge-gap, 24px)' } : undefined}
-            >
-              {/* Privacy Toggles */}
-              <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-3">
-                <div className="flex items-center gap-2 border-b border-white/[0.06] pb-3">
-                  <ShieldCheck size={17} className="text-sky-400 shrink-0" />
-                  <div>
-                    <h2 className="text-sm font-black text-white">ظهور البيانات والملف</h2>
-                    <p className="text-[11px] text-neutral-400 mt-0.5">تحكم فيما يراه الآخرون عند زيارة حسابك</p>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <ShieldCheck size={17} className="text-sky-400 shrink-0" />
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-black text-white truncate">ظهور البيانات والملف</h2>
+                      <p className="text-[11px] text-neutral-400 mt-0.5 truncate">تحكم فيما يراه الآخرون عند زيارة حسابك</p>
+                    </div>
                   </div>
-                </div>
+                  <ChevronDown
+                    size={16}
+                    className={`text-neutral-400 shrink-0 transition-transform duration-200 ${
+                      privacySectionOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
 
-                <div className="space-y-2.5">
-                  {[
-                    {
-                      field: 'showStats' as const,
-                      title: 'إحصائيات المكتبة',
-                      desc: 'السماح للآخرين برؤية أعداد قوائمك وتصنيفاتك المفضلة',
-                    },
-                    {
-                      field: 'showHistory' as const,
-                      title: 'المستوى والكوينز',
-                      desc: 'عرض مستواك ورصيد الكوينز والحماس على صفحتك للعامة',
-                    },
-                    {
-                      field: 'showStore' as const,
-                      title: 'المقتنيات والمظهر',
-                      desc: 'إظهار الإطارات والألقاب والهالات المجهزة للآخرين',
-                    },
-                  ].map((item) => {
-                    const enabled = privacySettings[item.field] !== false;
-                    return (
-                      <button
-                        key={item.field}
-                        type="button"
-                        onClick={() => handleTogglePrivacy(item.field)}
-                        className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] border border-white/[0.06] rounded-xl px-4 py-3 text-right transition cursor-pointer"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-black text-white">{item.title}</div>
-                          <div className="text-[11px] text-neutral-400 mt-0.5 leading-snug">{item.desc}</div>
-                        </div>
-                        <div
-                          className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
-                            enabled ? 'bg-emerald-500' : 'bg-neutral-700'
-                          }`}
+                {privacySectionOpen && (
+                  <div className="px-4 sm:px-5 pb-4 pt-2 border-t border-white/[0.06] space-y-2.5">
+                    {[
+                      {
+                        field: 'showStats' as const,
+                        title: 'إحصائيات المكتبة',
+                        desc: 'السماح للآخرين برؤية أعداد قوائمك وتصنيفاتك المفضلة',
+                      },
+                      {
+                        field: 'showHistory' as const,
+                        title: 'المستوى والكوينز',
+                        desc: 'عرض مستواك ورصيد الكوينز والحماس على صفحتك للعامة',
+                      },
+                      {
+                        field: 'showStore' as const,
+                        title: 'المقتنيات والمظهر',
+                        desc: 'إظهار الإطارات والألقاب والهالات المجهزة للآخرين',
+                      },
+                    ].map((item) => {
+                      const enabled = privacySettings[item.field] !== false;
+                      return (
+                        <button
+                          key={item.field}
+                          type="button"
+                          onClick={() => handleTogglePrivacy(item.field)}
+                          className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] border border-white/[0.06] rounded-xl px-4 py-3 text-right transition cursor-pointer"
                         >
-                          <span
-                            className={`w-5 h-5 bg-white rounded-full shadow absolute top-0.5 transition-all ${
-                              enabled ? 'left-0.5' : 'right-0.5'
+                          <div className="min-w-0">
+                            <div className="text-xs font-black text-white">{item.title}</div>
+                            <div className="text-[11px] text-neutral-400 mt-0.5 leading-snug">{item.desc}</div>
+                          </div>
+                          <div
+                            className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
+                              enabled ? 'bg-emerald-500' : 'bg-neutral-700'
                             }`}
-                          />
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                          >
+                            <span
+                              className={`w-5 h-5 bg-white rounded-full shadow absolute top-0.5 transition-all ${
+                                enabled ? 'left-0.5' : 'right-0.5'
+                              }`}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
 
-              {/* Session & Danger Zone */}
-              <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-4">
-                <div className="flex items-center gap-2 border-b border-white/[0.06] pb-3">
-                  <LogOut size={17} className="text-rose-400 shrink-0" />
-                  <div>
-                    <h2 className="text-sm font-black text-white">الجلسة وإغلاق الحساب</h2>
-                    <p className="text-[11px] text-neutral-400 mt-0.5">تسجيل الخروج من هذا الجهاز أو حذف الحساب</p>
-                  </div>
-                </div>
-
+              {/* Collapsible Session & Danger Zone */}
+              <section className="bg-[#101016] border border-white/[0.08] rounded-2xl overflow-hidden">
                 <button
                   type="button"
-                  onClick={handleSignOut}
-                  className="w-full min-h-[46px] bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-100 rounded-xl px-4 text-xs font-black flex items-center justify-center gap-2 transition cursor-pointer"
+                  onClick={() => setSessionSectionOpen((prev) => !prev)}
+                  aria-expanded={sessionSectionOpen}
+                  className="w-full min-h-[58px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-right hover:bg-white/[0.02] transition cursor-pointer"
                 >
-                  <LogOut size={15} />
-                  <span>تسجيل الخروج من الحساب</span>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <LogOut size={17} className="text-rose-400 shrink-0" />
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-black text-white truncate">الجلسة وإغلاق الحساب</h2>
+                      <p className="text-[11px] text-neutral-400 mt-0.5 truncate">تسجيل الخروج من هذا الجهاز أو حذف الحساب</p>
+                    </div>
+                  </div>
+                  <ChevronDown
+                    size={16}
+                    className={`text-neutral-400 shrink-0 transition-transform duration-200 ${
+                      sessionSectionOpen ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
 
-                <div className="pt-3 border-t border-red-500/20 space-y-2.5">
-                  <p className="text-[11px] text-neutral-400 leading-relaxed">
-                    يمكنك حذف حسابك وجميع قوائمك وبياناتك الشخصية المخزنة سحابياً نهائياً في أي وقت.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDeleteError(null);
-                      setDeletePasswordInput('');
-                      setDeleteConfirmChecked(false);
-                      setShowDeleteModal(true);
-                    }}
-                    className="w-full min-h-[46px] bg-red-600/15 hover:bg-red-600/25 border border-red-500/35 text-red-400 rounded-xl px-4 text-xs font-black flex items-center justify-center gap-2 transition cursor-pointer"
-                    id="btn_open_delete_account_modal"
-                  >
-                    <Trash2 size={15} />
-                    <span>حذف الحساب والبيانات نهائياً</span>
-                  </button>
-                </div>
+                {sessionSectionOpen && (
+                  <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-white/[0.06] space-y-4">
+                    <button
+                      type="button"
+                      onClick={handleSignOut}
+                      className="w-full min-h-[46px] bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-100 rounded-xl px-4 text-xs font-black flex items-center justify-center gap-2 transition cursor-pointer"
+                    >
+                      <LogOut size={15} />
+                      <span>تسجيل الخروج من الحساب</span>
+                    </button>
+
+                    <div className="pt-3 border-t border-red-500/20 space-y-2.5">
+                      <p className="text-[11px] text-neutral-400 leading-relaxed">
+                        يمكنك حذف حسابك وجميع قوائمك وبياناتك الشخصية المخزنة سحابياً نهائياً في أي وقت.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteError(null);
+                          setDeletePasswordInput('');
+                          setDeleteConfirmChecked(false);
+                          setShowDeleteModal(true);
+                        }}
+                        className="w-full min-h-[46px] bg-red-600/15 hover:bg-red-600/25 border border-red-500/35 text-red-400 rounded-xl px-4 text-xs font-black flex items-center justify-center gap-2 transition cursor-pointer"
+                        id="btn_open_delete_account_modal"
+                      >
+                        <Trash2 size={15} />
+                        <span>حذف الحساب والبيانات نهائياً</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </section>
             </div>
           )

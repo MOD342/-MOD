@@ -1693,20 +1693,41 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
     if (cleanPath.startsWith('/api/anime/details/')) {
       const rawId = decodeURIComponent(cleanPath.replace('/api/anime/details/', ''));
       const cleanIdPart = String(rawId).split('__ep__')[0];
-      const alMatch = cleanIdPart.match(/^al-(\d+)$/i);
+      const isRandomRequest = cleanIdPart === 'random';
+      const RANDOM_CLIENT_POOL = [
+        '21', '11061', '1535', '5114', '16498', '30276', '31964', '38000',
+        '40028', '44511', '1735', '20', '269', '1575', '2904', '52991',
+        '52299', '58567', '40748', '51009', '37521', '49387', '9253', '19',
+        '1', '2001', '20583', '32281', '33352', '37999', '38524', '41467',
+        '42249', '43608', '48569', '50265', '51179', '53887', '54865', '56163',
+        '57658', '31240', '39535', '35849', '34599', '41084', '37779', '35790'
+      ];
+      let effectiveIdPart = cleanIdPart;
+      if (isRandomRequest) {
+        const excludeSet = new Set(
+          String(urlObj.searchParams.get('exclude') || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        );
+        const available = RANDOM_CLIENT_POOL.filter((cid) => !excludeSet.has(cid));
+        const poolToPick = available.length > 0 ? available : RANDOM_CLIENT_POOL;
+        effectiveIdPart = poolToPick[Math.floor(Math.random() * poolToPick.length)];
+      }
+      const alMatch = effectiveIdPart.match(/^al-(\d+)$/i);
       const isAlPrefixed = Boolean(alMatch);
-      const isPureNum = /^\d+$/.test(cleanIdPart);
-      const numId = isAlPrefixed ? Number(alMatch![1]) : isPureNum ? Number(cleanIdPart) : NaN;
-      const isDirectDubbed = cleanIdPart.startsWith('spf__') || cleanIdPart.startsWith('egy__');
-      const slugHint = (urlObj.searchParams.get('slug') || '').trim();
-      const titleHint = normalizeConfusableLatin((urlObj.searchParams.get('title') || '').trim());
-      const alIdHint = Number(urlObj.searchParams.get('alId') || 0) || 0;
+      const isPureNum = /^\d+$/.test(effectiveIdPart);
+      const numId = isAlPrefixed ? Number(alMatch![1]) : isPureNum ? Number(effectiveIdPart) : NaN;
+      const isDirectDubbed = effectiveIdPart.startsWith('spf__') || effectiveIdPart.startsWith('egy__');
+      const slugHint = isRandomRequest ? '' : (urlObj.searchParams.get('slug') || '').trim();
+      const titleHint = isRandomRequest ? '' : normalizeConfusableLatin((urlObj.searchParams.get('title') || '').trim());
+      const alIdHint = isRandomRequest ? 0 : Number(urlObj.searchParams.get('alId') || 0) || 0;
 
       if (isDirectDubbed) {
         try {
-          const dubDetails = cleanIdPart.startsWith('spf__')
-            ? await fetchSpacePowerFanDetailsBySlugEdge(cleanIdPart, clientEdgeFetcher).catch(() => null)
-            : await fetchEgyDeadDetailsBySlugEdge(cleanIdPart, clientEdgeFetcher).catch(() => null);
+          const dubDetails = effectiveIdPart.startsWith('spf__')
+            ? await fetchSpacePowerFanDetailsBySlugEdge(effectiveIdPart, clientEdgeFetcher).catch(() => null)
+            : await fetchEgyDeadDetailsBySlugEdge(effectiveIdPart, clientEdgeFetcher).catch(() => null);
           if (dubDetails) {
             const cleanDubTitle = (dubDetails.title || '')
               .replace(/مدبلج.*$/i, '')
@@ -1731,14 +1752,15 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 : Array.isArray(aniMedia?.genres)
                 ? aniMedia.genres.map((g: string) => GENRE_MAP_AR[g] || g)
                 : ['أكشن', 'مغامرات'];
+            const unifiedDubTitle = cleanAnimeTitle(dubDetails.title) || cleanDubTitle || dubDetails.title;
             return createSimulatedResponse({
               success: true,
               data: {
-                _id: cleanIdPart,
+                _id: effectiveIdPart,
                 malId: aniMedia?.idMal ? String(aniMedia.idMal) : undefined,
                 anilistId: aniMedia?.id,
-                title: dubDetails.title,
-                englishTitle: aniMedia?.title?.english || cleanDubTitle || dubDetails.title,
+                title: unifiedDubTitle,
+                englishTitle: cleanAnimeTitle(aniMedia?.title?.english || cleanDubTitle || dubDetails.title) || unifiedDubTitle,
                 romajiTitle: aniMedia?.title?.romaji || undefined,
                 posterUrl,
                 bannerUrl,
@@ -1766,7 +1788,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 characters: [],
                 related: [],
                 relatedGraphVersion: 2,
-                catalogSchemaVersion: 6,
+                catalogSchemaVersion: 10,
                 isDubbed: true,
                 pictures: [posterUrl, bannerUrl].filter(Boolean),
               },
@@ -1904,7 +1926,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
 
         if (!media && (titleHint || (!isPureNum && !isAlPrefixed))) {
           const normalizedRaw = normalizeConfusableLatin(
-            titleHint || cleanIdPart.replace(/^search-/i, '').replace(/-/g, ' '),
+            titleHint || effectiveIdPart.replace(/^search-/i, '').replace(/-/g, ' '),
           ).trim();
           const cleanSearchQ = cleanAnimeTitle(normalizedRaw) || normalizedRaw;
           const yearMatch = normalizedRaw.match(/\b(19\d{2}|20\d{2})\b/);
@@ -1979,7 +2001,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           const resolvedMalId = media.idMal || media.id || numId || 1;
           const romajiTitleVal = String(media.title?.romaji || '').trim();
           const englishTitleVal = String(media.title?.english || '').trim();
-          const title = englishTitleVal || romajiTitleVal || 'Anime';
+          const rawResolvedTitle = englishTitleVal || romajiTitleVal || 'Anime';
+          const title = cleanAnimeTitle(rawResolvedTitle) || rawResolvedTitle;
           const posterUrl = media.coverImage?.extraLarge || media.coverImage?.large || '';
           const isUpcoming = media.status === 'NOT_YET_RELEASED';
           const isReleasing = media.status === 'RELEASING';
@@ -2002,7 +2025,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           }
           const targetSeasonNum = extractTargetSeasonNumberClient(romajiTitleVal || englishTitleVal || title);
 
-          let scrapedSlug = slugHint || (!isPureNum && !isAlPrefixed && !cleanIdPart.startsWith('search-') ? cleanIdPart : '');
+          let scrapedSlug = slugHint || (!isPureNum && !isAlPrefixed && !effectiveIdPart.startsWith('search-') ? effectiveIdPart : '');
           const realScrapedEps: any[] = [];
 
           if (!isUpcoming && typeof DOMParser !== 'undefined') {
@@ -2124,7 +2147,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             } catch {}
           }
 
-          const slugPrefix = scrapedSlug || (!isPureNum && !isAlPrefixed && !cleanIdPart.startsWith('search-') ? cleanIdPart : media.idMal ? String(media.idMal) : `al-${media.id}`);
+          const slugPrefix = scrapedSlug || (!isPureNum && !isAlPrefixed && !effectiveIdPart.startsWith('search-') ? effectiveIdPart : media.idMal ? String(media.idMal) : `al-${media.id}`);
           let episodesList: any[] = [];
           let totalEps = 0;
 
@@ -2376,14 +2399,61 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             )
           );
 
-          const jikanRecommendations = (media.recommendations?.nodes || [])
+          let jikanRecommendations = (media.recommendations?.nodes || [])
             .map((n: any) => n?.mediaRecommendation)
             .filter(Boolean)
-            .map((rec: any) => ({
-              id: rec.idMal ? String(rec.idMal) : `al-${rec.id}`,
-              title: rec.title?.english || rec.title?.romaji || 'Anime',
-              posterUrl: rec.coverImage?.large || posterUrl
-            }));
+            .map((rec: any) => {
+              const rTitle = rec.title?.english || rec.title?.romaji || 'Anime';
+              return {
+                id: rec.idMal ? String(rec.idMal) : `al-${rec.id}`,
+                title: cleanAnimeTitle(rTitle) || rTitle,
+                posterUrl: rec.coverImage?.large || posterUrl,
+              };
+            });
+
+          if (jikanRecommendations.length === 0 && resolvedMalId && /^\d+$/.test(String(resolvedMalId))) {
+            try {
+              const jRecRes = await fetchWithTimeout(`https://api.jikan.moe/v4/anime/${resolvedMalId}/recommendations`, {}, 3200);
+              if (jRecRes.ok) {
+                const jRecJson = await safeResponseJson(jRecRes);
+                jikanRecommendations = (Array.isArray(jRecJson?.data) ? jRecJson.data : [])
+                  .slice(0, 12)
+                  .map((r: any) => ({
+                    id: String(r.entry?.mal_id || ''),
+                    title: cleanAnimeTitle(r.entry?.title || 'Anime') || r.entry?.title || 'Anime',
+                    posterUrl: r.entry?.images?.jpg?.large_image_url || r.entry?.images?.jpg?.image_url || posterUrl,
+                  }))
+                  .filter((r: any) => r.id);
+              }
+            } catch {}
+          }
+
+          if (jikanRecommendations.length === 0) {
+            try {
+              const primaryGenres = Array.isArray(media.genres) && media.genres.length > 0 ? media.genres.slice(0, 2) : ['Action', 'Adventure'];
+              const simData = await queryAniListDirect(
+                `query ($genres: [String], $excludeId: Int) {
+                  Page(page: 1, perPage: 10) {
+                    media(type: ANIME, genre_in: $genres, id_not: $excludeId, isAdult: false, sort: [SCORE_DESC, POPULARITY_DESC]) {
+                      id idMal title { english romaji } coverImage { large extraLarge }
+                    }
+                  }
+                }`,
+                { genres: primaryGenres, excludeId: Number(media.id || 0) || 0 },
+              ).catch(() => null);
+              jikanRecommendations = (simData?.Page?.media || [])
+                .filter((m: any) => m && !seenRel.has(Number(m.id || 0)) && !seenRel.has(Number(m.idMal || 0)))
+                .slice(0, 10)
+                .map((m: any) => {
+                  const sTitle = m.title?.english || m.title?.romaji || 'Anime';
+                  return {
+                    id: m.idMal ? String(m.idMal) : `al-${m.id}`,
+                    title: cleanAnimeTitle(sTitle) || sTitle,
+                    posterUrl: m.coverImage?.extraLarge || m.coverImage?.large || posterUrl,
+                  };
+                });
+            } catch {}
+          }
 
           return createSimulatedResponse({
             success: true,
@@ -2422,7 +2492,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               characters,
               related,
               relatedGraphVersion: 3,
-              catalogSchemaVersion: 7,
+              catalogSchemaVersion: 10,
               jikanRecommendations,
               pictures: mediaPictures
             }
@@ -2435,7 +2505,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         let jMalId = isPureNum && numId > 0 ? String(numId) : '';
         let jFull: any = null;
         if (!jMalId) {
-          const cleanQ = cleanIdPart.replace(/^search-/i, '').replace(/-/g, ' ').trim();
+          const cleanQ = effectiveIdPart.replace(/^search-/i, '').replace(/-/g, ' ').trim();
           const sr = await fetchWithTimeout(`https://api.jikan.moe/v4/anime?q=${encodeURIComponent(cleanQ)}&limit=1&sfw=true`, {}, 4500);
           if (sr.ok) {
             const sj = await sr.json();
@@ -2498,13 +2568,15 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                   link: `/anime/${jMalId}/episode/${idx + 1}`,
                 }));
             const arabicDesc = await translateTextToArabicClient(jData.synopsis || '');
+            const jRawTitle = jData.title_english || jData.title || 'Anime';
+            const jCleanTitle = cleanAnimeTitle(jRawTitle) || jRawTitle;
             return createSimulatedResponse({
               success: true,
               data: {
                 _id: String(jMalId),
                 malId: Number(jMalId),
-                title: jData.title_english || jData.title || 'Anime',
-                englishTitle: jData.title_english || jData.title || 'Anime',
+                title: jCleanTitle,
+                englishTitle: jCleanTitle,
                 romajiTitle: jData.title || undefined,
                 posterUrl: jPoster,
                 bannerUrl: jPoster,
@@ -2521,8 +2593,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 season: `${jData.season || 'WINTER'} ${jData.year || 2025}`,
                 characters: jChars,
                 related: jRel,
-                relatedGraphVersion: 2,
-                catalogSchemaVersion: 6,
+                relatedGraphVersion: 3,
+                catalogSchemaVersion: 10,
                 jikanRecommendations: jRecs,
                 pictures: jPoster ? [jPoster] : [],
               },
@@ -2531,7 +2603,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         }
       } catch {}
 
-      const curated = getCuratedAnimeById(rawId);
+      const curated = getCuratedAnimeById(effectiveIdPart);
       if (curated && String(curated.title || '').trim()) {
         return createSimulatedResponse({
           success: true,
@@ -2712,6 +2784,136 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       });
     }
 
+    const cleanCharacterAbout = (raw?: string | null) =>
+      String(raw || '')
+        .replace(/~!.*?!~/gs, '')
+        .replace(/__+/g, '')
+        .replace(/\*\*+/g, '')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/\r?\n{3,}/g, '\n\n')
+        .trim();
+
+    const getFallbackGlobalCharRankMap = async (): Promise<Record<string, number>> => {
+      const cacheKey = 'fallback_global_char_ranks_v1';
+      try {
+        const cached = localStorage.getItem(cacheKey);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed?.expiresAt > Date.now() && parsed?.map) return parsed.map;
+        }
+      } catch {}
+      const rankMap: Record<string, number> = {};
+      try {
+        const gql = `
+          query {
+            p1: Page(page: 1, perPage: 50) { characters(sort: [FAVOURITES_DESC]) { id } }
+            p2: Page(page: 2, perPage: 50) { characters(sort: [FAVOURITES_DESC]) { id } }
+            p3: Page(page: 3, perPage: 50) { characters(sort: [FAVOURITES_DESC]) { id } }
+            p4: Page(page: 4, perPage: 50) { characters(sort: [FAVOURITES_DESC]) { id } }
+          }
+        `;
+        const d = await queryAniListDirect(gql, {});
+        const buckets = [
+          d?.p1?.characters || [],
+          d?.p2?.characters || [],
+          d?.p3?.characters || [],
+          d?.p4?.characters || [],
+        ];
+        let rank = 1;
+        for (const bucket of buckets) {
+          for (const c of bucket) {
+            if (c?.id && !rankMap[String(c.id)]) rankMap[String(c.id)] = rank;
+            rank += 1;
+          }
+        }
+        if (Object.keys(rankMap).length > 0) {
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify({ expiresAt: Date.now() + 12 * 60 * 60 * 1000, map: rankMap }));
+          } catch {}
+        }
+      } catch {}
+      return rankMap;
+    };
+
+    const mapFallbackCharacterRich = (ch: any, globalRank: number | null, maxLen = 650) => {
+      const edges = Array.isArray(ch?.media?.edges) ? ch.media.edges : [];
+      const animeEdges = edges.filter((e: any) => e?.node?.type === 'ANIME');
+      const topEdge = animeEdges[0] || edges[0];
+      const primaryAnime = animeEdges[0]?.node || null;
+      const seenVAs = new Set<string>();
+      const voiceActors: any[] = [];
+      for (const e of edges) {
+        for (const va of e?.voiceActors || []) {
+          const k = String(va?.id || va?.name?.full || '').trim();
+          if (!k || seenVAs.has(k)) continue;
+          seenVAs.add(k);
+          voiceActors.push({
+            id: va?.id ? String(va.id) : k,
+            name: va?.name?.full || '',
+            nativeName: va?.name?.native || '',
+            imageUrl: va?.image?.large || '',
+          });
+          if (voiceActors.length >= 6) break;
+        }
+        if (voiceActors.length >= 6) break;
+      }
+      const seenApp = new Set<string>();
+      const appearances = edges
+        .filter((e: any) => e?.node?.id)
+        .map((e: any) => {
+          const n = e.node;
+          const mediaType: 'ANIME' | 'MANGA' = n.type === 'MANGA' ? 'MANGA' : 'ANIME';
+          const targetId = mediaType === 'ANIME' ? (n.idMal ? String(n.idMal) : `al-${n.id}`) : `al-${n.id}`;
+          const key = `${mediaType}:${targetId}`;
+          if (seenApp.has(key)) return null;
+          seenApp.add(key);
+          return {
+            id: targetId,
+            anilistId: String(n.id),
+            malId: n.idMal ? String(n.idMal) : null,
+            mediaType,
+            title: n.title?.english || n.title?.romaji || '',
+            posterUrl: n.coverImage?.extraLarge || n.coverImage?.large || '',
+            rating: n.averageScore ? Number((n.averageScore / 10).toFixed(1)) : 0,
+            format: n.format || (mediaType === 'MANGA' ? 'MANGA' : 'TV'),
+            year: n.seasonYear || n.startDate?.year || null,
+            role: e.characterRole === 'MAIN' ? 'بطل رئيسي' : 'شخصية محورية',
+          };
+        })
+        .filter(Boolean);
+
+      return {
+        id: String(ch.id),
+        mal_id: ch.id,
+        rank: globalRank,
+        globalRank,
+        name: ch.name?.full || 'Character',
+        nativeName: ch.name?.native || '',
+        name_kanji: ch.name?.native || '',
+        imageUrl: ch.image?.large || '',
+        images: { jpg: { image_url: ch.image?.large || '' } },
+        favorites: ch.favourites || 0,
+        gender: ch.gender || '',
+        age: ch.age || '',
+        bloodType: ch.bloodType || '',
+        role: topEdge?.characterRole === 'MAIN' ? 'بطل رئيسي' : 'شخصية محورية',
+        about: cleanCharacterAbout(ch.description).slice(0, maxLen),
+        voiceActor: voiceActors[0] || null,
+        voiceActors,
+        anime: primaryAnime
+          ? {
+              id: String(primaryAnime.idMal || `al-${primaryAnime.id}`),
+              title: primaryAnime.title?.english || primaryAnime.title?.romaji || 'Anime',
+              posterUrl: primaryAnime.coverImage?.extraLarge || primaryAnime.coverImage?.large || '',
+              rating: primaryAnime.averageScore ? Number((primaryAnime.averageScore / 10).toFixed(1)) : 0,
+              type: primaryAnime.format || 'TV',
+              year: primaryAnime.seasonYear || null,
+            }
+          : null,
+        appearances,
+      };
+    };
+
     if (cleanPath === '/api/anime/characters') {
       const searchQ = (urlObj.searchParams.get('q') || '').trim();
       const page = Math.max(1, Number(urlObj.searchParams.get('page')) || 1);
@@ -2724,44 +2926,31 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               }
               characters(search: $search, sort: [FAVOURITES_DESC]) {
                 id
-                name {
-                  full
-                  native
-                }
-                image {
-                  large
-                }
+                name { full native }
+                image { large }
                 favourites
                 gender
                 age
+                bloodType
                 description(asHtml: false)
-                media(type: ANIME, sort: [POPULARITY_DESC], perPage: 3) {
+                media(sort: [POPULARITY_DESC], perPage: 6) {
                   edges {
                     characterRole
                     voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC]) {
                       id
-                      name {
-                        full
-                        native
-                      }
-                      image {
-                        large
-                      }
+                      name { full native }
+                      image { large }
                     }
                     node {
                       id
                       idMal
-                      title {
-                        english
-                        romaji
-                      }
-                      coverImage {
-                        extraLarge
-                        large
-                      }
+                      type
+                      title { english romaji }
+                      coverImage { extraLarge large }
                       averageScore
                       format
                       seasonYear
+                      startDate { year }
                     }
                   }
                 }
@@ -2771,56 +2960,19 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         `;
         const vars: Record<string, any> = { page };
         if (searchQ) vars.search = searchQ;
-        const data = await queryAniListDirect(gql, vars);
+        const [data, rankMap] = await Promise.all([
+          queryAniListDirect(gql, vars),
+          searchQ ? getFallbackGlobalCharRankMap() : Promise.resolve({} as Record<string, number>),
+        ]);
         const chars = data?.Page?.characters || [];
         if (chars.length > 0) {
           return createSimulatedResponse({
             success: true,
             hasNextPage: Boolean(data?.Page?.pageInfo?.hasNextPage),
             data: chars.map((ch: any, idx: number) => {
-              const topEdge = ch.media?.edges?.[0];
-              const primaryAnime = topEdge?.node;
-              const primaryVA = topEdge?.voiceActors?.[0];
-              const cleanDesc = (ch.description || '')
-                .replace(/~!.*?!~/gs, '')
-                .replace(/__+/g, '')
-                .replace(/\*\*+/g, '')
-                .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-                .trim();
-
-              return {
-                id: String(ch.id),
-                mal_id: ch.id,
-                rank: (page - 1) * 24 + idx + 1,
-                name: ch.name?.full || 'Character',
-                nativeName: ch.name?.native || '',
-                name_kanji: ch.name?.native || '',
-                imageUrl: ch.image?.large || '',
-                images: { jpg: { image_url: ch.image?.large || '' } },
-                favorites: ch.favourites || 1500,
-                gender: ch.gender || '',
-                age: ch.age || '',
-                role: topEdge?.characterRole === 'MAIN' ? 'بطل رئيسي' : 'شخصية محورية',
-                about: cleanDesc.slice(0, 420),
-                voiceActor: primaryVA
-                  ? {
-                      name: primaryVA.name?.full || '',
-                      nativeName: primaryVA.name?.native || '',
-                      imageUrl: primaryVA.image?.large || ''
-                    }
-                  : null,
-                anime: primaryAnime
-                  ? {
-                      id: String(primaryAnime.idMal || primaryAnime.id),
-                      title: primaryAnime.title?.english || primaryAnime.title?.romaji || 'Anime',
-                      posterUrl: primaryAnime.coverImage?.extraLarge || primaryAnime.coverImage?.large || '',
-                      rating: primaryAnime.averageScore ? Number((primaryAnime.averageScore / 10).toFixed(1)) : 0,
-                      type: primaryAnime.format || 'TV',
-                      year: primaryAnime.seasonYear || null
-                    }
-                  : null
-              };
-            })
+              const globalRank = searchQ ? (rankMap[String(ch.id)] ?? null) : (page - 1) * 24 + idx + 1;
+              return mapFallbackCharacterRich(ch, globalRank, 650);
+            }),
           });
         }
       } catch {}
@@ -2829,7 +2981,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         (a.characters || []).map((c, idx) => ({
           id: String(a.mal_id * 10 + idx),
           mal_id: a.mal_id * 10 + idx,
-          rank: idx + 1,
+          rank: null,
+          globalRank: null,
           name: c.name,
           nativeName: '',
           name_kanji: '',
@@ -2839,12 +2992,22 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           role: 'بطل رئيسي',
           about: `شخصية رئيسية في أنمي ${a.title_english || a.title}`,
           voiceActor: null,
+          voiceActors: [],
           anime: {
             id: String(a.mal_id),
             title: a.title_english || a.title,
             posterUrl: a.posterUrl,
             rating: a.rating
-          }
+          },
+          appearances: [{
+            id: String(a.mal_id),
+            mediaType: 'ANIME',
+            title: a.title_english || a.title,
+            posterUrl: a.posterUrl,
+            rating: a.rating,
+            format: 'TV',
+            role: 'بطل رئيسي',
+          }],
         }))
       );
       return createSimulatedResponse({
@@ -2852,6 +3015,63 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         hasNextPage: false,
         data: fallbackChars
       });
+    }
+
+    if (cleanPath === '/api/anime/character') {
+      const rawId = (urlObj.searchParams.get('id') || '').trim();
+      const rawName = (urlObj.searchParams.get('name') || '').trim();
+      const numericId = /^\d+$/.test(rawId) ? Number(rawId) : null;
+      try {
+        const charFields = `
+          id
+          name { full native }
+          image { large }
+          favourites
+          gender
+          age
+          bloodType
+          description(asHtml: false)
+          media(sort: [POPULARITY_DESC], perPage: 12) {
+            edges {
+              characterRole
+              voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC]) {
+                id
+                name { full native }
+                image { large }
+              }
+              node {
+                id
+                idMal
+                type
+                title { english romaji }
+                coverImage { extraLarge large }
+                averageScore
+                format
+                seasonYear
+                startDate { year }
+              }
+            }
+          }
+        `;
+        const rankMap = await getFallbackGlobalCharRankMap();
+        let ch: any = null;
+        if (numericId) {
+          const d = await queryAniListDirect(`query ($id: Int) { Character(id: $id) { ${charFields} } }`, { id: numericId });
+          ch = d?.Character || null;
+        }
+        if (!ch && rawName) {
+          const d = await queryAniListDirect(`query ($search: String) { Character(search: $search, sort: [FAVOURITES_DESC]) { ${charFields} } }`, { search: rawName });
+          ch = d?.Character || null;
+        }
+        if (ch) {
+          const globalRank = rankMap[String(ch.id)] ?? null;
+          return createSimulatedResponse({
+            success: true,
+            data: mapFallbackCharacterRich(ch, globalRank, 1600),
+          });
+        }
+      } catch {}
+      return createSimulatedResponse({ success: false, message: 'Character not found' }, 404);
     }
 
     if (cleanPath.startsWith('/api/anime/character-pictures/')) {

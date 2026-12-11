@@ -199,6 +199,16 @@ html[data-tv-focus="true"] :is(
   select,
   textarea
 ):focus-visible,
+html[data-input-mode="keyboard"] :is(
+  button,
+  a,
+  [role="button"],
+  [tabindex="0"],
+  [data-tv-focusable="true"],
+  input,
+  select,
+  textarea
+):focus-visible,
 html[data-input-mode="remote"] :is(
   button,
   a,
@@ -223,6 +233,7 @@ html[data-device="tv"] :is(button, a, [role="button"], [data-tv-focusable="true"
 
 /* Ensure touch-only hover buttons reveal cleanly on TV / keyboard focus */
 html[data-tv-focus="true"] .group:focus-within .group-hover\:opacity-100,
+html[data-input-mode="keyboard"] .group:focus-within .group-hover\:opacity-100,
 html[data-input-mode="remote"] .group:focus-within .group-hover\:opacity-100 {
   opacity: 1 !important;
 }
@@ -294,7 +305,6 @@ html[data-resolved-theme="dark"] :is(
 }
 
 html[data-resolved-theme="dark"] :is(
-  .app-bottom-dock,
   header.sticky,
   div.sticky,
   aside[aria-label]
@@ -304,6 +314,13 @@ html[data-resolved-theme="dark"] :is(
   .bg-\[\#0d0d11\]\/95, .bg-neutral-950\/90, .bg-zinc-950\/90, .bg-neutral-900\/95, .bg-zinc-900\/95
 ):not(.theme-keep-dark) {
   background-color: rgba(12, 14, 22, 0.92) !important;
+}
+
+html[data-resolved-theme="dark"] .app-bottom-dock {
+  background-color: rgba(14, 17, 27, 0.42) !important;
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border-color: rgba(255, 255, 255, 0.16) !important;
 }
 
 /* ----------------------------------------------------------------------------
@@ -358,7 +375,6 @@ html[data-resolved-theme="amoled"] :is(
 }
 
 html[data-resolved-theme="amoled"] :is(
-  .app-bottom-dock,
   header.sticky,
   div.sticky,
   aside[aria-label]
@@ -368,6 +384,13 @@ html[data-resolved-theme="amoled"] :is(
   .bg-\[\#0d0d11\]\/95, .bg-neutral-950\/90, .bg-zinc-950\/90, .bg-neutral-900\/95, .bg-zinc-900\/95
 ):not(.theme-keep-dark) {
   background-color: rgba(0, 0, 0, 0.94) !important;
+}
+
+html[data-resolved-theme="amoled"] .app-bottom-dock {
+  background-color: rgba(6, 6, 10, 0.44) !important;
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border-color: rgba(255, 255, 255, 0.16) !important;
 }
 
 /* ----------------------------------------------------------------------------
@@ -460,7 +483,6 @@ html[data-resolved-theme="light"] :is(
 
 /* Sticky Headers, Navigation Side Rail & Mobile Floating Bottom Dock -> Frosted Daylight Glass */
 html[data-resolved-theme="light"] :is(
-  .app-bottom-dock,
   header.sticky,
   div.sticky,
   aside[aria-label]
@@ -470,6 +492,14 @@ html[data-resolved-theme="light"] :is(
 ):not(.theme-keep-dark) {
   background-color: rgba(255, 255, 255, 0.94) !important;
   box-shadow: 0 8px 30px rgba(15, 23, 42, 0.09);
+}
+
+html[data-resolved-theme="light"] .app-bottom-dock {
+  background-color: rgba(255, 255, 255, 0.52) !important;
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12) !important;
 }
 
 /* Modal Backdrops stay softly dimmed in Light Mode */

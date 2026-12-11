@@ -30,8 +30,10 @@ import {
   Trash2,
   MessageCircle,
   Zap,
-  PlayCircle
+  PlayCircle,
+  Crown
 } from 'lucide-react';
+import { isUserVipActive, getVipRemainingLabel } from '../services/storeCatalogService';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../firebase';
 import {
@@ -61,7 +63,8 @@ const TICKET_CATEGORIES = [
   { id: 'طلب توفير أنمي أو حلقة', label: 'طلب أنمي', icon: Tv, type: 'suggestion' as const },
   { id: 'مشكلة في الحساب أو الكوينز', label: 'الحساب والكوينز', icon: UserCheck, type: 'complaint' as const },
   { id: 'خلل فني في التطبيق', label: 'خلل فني', icon: Bug, type: 'complaint' as const },
-  { id: 'اقتراح فكرة أو ميزة جديدة', label: 'اقتراح تطوير', icon: Lightbulb, type: 'suggestion' as const }
+  { id: 'اقتراح فكرة أو ميزة جديدة', label: 'اقتراح تطوير', icon: Lightbulb, type: 'suggestion' as const },
+  { id: 'طلب عنصر خاص بالمتجر', label: 'طلب عنصر خاص', icon: Sparkles, type: 'suggestion' as const }
 ];
 
 const FAQ_ITEMS = [
@@ -180,6 +183,10 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
     dailyLimit: 20,
     customAds: []
   });
+  const [enableVipShowcase, setEnableVipShowcase] = useState(true);
+
+  const isVip = isUserVipActive(userData);
+  const vipRemainingLabel = getVipRemainingLabel(userData);
 
   const DAILY_LIMIT = monetization.dailyLimit || 20;
   const STREAK_STEP = 5;
@@ -222,6 +229,9 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
             dailyLimit: Number(data.dailyLimit) || 20,
             customAds: Array.isArray(data.customAds) ? data.customAds : []
           });
+          if (typeof data.enableVipShowcase === 'boolean') {
+            setEnableVipShowcase(data.enableVipShowcase);
+          }
         }
       } catch (err) {
         console.warn('Could not load support settings:', err);
@@ -451,6 +461,12 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
         </div>
 
         <div className="flex items-center justify-between sm:justify-end gap-2">
+          {isVip && (
+            <div className="min-h-[44px] flex items-center gap-1.5 bg-amber-500/15 border border-amber-400/35 text-amber-300 px-3 rounded-xl text-xs font-black">
+              <Crown size={14} />
+              <span>{userData?.vipTier === 'vip_plus' ? 'VIP+' : 'VIP'} · {vipRemainingLabel}</span>
+            </div>
+          )}
           {user?.id && (
             <button
               type="button"
@@ -1056,6 +1072,78 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                 )}
               </div>
             </div>
+
+            {enableVipShowcase && (
+              <div className="bg-gradient-to-l from-amber-500/10 via-[#141218] to-[#111115] border border-amber-400/30 rounded-2xl p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-3.5">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0">
+                      <Crown size={20} />
+                    </div>
+                    <div>
+                      <h3 className="text-sm sm:text-base font-black text-white">
+                        العناصر الخاصة بالطلب وعضوية VIP الداعمة
+                      </h3>
+                      <p className="text-xs text-zinc-400">
+                        المشاهدة والقراءة ستبقى مجانية للجميع دائماً — هذه المزايا اختيارية للتخصيص ودعم التطبيق
+                      </p>
+                    </div>
+                  </div>
+                  {isVip && (
+                    <span className="inline-flex items-center gap-1.5 self-start sm:self-auto bg-amber-400/20 border border-amber-400/40 text-amber-200 px-3 py-1.5 rounded-xl text-xs font-black">
+                      <Crown size={13} />
+                      <span>عضويتك نشطة · متبقي {vipRemainingLabel}</span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                  <div className="bg-zinc-950/80 border border-zinc-800/80 rounded-xl p-3.5 space-y-1">
+                    <div className="font-black text-amber-300">تجاوز قيود المستوى</div>
+                    <p className="text-zinc-400 leading-relaxed">
+                      شراء وتجهيز مظاهر المتجر الرفيعة دون انتظار الوصول للمستويات العالية.
+                    </p>
+                  </div>
+                  <div className="bg-zinc-950/80 border border-zinc-800/80 rounded-xl p-3.5 space-y-1">
+                    <div className="font-black text-sky-300">معاينة فورية 24 ساعة</div>
+                    <p className="text-zinc-400 leading-relaxed">
+                      تجربة المظاهر والبطاقات والإطارات لمدة يوم كامل مباشرة دون الحاجة لمشاهدة إعلان.
+                    </p>
+                  </div>
+                  <div className="bg-zinc-950/80 border border-zinc-800/80 rounded-xl p-3.5 space-y-1">
+                    <div className="font-black text-emerald-300">تصاميم حصرية بالطلب</div>
+                    <p className="text-zinc-400 leading-relaxed">
+                      اطلب صورة، إطاراً، لقباً، أو بطاقة تعليق باسمك أو بشخصيتك المفضلة وتُضاف لحسابك مباشرة.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const customCat =
+                        TICKET_CATEGORIES.find(c => c.id === 'طلب عنصر خاص بالمتجر') ||
+                        TICKET_CATEGORIES[TICKET_CATEGORIES.length - 1];
+                      setSelectedCategory(customCat);
+                      setActiveTab('tickets');
+                    }}
+                    className="min-h-[44px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-amber-400/35 text-amber-200 text-xs font-black flex items-center gap-2 transition cursor-pointer"
+                  >
+                    <Sparkles size={14} />
+                    <span>طلب عنصر خاص بتذكرة</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openExternalUrl(donateTelegramUrl)}
+                    className="min-h-[44px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-black flex items-center gap-2 transition cursor-pointer"
+                  >
+                    <Crown size={14} />
+                    <span>تواصل مع المالك للـ VIP والطلبات</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </motion.div>
         )}
 

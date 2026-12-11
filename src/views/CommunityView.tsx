@@ -26,12 +26,18 @@ import {
   Ghost,
   RefreshCw,
   AlertCircle,
+  ShoppingBag,
+  ArrowRight,
 } from 'lucide-react';
 import { clientCache } from '../utils/clientCache';
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
-import ViewportPortal from '../components/ViewportPortal';
 import PullToRefresh from '../components/PullToRefresh';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
+import CharacterDetailsModal, {
+  matchCharacterStoreItems,
+  type CharacterPreviewInput,
+} from '../components/CharacterDetailsModal';
+import { getAllKnownStoreItems, useStoreCatalog } from '../services/storeCatalogService';
 import {
   useGlobalLayoutMode,
   LayoutModeToggleButton,
@@ -43,8 +49,11 @@ import {
 
 interface CommunityViewProps {
   onAnimeClick?: (id: string) => void;
+  onMangaClick?: (id: string) => void;
   onNavigate?: (viewName: string, props?: any) => void;
   onUserClick?: (userId: string) => void;
+  onBack?: () => void;
+  initialTab?: 'discover' | 'hall_of_fame' | 'characters';
   focusCommentId?: string;
 }
 
@@ -132,11 +141,21 @@ const MOOD_PRESETS = [
   },
 ];
 
-export default function CommunityView({ onAnimeClick, onNavigate }: CommunityViewProps) {
+export default function CommunityView({
+  onAnimeClick,
+  onMangaClick,
+  onNavigate,
+  onBack,
+  initialTab,
+}: CommunityViewProps) {
   const [layoutMode, cycleLayoutMode] = useGlobalLayoutMode();
   const isListMode = layoutMode === 'list';
+  const { customItems } = useStoreCatalog();
+  const allStoreItems = useMemo(() => getAllKnownStoreItems(), [customItems]);
 
-  const [activeTab, setActiveTab] = useState<'discover' | 'hall_of_fame' | 'characters'>('discover');
+  const [activeTab, setActiveTab] = useState<'discover' | 'hall_of_fame' | 'characters'>(
+    initialTab || 'discover',
+  );
   const {
     anchorRef: communityHeaderRef,
     isAutoHideActive: autoHideCommunityHeader,
@@ -158,9 +177,12 @@ export default function CommunityView({ onAnimeClick, onNavigate }: CommunityVie
   // --- Tab 3: Legendary Characters ---
   const [charactersList, setCharactersList] = useState<any[]>([]);
   const [loadingCharacters, setLoadingCharacters] = useState<boolean>(false);
+  const [loadingMoreChars, setLoadingMoreChars] = useState<boolean>(false);
+  const [charPage, setCharPage] = useState<number>(1);
+  const [hasMoreChars, setHasMoreChars] = useState<boolean>(false);
   const [characterSearch, setCharacterSearch] = useState<string>('');
   const [debouncedCharSearch, setDebouncedCharSearch] = useState<string>('');
-  const [selectedCharacter, setSelectedCharacter] = useState<any | null>(null);
+  const [selectedCharacter, setSelectedCharacter] = useState<CharacterPreviewInput | null>(null);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [tabError, setTabError] = useState<boolean>(false);
 
@@ -280,40 +302,53 @@ export default function CommunityView({ onAnimeClick, onNavigate }: CommunityVie
     void loadHallOfFameTab(false);
   }, [activeTab, fameFilter]);
 
-  const loadCharactersTab = async (forceBypass = false) => {
-    const cacheKey = `client_elite_chars_v2_${debouncedCharSearch || 'all'}`;
+  const loadCharactersTab = async (forceBypass = false, targetPage = 1, append = false) => {
+    const cacheKey = `client_elite_chars_v3_${debouncedCharSearch || 'all'}_p${targetPage}`;
     setTabError(false);
 
-    if (!forceBypass) {
-      const cached = clientCache.get<any[]>(cacheKey);
-      if (cached && cached.length > 0) {
-        setCharactersList(cached);
+    if (!forceBypass && !append && targetPage === 1) {
+      const cached = clientCache.get<{ items: any[]; hasNextPage: boolean }>(cacheKey);
+      if (cached && Array.isArray(cached.items) && cached.items.length > 0) {
+        setCharactersList(cached.items);
+        setCharPage(1);
+        setHasMoreChars(Boolean(cached.hasNextPage));
         setLoadingCharacters(false);
         return;
       }
     }
 
-    if (forceBypass) setRefreshing(true);
+    if (append) setLoadingMoreChars(true);
+    else if (forceBypass) setRefreshing(true);
     else setLoadingCharacters(true);
 
     let url = debouncedCharSearch
-      ? `/api/anime/characters?q=${encodeURIComponent(debouncedCharSearch)}&page=1`
-      : `/api/anime/characters?page=1`;
+      ? `/api/anime/characters?q=${encodeURIComponent(debouncedCharSearch)}&page=${targetPage}`
+      : `/api/anime/characters?page=${targetPage}`;
     if (forceBypass) url += `&bypass=true&_t=${Date.now()}`;
 
     try {
       const res = await fetch(url, forceBypass ? { cache: 'no-store' } : undefined).then((r) => r.json());
-      if (res.success && Array.isArray(res.data) && res.data.length > 0) {
-        clientCache.set(cacheKey, res.data, 2 * 60 * 60 * 1000);
-        setCharactersList(res.data);
-      } else if (charactersList.length === 0) {
+      if (res.success && Array.isArray(res.data)) {
+        const nextItems = res.data;
+        const hasNext = typeof res.hasNextPage === 'boolean' ? res.hasNextPage : nextItems.length >= 24;
+        if (nextItems.length > 0 && targetPage === 1 && !append) {
+          clientCache.set(cacheKey, { items: nextItems, hasNextPage: hasNext }, 2 * 60 * 60 * 1000);
+        }
+        setCharPage(targetPage);
+        setHasMoreChars(hasNext);
+        setCharactersList((prev) => (append ? [...prev, ...nextItems] : nextItems));
+        if (!append && nextItems.length === 0 && !debouncedCharSearch) {
+          setTabError(true);
+        }
+      } else if (!append && charactersList.length === 0) {
         setTabError(true);
       }
     } catch (err) {
       console.error('Characters fetch error:', err);
-      if (charactersList.length === 0) setTabError(true);
+      if (!append && charactersList.length === 0) setTabError(true);
     } finally {
       setLoadingCharacters(false);
+      setLoadingMoreChars(false);
       setRefreshing(false);
     }
   };
@@ -321,7 +356,8 @@ export default function CommunityView({ onAnimeClick, onNavigate }: CommunityVie
   // Fetch Legendary Characters
   useEffect(() => {
     if (activeTab !== 'characters') return;
-    void loadCharactersTab(false);
+    setCharPage(1);
+    void loadCharactersTab(false, 1, false);
   }, [activeTab, debouncedCharSearch]);
 
   const handleRefreshActiveTab = async () => {
@@ -513,12 +549,22 @@ export default function CommunityView({ onAnimeClick, onNavigate }: CommunityVie
         <div className="max-w-7xl mx-auto space-y-2.5 pt-1.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
+              {onBack && (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  aria-label="رجوع"
+                  className="w-10 h-10 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center text-white transition cursor-pointer shrink-0"
+                >
+                  <ArrowRight size={18} />
+                </button>
+              )}
               <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-purple-600/25 to-amber-500/20 border border-purple-500/30 flex items-center justify-center text-amber-400 shadow-md">
                 <Crown size={18} />
               </div>
               <div>
                 <h1 className="text-base md:text-lg font-black tracking-tight text-white">
-                  نخبة وعالم الأنمي
+                  {activeTab === 'characters' && onBack ? 'الشخصيات العالمية' : 'نخبة وعالم الأنمي'}
                 </h1>
               </div>
             </div>
@@ -929,126 +975,167 @@ export default function CommunityView({ onAnimeClick, onNavigate }: CommunityVie
                   )}
                 </div>
               ) : (
-                <div className={getLayoutGridClasses(layoutMode)}>
-                  {charactersList.map((char, idx) => {
-                    const favCount =
-                      char.favorites >= 1000
-                        ? `${(char.favorites / 1000).toFixed(1)}K`
-                        : String(char.favorites || 0);
+                <div className="space-y-4">
+                  <div className={getLayoutGridClasses(layoutMode)}>
+                    {charactersList.map((char, idx) => {
+                      const favCount =
+                        char.favorites >= 1000
+                          ? `${(char.favorites / 1000).toFixed(1)}K`
+                          : String(char.favorites || 0);
+                      const hasValidRank = typeof char.rank === 'number' && char.rank > 0;
+                      const storeHits = matchCharacterStoreItems(char, allStoreItems);
 
-                    if (isListMode) {
+                      if (isListMode) {
+                        return (
+                          <div
+                            key={`${char.id}-${idx}`}
+                            onClick={() => setSelectedCharacter(char)}
+                            className="cursor-pointer group flex items-stretch bg-[#111216] hover:bg-[#171920] border border-white/5 hover:border-purple-500/30 rounded-2xl overflow-hidden transition-all shadow-md"
+                          >
+                            <div className="w-28 sm:w-32 shrink-0 relative overflow-hidden bg-neutral-900 self-stretch">
+                              <img
+                                src={char.imageUrl}
+                                alt={char.name}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                              />
+                              {hasValidRank && (
+                                <span className="absolute top-1.5 right-1.5 bg-black/85 text-amber-400 border border-amber-500/30 text-[10px] font-black px-1.5 py-0.5 rounded-md">
+                                  #{char.rank}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex-1 min-w-0 p-3 flex flex-col justify-between text-right">
+                              <div>
+                                <h3
+                                  className="text-sm sm:text-base font-black text-white group-hover:text-purple-400 transition-colors line-clamp-1"
+                                  dir="auto"
+                                >
+                                  {char.name}
+                                </h3>
+                                {char.nativeName && (
+                                  <p className="text-[11px] text-neutral-400 font-bold line-clamp-1 mt-0.5">
+                                    {char.nativeName}
+                                  </p>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                                <span className="bg-rose-500/15 text-rose-400 border border-rose-500/30 text-[10px] font-black px-2 py-0.5 rounded-md flex items-center gap-1">
+                                  <Heart size={10} className="fill-rose-400" />
+                                  {favCount} معجب
+                                </span>
+                                {char.role && (
+                                  <span className="bg-purple-500/15 text-purple-300 border border-purple-500/30 text-[10px] font-bold px-2 py-0.5 rounded-md">
+                                    {char.role}
+                                  </span>
+                                )}
+                                {char.voiceActor?.name && (
+                                  <span className="bg-white/5 text-neutral-300 border border-white/10 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+                                    <Mic size={10} className="text-cyan-400" />
+                                    {char.voiceActor.name}
+                                  </span>
+                                )}
+                                {storeHits.length > 0 && (
+                                  <span className="bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+                                    <ShoppingBag size={10} />
+                                    بالمتجر ({storeHits.length})
+                                  </span>
+                                )}
+                              </div>
+
+                              {char.anime?.title && (
+                                <div className="mt-2 pt-1.5 border-t border-white/5 flex items-center justify-between gap-2">
+                                  <span className="text-[10px] font-bold text-neutral-400 truncate">
+                                    العمل: <strong className="text-neutral-200">{cleanAnimeTitle(char.anime.title)}</strong>
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      }
+
                       return (
                         <div
                           key={`${char.id}-${idx}`}
                           onClick={() => setSelectedCharacter(char)}
-                          className="cursor-pointer group flex items-stretch bg-[#111216] hover:bg-[#171920] border border-white/5 hover:border-purple-500/30 rounded-2xl overflow-hidden transition-all shadow-md"
+                          className="theme-keep-dark cursor-pointer group relative aspect-[2/3] w-full bg-neutral-900 border-[0.5px] border-black/40 overflow-hidden"
                         >
-                          <div className="w-28 sm:w-32 shrink-0 relative overflow-hidden bg-neutral-900 self-stretch">
-                            <img
-                              src={char.imageUrl}
-                              alt={char.name}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                              loading="lazy"
-                              referrerPolicy="no-referrer"
-                            />
-                            <span className="absolute top-1.5 right-1.5 bg-black/85 text-amber-400 border border-amber-500/30 text-[10px] font-black px-1.5 py-0.5 rounded-md">
-                              #{char.rank || idx + 1}
-                            </span>
+                          <img
+                            src={char.imageUrl}
+                            alt={char.name}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                          />
+
+                          <div
+                            className="absolute top-1.5 inset-x-1.5 flex items-center justify-between pointer-events-none gap-1"
+                            dir="ltr"
+                          >
+                            {hasValidRank ? (
+                              <span className="bg-black/80 backdrop-blur-md text-amber-400 text-[9px] font-black px-1.5 py-0.5 rounded border border-amber-500/30 leading-none">
+                                #{char.rank}
+                              </span>
+                            ) : (
+                              <span />
+                            )}
+                            <div className="flex items-center gap-1">
+                              {storeHits.length > 0 && (
+                                <span className="bg-amber-500/85 text-black text-[9px] font-black p-0.5 rounded leading-none flex items-center">
+                                  <ShoppingBag size={9} />
+                                </span>
+                              )}
+                              <span className="bg-black/80 backdrop-blur-md text-rose-400 text-[9px] font-black px-1.5 py-0.5 rounded border border-rose-500/30 flex items-center gap-0.5 leading-none">
+                                ♥ {favCount}
+                              </span>
+                            </div>
                           </div>
 
-                          <div className="flex-1 min-w-0 p-3 flex flex-col justify-between text-right">
-                            <div>
-                              <h3
-                                className="text-sm sm:text-base font-black text-white group-hover:text-purple-400 transition-colors line-clamp-1"
-                                dir="auto"
-                              >
-                                {char.name}
-                              </h3>
-                              {char.nativeName && (
-                                <p className="text-[11px] text-neutral-400 font-bold line-clamp-1 mt-0.5">
-                                  {char.nativeName}
-                                </p>
-                              )}
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                              <span className="bg-rose-500/15 text-rose-400 border border-rose-500/30 text-[10px] font-black px-2 py-0.5 rounded-md flex items-center gap-1">
-                                <Heart size={10} className="fill-rose-400" />
-                                {favCount} معجب
-                              </span>
-                              {char.role && (
-                                <span className="bg-purple-500/15 text-purple-300 border border-purple-500/30 text-[10px] font-bold px-2 py-0.5 rounded-md">
-                                  {char.role}
-                                </span>
-                              )}
-                              {char.voiceActor?.name && (
-                                <span className="bg-white/5 text-neutral-300 border border-white/10 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
-                                  <Mic size={10} className="text-cyan-400" />
-                                  {char.voiceActor.name}
-                                </span>
-                              )}
-                            </div>
-
+                          <div
+                            className="absolute inset-x-0 bottom-0 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-center"
+                            style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
+                          >
+                            <h3
+                              className="text-[11px] sm:text-xs font-black text-white line-clamp-1 leading-tight group-hover:text-purple-300 transition-colors"
+                              dir="ltr"
+                            >
+                              {char.name}
+                            </h3>
                             {char.anime?.title && (
-                              <div className="mt-2 pt-1.5 border-t border-white/5 flex items-center justify-between gap-2">
-                                <span className="text-[10px] font-bold text-neutral-400 truncate">
-                                  العمل: <strong className="text-neutral-200">{cleanAnimeTitle(char.anime.title)}</strong>
-                                </span>
-                              </div>
+                              <p
+                                className="text-[9px] font-bold text-neutral-200 line-clamp-1 mt-0.5"
+                                dir="ltr"
+                              >
+                                {cleanAnimeTitle(char.anime.title)}
+                              </p>
                             )}
                           </div>
                         </div>
                       );
-                    }
+                    })}
+                  </div>
 
-                    return (
-                      <div
-                        key={`${char.id}-${idx}`}
-                        onClick={() => setSelectedCharacter(char)}
-                        className="theme-keep-dark cursor-pointer group relative aspect-[2/3] w-full bg-neutral-900 border-[0.5px] border-black/40 overflow-hidden"
+                  {hasMoreChars && (
+                    <div className="flex justify-center pt-1 pb-3 px-3">
+                      <button
+                        type="button"
+                        disabled={loadingMoreChars}
+                        onClick={() => void loadCharactersTab(false, charPage + 1, true)}
+                        className="min-h-[44px] px-6 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/35 text-purple-200 text-xs font-black flex items-center gap-2 transition cursor-pointer disabled:opacity-50"
                       >
-                        <img
-                          src={char.imageUrl}
-                          alt={char.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                        />
-
-                        <div
-                          className="absolute top-1.5 inset-x-1.5 flex items-center justify-between pointer-events-none"
-                          dir="ltr"
-                        >
-                          <span className="bg-black/80 backdrop-blur-md text-amber-400 text-[9px] font-black px-1.5 py-0.5 rounded border border-amber-500/30 leading-none">
-                            #{char.rank || idx + 1}
-                          </span>
-                          <span className="bg-black/80 backdrop-blur-md text-rose-400 text-[9px] font-black px-1.5 py-0.5 rounded border border-rose-500/30 flex items-center gap-0.5 leading-none">
-                            ♥ {favCount}
-                          </span>
-                        </div>
-
-                        <div
-                          className="absolute inset-x-0 bottom-0 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-center"
-                          style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
-                        >
-                          <h3
-                            className="text-[11px] sm:text-xs font-black text-white line-clamp-1 leading-tight group-hover:text-purple-300 transition-colors"
-                            dir="ltr"
-                          >
-                            {char.name}
-                          </h3>
-                          {char.anime?.title && (
-                            <p
-                              className="text-[9px] font-bold text-neutral-200 line-clamp-1 mt-0.5"
-                              dir="ltr"
-                            >
-                              {cleanAnimeTitle(char.anime.title)}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                        {loadingMoreChars ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                          <Users size={14} />
+                        )}
+                        <span>{loadingMoreChars ? 'جاري التحميل...' : 'عرض المزيد من الشخصيات'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1056,161 +1143,25 @@ export default function CommunityView({ onAnimeClick, onNavigate }: CommunityVie
         )}
       </div>
 
-      {/* نافذة تفاصيل الشخصية ومؤدي الصوت والعمل المرتبط */}
-      <ViewportPortal>
-      <AnimatePresence>
-        {selectedCharacter && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setSelectedCharacter(null)}
-            style={{
-              height: 'var(--vv-height, 100dvh)',
-              paddingTop: 'calc(var(--safe-top, 0px) + 1rem)',
-              paddingBottom: 'calc(var(--safe-bottom, 0px) + 1rem)',
-            }}
-            className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
-          >
-            <motion.div
-              initial={{ scale: 0.92, y: 20 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.92, y: 20 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md bg-[#12141d] border border-white/10 rounded-3xl overflow-hidden shadow-2xl relative"
-              dir="rtl"
-            >
-              <button
-                onClick={() => setSelectedCharacter(null)}
-                className="absolute top-3 left-3 z-20 w-8 h-8 rounded-full bg-black/70 text-white flex items-center justify-center border border-white/10 hover:bg-black cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-
-              <div className="flex items-stretch gap-3.5 p-4 bg-gradient-to-b from-purple-950/30 to-transparent">
-                <div className="w-28 sm:w-32 aspect-[2/3] rounded-2xl overflow-hidden shrink-0 border border-white/15 shadow-xl bg-neutral-900">
-                  <img
-                    src={selectedCharacter.imageUrl}
-                    alt={selectedCharacter.name}
-                    className="w-full h-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                </div>
-
-                <div className="flex-1 min-w-0 flex flex-col justify-between text-right py-1">
-                  <div>
-                    <div className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-400 border border-amber-500/30 mb-1.5">
-                      <Award size={11} />
-                      المركز العالمي #{selectedCharacter.rank}
-                    </div>
-                    <h2 className="text-base sm:text-lg font-black text-white leading-snug" dir="auto">
-                      {selectedCharacter.name}
-                    </h2>
-                    {selectedCharacter.nativeName && (
-                      <p className="text-xs text-neutral-400 font-bold mt-0.5">
-                        {selectedCharacter.nativeName}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5 mt-3">
-                    <span className="bg-rose-500/15 text-rose-400 border border-rose-500/30 text-[10px] font-black px-2.5 py-1 rounded-lg flex items-center gap-1">
-                      <Heart size={11} className="fill-rose-400" />
-                      {(selectedCharacter.favorites || 0).toLocaleString()} محب
-                    </span>
-                    {selectedCharacter.role && (
-                      <span className="bg-purple-500/15 text-purple-300 border border-purple-500/30 text-[10px] font-bold px-2.5 py-1 rounded-lg">
-                        {selectedCharacter.role}
-                      </span>
-                    )}
-                    {selectedCharacter.age && (
-                      <span className="bg-white/5 text-neutral-300 border border-white/10 text-[10px] font-bold px-2.5 py-1 rounded-lg">
-                        العمر: {selectedCharacter.age}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="px-4 pb-4 space-y-3">
-                {/* مؤدي الصوت الياباني */}
-                {selectedCharacter.voiceActor && (
-                  <div className="flex items-center justify-between bg-black/40 border border-white/5 rounded-2xl p-2.5">
-                    <div className="flex items-center gap-2.5">
-                      {selectedCharacter.voiceActor.imageUrl && (
-                        <img
-                          src={selectedCharacter.voiceActor.imageUrl}
-                          alt={selectedCharacter.voiceActor.name}
-                          className="w-10 h-10 rounded-xl object-cover border border-white/10"
-                          referrerPolicy="no-referrer"
-                        />
-                      )}
-                      <div className="text-right">
-                        <span className="text-[10px] font-bold text-cyan-400 flex items-center gap-1">
-                          <Mic size={10} /> مؤدي الصوت الياباني (Seiyuu)
-                        </span>
-                        <p className="text-xs font-black text-white">
-                          {selectedCharacter.voiceActor.name}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* نبذة مختصرة */}
-                {selectedCharacter.about && (
-                  <div className="bg-black/30 border border-white/5 rounded-2xl p-3 max-h-32 overflow-y-auto">
-                    <p
-                      className="text-xs text-neutral-300 leading-relaxed font-medium"
-                      dir="auto"
-                    >
-                      {selectedCharacter.about}
-                    </p>
-                  </div>
-                )}
-
-                {/* الأنمي المرتبط لفتحه مباشرة */}
-                {selectedCharacter.anime && (
-                  <div
-                    onClick={() => {
-                      const targetId = selectedCharacter.anime.id;
-                      setSelectedCharacter(null);
-                      if (onAnimeClick && targetId) onAnimeClick(String(targetId));
-                    }}
-                    className="flex items-center justify-between gap-3 bg-gradient-to-r from-purple-600/20 to-indigo-600/15 hover:from-purple-600/30 hover:to-indigo-600/25 border border-purple-500/30 rounded-2xl p-2.5 cursor-pointer transition group"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <img
-                        src={selectedCharacter.anime.posterUrl}
-                        alt={selectedCharacter.anime.title}
-                        className="w-11 h-14 rounded-xl object-cover shrink-0 border border-white/10"
-                        referrerPolicy="no-referrer"
-                      />
-                      <div className="min-w-0 text-right">
-                        <span className="text-[10px] font-black text-purple-300 block">
-                          الظهور الأبرز في أنمي:
-                        </span>
-                        <h4
-                          className="text-xs sm:text-sm font-black text-white truncate group-hover:text-purple-300 transition"
-                          dir="auto"
-                        >
-                          {cleanAnimeTitle(selectedCharacter.anime.title)}
-                        </h4>
-                      </div>
-                    </div>
-
-                    <div className="px-3 py-1.5 rounded-xl bg-purple-600 text-white text-xs font-black flex items-center gap-1 shrink-0 shadow">
-                      <Play size={12} className="fill-current" />
-                      <span>شاهد</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      </ViewportPortal>
+      {/* نافذة تفاصيل الشخصية الكاملة (الشعبية والترتيب العالمي والأعمال والمتجر) */}
+      <CharacterDetailsModal
+        character={selectedCharacter}
+        onClose={() => setSelectedCharacter(null)}
+        onAnimeClick={(targetId) => onAnimeClick?.(targetId)}
+        onMangaClick={(targetId) => onMangaClick?.(targetId)}
+        onOpenStoreItem={(searchQuery, itemType) => {
+          onNavigate?.('store', {
+            initialSearch: searchQuery,
+            initialTab:
+              itemType === 'avatar' ||
+              itemType === 'banner' ||
+              itemType === 'frame' ||
+              itemType === 'comment_card'
+                ? itemType
+                : 'avatar',
+          });
+        }}
+      />
     </div>
     </PullToRefresh>
   );

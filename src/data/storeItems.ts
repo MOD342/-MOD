@@ -18,6 +18,9 @@ import {
   Crosshair,
   Anchor,
   Search,
+  Compass,
+  BookOpen,
+  Trophy,
 } from 'lucide-react';
 import { anilistAvatars, anilistBanners } from './anilistData';
 
@@ -75,6 +78,11 @@ export interface StoreItem {
   animeOrigin?: string;
   isSeasonal?: boolean;
   seasonTag?: string;
+  isCustom?: boolean;
+  customVisibility?: 'public' | 'exclusive_gift';
+  iconName?: string;
+  adTrialEligible?: boolean;
+  vipOnly?: boolean;
 }
 
 export function getAvatarShapeClass(
@@ -1681,8 +1689,8 @@ const baseBoosters: StoreItem[] = [
 const baseTitles: Partial<StoreItem>[] = [
   {
     id: 'title_common_1',
-    name: 'مبتدئ الأوتاكو',
-    desc: 'رتبة بسيطة تعبر عن خطواتك الأولى في عالم المشاهدة.',
+    name: 'المبتدئ',
+    desc: 'بداية رحلتك في عالم الأنمي.',
     price: 0,
     type: 'title',
     rarity: 'common',
@@ -1694,8 +1702,8 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_good_1',
-    name: 'متابع متفاعل',
-    desc: 'لمن يترك أثراً دائماً ورأياً طيباً حول الحلقات.',
+    name: 'المتابع',
+    desc: 'لمن يواظب على المشاهدة والتفاعل.',
     price: 0,
     type: 'title',
     rarity: 'good',
@@ -1707,8 +1715,8 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_good_2',
-    name: 'ناقد الأنمي القدير',
-    desc: 'يُمنح عند بلوغ مستوى متقدم من المتابعة والآراء المميزة.',
+    name: 'الناقد',
+    desc: 'تقييمات دقيقة وآراء موزونة.',
     price: 0,
     type: 'title',
     rarity: 'good',
@@ -1719,13 +1727,52 @@ const baseTitles: Partial<StoreItem>[] = [
     animeOrigin: 'نخبة النقاد',
   },
   {
+    id: 'title_good_3',
+    name: 'المكتشف',
+    desc: 'باحث دائم عن الروائع المخفية.',
+    price: 0,
+    type: 'title',
+    rarity: 'good',
+    color: 'text-sky-400',
+    bg: 'bg-black/70',
+    border: 'border-sky-950',
+    icon: Compass,
+    animeOrigin: 'رحالة الأنمي',
+  },
+  {
+    id: 'title_rare_1',
+    name: 'ظل الليل',
+    desc: 'حضور هادئ وبصمة واثقة.',
+    price: 0,
+    type: 'title',
+    rarity: 'rare',
+    color: 'text-indigo-300',
+    bg: 'bg-black/80',
+    border: 'border-indigo-950',
+    icon: Moon,
+    animeOrigin: 'عالم الظلال',
+  },
+  {
+    id: 'title_rare_2',
+    name: 'لهيب العزم',
+    desc: 'شغف متجدد لا يعرف الفتور.',
+    price: 0,
+    type: 'title',
+    rarity: 'rare',
+    color: 'text-amber-400',
+    bg: 'bg-black/80',
+    border: 'border-amber-950',
+    icon: Flame,
+    animeOrigin: 'إرادة الشونين',
+  },
+  {
     id: 'title_1',
-    name: 'سيد الظلام',
-    desc: 'يعكس هدوءك وهيبتك الغامضة في الظل.',
+    name: 'سيد الظل',
+    desc: 'هيبة غامضة تفرض احترامها.',
     price: 0,
     type: 'title',
     rarity: 'epic',
-    color: 'text-purple-500',
+    color: 'text-purple-400',
     bg: 'bg-black',
     border: 'border-neutral-800',
     icon: Moon,
@@ -1734,11 +1781,11 @@ const baseTitles: Partial<StoreItem>[] = [
   {
     id: 'title_2',
     name: 'إمبراطور النار',
-    desc: 'يبرز شغفك وإرادتك المشتعلة.',
+    desc: 'طاقة مشتعلة وإصرار لا يلين.',
     price: 0,
     type: 'title',
     rarity: 'epic',
-    color: 'text-orange-500',
+    color: 'text-orange-400',
     bg: 'bg-black',
     border: 'border-neutral-800',
     icon: Flame,
@@ -1746,21 +1793,47 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_3',
-    name: 'الشبح الخفي',
-    desc: 'نادر وخفي، ينفذ مهماته بصمت وهيبة.',
+    name: 'الشبح',
+    desc: 'نادر وخفي، يترك أثراً بصمت.',
     price: 0,
     type: 'title',
     rarity: 'epic',
-    color: 'text-slate-400',
+    color: 'text-slate-300',
     bg: 'bg-black',
     border: 'border-neutral-800',
     icon: Ghost,
     animeOrigin: 'Phantom Troupe',
   },
   {
+    id: 'title_epic_4',
+    name: 'النصل الحر',
+    desc: 'حسم سريع وأسلوب لا يُجارى.',
+    price: 0,
+    type: 'title',
+    rarity: 'epic',
+    color: 'text-emerald-300',
+    bg: 'bg-black',
+    border: 'border-neutral-800',
+    icon: Wind,
+    animeOrigin: 'عالم السيافين',
+  },
+  {
+    id: 'title_epic_5',
+    name: 'فارس الفجر',
+    desc: 'طليعة المخلصين في كل موسم.',
+    price: 0,
+    type: 'title',
+    rarity: 'epic',
+    color: 'text-amber-300',
+    bg: 'bg-black',
+    border: 'border-neutral-800',
+    icon: Sun,
+    animeOrigin: 'فرسان الفجر',
+  },
+  {
     id: 'title_9',
-    name: 'شينوبي الرتبة S',
-    desc: 'شينوبي ذو خبرة واسعة وقدرات استثنائية.',
+    name: 'شينوبي S',
+    desc: 'خبرة قتالية وقدرات استثنائية.',
     price: 0,
     type: 'title',
     rarity: 'legendary',
@@ -1772,8 +1845,8 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_4',
-    name: 'سياف الغسق الأسطوري',
-    desc: 'شفرة لا تصدأ عبر الزمن تشق السحاب والبحار.',
+    name: 'سياف الغسق',
+    desc: 'شفرة عابرة للأزمنة والبحار.',
     price: 0,
     type: 'title',
     rarity: 'legendary',
@@ -1785,8 +1858,8 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_5',
-    name: 'إله الدمار الفتاك',
-    desc: 'قوة مفرطة تحطم الحواجز بسطوة الكي الخارق.',
+    name: 'إله الدمار',
+    desc: 'قوة عارمة تتجاوز الحدود.',
     price: 0,
     type: 'title',
     rarity: 'legendary',
@@ -1798,8 +1871,8 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_10',
-    name: 'صياد العمالقة الأقوى',
-    desc: 'قائد فيلق الاستطلاع الذي لا يعرف التراجع.',
+    name: 'صائد العمالقة',
+    desc: 'صمود لا يعرف التراجع أمام المستحيل.',
     price: 0,
     type: 'title',
     rarity: 'legendary',
@@ -1810,9 +1883,35 @@ const baseTitles: Partial<StoreItem>[] = [
     animeOrigin: 'Attack on Titan',
   },
   {
+    id: 'title_leg_6',
+    name: 'سيد الرعد',
+    desc: 'سرعة خاطفة وحضور مزلزل.',
+    price: 0,
+    type: 'title',
+    rarity: 'legendary',
+    color: 'text-sky-400',
+    bg: 'bg-black',
+    border: 'border-sky-950',
+    icon: Zap,
+    animeOrigin: 'عواصف القوة',
+  },
+  {
+    id: 'title_leg_7',
+    name: 'حارس البوابة',
+    desc: 'مخضرم ختم مئات السلاسل.',
+    price: 0,
+    type: 'title',
+    rarity: 'legendary',
+    color: 'text-teal-300',
+    bg: 'bg-black',
+    border: 'border-teal-950',
+    icon: Shield,
+    animeOrigin: 'حراس الأرشيف',
+  },
+  {
     id: 'title_6',
-    name: 'حامل الإرادة العتيقة',
-    desc: 'الشعلة التي تفجر فجر العالم الجديد من قلب البحار.',
+    name: 'العتيق',
+    desc: 'حامل الشعلة من أعماق التاريخ.',
     price: 0,
     type: 'title',
     rarity: 'cosmic',
@@ -1824,25 +1923,64 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_8',
-    name: 'وريث الهاكي الملكي',
-    desc: 'حضور مهيب تهابه ساحات الحلبة والمنافسون.',
+    name: 'الهاكي الملكي',
+    desc: 'سطوة تهابها الساحات والمنافسون.',
     price: 0,
     type: 'title',
     rarity: 'cosmic',
-    color: 'text-[#ef4444]',
+    color: 'text-red-400',
     bg: 'bg-neutral-950',
     border: 'border-red-900',
     icon: Zap,
     animeOrigin: 'Shanks Red Hair',
   },
   {
-    id: 'title_7',
-    name: 'الأوتاكو الأعظم فريد النظير',
-    desc: 'الأسمى لمن اعتلى قمة عالم الأنمي والمانجا.',
+    id: 'title_cos_1',
+    name: 'تنين النار',
+    desc: 'لهيب أسطوري يضيء القمة.',
     price: 0,
     type: 'title',
     rarity: 'cosmic',
-    color: 'text-yellow-500',
+    color: 'text-orange-400',
+    bg: 'bg-neutral-950',
+    border: 'border-orange-950',
+    icon: Flame,
+    animeOrigin: 'Fairy Tail',
+  },
+  {
+    id: 'title_cos_2',
+    name: 'ملك القراصنة',
+    desc: 'سيد البحار وذروة الطموح.',
+    price: 0,
+    type: 'title',
+    rarity: 'cosmic',
+    color: 'text-amber-300',
+    bg: 'bg-neutral-950',
+    border: 'border-amber-900',
+    icon: Anchor,
+    animeOrigin: 'One Piece',
+  },
+  {
+    id: 'title_cos_3',
+    name: 'نجم المجرة',
+    desc: 'بريق نادر بين كبار المنصة.',
+    price: 0,
+    type: 'title',
+    rarity: 'cosmic',
+    color: 'text-violet-300',
+    bg: 'bg-neutral-950',
+    border: 'border-violet-900',
+    icon: Gem,
+    animeOrigin: 'نجوم السماء',
+  },
+  {
+    id: 'title_7',
+    name: 'أسطورة الأوتاكو',
+    desc: 'لمن اعتلى قمة عالم الأنمي والمانجا.',
+    price: 0,
+    type: 'title',
+    rarity: 'cosmic',
+    color: 'text-yellow-400',
     bg: 'bg-black',
     border: 'border-neutral-800',
     icon: Crown,
@@ -1850,12 +1988,12 @@ const baseTitles: Partial<StoreItem>[] = [
   },
   {
     id: 'title_god',
-    name: 'الـمـاورائـي الإلـهـي',
-    desc: 'تجاوز التحديات الكبرى وبلغ المستوى الأعلى في المنصة.',
+    name: 'الماورائي',
+    desc: 'الذروة القصوى لمن أتم التحديات الكبرى.',
     price: 0,
     type: 'title',
     rarity: 'cosmic',
-    color: 'text-rose-400 font-bold tracking-widest',
+    color: 'text-rose-400 font-bold',
     bg: 'bg-black',
     border: 'border-neutral-800',
     icon: Sparkles,
@@ -1866,8 +2004,8 @@ const baseTitles: Partial<StoreItem>[] = [
 const baseBadges: Partial<StoreItem>[] = [
   {
     id: 'badge_common_1',
-    name: 'شارة: البداية الفتية',
-    desc: 'رمز العضوية الجديدة والترحيب بك في عالم الأوتاكو.',
+    name: 'البداية الفتية',
+    desc: 'رمز المشاركة الأولى والانطلاق في المجتمع.',
     price: 0,
     type: 'badge',
     rarity: 'common',
@@ -1879,8 +2017,8 @@ const baseBadges: Partial<StoreItem>[] = [
   },
   {
     id: 'badge_good_1',
-    name: 'شارة: الباحث الذكي',
-    desc: 'لمن يعرف كيف يستكشف الأعمال ويضيفها لقائمته.',
+    name: 'الباحث الذكي',
+    desc: 'لمن يستكشف الأعمال ويبني مكتبته.',
     price: 0,
     type: 'badge',
     rarity: 'good',
@@ -1892,8 +2030,8 @@ const baseBadges: Partial<StoreItem>[] = [
   },
   {
     id: 'badge_1',
-    name: 'شارة: عين الصقر',
-    desc: 'دقة الملاحظة وقوة التركيز في متابعة كل تفاصيل الأعمال.',
+    name: 'عين الصقر',
+    desc: 'دقة الملاحظة في متابعة النقاشات.',
     price: 0,
     type: 'badge',
     rarity: 'rare',
@@ -1904,9 +2042,22 @@ const baseBadges: Partial<StoreItem>[] = [
     animeOrigin: 'One Piece - Mihawk',
   },
   {
+    id: 'badge_rare_2',
+    name: 'رفيق المانجا',
+    desc: 'شغف مستمر ببناء القوائم والأعمال.',
+    price: 0,
+    type: 'badge',
+    rarity: 'rare',
+    color: 'text-sky-400',
+    bg: 'bg-black',
+    border: 'border-neutral-800',
+    icon: BookOpen,
+    animeOrigin: 'مكتبة المانجا',
+  },
+  {
     id: 'badge_2',
-    name: 'شارة: قلب شجاع لا يلين',
-    desc: 'قلب لا يعرف الاستسلام ومواظبة مستمرة على الحضور.',
+    name: 'قلب شجاع',
+    desc: 'مواظبة متواصلة وحماس يومي لا يتوقف.',
     price: 0,
     type: 'badge',
     rarity: 'epic',
@@ -1918,8 +2069,8 @@ const baseBadges: Partial<StoreItem>[] = [
   },
   {
     id: 'badge_3',
-    name: 'شارة: الغموض المطلق',
-    desc: 'تُمنح لمحاربي حلبة الذكاء والألعاب.',
+    name: 'سيد الحلبة',
+    desc: 'لمحاربي حلبة الذكاء والتحديات.',
     price: 0,
     type: 'badge',
     rarity: 'epic',
@@ -1930,9 +2081,22 @@ const baseBadges: Partial<StoreItem>[] = [
     animeOrigin: 'ساحة الذكاء',
   },
   {
+    id: 'badge_epic_4',
+    name: 'ميزان النقاد',
+    desc: 'تقييمات فاعلة ترشد باقي المتابعين.',
+    price: 0,
+    type: 'badge',
+    rarity: 'epic',
+    color: 'text-indigo-400',
+    bg: 'bg-black',
+    border: 'border-neutral-800',
+    icon: Star,
+    animeOrigin: 'مجلس النقد',
+  },
+  {
     id: 'badge_5',
-    name: 'شارة: الجوتسو السري الخارق',
-    desc: 'رمز النينجوتسو المتقن والمشاركة الفاعلة في النقاشات.',
+    name: 'الجوتسو السري',
+    desc: 'إتقان النقاشات والمشاركة المؤثرة.',
     price: 0,
     type: 'badge',
     rarity: 'legendary',
@@ -1944,8 +2108,8 @@ const baseBadges: Partial<StoreItem>[] = [
   },
   {
     id: 'badge_4',
-    name: 'شارة: أعين الشارينغان الخالدة',
-    desc: 'أعين اليوتشيها الأسطورية لأصحاب التوصيات والتفاعل المؤثر.',
+    name: 'الشارينغان',
+    desc: 'توصيات معتمدة وتفاعل يلهم الجميع.',
     price: 0,
     type: 'badge',
     rarity: 'legendary',
@@ -1956,9 +2120,22 @@ const baseBadges: Partial<StoreItem>[] = [
     animeOrigin: 'Naruto - Itachi Uchiha',
   },
   {
+    id: 'badge_leg_3',
+    name: 'روح المجتمع',
+    desc: 'حضور لامع يحصد الإعجاب في التعليقات.',
+    price: 0,
+    type: 'badge',
+    rarity: 'legendary',
+    color: 'text-amber-300',
+    bg: 'bg-black',
+    border: 'border-amber-950',
+    icon: Trophy,
+    animeOrigin: 'نخبة المجتمع',
+  },
+  {
     id: 'badge_6',
-    name: 'شارة: إرادة الـ D الأبدية',
-    desc: 'الحمل الموروث عبر العصور لخاتمي الأعمال والأساطير.',
+    name: 'إرادة D',
+    desc: 'إنجازات مكتملة عبر مواسم طويلة.',
     price: 0,
     type: 'badge',
     rarity: 'cosmic',
@@ -1967,6 +2144,19 @@ const baseBadges: Partial<StoreItem>[] = [
     border: 'border-yellow-950',
     icon: Anchor,
     animeOrigin: 'One Piece',
+  },
+  {
+    id: 'badge_cos_2',
+    name: 'ختم الأساطير',
+    desc: 'وسام المخضرمين وأصحاب السجل الحافل.',
+    price: 0,
+    type: 'badge',
+    rarity: 'cosmic',
+    color: 'text-purple-400',
+    bg: 'bg-neutral-950',
+    border: 'border-purple-950',
+    icon: Crown,
+    animeOrigin: 'قاعة الخالدين',
   },
 ];
 
@@ -2143,6 +2333,9 @@ export function getDailyFlashDeals(allItems: StoreItem[] = STORE_ITEMS_SORTED): 
 
 export function isBadgeUnlocked(badgeId: string, userData: any): boolean {
   if (!userData) return false;
+  if (Array.isArray(userData.purchasedItems) && userData.purchasedItems.includes(badgeId)) {
+    return true;
+  }
   const level = userData.level || 1;
 
   const badgeItem = STORE_ITEMS.find((i) => i.id === badgeId);
@@ -2167,16 +2360,24 @@ export function isBadgeUnlocked(badgeId: string, userData: any): boolean {
       return ratingsCount >= 1 || listCount >= 3;
     case 'badge_1':
       return commentsCount >= 5;
+    case 'badge_rare_2':
+      return listCount >= 5;
     case 'badge_2':
       return streakDays >= 7;
     case 'badge_3':
       return aiGamesPoints >= 100;
+    case 'badge_epic_4':
+      return ratingsCount >= 5;
     case 'badge_5':
       return commentsCount >= 15;
     case 'badge_4':
       return likesReceived >= 3 || approvedRecommendationsCount >= 1;
+    case 'badge_leg_3':
+      return likesReceived >= 15 || commentsCount >= 30;
     case 'badge_6':
       return completedAnimeCount >= 5 || totalEpisodesWatched >= 40;
+    case 'badge_cos_2':
+      return completedAnimeCount >= 15 || totalEpisodesWatched >= 120;
     default:
       return true;
   }
@@ -2194,26 +2395,38 @@ export function getBadgeRequirementDesc(badgeId: string): string {
         return 'إرسال تقييم واحد فما فوق، أو وجود 3 عناصر في قائمتك';
       case 'badge_1':
         return 'نشر 5 تعليقات أو ردود نقاشية في الأنمي';
+      case 'badge_rare_2':
+        return 'إضافة 5 أعمال على الأقل إلى مكتبتك';
       case 'badge_2':
         return 'تحقيق سلسلة دخول يومية متتالية لـ 7 أيام بلا انقطاع';
       case 'badge_3':
         return 'إحراز 100 نقطة فما فوق في ساحة ألعاب الأنمي';
+      case 'badge_epic_4':
+        return 'إرسال 5 تقييمات للأعمال';
       case 'badge_5':
         return 'كتابة ما لا يقل عن 15 تعليقاً فاعلاً';
       case 'badge_4':
         return 'تلقي 3 إعجابات تفاعل، أو قبول توصية لك من المشرفين';
+      case 'badge_leg_3':
+        return 'نيل 15 إعجاباً أو نشر 30 تعليقاً';
       case 'badge_6':
         return 'إنهاء مشاهدة 5 أنميات، أو تخطي 40 حلقة';
+      case 'badge_cos_2':
+        return 'إنهاء مشاهدة 15 أنمي، أو تخطي 120 حلقة';
       default:
         return 'تتطلب تفاعلاً مستمراً وإثبات جدارة في مجتمع الأوتاكو';
     }
   })();
 
-  return `${baseDesc} (يتطلب أيضاً مستوى ${requiredLevel})`;
+  return `${baseDesc} (المستوى ${requiredLevel})`;
 }
 
 export function isTitleUnlocked(item: StoreItem, userData: any): boolean {
   if (!userData) return false;
+  if (Array.isArray(userData.purchasedItems) && userData.purchasedItems.includes(item.id)) {
+    return true;
+  }
+  if (item.isCustom) return false;
   const level = userData.level || 1;
   return level >= (item.minLevel || 1);
 }

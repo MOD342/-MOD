@@ -1,10 +1,8 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ChevronRight,
   Bell,
-  BellRing,
   Trash2,
-  Check,
   MessageSquare,
   Trophy,
   Play,
@@ -13,19 +11,14 @@ import {
   CheckCircle,
   Flame,
   Loader2,
-  ChevronDown,
-  ChevronUp,
   Swords,
   BookOpen,
   Download,
   Gift,
   Tv,
   Settings2,
-  ExternalLink,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Capacitor } from '@capacitor/core';
-import { App as CapacitorApp } from '@capacitor/app';
 import {
   notificationsService,
   resolveNotificationTarget,
@@ -34,21 +27,6 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { formatArabicDistanceToNow } from '../utils/dateFormatter';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
-import {
-  checkSystemPermissionsStatus,
-  requestSystemNotificationsPermission,
-  openSystemAppSettings,
-  sendTestSystemNotification,
-  getBackgroundNotificationSupportInfo,
-  type BackgroundNotificationSupportInfo,
-  type UnifiedPermissionStatus,
-} from '../utils/systemPermissions';
-import {
-  getNotificationPreferences,
-  setNotificationPreferences,
-  NOTIFICATION_PREFS_CHANGED_EVENT,
-  type NotificationPreferences,
-} from '../utils/appPreferences';
 
 interface NotificationsViewProps {
   onBack: () => void;
@@ -83,74 +61,7 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
     return g.length === 0 && u.length === 0;
   });
   const [activeCategory, setActiveCategory] = useState<NotificationCategory>('all');
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [confirmClearAll, setConfirmClearAll] = useState(false);
-
-  const [osPermStatus, setOsPermStatus] = useState<UnifiedPermissionStatus>('default');
-  const [bgInfo, setBgInfo] = useState<BackgroundNotificationSupportInfo | null>(null);
-  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(() =>
-    getNotificationPreferences(),
-  );
-  const [systemActionBusy, setSystemActionBusy] = useState(false);
-  const [systemNotice, setSystemNotice] = useState<{
-    tone: 'ok' | 'warn';
-    text: string;
-  } | null>(null);
-
-  const syncSystemStatus = useCallback(async () => {
-    const [summary, bg] = await Promise.all([
-      checkSystemPermissionsStatus(),
-      getBackgroundNotificationSupportInfo(),
-    ]);
-    setOsPermStatus(summary.notifications);
-    setBgInfo(bg);
-    setNotifPrefs(getNotificationPreferences());
-  }, []);
-
-  useEffect(() => {
-    void syncSystemStatus();
-
-    const handlePrefsChanged = (e: Event) => {
-      const detail = (e as CustomEvent)?.detail;
-      if (detail) setNotifPrefs(detail);
-      else setNotifPrefs(getNotificationPreferences());
-    };
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void syncSystemStatus();
-      }
-    };
-
-    window.addEventListener(NOTIFICATION_PREFS_CHANGED_EVENT, handlePrefsChanged);
-    window.addEventListener('focus', handleVisibility);
-    document.addEventListener('visibilitychange', handleVisibility);
-
-    let removed = false;
-    let resumeHandle: { remove: () => Promise<void> } | null = null;
-    if (Capacitor.isNativePlatform()) {
-      CapacitorApp.addListener('resume', () => {
-        void syncSystemStatus();
-      })
-        .then((h) => {
-          if (removed) h.remove().catch(() => {});
-          else resumeHandle = h;
-        })
-        .catch(() => {});
-    }
-
-    return () => {
-      removed = true;
-      window.removeEventListener(NOTIFICATION_PREFS_CHANGED_EVENT, handlePrefsChanged);
-      window.removeEventListener('focus', handleVisibility);
-      document.removeEventListener('visibilitychange', handleVisibility);
-      resumeHandle?.remove().catch(() => {});
-    };
-  }, [syncSystemStatus]);
-
-  const toggleExpand = (e: React.MouseEvent, id: string) => {
-    e.stopPropagation();
-    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
 
   useEffect(() => {
     loadNotifications();
@@ -174,59 +85,6 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleEnableSystemNotifications = async () => {
-    if (systemActionBusy) return;
-    setSystemActionBusy(true);
-    setSystemNotice(null);
-    try {
-      const nextStatus = await requestSystemNotificationsPermission();
-      setOsPermStatus(nextStatus);
-      if (nextStatus === 'granted') {
-        const updated = setNotificationPreferences({ systemEnabled: true });
-        setNotifPrefs(updated);
-        setSystemNotice({
-          tone: 'ok',
-          text: 'تم تفعيل إشعارات النظام بنجاح! ستصلك التنبيهات حتى خارج التطبيق.',
-        });
-      } else if (nextStatus === 'denied') {
-        setSystemNotice({
-          tone: 'warn',
-          text: Capacitor.isNativePlatform()
-            ? 'الإذن مرفوض في إعدادات الجهاز؛ اضغط "فتح إعدادات النظام" لتفعيله.'
-            : 'الإذن محظور في المتصفح؛ فعّل الإشعارات من إعدادات الموقع بجانب شريط العنوان.',
-        });
-      }
-    } finally {
-      setSystemActionBusy(false);
-    }
-  };
-
-  const handleTestSystemNotification = async () => {
-    if (systemActionBusy) return;
-    setSystemActionBusy(true);
-    setSystemNotice(null);
-    try {
-      const res = await sendTestSystemNotification();
-      setOsPermStatus(res.status);
-      setSystemNotice({
-        tone: res.ok ? 'ok' : 'warn',
-        text: res.message,
-      });
-    } finally {
-      setSystemActionBusy(false);
-    }
-  };
-
-  const handleOpenOsSettings = () => {
-    const opened = openSystemAppSettings('notifications');
-    setSystemNotice({
-      tone: opened ? 'ok' : 'warn',
-      text: opened
-        ? 'تم فتح إعدادات إشعارات التطبيق بالنظام؛ عد بعد التفعيل.'
-        : 'افتح إعدادات المتصفح أو الهاتف لتفعيل إذن الإشعارات لهذا التطبيق.',
-    });
   };
 
   const handleMarkAsRead = async (n: AppNotification) => {
@@ -253,17 +111,6 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
       );
     } catch (e) {
       console.error(e);
-    }
-  };
-
-  const handleDeleteNotification = async (e: React.MouseEvent, n: AppNotification) => {
-    e.stopPropagation();
-    if (!user || (n as any).isGlobal) return;
-    try {
-      await notificationsService.deleteUserNotification(user.id, n.id);
-      setNotifications((prev) => prev.filter((item) => item.id !== n.id));
-    } catch (err) {
-      console.error(err);
     }
   };
 
@@ -428,124 +275,6 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
       />
 
       <div className="max-w-4xl mx-auto px-4">
-        {/* System Notifications Quick Control Bar */}
-        <div className="mb-4 rounded-2xl border border-white/10 bg-zinc-950/80 p-3.5 sm:p-4 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div
-                className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
-                  osPermStatus === 'granted' && notifPrefs.systemEnabled
-                    ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-400'
-                    : osPermStatus === 'denied'
-                    ? 'bg-rose-500/12 border-rose-500/30 text-rose-400'
-                    : 'bg-amber-500/12 border-amber-500/30 text-amber-400'
-                }`}
-              >
-                <BellRing size={18} />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs sm:text-sm font-black text-white">
-                  {osPermStatus === 'unsupported'
-                    ? 'إشعارات النظام غير متاحة على هذا المتصفح'
-                    : osPermStatus === 'denied'
-                    ? 'إشعارات النظام محظورة من الجهاز أو المتصفح'
-                    : osPermStatus === 'default'
-                    ? 'فعّل إشعارات النظام لتنبيهك خارج التطبيق'
-                    : !notifPrefs.systemEnabled
-                    ? 'إشعارات النظام موقوفة من إعدادات التطبيق'
-                    : 'إشعارات النظام مفعّلة ونشطة'}
-                </div>
-                <div className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
-                  {osPermStatus === 'granted' && notifPrefs.systemEnabled
-                    ? bgInfo?.platform === 'android'
-                      ? bgInfo.nativeJobScheduled
-                        ? 'مجدول الخلفية مفعّل: يفحص الحلقات والفصول والإعلانات دورياً حتى خارج التطبيق.'
-                        : 'تنبيهات الحلقات والفصول والإعلانات تعمل في الخلفية فور مزامنة الجلسة.'
-                      : bgInfo?.periodicSyncSupported
-                        ? 'المزامنة الدورية مدعومة لتنبيهك بالحلقات والفصول خارج التطبيق.'
-                        : 'المتصفح يوقف التبويبات المغلقة أحياناً؛ استخدم نسخة التطبيق لأفضل وصول خارج التطبيق.'
-                    : 'تنبيهات للحلقات الجديدة، فصول المانجا المفضلة، والإعلانات والردود.'}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {osPermStatus === 'default' && (
-                <button
-                  type="button"
-                  onClick={handleEnableSystemNotifications}
-                  disabled={systemActionBusy}
-                  className="min-h-[38px] px-3.5 rounded-xl bg-[#FF1744] hover:bg-rose-600 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  {systemActionBusy ? <Loader2 size={14} className="animate-spin" /> : <BellRing size={14} />}
-                  <span>تفعيل الآن</span>
-                </button>
-              )}
-
-              {osPermStatus === 'denied' && (
-                <button
-                  type="button"
-                  onClick={handleOpenOsSettings}
-                  className="min-h-[38px] px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  <ExternalLink size={13} />
-                  <span>فتح إعدادات النظام</span>
-                </button>
-              )}
-
-              {osPermStatus === 'granted' && !notifPrefs.systemEnabled && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const updated = setNotificationPreferences({ systemEnabled: true });
-                    setNotifPrefs(updated);
-                    setSystemNotice({ tone: 'ok', text: 'تم إعادة تشغيل إشعارات النظام.' });
-                  }}
-                  className="min-h-[38px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  <BellRing size={14} />
-                  <span>تشغيل الإشعارات</span>
-                </button>
-              )}
-
-              {osPermStatus === 'granted' && notifPrefs.systemEnabled && (
-                <button
-                  type="button"
-                  onClick={handleTestSystemNotification}
-                  disabled={systemActionBusy}
-                  className="min-h-[38px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
-                >
-                  {systemActionBusy ? <Loader2 size={13} className="animate-spin" /> : <Bell size={13} className="text-emerald-400" />}
-                  <span>تجربة إشعار</span>
-                </button>
-              )}
-
-              {onNavigate && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('account_settings', { focusSection: 'notifications' })}
-                  className="min-h-[38px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-300 hover:text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  <Settings2 size={13} />
-                  <span>التفضيلات</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {systemNotice && (
-            <div
-              className={`rounded-xl px-3 py-2 text-[11px] font-bold border ${
-                systemNotice.tone === 'ok'
-                  ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
-                  : 'bg-amber-500/10 border-amber-500/25 text-amber-300'
-              }`}
-            >
-              {systemNotice.text}
-            </div>
-          )}
-        </div>
-
         {/* Segmented Category Filter Controls */}
         <div className="flex items-center gap-1.5 p-1 bg-zinc-950 border border-white/10 rounded-xl mb-5 overflow-x-auto hide-scrollbar">
           {[
@@ -593,12 +322,11 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
             <p className="text-sm font-bold text-zinc-400">لا توجد إشعارات</p>
           </div>
         ) : (
-          <div className="divide-y divide-white/5 border border-white/10 rounded-2xl bg-zinc-950/40 overflow-hidden">
+          <div className="space-y-2.5">
             <AnimatePresence mode="popLayout" initial={false}>
               {filteredNotifications.map((n, idx) => {
                 const isGlobal = (n as any).isGlobal;
                 const isUnread = !n.read && !isGlobal;
-                const expanded = !!expandedIds[n.id];
                 const notifKey = `${isGlobal ? 'global' : 'user'}-${n.id || idx}-${idx}`;
 
                 return (
@@ -610,14 +338,27 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
                     exit={{ opacity: 0, x: -20 }}
                     transition={{ duration: 0.18 }}
                     onClick={() => handleNotificationClick(n)}
-                    className={`p-4 transition-colors cursor-pointer flex items-start gap-3.5 group ${
+                    className={`relative p-4 rounded-2xl border transition-all cursor-pointer flex items-start gap-3.5 group overflow-hidden ${
                       isUnread
-                        ? 'bg-zinc-900/70 hover:bg-zinc-900'
-                        : 'hover:bg-zinc-900/40'
+                        ? 'bg-[#131122] border-purple-400/55 shadow-[0_0_24px_-6px_rgba(168,85,247,0.45)] hover:border-purple-400/80'
+                        : 'bg-zinc-950/65 border-white/[0.06] opacity-75 hover:opacity-95 hover:bg-zinc-900/55'
                     }`}
                   >
+                    {isUnread && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-y-2 right-0 w-1 rounded-l-full bg-gradient-to-b from-rose-500 via-purple-400 to-fuchsia-500 shadow-[0_0_10px_rgba(168,85,247,0.9)]"
+                      />
+                    )}
+
                     {/* Thumbnail or Icon */}
-                    <div className="w-11 h-11 bg-zinc-900 rounded-xl flex items-center justify-center shrink-0 overflow-hidden border border-white/10">
+                    <div
+                      className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 overflow-hidden border ${
+                        isUnread
+                          ? 'bg-zinc-900 border-purple-400/40 shadow-[0_0_12px_rgba(168,85,247,0.28)]'
+                          : 'bg-zinc-900/80 border-white/10'
+                      }`}
+                    >
                       {n.imageUrl ? (
                         <img
                           src={n.imageUrl}
@@ -630,49 +371,40 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
                       )}
                     </div>
 
-                    {/* Text Content */}
+                    {/* Full Unclamped Text Content */}
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-start justify-between gap-2">
                         <h4
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleExpand(e, n.id);
-                          }}
-                          className={`text-sm font-bold ${
-                            expanded ? '' : 'line-clamp-1'
-                          } ${
+                          className={`text-sm leading-snug ${
                             isGlobal
-                              ? 'text-amber-400'
+                              ? 'font-bold text-amber-400'
                               : isUnread
-                              ? 'text-white'
-                              : 'text-zinc-200'
+                              ? 'font-black text-white'
+                              : 'font-semibold text-zinc-300'
                           }`}
                         >
                           {n.title}
                         </h4>
 
                         {/* Quiet inline metadata */}
-                        <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 shrink-0 font-mono tabular-nums">
+                        <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 shrink-0 font-mono tabular-nums pt-0.5">
                           {isGlobal && <span className="text-amber-400/90 font-sans">إعلان</span>}
                           {!isGlobal && isUnread && (
-                            <span className="text-[#FF1744] font-sans font-bold">جديد</span>
+                            <span className="inline-block w-2 h-2 rounded-full bg-purple-400 shadow-[0_0_8px_rgba(192,132,252,0.95)]" aria-label="غير مقروء" />
                           )}
-                          {(isGlobal || isUnread) && <span aria-hidden="true">·</span>}
                           <span className="font-sans">{formatArabicDistanceToNow(n.createdAt)}</span>
                         </div>
                       </div>
 
-                      <p
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleExpand(e, n.id);
-                        }}
-                        className={`text-xs leading-relaxed mt-1 ${
-                          isUnread ? 'text-zinc-200' : 'text-zinc-400'
-                        } ${expanded ? '' : 'line-clamp-2'}`}
-                      >
-                        {n.body}
-                      </p>
+                      {n.body && (
+                        <p
+                          className={`text-xs leading-relaxed mt-1.5 whitespace-pre-line break-words ${
+                            isUnread ? 'text-zinc-200' : 'text-zinc-400'
+                          }`}
+                        >
+                          {n.body}
+                        </p>
+                      )}
 
                       {n.linkTo?.startsWith('arena_room:') && (
                         <div className="mt-2.5">
@@ -682,41 +414,6 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
                           </span>
                         </div>
                       )}
-                    </div>
-
-                    {/* Action Controls */}
-                    <div className="flex items-center gap-1 shrink-0 self-center">
-                      {isUnread && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleMarkAsRead(n);
-                          }}
-                          className="w-8 h-8 text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition flex items-center justify-center cursor-pointer"
-                          title="تحديد كمقروء"
-                        >
-                          <Check size={15} />
-                        </button>
-                      )}
-
-                      {!isGlobal && (
-                        <button
-                          onClick={(e) => handleDeleteNotification(e, n)}
-                          className="w-8 h-8 hover:bg-red-500/10 rounded-lg text-zinc-500 hover:text-red-400 transition flex items-center justify-center cursor-pointer"
-                          title="حذف"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={(e) => toggleExpand(e, n.id)}
-                        className="w-8 h-8 rounded-lg text-zinc-500 hover:text-white hover:bg-zinc-800 transition flex items-center justify-center cursor-pointer"
-                        title={expanded ? 'تصغير' : 'توسيع'}
-                      >
-                        {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                      </button>
                     </div>
                   </motion.div>
                 );
