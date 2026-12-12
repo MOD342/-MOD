@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Play } from 'lucide-react';
 import { LongPressCopy } from './LongPressCopy';
+import ContainedArtwork from './ContainedArtwork';
 
 const RELATION_TYPES_AR: Record<string, string> = {
   'sequel': 'تكملة',
@@ -72,13 +73,12 @@ export default function RelatedAnimeCard({ rel, onClick }: any) {
     >
       <div className="theme-keep-dark w-full aspect-[2/3] rounded-xl overflow-hidden bg-[#121212] border border-neutral-800/80 shadow-md group-hover:border-[#FF1744] transition-all duration-300 flex flex-col relative">
         {poster ? (
-          <img
+          <ContainedArtwork
             src={poster}
             alt={rel.name}
             loading="lazy"
-            decoding="async"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+            className="w-full h-full"
+            imgClassName="group-hover:scale-105 transition-transform duration-300"
           />
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center p-2 bg-gradient-to-b from-neutral-800 to-[#121212]">

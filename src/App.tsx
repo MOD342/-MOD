@@ -492,12 +492,14 @@ export default function App() {
         .catch(() => {});
     };
 
-    const warmTimer = setTimeout(runHealthWarmup, 1400);
+    const warmTimer = setTimeout(() => {
+      runHealthWarmup();
+      import('./utils/clientCacheBudget')
+        .then(({ scheduleIdleCacheBudgetMaintenance }) => scheduleIdleCacheBudgetMaintenance())
+        .catch(() => {});
+    }, 3200);
     window.addEventListener('otaku:api-url-changed', runHealthWarmup);
     warmupCoreViewChunks();
-    import('./utils/clientCacheBudget')
-      .then(({ scheduleIdleCacheBudgetMaintenance }) => scheduleIdleCacheBudgetMaintenance())
-      .catch(() => {});
 
     return () => {
       if (timer) clearTimeout(timer);
@@ -579,8 +581,8 @@ export default function App() {
         .catch(() => {});
     };
 
-    // Immediate REST check on boot so restricted WebViews / offline-first Firestore don't delay sync
-    runRestRefresh();
+    // Run REST config refresh shortly after initial frame so first paint and primary feed get network priority
+    const initialRestTimer = setTimeout(runRestRefresh, 1200);
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
@@ -594,6 +596,7 @@ export default function App() {
 
     return () => {
       disposed = true;
+      clearTimeout(initialRestTimer);
       unsubApiConfig();
       unsubSourcesRegistry();
       document.removeEventListener('visibilitychange', handleVisibility);
@@ -1485,7 +1488,7 @@ export default function App() {
 
   return (
     <>
-      <MascotOfflineScreen />
+      <MascotOfflineScreen onOpenDownloads={() => navigateTo('downloads')} />
       <ViewportPortal>
         <AnimatePresence>
           {exitToastVisible && (

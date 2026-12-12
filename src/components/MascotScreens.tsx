@@ -1,16 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { WifiOff, RefreshCw, Terminal, Search, Cpu, Wifi, Sparkles, X, ShieldAlert } from 'lucide-react';
+import { RefreshCw, FolderDown, Sparkles, X, Wifi, CheckCircle2 } from 'lucide-react';
 import appIconImg from '../assets/images/app_icon.png';
 import ViewportPortal from './ViewportPortal';
 
-// Animated searching/typing phrases in Arabic
 const loadingPhrases = [
-  'جاري مزامنة قاعدة البيانات مع خوادم الأوتاكو الفاخرة... 📡',
-  'البحث عن أحدث حلقات ومصادر التشغيل المستقرة... ⚔️',
-  'تحديث الهوية الجديدة لمنصة اوتاكو MOD وتجهيز الواجهة... ✨',
-  'تهيئة مساحات التفاعل والألعاب والجوائز اليومية... 🛡️',
-  'جاري تحميل الملفات المؤقتة وتسريع الأداء الذكي... 🚀'
+  'جاري تجهيز أحدث الحلقات والأعمال المفضلة لديك...',
+  'تحضير القوائم والتصنيفات لتجربة تصفح سلسة...',
+  'تجهيز مشغل المشاهدة وقارئ المانجا...',
 ];
 
 interface MascotLoadingScreenProps {
@@ -20,16 +17,13 @@ interface MascotLoadingScreenProps {
 
 export function MascotLoadingScreen({ authLoading, onComplete }: MascotLoadingScreenProps) {
   const [phraseIndex, setPhraseIndex] = useState(0);
-  const [typedChars, setTypedChars] = useState('');
   const [minTimeElapsed, setMinTimeElapsed] = useState(false);
-  const [terminalLogs, setTerminalLogs] = useState<string[]>([]);
   const [iconError, setIconError] = useState(false);
 
-  // Show splash for at least 2.5 seconds for a premium, fast loading feel
   useEffect(() => {
     const timer = setTimeout(() => {
       setMinTimeElapsed(true);
-    }, 2500);
+    }, 1500);
     return () => clearTimeout(timer);
   }, []);
 
@@ -39,57 +33,17 @@ export function MascotLoadingScreen({ authLoading, onComplete }: MascotLoadingSc
     }
   }, [authLoading, minTimeElapsed, onComplete]);
 
-  // Rotates through different phrases
   useEffect(() => {
     const interval = setInterval(() => {
       setPhraseIndex((prev) => (prev + 1) % loadingPhrases.length);
-    }, 4500);
-    return () => clearInterval(interval);
-  }, []);
-
-  // Soft futuristic typing typewriter speed effect
-  useEffect(() => {
-    const fullText = loadingPhrases[phraseIndex];
-    let i = 0;
-    setTypedChars('');
-    
-    const interval = setInterval(() => {
-      if (i < fullText.length) {
-        setTypedChars((prev) => prev + fullText.charAt(i));
-        i++;
-      } else {
-        clearInterval(interval);
-      }
-    }, 35);
-
-    return () => clearInterval(interval);
-  }, [phraseIndex]);
-
-  // Procedural futuristic log emulator
-  useEffect(() => {
-    const logs = [
-      'SYSTEM: Booting MOD-342 Core Engine v4.0...',
-      'SECURE: Establishing SSL handshake with firestore database...',
-      'APP_ICON: Verifying bundled app icon asset...',
-      'PERFORMANCE: Activating hardware acceleration and rendering canvas...',
-      'SIGNATURE: Verified developer signature [MOD-342] authorized.'
-    ];
-    let index = 0;
-    const interval = setInterval(() => {
-      if (index < logs.length) {
-        setTerminalLogs((prev) => [...prev, logs[index]]);
-        index++;
-      } else {
-        clearInterval(interval);
-      }
-    }, 500);
+    }, 3200);
     return () => clearInterval(interval);
   }, []);
 
   return (
     <ViewportPortal>
       <div
-        className="fixed inset-0 bg-[#030305] z-[999999] flex flex-col items-center justify-center p-6 select-none overflow-hidden"
+        className="fixed inset-0 bg-[#050508] z-[999999] flex flex-col items-center justify-center p-6 select-none overflow-hidden"
         style={{
           height: 'var(--vv-height, 100dvh)',
           paddingTop: 'calc(var(--safe-top, 0px) + 1.5rem)',
@@ -97,142 +51,115 @@ export function MascotLoadingScreen({ authLoading, onComplete }: MascotLoadingSc
         }}
         dir="rtl"
       >
-      {/* Background radial glowing effects */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(59,130,246,0.06),transparent_70%)] pointer-events-none" />
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom,rgba(239,23,68,0.04),transparent_60%)] pointer-events-none" />
-      <div 
-        className="absolute inset-0 opacity-[0.02] pointer-events-none" 
-        style={{
-          backgroundImage: `radial-gradient(#3b82f6 1.5px, transparent 1.5px)`,
-          backgroundSize: '24px 24px',
-        }}
-      />
-
-      <div className="relative max-w-sm w-full flex flex-col items-center text-center gap-6 z-10 animate-fadeIn">
-        
-        {/* Modern Icon Stage (Square-like squircle frame for real application icons) */}
-        <div className="relative w-36 h-36">
-          {/* Futuristic Circular/Rectangular outer aura */}
-          <div className="absolute -inset-2.5 rounded-[2.2rem] bg-gradient-to-tr from-blue-600 via-purple-600 to-[#FF1744] opacity-25 blur-lg animate-pulse" />
-          <div className="absolute inset-0 rounded-[2rem] bg-gradient-to-tr from-blue-500/40 via-purple-500/40 to-[#FF1744]/40 animate-spin duration-10000 opacity-30 blur-sm" />
-          
-          {/* Inside Stage container */}
-          <div className="absolute inset-1 bg-[#09090e] rounded-[1.8rem] p-1.5 overflow-hidden border border-white/10 flex items-center justify-center shadow-[0_8px_32px_rgba(0,0,0,0.8)]">
-            {iconError ? (
-              <div className="w-full h-full bg-gradient-to-br from-[#FF1744] via-purple-700 to-blue-800 rounded-[1.4rem] flex flex-col items-center justify-center text-white border border-white/5 relative overflow-hidden">
-                <div className="absolute inset-0 bg-black/10 backdrop-blur-[1px] pointer-events-none" />
-                <Sparkles className="text-yellow-300 animate-pulse mb-1 relative z-10" size={34} />
-                <span className="text-sm font-black tracking-tight relative z-10">اوتاكو MOD</span>
-                <span className="text-[8px] font-mono text-white/50 font-bold uppercase tracking-widest relative z-10 mt-0.5">MOD-342</span>
-              </div>
-            ) : (
-              <img
-                src={appIconImg}
-                onError={() => setIconError(true)}
-                alt="MOD App Icon"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover rounded-[1.4rem] filter brightness-105 contrast-105 pointer-events-none"
-              />
-            )}
-
-            {/* Neon Glitch / Hologram Scanning Beam Line Overlay */}
-            <motion.div 
-              className="absolute left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-blue-400 to-transparent shadow-[0_0_8px_#3b82f6] opacity-55"
-              animate={{
-                top: ['15%', '85%', '15%'],
-              }}
-              transition={{
-                duration: 3,
-                repeat: Infinity,
-                ease: "easeInOut",
-              }}
-            />
+        <div className="relative max-w-xs w-full flex flex-col items-center text-center gap-6 z-10">
+          <div className="relative w-28 h-28">
+            <div className="absolute -inset-2 rounded-[2rem] bg-gradient-to-tr from-[#FF1744]/25 via-purple-600/20 to-blue-600/25 blur-xl" />
+            <div className="relative w-full h-full bg-[#0b0b10] rounded-[1.75rem] p-1.5 overflow-hidden border border-white/10 flex items-center justify-center shadow-2xl">
+              {iconError ? (
+                <div className="w-full h-full bg-gradient-to-br from-[#FF1744] via-purple-700 to-blue-800 rounded-[1.35rem] flex flex-col items-center justify-center text-white">
+                  <Sparkles className="text-yellow-300 mb-1" size={30} />
+                  <span className="text-sm font-black">اوتاكو MOD</span>
+                </div>
+              ) : (
+                <img
+                  src={appIconImg}
+                  onError={() => setIconError(true)}
+                  alt="اوتاكو MOD"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-contain rounded-[1.35rem] pointer-events-none"
+                />
+              )}
+            </div>
           </div>
 
-          {/* Core system status badge */}
-          <span className="absolute -bottom-1 -right-1.5 bg-gradient-to-r from-[#FF1744] to-purple-600 text-[8px] font-black text-white px-2 py-0.5 rounded-md border border-white/10 shadow-md flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            تجهيز البيانات...
-          </span>
-        </div>
-
-        {/* Brand identity */}
-        <div className="space-y-1">
-          <h1 className="text-xl sm:text-2xl font-black text-white px-2 tracking-tight">
-            أوتاكو <span className="text-transparent bg-clip-text bg-gradient-to-l from-[#FF1744] to-blue-400">MOD</span>
-          </h1>
-          <p className="text-[10px] text-neutral-400 font-sans tracking-wide">
-            منصة مجتمع الأوتوكو الحصرية
-          </p>
-        </div>
-
-        {/* Search Status Card */}
-        <div className="w-full bg-[#0a0a0f]/90 border border-white/5 rounded-2xl p-4 space-y-3.5 shadow-2xl relative min-h-[85px] flex flex-col justify-center">
-          <div className="absolute top-2 right-3 flex items-center gap-1 text-[8px] font-mono text-blue-400/80">
-            <Search size={8} /> SYSTEM_VERIFICATION_PROMPT
-          </div>
-
-          <div className="text-right">
-            <p className="text-xs font-bold text-neutral-200 leading-normal break-keep min-h-[36px]">
-              {typedChars}
-              <span className="inline-block w-1.5 h-3 bg-blue-500 animate-pulse mr-0.5" />
+          <div className="space-y-2 w-full">
+            <h1 className="text-xl font-black text-white tracking-tight">
+              أوتاكو <span className="text-[#FF1744]">MOD</span>
+            </h1>
+            <p className="text-xs font-semibold text-neutral-400 min-h-[20px]">
+              {loadingPhrases[phraseIndex]}
             </p>
-          </div>
-
-          {/* Progress Loading Track */}
-          <div className="w-full h-1 bg-neutral-900 rounded-full overflow-hidden relative">
-            <motion.div 
-              className="absolute top-0 bottom-0 bg-gradient-to-r from-[#FF1744] via-purple-500 to-blue-500 rounded-full"
-              initial={{ left: "-40%", width: "40%" }}
-              animate={{ left: "100%" }}
-              transition={{ duration: 1.6, repeat: Infinity, ease: "linear" }}
-            />
+            <div className="w-full h-1 bg-neutral-900 rounded-full overflow-hidden relative mt-3">
+              <motion.div
+                className="absolute top-0 bottom-0 bg-gradient-to-r from-[#FF1744] via-purple-500 to-blue-500 rounded-full"
+                initial={{ left: '-40%', width: '40%' }}
+                animate={{ left: '100%' }}
+                transition={{ duration: 1.4, repeat: Infinity, ease: 'linear' }}
+              />
+            </div>
           </div>
         </div>
-
-        {/* Emulated system terminal log board */}
-        <div className="w-full bg-[#06060a] border border-white/5 rounded-xl p-3 text-right font-mono text-[9px] text-neutral-500 space-y-1 select-none pointer-events-none h-[95px] overflow-hidden shadow-inner">
-          <p className="text-neutral-400 font-bold border-b border-white/5 pb-1 mb-1.5 flex items-center gap-1">
-            <Terminal size={9} className="text-[#FF1744]" />
-            <span>محاكي إقلاع النظام والبث</span>
-          </p>
-          <div className="space-y-1 h-[70px] overflow-y-auto">
-            {terminalLogs.map((log, index) => (
-              <p key={index} className="flex items-center gap-1 text-neutral-500">
-                <span className="text-blue-500">›</span>
-                <span>{log}</span>
-              </p>
-            ))}
-          </div>
-        </div>
-
-        {/* Dedicated Signature footprint requested by user */}
-        <div className="mt-2 text-center flex flex-col items-center gap-0.5 bg-white/3 border border-white/5 rounded-full py-1 px-4">
-          <span className="text-[10px] font-black text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-[#FF1744] tracking-widest uppercase font-mono">
-            MOD-342
-          </span>
-          <span className="text-[8px] text-neutral-500 leading-none">توقيع المطور والمسؤول الإشرافي</span>
-        </div>
-
-      </div>
       </div>
     </ViewportPortal>
   );
 }
 
-export function MascotOfflineScreen() {
-  const [isOffline, setIsOffline] = useState(!navigator.onLine);
+function OfflineCloudIllustration() {
+  return (
+    <svg
+      viewBox="0 0 160 118"
+      className="w-36 h-28 mx-auto"
+      fill="none"
+      aria-hidden="true"
+    >
+      <ellipse cx="80" cy="102" rx="48" ry="8" fill="#18181f" />
+      <path
+        d="M48 84H115C126.046 84 135 75.046 135 64C135 53.776 127.326 45.344 117.424 44.142C114.231 28.645 100.517 17 84 17C65.724 17 50.816 31.281 49.855 49.318C38.689 51.078 30 60.752 30 72.4C30 78.806 38.059 84 48 84Z"
+        fill="#16161f"
+        stroke="#2d2d3d"
+        strokeWidth="2.5"
+      />
+      <path
+        d="M66 56C73.8 49.5 86.2 49.5 94 56"
+        stroke="#525268"
+        strokeWidth="3.2"
+        strokeLinecap="round"
+      />
+      <path
+        d="M72.5 64C76.8 60.5 83.2 60.5 87.5 64"
+        stroke="#525268"
+        strokeWidth="3.2"
+        strokeLinecap="round"
+      />
+      <circle cx="80" cy="72" r="3" fill="#fb7185" />
+      <path
+        d="M58 76L102 36"
+        stroke="#FF1744"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+      />
+      <circle cx="122" cy="24" r="10" fill="#2a1620" stroke="#fb7185" strokeWidth="2" />
+      <path d="M122 19V25" stroke="#fda4af" strokeWidth="2.2" strokeLinecap="round" />
+      <circle cx="122" cy="28.5" r="1.3" fill="#fda4af" />
+    </svg>
+  );
+}
+
+interface MascotOfflineScreenProps {
+  onOpenDownloads?: () => void;
+}
+
+export function MascotOfflineScreen({ onOpenDownloads }: MascotOfflineScreenProps) {
+  const [isOffline, setIsOffline] = useState(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  );
   const [isDismissed, setIsDismissed] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
+  const [retryFeedback, setRetryFeedback] = useState<string | null>(null);
+  const [reconnectedToast, setReconnectedToast] = useState(false);
 
   useEffect(() => {
     const handleOnline = () => {
       setIsOffline(false);
       setIsDismissed(false);
+      setRetryFeedback(null);
+      setReconnectedToast(true);
+      setTimeout(() => setReconnectedToast(false), 3200);
     };
     const handleOffline = () => {
       setIsOffline(true);
       setIsDismissed(false);
+      setRetryFeedback(null);
     };
 
     window.addEventListener('online', handleOnline);
@@ -244,25 +171,65 @@ export function MascotOfflineScreen() {
     };
   }, []);
 
-  const triggerManualRetry = () => {
+  const triggerManualRetry = useCallback(async () => {
+    if (isChecking) return;
     setIsChecking(true);
-    setTimeout(() => {
-      setIsChecking(false);
-      const online = navigator.onLine;
-      setIsOffline(!online);
-      if (online) {
-        setIsDismissed(false);
-        window.location.reload();
+    setRetryFeedback(null);
+
+    let online = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    if (online) {
+      try {
+        const controller = new AbortController();
+        const tid = window.setTimeout(() => controller.abort(), 3000);
+        await fetch(`/favicon.ico?_=${Date.now()}`, {
+          method: 'HEAD',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        window.clearTimeout(tid);
+        online = true;
+      } catch {
+        online = typeof navigator !== 'undefined' ? navigator.onLine : false;
       }
-    }, 1200);
+    }
+
+    setIsChecking(false);
+    if (online) {
+      setIsOffline(false);
+      setIsDismissed(false);
+      setReconnectedToast(true);
+      setTimeout(() => setReconnectedToast(false), 3000);
+    } else {
+      setIsOffline(true);
+      setRetryFeedback('ما زال الجهاز غير متصل بالشبكة. تحقق من الواي فاي أو بيانات الهاتف.');
+    }
+  }, [isChecking]);
+
+  const handleGoOfflineDownloads = () => {
+    setIsDismissed(true);
+    onOpenDownloads?.();
   };
 
   return (
     <ViewportPortal>
       <AnimatePresence>
+        {reconnectedToast && !isOffline && (
+          <motion.div
+            initial={{ opacity: 0, y: -16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -16 }}
+            style={{ top: 'calc(var(--cutout-header-top, var(--safe-top, 0px)) + 0.75rem)' }}
+            className="fixed left-1/2 -translate-x-1/2 z-[999999] bg-emerald-950/95 border border-emerald-500/40 text-emerald-200 px-4 py-2 rounded-2xl shadow-2xl flex items-center gap-2 text-xs font-black backdrop-blur-md"
+            dir="rtl"
+          >
+            <CheckCircle2 size={15} className="text-emerald-400 shrink-0" />
+            <span>عاد الاتصال بالإنترنت</span>
+          </motion.div>
+        )}
+
         {isOffline && !isDismissed && (
           <div
-            className="fixed inset-0 z-[999999] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-[999999] bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
             style={{
               height: 'var(--vv-height, 100dvh)',
               paddingTop: 'calc(var(--safe-top, 0px) + 1rem)',
@@ -270,87 +237,88 @@ export function MascotOfflineScreen() {
             }}
             dir="rtl"
           >
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.9, y: 30 }}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 30 }}
-              transition={{ type: "spring", stiffness: 300, damping: 25 }}
-              className="w-full max-w-sm bg-zinc-950 border border-zinc-800 rounded-3xl p-5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] relative overflow-hidden text-right"
+              exit={{ opacity: 0, scale: 0.94, y: 20 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+              className="w-full max-w-sm bg-[#101016] border border-white/10 rounded-3xl p-5 sm:p-6 shadow-[0_24px_60px_rgba(0,0,0,0.9)] relative overflow-hidden text-center"
               style={{
-                maxHeight: 'calc(var(--vv-height, 100dvh) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 2rem)',
+                maxHeight:
+                  'calc(var(--vv-height, 100dvh) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 2rem)',
               }}
             >
-            {/* Top red danger accent line */}
-            <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-[#FF1744] via-rose-500 to-[#FF1744] opacity-85" />
+              <button
+                type="button"
+                onClick={() => setIsDismissed(true)}
+                aria-label="إغلاق التنبيه"
+                className="absolute top-3.5 left-3.5 min-w-[44px] min-h-[44px] bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-300 hover:text-white rounded-full flex items-center justify-center cursor-pointer transition"
+              >
+                <X size={18} />
+              </button>
 
-            {/* Close Button ("يمكن الخروج منه") */}
-            <button
-              onClick={() => setIsDismissed(true)}
-              className="absolute top-4 left-4 w-7 h-7 bg-zinc-900 border border-white/5 hover:border-white/10 text-neutral-400 hover:text-white rounded-lg flex items-center justify-center cursor-pointer transition"
-              title="إغلاق التنبيه والاستمرار"
-            >
-              <X size={14} />
-            </button>
+              <div className="pt-2">
+                <OfflineCloudIllustration />
+              </div>
 
-            {/* Circular Alert Icon */}
-            <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/25 flex items-center justify-center text-[#FF1744] mb-4">
-              <WifiOff size={22} className="animate-pulse" />
-            </div>
-
-            {/* Error messaging and guidance */}
-            <div className="space-y-2">
-              <h3 className="text-white font-black text-base flex items-center gap-2">
-                <span>انقطع الاتصال بالإنترنت 📡</span>
-              </h3>
-              
-              <p className="text-xs text-neutral-300 leading-relaxed font-semibold">
-                تعذر الوصول إلى الخادم الرئيسي لتحديث البث والمقاطع. يرجى التحقق من جودة إشارة الراوتر أو تفعيل بيانات الهاتف الجوال.
-              </p>
-
-              {/* Attempted solutions block */}
-              <div className="bg-zinc-900/80 border border-white/5 rounded-xl p-3 space-y-1.5 mt-2">
-                <span className="text-[10px] font-bold text-[#FF1744] block">محاولة الحل من النظام:</span>
-                <p className="text-[11px] text-neutral-400 leading-normal flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-ping inline-block" />
-                  <span>جاري رصد إشارة الشبكة تلقائياً لإعادة الاتصال ومزامنة القوائم فوراً بدون إزعاجك.</span>
+              <div className="space-y-1.5 mt-2">
+                <h3 className="text-white font-black text-base sm:text-lg">
+                  لا يوجد اتصال بالإنترنت
+                </h3>
+                <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
+                  انقطع الاتصال بالشبكة حالياً. تأكد من تفعيل الواي فاي أو بيانات الهاتف، أو تصفح أعمالك المحفوظة بدون إنترنت.
                 </p>
               </div>
-            </div>
 
-            {/* Controls */}
-            <div className="mt-5 space-y-2">
-              <button
-                disabled={isChecking}
-                onClick={triggerManualRetry}
-                className="w-full bg-[#FF1744] hover:bg-rose-600 disabled:opacity-50 text-white font-black text-xs py-2.5 rounded-xl transition cursor-pointer flex items-center justify-center gap-2 border border-white/10 shadow-lg shadow-rose-600/10"
-              >
-                {isChecking ? (
-                  <RefreshCw size={12} className="animate-spin text-white" />
-                ) : (
-                  <RefreshCw size={12} />
+              <div className="mt-4 bg-white/[0.03] border border-white/5 rounded-2xl p-3 text-right space-y-1.5 text-[11px] text-neutral-400">
+                <div className="flex items-center gap-2 text-neutral-300 font-bold">
+                  <Wifi size={14} className="text-amber-400 shrink-0" />
+                  <span>خطوات سريعة لإعادة الاتصال:</span>
+                </div>
+                <p>1. تأكد من إيقاف وضع الطيران وتفعيل Wi-Fi أو البيانات.</p>
+                <p>2. عند عودة الشبكة سيُستأنف التصفح تلقائياً دون فقدان صفحتك.</p>
+              </div>
+
+              {retryFeedback && (
+                <p className="mt-3 text-[11px] font-bold text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-xl px-3 py-2">
+                  {retryFeedback}
+                </p>
+              )}
+
+              <div className="mt-5 space-y-2">
+                <button
+                  type="button"
+                  disabled={isChecking}
+                  onClick={() => void triggerManualRetry()}
+                  className="w-full min-h-[46px] bg-[#FF1744] hover:bg-rose-600 disabled:opacity-60 text-white font-black text-xs sm:text-sm rounded-xl transition cursor-pointer flex items-center justify-center gap-2 shadow-lg shadow-rose-600/20"
+                >
+                  <RefreshCw size={15} className={isChecking ? 'animate-spin' : ''} />
+                  <span>{isChecking ? 'جاري فحص الاتصال...' : 'إعادة فحص الاتصال'}</span>
+                </button>
+
+                {onOpenDownloads && (
+                  <button
+                    type="button"
+                    onClick={handleGoOfflineDownloads}
+                    className="w-full min-h-[44px] bg-white/8 hover:bg-white/12 text-white font-black text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-2 border border-white/10"
+                  >
+                    <FolderDown size={15} className="text-emerald-400" />
+                    <span>تصفح التنزيلات بدون إنترنت</span>
+                  </button>
                 )}
-                <span>إعادة محاولة الاتصال وتحديث الصفحة</span>
-              </button>
 
-              <button
-                onClick={() => setIsDismissed(true)}
-                className="w-full bg-zinc-900 hover:bg-zinc-850 hover:border-white/5 text-neutral-400 hover:text-white font-bold text-[11px] py-2 rounded-xl transition cursor-pointer border border-zinc-800"
-              >
-                إغلاق التنبيه والمتابعة مؤقتاً
-              </button>
-            </div>
-
-            {/* Footer with developer trademark key signature */}
-            <div className="mt-4 pt-3 border-t border-white/5 flex items-center justify-between text-[8px] text-neutral-500 font-mono">
-              <span className="font-sans">بوابة كشف انقطاع الاتصالات الذكية</span>
-              <span className="text-[#FF1744] font-bold">MOD-342</span>
-            </div>
-
-          </motion.div>
-        </div>
-      )}
-    </AnimatePresence>
+                <button
+                  type="button"
+                  onClick={() => setIsDismissed(true)}
+                  className="w-full min-h-[44px] bg-transparent hover:bg-white/5 text-neutral-400 hover:text-neutral-200 font-bold text-xs rounded-xl transition cursor-pointer"
+                >
+                  متابعة التصفح في الوضع الحالي
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </ViewportPortal>
   );
 }
-

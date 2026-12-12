@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight,
   ChevronDown,
@@ -19,6 +19,7 @@ import {
   Tv,
   BookOpen,
   Search,
+  Settings,
 } from 'lucide-react';
 import {
   downloadManagerService,
@@ -36,6 +37,7 @@ import {
 } from '../utils/deviceDownloadStorage';
 import ViewportPortal from '../components/ViewportPortal';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
+import ContainedArtwork from '../components/ContainedArtwork';
 
 interface DownloadsViewProps {
   onBack: () => void;
@@ -81,6 +83,9 @@ export default function DownloadsView({
   const [filter, setFilter] = useState<FilterKey>('all');
   const [mediaScope, setMediaScope] = useState<MediaScope>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [showSearchBar, setShowSearchBar] = useState(false);
+  const [showSettingsSheet, setShowSettingsSheet] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [playingOffline, setPlayingOffline] = useState<{
     title: string;
@@ -89,6 +94,13 @@ export default function DownloadsView({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [browserDirSupported] = useState(() => isBrowserDirectoryPickerSupported());
   const [linkedFolderName, setLinkedFolderName] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (showSearchBar) {
+      const raf = requestAnimationFrame(() => searchInputRef.current?.focus());
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [showSearchBar]);
 
   useEffect(() => {
     if (!browserDirSupported) return;
@@ -377,7 +389,7 @@ export default function DownloadsView({
       <CutoutHeaderBar
         className="sticky top-0 z-30 bg-black/90 backdrop-blur-md border-b border-white/10"
         innerMaxWidthClass="max-w-5xl mx-auto"
-        cutoutOptions={{ minLeftZonePx: 92, minRightZonePx: 112, compactMinLeftPx: 74, compactMinRightPx: 92 }}
+        cutoutOptions={{ minLeftZonePx: 96, minRightZonePx: 112, compactMinLeftPx: 88, compactMinRightPx: 96 }}
         leftContent={
           <div className="flex items-center gap-1.5 shrink-0">
             {counts.active > 0 && (
@@ -385,45 +397,53 @@ export default function DownloadsView({
                 type="button"
                 onClick={() => downloadManagerService.pauseAll()}
                 title="إيقاف الكل"
-                className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-bold text-neutral-200 flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                aria-label="إيقاف جميع التنزيلات"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-transparent hover:bg-white/10 text-neutral-200 flex items-center justify-center transition cursor-pointer"
               >
-                <PauseCircle size={15} />
-                <span className="hidden sm:inline">إيقاف الكل</span>
+                <PauseCircle size={19} />
               </button>
             )}
-            {counts.failed > 0 && (
-              <button
-                type="button"
-                onClick={() => downloadManagerService.retryAllFailed()}
-                title="إعادة الفاشلة"
-                className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-xs font-black text-white flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
-              >
-                <RotateCcw size={15} />
-                <span className="hidden sm:inline">إعادة الفاشلة ({counts.failed})</span>
-              </button>
-            )}
-            {counts.paused > 0 && (
+            {counts.paused > 0 && counts.active === 0 && (
               <button
                 type="button"
                 onClick={() => downloadManagerService.resumeAll()}
                 title="استئناف الكل"
-                className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#FF1744] hover:bg-red-600 text-xs font-black text-white flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                aria-label="استئناف جميع التنزيلات"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-transparent hover:bg-white/10 text-[#FF1744] flex items-center justify-center transition cursor-pointer"
               >
-                <PlayCircle size={15} />
-                <span className="hidden sm:inline">استئناف الكل</span>
+                <PlayCircle size={19} />
               </button>
             )}
-            {counts.completed > 0 && (
-              <button
-                type="button"
-                onClick={() => downloadManagerService.clearCompleted()}
-                title="مسح المكتملة"
-                className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[11px] sm:text-xs font-bold text-neutral-400 hover:text-white transition cursor-pointer whitespace-nowrap"
-              >
-                <Trash2 size={14} className="sm:hidden" />
-                <span className="hidden sm:inline">مسح المكتملة</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (showSearchBar) {
+                  setSearchQuery('');
+                  setShowSearchBar(false);
+                } else {
+                  setShowSearchBar(true);
+                }
+              }}
+              title="بحث في التنزيلات"
+              aria-label="بحث في التنزيلات"
+              aria-expanded={showSearchBar}
+              className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition cursor-pointer ${
+                showSearchBar || searchQuery.trim().length > 0
+                  ? 'bg-[#FF1744]/20 text-[#FF1744]'
+                  : 'bg-transparent hover:bg-white/10 text-neutral-200 hover:text-white'
+              }`}
+            >
+              {showSearchBar ? <X size={19} /> : <Search size={19} />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSettingsSheet(true)}
+              title="إعدادات التنزيل"
+              aria-label="إعدادات التنزيل"
+              className="min-w-[44px] min-h-[44px] rounded-full bg-transparent hover:bg-white/10 text-neutral-200 hover:text-white flex items-center justify-center transition cursor-pointer"
+            >
+              <Settings size={19} />
+            </button>
           </div>
         }
         rightContent={
@@ -432,7 +452,7 @@ export default function DownloadsView({
               type="button"
               onClick={onBack}
               aria-label="رجوع"
-              className="min-w-[40px] min-h-[40px] rounded-full bg-transparent hover:bg-white/5 flex items-center justify-center text-neutral-200 transition cursor-pointer shrink-0"
+              className="min-w-[44px] min-h-[44px] rounded-full bg-transparent hover:bg-white/5 flex items-center justify-center text-neutral-200 transition cursor-pointer shrink-0"
             >
               <ChevronRight size={22} strokeWidth={2.3} />
             </button>
@@ -448,64 +468,48 @@ export default function DownloadsView({
         }
       />
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-4 space-y-4">
+      <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-3.5 space-y-3.5">
         {feedback && (
           <div className="bg-neutral-900 border border-neutral-800 rounded-xl px-4 py-3 text-xs font-bold text-neutral-200 flex items-center justify-between gap-3">
             <span>{feedback}</span>
             <button
               type="button"
               onClick={() => setFeedback(null)}
-              className="text-neutral-400 hover:text-white cursor-pointer"
+              aria-label="إغلاق الإشعار"
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center text-neutral-400 hover:text-white cursor-pointer"
             >
               <X size={15} />
             </button>
           </div>
         )}
 
-        {/* Search Input Inside Downloads Manager */}
-        <div className="relative">
-          <Search
-            size={16}
-            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none"
-          />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="ابحث داخل التنزيلات (اسم الأنمي، المانجا، رقم الحلقة أو الفصل)..."
-            autoComplete="off"
-            spellCheck={false}
-            className="w-full min-h-[44px] bg-neutral-900/90 border border-neutral-800/90 rounded-xl pr-10 pl-10 text-xs sm:text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[#FF1744] transition"
-          />
-          {searchQuery && (
+        {/* Collapsible Search Input (toggled via icon in top bar) */}
+        {(showSearchBar || searchQuery.trim().length > 0) && (
+          <div className="relative">
+            <Search
+              size={16}
+              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none"
+            />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="ابحث داخل التنزيلات (اسم الأنمي، المانجا، رقم الحلقة أو الفصل)..."
+              autoComplete="off"
+              spellCheck={false}
+              className="w-full min-h-[44px] bg-neutral-900/95 border border-neutral-800 rounded-xl pr-10 pl-10 text-xs sm:text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[#FF1744] transition"
+            />
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label="مسح البحث"
-              className="absolute left-2 top-1/2 -translate-y-1/2 min-w-[34px] min-h-[34px] rounded-lg text-neutral-400 hover:text-white flex items-center justify-center cursor-pointer"
+              onClick={() => {
+                if (searchQuery) setSearchQuery('');
+                else setShowSearchBar(false);
+              }}
+              aria-label={searchQuery ? 'مسح البحث' : 'إغلاق البحث'}
+              className="absolute left-1.5 top-1/2 -translate-y-1/2 min-w-[38px] min-h-[38px] rounded-lg text-neutral-400 hover:text-white flex items-center justify-center cursor-pointer"
             >
               <X size={15} />
-            </button>
-          )}
-        </div>
-
-        {/* Optional Web Folder Link Bar (Native Android saves directly to MediaStore.Downloads) */}
-        {browserDirSupported && (
-          <div className="bg-neutral-900/75 border border-neutral-800/80 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 min-w-0">
-              <FolderOpen size={16} className="text-neutral-300 shrink-0" />
-              <span className="text-[11px] sm:text-xs text-neutral-300 truncate">
-                {linkedFolderName
-                  ? `الحفظ المنظّم مفعّل داخل: ${linkedFolderName} / اوتاكو MOD`
-                  : 'اربط مجلد التنزيلات لحفظ الملفات داخل مجلد التطبيق والقسم والعمل'}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleLinkBrowserFolder()}
-              className="min-h-[34px] px-3 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-[11px] font-black text-white shrink-0 transition cursor-pointer"
-            >
-              {linkedFolderName ? 'تغيير المجلد' : 'ربط المجلد'}
             </button>
           </div>
         )}
@@ -642,14 +646,13 @@ export default function DownloadsView({
                         }
                       }}
                       aria-label={`فتح صفحة ${group.title}`}
-                      className="w-12 h-16 rounded-xl bg-neutral-900 border border-white/10 overflow-hidden shrink-0 cursor-pointer flex items-center justify-center"
+                      className="relative w-12 h-16 rounded-xl bg-neutral-900 border border-white/10 overflow-hidden shrink-0 cursor-pointer flex items-center justify-center"
                     >
                       {group.posterUrl ? (
-                        <img
+                        <ContainedArtwork
                           src={group.posterUrl}
                           alt={group.title}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
+                          className="w-full h-full"
                         />
                       ) : isChapterGroup ? (
                         <BookOpen size={18} className="text-neutral-500" />
@@ -907,6 +910,133 @@ export default function DownloadsView({
           </div>
         )}
       </main>
+
+      {/* Download Settings Modal / Bottom Sheet */}
+      <ViewportPortal>
+        {showSettingsSheet && (
+          <div
+            className="fixed inset-0 z-[150] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setShowSettingsSheet(false)}
+            dir="rtl"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md bg-[#111116] border-t sm:border border-white/10 rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl"
+              style={{ paddingBottom: 'calc(var(--safe-bottom, 0px) + 1.25rem)' }}
+            >
+              <div className="w-10 h-1 bg-white/15 rounded-full mx-auto sm:hidden" />
+
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-neutral-200">
+                    <Settings size={18} />
+                  </div>
+                  <div>
+                    <h3 className="text-sm sm:text-base font-black text-white">إعدادات التنزيل</h3>
+                    <p className="text-[11px] text-neutral-400">تنظيم المجلدات والتحكم في قائمة التنزيل</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSettingsSheet(false)}
+                  aria-label="إغلاق إعدادات التنزيل"
+                  className="min-w-[44px] min-h-[44px] rounded-full bg-white/5 hover:bg-white/10 text-neutral-300 hover:text-white flex items-center justify-center cursor-pointer transition"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="bg-black/40 border border-white/10 rounded-2xl p-3.5 space-y-2.5">
+                <div className="flex items-center gap-2 text-xs font-black text-white">
+                  <FolderOpen size={15} className="text-emerald-400 shrink-0" />
+                  <span>مسار الحفظ التلقائي المنظّم</span>
+                </div>
+                <p className="text-[11px] text-neutral-300 leading-relaxed">
+                  تُحفظ الملفات تلقائياً داخل مجلد التنزيلات في جهازك وفق الترتيب:
+                  <span className="block mt-1 text-emerald-300 font-bold" dir="rtl">
+                    التنزيلات / اوتاكو MOD / القسم / اسم العمل
+                  </span>
+                </p>
+
+                {browserDirSupported && (
+                  <div className="pt-1 flex items-center justify-between gap-2 border-t border-white/5">
+                    <span className="text-[11px] text-neutral-400 truncate">
+                      {linkedFolderName ? `المجلد المربوط: ${linkedFolderName}` : 'لم يتم ربط مجلد مخصص بعد'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleLinkBrowserFolder()}
+                      className="min-h-[40px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-black text-white shrink-0 transition cursor-pointer"
+                    >
+                      {linkedFolderName ? 'تغيير المجلد' : 'ربط مجلد الجهاز'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {(counts.active > 0 || counts.paused > 0 || counts.failed > 0 || counts.completed > 0) && (
+                <div className="space-y-2">
+                  <p className="text-[11px] font-bold text-neutral-400">إدارة القائمة السريعة</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {counts.active > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadManagerService.pauseAll();
+                          setShowSettingsSheet(false);
+                        }}
+                        className="min-h-[44px] px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-bold text-neutral-200 flex items-center justify-center gap-2 transition cursor-pointer"
+                      >
+                        <PauseCircle size={15} />
+                        <span>إيقاف الكل</span>
+                      </button>
+                    )}
+                    {counts.paused > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadManagerService.resumeAll();
+                          setShowSettingsSheet(false);
+                        }}
+                        className="min-h-[44px] px-3 rounded-xl bg-[#FF1744] hover:bg-red-600 text-xs font-black text-white flex items-center justify-center gap-2 transition cursor-pointer"
+                      >
+                        <PlayCircle size={15} />
+                        <span>استئناف الكل</span>
+                      </button>
+                    )}
+                    {counts.failed > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadManagerService.retryAllFailed();
+                          setShowSettingsSheet(false);
+                        }}
+                        className="min-h-[44px] px-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-xs font-black text-white flex items-center justify-center gap-2 transition cursor-pointer"
+                      >
+                        <RotateCcw size={15} />
+                        <span>إعادة الفاشلة ({counts.failed})</span>
+                      </button>
+                    )}
+                    {counts.completed > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadManagerService.clearCompleted();
+                          setShowSettingsSheet(false);
+                        }}
+                        className="min-h-[44px] px-3 rounded-xl bg-neutral-900 hover:bg-red-950/50 border border-neutral-800 text-xs font-bold text-neutral-300 hover:text-red-300 flex items-center justify-center gap-2 transition cursor-pointer"
+                      >
+                        <Trash2 size={15} />
+                        <span>مسح المكتملة</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </ViewportPortal>
 
       {/* Offline Video Player Overlay */}
       <ViewportPortal>

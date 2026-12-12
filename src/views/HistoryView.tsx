@@ -13,6 +13,7 @@ import { watchHistoryService, type LocalWatchHistoryItem } from '../services/lis
 import { mangaListService, type ReadingHistoryItem } from '../services/mangaListService';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
+import ContainedArtwork from '../components/ContainedArtwork';
 
 interface HistoryViewProps {
   onBack: () => void;
@@ -315,17 +316,13 @@ export default function HistoryView({
                     <button
                       type="button"
                       onClick={() => onResumeAnime(item.id, item.lastEpisode)}
-                      className="w-20 h-28 rounded-xl overflow-hidden bg-zinc-900 shrink-0 cursor-pointer block"
+                      className="relative w-20 h-28 rounded-xl overflow-hidden bg-zinc-900 shrink-0 cursor-pointer block"
                       aria-label={item.title}
                     >
-                      <img
+                      <ContainedArtwork
                         src={item.posterUrl || FALLBACK_POSTER_DATA_URL}
                         alt={item.title}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = FALLBACK_POSTER_DATA_URL;
-                        }}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full"
                       />
                     </button>
 
@@ -389,17 +386,13 @@ export default function HistoryView({
                   <button
                     type="button"
                     onClick={() => onResumeMangaDetails(mItem.mangaId)}
-                    className="w-20 h-28 rounded-xl overflow-hidden bg-zinc-900 shrink-0 cursor-pointer block"
+                    className="relative w-20 h-28 rounded-xl overflow-hidden bg-zinc-900 shrink-0 cursor-pointer block"
                     aria-label={mItem.title}
                   >
-                    <img
+                    <ContainedArtwork
                       src={mItem.posterUrl || FALLBACK_POSTER_DATA_URL}
                       alt={mItem.title}
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = FALLBACK_POSTER_DATA_URL;
-                      }}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full"
                     />
                   </button>
 

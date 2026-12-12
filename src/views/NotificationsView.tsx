@@ -27,6 +27,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { formatArabicDistanceToNow } from '../utils/dateFormatter';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
+import ContainedArtwork from '../components/ContainedArtwork';
 
 interface NotificationsViewProps {
   onBack: () => void;
@@ -360,11 +361,10 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
                       }`}
                     >
                       {n.imageUrl ? (
-                        <img
+                        <ContainedArtwork
                           src={n.imageUrl}
                           alt=""
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
+                          className="w-full h-full"
                         />
                       ) : (
                         getIcon(n.type, n.title)

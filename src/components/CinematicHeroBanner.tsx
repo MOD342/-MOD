@@ -115,25 +115,37 @@ function UniformCinemaArtwork({
 
   return (
     <>
-      {/* Mobile (< 640px): Always use portrait key-visual poster anchored at top so full characters appear edge-to-edge without center cropping */}
+      {/* Mobile (< 640px): Ambient blurred edge-to-edge backdrop + full contained artwork */}
+      <BannerImage
+        src={posterSrc}
+        alt=""
+        loading={loading}
+        fetchPriority="low"
+        className="sm:hidden absolute inset-0 w-full h-full object-cover object-center scale-110 blur-xl brightness-[0.38] saturate-125 pointer-events-none select-none"
+      />
       <BannerImage
         src={posterSrc}
         alt={item.title}
         fallbackTitle={item.title}
         loading={loading}
         fetchPriority={fetchPriority}
-        className="sm:hidden absolute inset-0 w-full h-full object-cover object-top brightness-105 saturate-105 pointer-events-none select-none"
+        className="sm:hidden absolute inset-0 z-[1] w-full h-full object-contain object-center brightness-105 saturate-105 pointer-events-none select-none"
       />
-      {/* Tablet & Desktop (>= 640px): Use wide panoramic banner when available, or top-framed portrait fallback */}
+      {/* Tablet & Desktop (>= 640px): Ambient blurred backdrop + full contained wide banner or poster */}
+      <BannerImage
+        src={wideSrc}
+        alt=""
+        loading={loading}
+        fetchPriority="low"
+        className="hidden sm:block absolute inset-0 w-full h-full object-cover object-center scale-110 blur-xl brightness-[0.38] saturate-125 pointer-events-none select-none"
+      />
       <BannerImage
         src={wideSrc}
         alt={item.title}
         fallbackTitle={item.title}
         loading={loading}
         fetchPriority={fetchPriority}
-        className={`hidden sm:block absolute inset-0 w-full h-full object-cover ${
-          wide ? 'object-center' : 'object-[50%_15%]'
-        } brightness-105 saturate-105 pointer-events-none select-none`}
+        className="hidden sm:block absolute inset-0 z-[1] w-full h-full object-contain object-center brightness-105 saturate-105 pointer-events-none select-none"
       />
     </>
   );
@@ -765,17 +777,24 @@ export default function CinematicHeroBanner({
                     style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
                   >
                     <div
-                      className={`${
+                      className={`relative ${
                         display.isCoverScreen ? 'w-22' : 'w-26 sm:w-32 md:w-38'
-                      } aspect-[2/3] rounded-2xl overflow-hidden ring-1 ring-white/25 shadow-[0_18px_40px_rgba(0,0,0,0.85)] shrink-0 bg-neutral-900`}
+                      } aspect-[2/3] rounded-2xl overflow-hidden ring-1 ring-white/25 shadow-[0_18px_40px_rgba(0,0,0,0.85)] shrink-0 bg-neutral-950`}
                     >
+                      <BannerImage
+                        src={getPosterSrc(item)}
+                        alt=""
+                        loading={slideLoading}
+                        fetchPriority="low"
+                        className="absolute inset-0 w-full h-full object-cover object-center scale-110 blur-lg brightness-[0.42] saturate-125 pointer-events-none select-none"
+                      />
                       <BannerImage
                         src={getPosterSrc(item)}
                         alt={item.title}
                         fallbackTitle={item.title}
                         loading={slideLoading}
                         fetchPriority={slideFetchPriority}
-                        className="w-full h-full object-cover object-[center_18%]"
+                        className="relative z-[1] w-full h-full object-contain object-center"
                       />
                     </div>
 
@@ -916,15 +935,22 @@ export default function CinematicHeroBanner({
                   >
                     <BannerImage
                       src={getPosterSrc(item)}
+                      alt=""
+                      loading={isNear ? 'eager' : 'lazy'}
+                      fetchPriority="low"
+                      className="absolute inset-0 w-full h-full object-cover object-center scale-110 blur-lg brightness-[0.42] saturate-125 pointer-events-none select-none"
+                    />
+                    <BannerImage
+                      src={getPosterSrc(item)}
                       alt={item.title}
                       fallbackTitle={item.title}
                       loading={isNear ? 'eager' : 'lazy'}
                       fetchPriority={isCentered ? 'high' : 'auto'}
-                      className="w-full h-full object-cover object-top pointer-events-none select-none"
+                      className="relative z-[1] w-full h-full object-contain object-center pointer-events-none select-none"
                     />
 
                     <div
-                      className="absolute inset-x-0 bottom-0 bg-black/82 border-t border-white/15 px-3.5 py-2.5 space-y-1"
+                      className="absolute inset-x-0 bottom-0 z-10 bg-black/82 border-t border-white/15 px-3.5 py-2.5 space-y-1"
                       style={{ textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}
                     >
                       <div className="flex items-center justify-between gap-2 text-[11px] font-bold tabular-nums">
@@ -1054,14 +1080,23 @@ export default function CinematicHeroBanner({
                       className="w-full h-full flex-[0_0_100%] cursor-pointer relative overflow-hidden bg-neutral-950"
                     >
                       {wide ? (
-                        <BannerImage
-                          src={wideSrc}
-                          alt={item.title}
-                          fallbackTitle={item.title}
-                          loading={slideLoading}
-                          fetchPriority={slideFetchPriority}
-                          className="w-full h-full object-cover object-center brightness-105 saturate-105 pointer-events-none select-none"
-                        />
+                        <div className="relative w-full h-full overflow-hidden">
+                          <BannerImage
+                            src={wideSrc}
+                            alt=""
+                            loading={slideLoading}
+                            fetchPriority="low"
+                            className="absolute inset-0 w-full h-full object-cover object-center scale-110 blur-xl brightness-[0.4] saturate-125 pointer-events-none select-none"
+                          />
+                          <BannerImage
+                            src={wideSrc}
+                            alt={item.title}
+                            fallbackTitle={item.title}
+                            loading={slideLoading}
+                            fetchPriority={slideFetchPriority}
+                            className="relative z-[1] w-full h-full object-contain object-center brightness-105 saturate-105 pointer-events-none select-none"
+                          />
+                        </div>
                       ) : (
                         /* Studio Art Mount for Vertical Posters inside Panoramic Gallery Window */
                         <div className="relative w-full h-full flex items-center justify-center overflow-hidden">
@@ -1070,21 +1105,28 @@ export default function CinematicHeroBanner({
                             alt=""
                             loading={slideLoading}
                             fetchPriority="low"
-                            className="absolute inset-0 w-full h-full object-cover object-[center_20%] blur-md scale-110 brightness-50 saturate-125 pointer-events-none select-none"
+                            className="absolute inset-0 w-full h-full object-cover object-center blur-md scale-110 brightness-50 saturate-125 pointer-events-none select-none"
                           />
-                          <div className="relative z-10 h-[88%] aspect-[2/3] rounded-xl overflow-hidden border border-white/25 shadow-[0_16px_38px_rgba(0,0,0,0.85)] bg-neutral-900">
+                          <div className="relative z-10 h-[88%] aspect-[2/3] rounded-xl overflow-hidden border border-white/25 shadow-[0_16px_38px_rgba(0,0,0,0.85)] bg-neutral-950">
+                            <BannerImage
+                              src={posterSrc}
+                              alt=""
+                              loading={slideLoading}
+                              fetchPriority="low"
+                              className="absolute inset-0 w-full h-full object-cover object-center blur-lg scale-110 brightness-[0.42] saturate-125 pointer-events-none select-none"
+                            />
                             <BannerImage
                               src={posterSrc}
                               alt={item.title}
                               fallbackTitle={item.title}
                               loading={slideLoading}
                               fetchPriority={slideFetchPriority}
-                              className="w-full h-full object-cover object-[center_18%] pointer-events-none select-none"
+                              className="relative z-[1] w-full h-full object-contain object-center pointer-events-none select-none"
                             />
                           </div>
                         </div>
                       )}
-                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/45 to-transparent" />
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-14 bg-gradient-to-t from-black/45 to-transparent" />
                     </div>
                   );
                 })}

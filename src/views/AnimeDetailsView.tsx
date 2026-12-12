@@ -10,7 +10,7 @@ import { Recommendation, getApprovedRecommendations, addRecommendation, Comment,
 import { notificationsService } from '../services/notificationsService';
 import { isStaffEmail } from '../services/moderationService';
 import { clientCache } from '../utils/clientCache';
-import { cloudCatalogService, rememberAnimeSlugHint, getAnimeSlugHint } from '../services/cloudCatalogService';
+import { cloudCatalogService, rememberAnimeSlugHint, getAnimeSlugHint, rememberMangaHint } from '../services/cloudCatalogService';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { openExternalUrl } from '../utils/externalNavigation';
 import ViewportPortal from '../components/ViewportPortal';
@@ -23,6 +23,7 @@ import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
 import { preloadViewChunk } from '../utils/viewPreloader';
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import CharacterDetailsModal, { type CharacterPreviewInput } from '../components/CharacterDetailsModal';
+import ContainedArtwork from '../components/ContainedArtwork';
 
 function RecommendationItem({ rec, user, isMod, onDelete }: any) {
   const [likes, setLikes] = useState(rec.likes || 0);
@@ -219,11 +220,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   const { user, signIn, userRole, userData } = useAuth();
   const [anime, setAnime] = useState<any>(() => {
     if (!id || id === 'random') return null;
-    return clientCache.get<any>(`client_anime_details_v12_${id}`) || null;
+    return clientCache.get<any>(`client_anime_details_v13_${id}`) || null;
   });
   const [loading, setLoading] = useState<boolean>(() => {
     if (!id || id === 'random') return true;
-    return !clientCache.get<any>(`client_anime_details_v12_${id}`);
+    return !clientCache.get<any>(`client_anime_details_v13_${id}`);
   });
   const [refreshingDetails, setRefreshingDetails] = useState(false);
   const [randomLoading, setRandomLoading] = useState(false);
@@ -412,10 +413,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             if (!prev) return prev;
             const next = { ...prev, description: translatedText };
             if (id && id !== 'random') {
-              clientCache.set(`client_anime_details_v12_${id}`, next, 12 * 60 * 60 * 1000);
+              clientCache.set(`client_anime_details_v13_${id}`, next, 12 * 60 * 60 * 1000);
             }
             if (next._id && next._id !== 'random') {
-              clientCache.set(`client_anime_details_v12_${next._id}`, next, 12 * 60 * 60 * 1000);
+              clientCache.set(`client_anime_details_v13_${next._id}`, next, 12 * 60 * 60 * 1000);
             }
             return next;
           });
@@ -477,7 +478,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           if (json?.success && data) {
             recordRandomAnimeSeen(data._id, data.malId);
             if (data._id && data._id !== 'random') {
-              clientCache.set(`client_anime_details_v12_${data._id}`, data, 12 * 60 * 60 * 1000);
+              clientCache.set(`client_anime_details_v13_${data._id}`, data, 12 * 60 * 60 * 1000);
             }
             setAnime(data);
             setLoadError(false);
@@ -508,7 +509,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
     try {
       if (!forceBypass) {
-        const cached = clientCache.get<any>(`client_anime_details_v12_${id}`);
+        const cached = clientCache.get<any>(`client_anime_details_v13_${id}`);
         const isUpcoming = /قادم|upcoming|not_yet_released/i.test(String(cached?.status || ''));
         const cachedEps: any[] = Array.isArray(cached?.episodes) ? cached.episodes : [];
         const cachedMaxEp = cachedEps.reduce((m, e) => {
@@ -520,10 +521,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           !cached ||
           Boolean(cached.isDubbed) ||
           isUpcoming ||
-          (Array.isArray(cached.characters) && cached.characters.length > 0) ||
-          (Array.isArray(cached.related) && cached.related.length > 0) ||
-          (Array.isArray(cached.jikanRecommendations) && cached.jikanRecommendations.length > 0) ||
-          (Array.isArray(cached.genres) && cached.genres.length > 2);
+          (((Array.isArray(cached.characters) && cached.characters.length > 0) ||
+            (Array.isArray(cached.related) && cached.related.length > 0)) &&
+            Array.isArray(cached.jikanRecommendations) &&
+            cached.jikanRecommendations.length > 0);
         const cachedTitle = String(cached?.title || '').trim();
         const hintTitle = String(getAnimeSlugHint(id)?.title || '').trim().toLowerCase();
         const hintMatchesCache = (() => {
@@ -539,7 +540,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           hintMatchesCache &&
           hasValidEpisodes &&
           hasSections &&
-          Number(cached.catalogSchemaVersion || 0) >= 10 &&
+          Number(cached.catalogSchemaVersion || 0) >= 11 &&
           cached.description &&
           cached.description !== 'جاري تحديث قصة وتفاصيل هذا الأنمي قريباً.'
         ) {
@@ -566,7 +567,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         setAnime(data);
         setLoading(false);
         setLoadError(false);
-        clientCache.set(`client_anime_details_v12_${id}`, data, 12 * 60 * 60 * 1000);
+        clientCache.set(`client_anime_details_v13_${id}`, data, 12 * 60 * 60 * 1000);
         translateSynopsisIfNeeded(data, generation);
         import('../services/listService').then(({ listService }) => {
           listService.getAnimeAppRating(data._id || id).then((r) => {
@@ -618,8 +619,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       new Set(
         [
           ...(Array.isArray(anime.pictures) ? anime.pictures : []),
+          anime.bannerUrl,
           anime.posterUrl,
-          anime.bannerUrl
         ].filter(Boolean)
       )
     );
@@ -627,7 +628,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       setPictures(basePics);
     }
 
-    if (activeTab === 'photos') {
+    const lacksDistinctBanner = !anime.bannerUrl || anime.bannerUrl === anime.posterUrl;
+    if (activeTab === 'photos' || (lacksDistinctBanner && basePics.length <= 2)) {
       const targetPicId =
         anime.malId ||
         (/^\d+$/.test(String(anime._id || '')) ? anime._id : '') ||
@@ -635,12 +637,12 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         anime._id ||
         id;
       const picKey = String(targetPicId || '');
-      if (!picKey || fetchedPicturesKeyRef.current === picKey || basePics.length >= 6) {
+      if (!picKey || fetchedPicturesKeyRef.current === picKey || (activeTab !== 'photos' && basePics.length > 2) || basePics.length >= 6) {
         return;
       }
       fetchedPicturesKeyRef.current = picKey;
 
-      if (basePics.length === 0) setLoadingPictures(true);
+      if (activeTab === 'photos' && basePics.length === 0) setLoadingPictures(true);
       const qs = new URLSearchParams();
       if (anime.malId) qs.set('malId', String(anime.malId));
       if (anime.englishTitle || anime.title) qs.set('title', String(anime.englishTitle || anime.title));
@@ -1459,11 +1461,25 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     >
 
       {/* Header Image */}
+      {(() => {
+        const distinctHeroBanner =
+          [
+            anime.bannerUrl,
+            ...pictures,
+            ...(Array.isArray(anime.pictures) ? anime.pictures : []),
+          ].find((u) => typeof u === 'string' && u.trim().length > 0 && u !== anime.posterUrl) || '';
+        const hasDistinctHero = Boolean(distinctHeroBanner);
+        const heroBgSrc =
+          distinctHeroBanner ||
+          anime.posterUrl ||
+          'https://images.unsplash.com/photo-1614583225154-5fc2d153c391?q=80&w=1000&auto=format&fit=crop';
+        const showCoverCardInHero = display.isWideOrUnfolded || !hasDistinctHero;
+        return (
       <div
         onClick={() => {
-          if (anime.posterUrl) setSelectedPhoto(anime.posterUrl);
+          if (distinctHeroBanner || anime.posterUrl) setSelectedPhoto(distinctHeroBanner || anime.posterUrl);
         }}
-        className={`theme-keep-dark relative w-full bg-[#121212] flex-shrink-0 cursor-zoom-in ${
+        className={`theme-keep-dark relative w-full bg-[#121212] flex-shrink-0 overflow-hidden cursor-zoom-in ${
           display.isCoverScreen
             ? 'h-[48vh] min-h-[300px]'
             : display.isWideOrUnfolded
@@ -1471,29 +1487,48 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             : 'h-[58vh] min-h-[360px]'
         }`}
       >
-        <img
-          src={anime.posterUrl || "https://images.unsplash.com/photo-1614583225154-5fc2d153c391?q=80&w=1000&auto=format&fit=crop"}
-          onError={(e) => {
-            const target = e.currentTarget;
-            if (target.src && target.src.includes('-poster.')) {
-              target.src = target.src.replace('-poster.', '-thumbnail.');
-            }
-          }}
-          alt={anime.title}
-          decoding="async"
-          fetchPriority="high"
-          className="w-full h-full object-cover"
-        />
+        {hasDistinctHero ? (
+          <ContainedArtwork
+            src={heroBgSrc}
+            alt={anime.title}
+            loading="eager"
+            fetchPriority="high"
+            className="w-full h-full"
+            onErrorFallback={(cur) => {
+              if (cur.includes('-poster.')) return cur.replace('-poster.', '-thumbnail.');
+              if (anime.posterUrl && cur !== anime.posterUrl) return anime.posterUrl;
+              return null;
+            }}
+          />
+        ) : (
+          <img
+            src={heroBgSrc}
+            onError={(e) => {
+              const target = e.currentTarget;
+              if (target.src && target.src.includes('-poster.')) {
+                target.src = target.src.replace('-poster.', '-thumbnail.');
+              } else if (anime.posterUrl && target.src !== anime.posterUrl) {
+                target.src = anime.posterUrl;
+              }
+            }}
+            alt={anime.title}
+            decoding="async"
+            fetchPriority="high"
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover object-center scale-110 blur-xl brightness-[0.42]"
+          />
+        )}
 
         {/* Compact text-only bottom backdrop */}
-        <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/80 via-black/35 to-transparent pointer-events-none z-20" />
+        <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/60 via-black/20 to-transparent pointer-events-none z-10" />
+        <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-black/85 via-black/40 to-transparent pointer-events-none z-20" />
 
         {/* Info Overlay */}
         <div
           className="absolute bottom-5 right-4 left-4 max-w-6xl mx-auto z-30 flex flex-col items-center md:items-start text-center md:text-right gap-3 md:flex-row md:gap-6 pointer-events-none"
           style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
         >
-          {display.isWideOrUnfolded && (
+          {showCoverCardInHero && anime.posterUrl && (
             <button
               type="button"
               onClick={(e) => {
@@ -1501,21 +1536,24 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 if (anime.posterUrl) setSelectedPhoto(anime.posterUrl);
               }}
               aria-label="تكبير صورة الأنمي"
-              className="hidden md:block w-32 lg:w-36 aspect-[3/4] rounded-2xl overflow-hidden border border-white/15 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/40 transition"
+              className={`relative ${display.isWideOrUnfolded ? 'hidden md:block w-32 lg:w-36' : 'w-28 sm:w-32'} aspect-[3/4] rounded-2xl overflow-hidden border border-white/20 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/40 transition`}
             >
-              <img
+              <ContainedArtwork
                 src={anime.posterUrl}
                 alt={anime.title}
-                decoding="async"
+                loading="eager"
                 fetchPriority="high"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
+                className="w-full h-full"
               />
             </button>
           )}
           {(() => {
             const displayAnimeTitle = cleanAnimeTitle(anime.title || anime.englishTitle || '') || anime.title || 'Anime';
-            const displayEnglishTitle = cleanAnimeTitle(anime.englishTitle || anime.romajiTitle || '') || anime.englishTitle || '';
+            const displaySecondaryTitle =
+              [
+                cleanAnimeTitle(anime.englishTitle || '') || anime.englishTitle || '',
+                cleanAnimeTitle(anime.romajiTitle || '') || anime.romajiTitle || '',
+              ].find((t) => t && t.toLowerCase() !== displayAnimeTitle.toLowerCase()) || '';
             const showSeasonBadge = !['MOVIE', 'OVA', 'SPECIAL', 'MUSIC'].includes(String(anime.type || 'TV').toUpperCase());
             return (
               <div
@@ -1527,10 +1565,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     {displayAnimeTitle}
                   </LongPressCopy>
                 </h1>
-                {displayEnglishTitle && displayEnglishTitle !== displayAnimeTitle && (
+                {displaySecondaryTitle && (
                   <p className="text-[11px] sm:text-xs text-neutral-300 font-semibold tracking-wider truncate">
-                    <LongPressCopy text={displayEnglishTitle}>
-                      {displayEnglishTitle}
+                    <LongPressCopy text={displaySecondaryTitle}>
+                      {displaySecondaryTitle}
                     </LongPressCopy>
                   </p>
                 )}
@@ -1572,6 +1610,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           })()}
         </div>
       </div>
+        );
+      })()}
 
       <div className="max-w-6xl mx-auto px-4 md:px-6 mt-5 relative z-10 space-y-4">
 
@@ -1631,6 +1671,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               type="button"
               onClick={() => {
                 const targetMangaId = String(anime.sourceManga.id);
+                rememberMangaHint(targetMangaId, {
+                  title: anime.sourceManga.title,
+                  englishTitle: anime.sourceManga.englishTitle || anime.sourceManga.title,
+                  romajiTitle: anime.sourceManga.romajiTitle,
+                });
                 if (onMangaClick) onMangaClick(targetMangaId);
                 else onNavigate?.('manga_details', { id: targetMangaId });
               }}
@@ -2091,7 +2136,13 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     )}
                     <div className="w-28 h-40 rounded-xl overflow-hidden bg-[#121212] border border-neutral-800 shadow-lg group-hover:border-[#FF1744] transition-colors relative">
                        {rec.posterUrl ? (
-                         <img src={rec.posterUrl} alt={rec.title} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300" referrerPolicy="no-referrer" />
+                         <ContainedArtwork
+                           src={rec.posterUrl}
+                           alt={rec.title}
+                           loading="lazy"
+                           className="w-full h-full"
+                           imgClassName="group-hover:scale-110 transition-transform duration-300"
+                         />
                        ) : (
                          <div className="w-full h-full flex flex-col p-2 items-center justify-center bg-neutral-900 border border-neutral-800">
                            <Lightbulb size={24} className="text-[#FF1744] mb-2" />
@@ -2099,10 +2150,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                          </div>
                        )}
                        {rec.isUser && (
-                         <div className="absolute top-1 right-1 bg-green-500/90 text-white text-[8px] font-bold px-1 rounded backdrop-blur-sm">توصية عضو</div>
+                         <div className="absolute top-1 right-1 z-10 bg-green-500/90 text-white text-[8px] font-bold px-1 rounded backdrop-blur-sm">توصية عضو</div>
                        )}
                        <div
-                         className="absolute inset-x-0 bottom-0 pt-5 pb-1.5 px-1.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-center"
+                         className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-1.5 px-1.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-center"
                          style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                        >
                          <h4 className="text-[11px] font-bold text-white group-hover:text-[#FF1744] transition-colors line-clamp-2 leading-snug">{rec.title}</h4>
@@ -2145,17 +2196,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     className="cv-row bg-[#121212] hover:bg-[#17171d] flex justify-between items-stretch rounded-xl overflow-hidden border border-neutral-800 shadow-sm min-h-16 relative group hover:border-[#FF1744] transition-colors cursor-pointer text-right w-full"
                   >
                     <div className="flex gap-2 w-1/2 overflow-hidden">
-                       <img
+                       <ContainedArtwork
                          src={char.imageUrl || FALLBACK_POSTER_DATA_URL}
                          alt={char.name}
                          loading="lazy"
-                         decoding="async"
-                         onError={(e) => {
-                           if (e.currentTarget.src !== FALLBACK_POSTER_DATA_URL) {
-                             e.currentTarget.src = FALLBACK_POSTER_DATA_URL;
-                           }
-                         }}
-                         className="w-12 h-16 object-cover shrink-0"
+                         className="w-12 h-16 shrink-0"
                        />
                        <div className="flex flex-col py-1.5 justify-between min-w-0 pr-1">
                           <h4 className="text-[10px] md:text-[11px] font-bold text-white group-hover:text-[#FF1744] transition-colors truncate">{char.name}</h4>
@@ -2168,17 +2213,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                             <h4 className="text-[10px] md:text-[11px] font-bold text-neutral-200 truncate w-full text-left">{char.voiceActor.name}</h4>
                             <span className="text-[8px] text-neutral-500 font-bold">مؤدي ياباني</span>
                          </div>
-                         <img
+                         <ContainedArtwork
                            src={char.voiceActor.imageUrl || FALLBACK_POSTER_DATA_URL}
                            alt={char.voiceActor.name}
                            loading="lazy"
-                           decoding="async"
-                           onError={(e) => {
-                             if (e.currentTarget.src !== FALLBACK_POSTER_DATA_URL) {
-                               e.currentTarget.src = FALLBACK_POSTER_DATA_URL;
-                             }
-                           }}
-                           className="w-12 h-16 object-cover shrink-0"
+                           className="w-12 h-16 shrink-0"
                          />
                       </div>
                     )}
@@ -2375,15 +2414,14 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     onClick={() => setSelectedPhoto(picUrl)}
                     className="cv-auto aspect-[4/3] bg-neutral-900 rounded-xl overflow-hidden border border-neutral-800/60 shadow-md cursor-pointer relative group"
                   >
-                    <img
+                    <ContainedArtwork
                       src={picUrl}
                       alt={`anime-picture-${idx}`}
                       loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover group-hover:brightness-110 transition duration-300"
-                      referrerPolicy="no-referrer"
+                      className="w-full h-full"
+                      imgClassName="group-hover:brightness-110 transition duration-300"
                     />
-                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center">
+                    <div className="absolute inset-0 z-10 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center">
                       <span className="bg-black/70 backdrop-blur text-[10px] text-white px-2.5 py-1 rounded-full font-bold">توسيع الصورة 🔍</span>
                     </div>
                   </motion.div>
@@ -2489,11 +2527,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               <form onSubmit={handleAddRec} className="p-4 space-y-4 overflow-y-auto flex-1">
                 <div className="bg-[#121212] border border-neutral-800 rounded-xl p-2.5 flex items-center gap-2.5">
                   {anime.posterUrl && (
-                    <img
+                    <ContainedArtwork
                       src={anime.posterUrl}
                       alt={anime.title}
-                      className="w-9 h-12 object-cover rounded-lg shrink-0 bg-neutral-900 border border-neutral-800"
-                      referrerPolicy="no-referrer"
+                      className="w-9 h-12 rounded-lg shrink-0 border border-neutral-800"
                     />
                   )}
                   <div className="min-w-0 flex-1">
@@ -2559,11 +2596,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                                       : 'hover:bg-neutral-800/80 active:bg-neutral-800 cursor-pointer'
                                   }`}
                                 >
-                                  <img
+                                  <ContainedArtwork
                                     src={res.posterUrl}
                                     alt={res.title}
-                                    className="w-9 h-12 object-cover rounded-lg shrink-0 bg-neutral-900 border border-neutral-800"
-                                    referrerPolicy="no-referrer"
+                                    className="w-9 h-12 rounded-lg shrink-0 border border-neutral-800"
                                   />
                                   <div className="min-w-0 flex-1">
                                     <p className="text-xs font-bold text-white line-clamp-1">{res.title}</p>
@@ -2589,7 +2625,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   ) : (
                     <div className="flex items-center justify-between bg-[#121212] border border-[#FF1744]/50 rounded-xl p-2.5 shrink-0">
                       <div className="flex items-center gap-3 min-w-0">
-                         <img src={selectedRecAnime.posterUrl} alt={selectedRecAnime.title} className="w-10 h-14 object-cover rounded-lg shrink-0" referrerPolicy="no-referrer" />
+                         <ContainedArtwork src={selectedRecAnime.posterUrl} alt={selectedRecAnime.title} className="w-10 h-14 rounded-lg shrink-0" />
                          <span className="text-xs font-bold text-white line-clamp-2">{selectedRecAnime.title}</span>
                       </div>
                       <button type="button" onClick={() => { setSelectedRecAnime(null); setRecSearchQuery(''); }} className="p-2 text-neutral-400 hover:text-white transition shrink-0 cursor-pointer">

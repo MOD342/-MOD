@@ -6,6 +6,7 @@ import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
+import ContainedArtwork from '../components/ContainedArtwork';
 import {
   useGlobalLayoutMode,
   LayoutModeToggleButton,
@@ -290,24 +291,15 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                     className="cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-red-500/60 rounded-xl transition-all overflow-hidden shadow-md min-h-[124px] sm:min-h-[132px]"
                   >
                     <div className="w-24 sm:w-28 shrink-0 bg-neutral-950 border-l border-white/10 relative overflow-hidden">
-                      <img
+                      <ContainedArtwork
                         src={epPoster}
-                        onError={(e) => {
-                          const target = e.currentTarget;
-                          if (target.dataset.fbStep !== 'thumb' && target.src && target.src.includes('-poster.')) {
-                            target.dataset.fbStep = 'thumb';
-                            target.src = target.src.replace('-poster.', '-thumbnail.');
-                          } else if (target.dataset.fbStep !== 'done') {
-                            target.dataset.fbStep = 'done';
-                            target.src = FALLBACK_POSTER_DATA_URL;
-                          }
-                        }}
-                        referrerPolicy="no-referrer"
-                        loading="lazy"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         alt={cleanTitle}
+                        loading="lazy"
+                        className="w-full h-full"
+                        imgClassName="group-hover:scale-105 transition-transform duration-300"
+                        onErrorFallback={(cur) => (cur.includes('-poster.') ? cur.replace('-poster.', '-thumbnail.') : null)}
                       />
-                      <span className="absolute top-1.5 right-1.5 bg-red-600 text-white px-1.5 py-0.5 rounded text-[9px] font-black shadow" dir="ltr">
+                      <span className="absolute top-1.5 right-1.5 z-10 bg-red-600 text-white px-1.5 py-0.5 rounded text-[9px] font-black shadow" dir="ltr">
                         EP {epNumber}
                       </span>
                     </div>
@@ -383,22 +375,13 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                   }}
                   className="theme-keep-dark cursor-pointer group relative aspect-[3/4] overflow-hidden bg-neutral-950 border-b border-l border-white/10"
                 >
-                  <img 
-                    src={epPoster} 
-                    onError={(e) => {
-                      const target = e.currentTarget;
-                      if (target.dataset.fbStep !== 'thumb' && target.src && target.src.includes('-poster.')) {
-                        target.dataset.fbStep = 'thumb';
-                        target.src = target.src.replace('-poster.', '-thumbnail.');
-                      } else if (target.dataset.fbStep !== 'done') {
-                        target.dataset.fbStep = 'done';
-                        target.src = FALLBACK_POSTER_DATA_URL;
-                      }
-                    }}
-                    referrerPolicy="no-referrer"
+                  <ContainedArtwork
+                    src={epPoster}
+                    alt={cleanTitle}
                     loading="lazy"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
-                    alt={cleanTitle} 
+                    className="w-full h-full"
+                    imgClassName="group-hover:scale-105 transition-transform duration-500"
+                    onErrorFallback={(cur) => (cur.includes('-poster.') ? cur.replace('-poster.', '-thumbnail.') : null)}
                   />
 
                   <div className="absolute top-1.5 inset-x-1.5 z-10 flex items-center justify-between gap-1 pointer-events-none" dir="ltr">
@@ -420,7 +403,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                   </div>
 
                   <div
-                    className="absolute inset-x-0 bottom-0 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent pointer-events-none flex flex-col justify-end"
+                    className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent pointer-events-none flex flex-col justify-end"
                     style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                   >
                     <h5

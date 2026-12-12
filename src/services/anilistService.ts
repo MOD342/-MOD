@@ -1410,8 +1410,6 @@ export const anilistService = {
     }
 
     const pictures: string[] = [];
-    if (media.coverImage?.extraLarge) pictures.push(media.coverImage.extraLarge);
-    if (media.coverImage?.large && !pictures.includes(media.coverImage.large)) pictures.push(media.coverImage.large);
     if (media.bannerImage && !pictures.includes(media.bannerImage)) pictures.push(media.bannerImage);
     if (Array.isArray(media.streamingEpisodes)) {
       media.streamingEpisodes.slice(0, 36).forEach((ep: any) => {
@@ -1420,18 +1418,41 @@ export const anilistService = {
         }
       });
     }
+    if (media.coverImage?.extraLarge && !pictures.includes(media.coverImage.extraLarge)) pictures.push(media.coverImage.extraLarge);
+    if (media.coverImage?.large && !pictures.includes(media.coverImage.large)) pictures.push(media.coverImage.large);
 
-    // Extract original source Manga/Manhwa/Manhua adaptation link when available
+    if (!mappedAnime.bannerUrl) {
+      const firstLandscapeThumb = Array.isArray(media.streamingEpisodes)
+        ? media.streamingEpisodes.find((ep: any) => ep?.thumbnail)?.thumbnail || ""
+        : "";
+      if (firstLandscapeThumb) {
+        mappedAnime.bannerUrl = firstLandscapeThumb;
+      }
+    }
+
+    // Extract original source Manga/Manhwa/Manhua adaptation link (Hop 1 -> Hop 2 Prequel/Parent -> Strict Title Match)
     let sourceManga: any = null;
-    const mangaCandidates = (firstHopEdges || []).filter((edge: any) => {
-      const node = edge?.node;
-      const rel = String(edge?.relationType || "").toUpperCase();
-      return (
-        node &&
-        node.type === "MANGA" &&
-        (rel === "SOURCE" || rel === "ADAPTATION")
-      );
-    });
+    const collectMangaEdges = (edgesList: any[]) =>
+      (edgesList || []).filter((edge: any) => {
+        const node = edge?.node;
+        const rel = String(edge?.relationType || "").toUpperCase();
+        return node && node.type === "MANGA" && (rel === "SOURCE" || rel === "ADAPTATION");
+      });
+
+    let mangaCandidates = collectMangaEdges(firstHopEdges);
+    if (mangaCandidates.length === 0) {
+      for (const edge of firstHopEdges || []) {
+        const rel = String(edge?.relationType || "").toUpperCase();
+        if ((rel === "PREQUEL" || rel === "PARENT" || rel === "FULL_STORY") && edge?.node?.relations?.edges) {
+          const hop2Manga = collectMangaEdges(edge.node.relations.edges);
+          if (hop2Manga.length > 0) {
+            mangaCandidates = hop2Manga;
+            break;
+          }
+        }
+      }
+    }
+
     if (mangaCandidates.length > 0) {
       const preferred =
         mangaCandidates.find((e: any) => e.node.format === "MANGA" || e.node.format === "ONE_SHOT") ||
@@ -1440,8 +1461,11 @@ export const anilistService = {
       const cOrigin = String(mNode.countryOfOrigin || "JP").toUpperCase();
       sourceManga = {
         id: String(mNode.id),
+        anilistId: Number(mNode.id),
         malId: mNode.idMal ? String(mNode.idMal) : null,
         title: mNode.title?.english || mNode.title?.romaji || "Manga",
+        englishTitle: mNode.title?.english || mNode.title?.romaji || "Manga",
+        romajiTitle: mNode.title?.romaji || "",
         posterUrl: mNode.coverImage?.extraLarge || mNode.coverImage?.large || "",
         format: mNode.format || "MANGA",
         countryOfOrigin: cOrigin,
@@ -1449,6 +1473,72 @@ export const anilistService = {
         chapters: mNode.chapters || null,
         year: mNode.seasonYear || null,
       };
+    }
+
+    // Fallback: Strict exact-title AniList MANGA search when anime relations omit the reverse manga link
+    if (!sourceManga) {
+      try {
+        const stripSeasonSuffix = (s: string) =>
+          String(s || "")
+            .replace(/\b(?:season|part|cour)\s*\d+\b/gi, "")
+            .replace(/\b\d+(?:st|nd|rd|th)\s*season\b/gi, "")
+            .replace(/\s+(?:II|III|IV|V)$/i, "")
+            .replace(/[:\-–]\s*$/, "")
+            .replace(/\s+/g, " ")
+            .trim();
+        const searchCandidate = stripSeasonSuffix(media.title?.english || media.title?.romaji || "");
+        if (searchCandidate.length >= 3) {
+          const mRes = await queryAniList(
+            `query ($s: String) {
+              Page(page: 1, perPage: 5) {
+                media(search: $s, type: MANGA, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+                  id idMal format countryOfOrigin chapters startDate { year }
+                  title { english romaji }
+                  coverImage { large extraLarge }
+                  relations { edges { relationType node { id idMal type } } }
+                }
+              }
+            }`,
+            { s: searchCandidate },
+            12 * 60 * 60 * 1000,
+          ).catch(() => null);
+          const normC = (x: string) =>
+            normalizeConfusableLatin(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+          const targetNorms = [
+            normC(searchCandidate),
+            normC(stripSeasonSuffix(media.title?.romaji || "")),
+          ].filter((x) => x.length >= 3);
+          const bestManga = (mRes?.Page?.media || []).find((cand: any) => {
+            if (!cand?.id) return false;
+            const linksToThisAnime = (cand.relations?.edges || []).some(
+              (re: any) =>
+                re?.node?.type === "ANIME" &&
+                (Number(re.node.id) === Number(media.id) ||
+                  (media.idMal && Number(re.node.idMal) === Number(media.idMal))),
+            );
+            if (linksToThisAnime) return true;
+            const cNorms = [normC(cand.title?.english), normC(cand.title?.romaji)].filter(Boolean);
+            return targetNorms.some((tn) => cNorms.some((cn) => cn === tn));
+          });
+          if (bestManga) {
+            const cOrigin = String(bestManga.countryOfOrigin || "JP").toUpperCase();
+            sourceManga = {
+              id: String(bestManga.id),
+              anilistId: Number(bestManga.id),
+              malId: bestManga.idMal ? String(bestManga.idMal) : null,
+              title: bestManga.title?.english || bestManga.title?.romaji || "Manga",
+              englishTitle: bestManga.title?.english || bestManga.title?.romaji || "Manga",
+              romajiTitle: bestManga.title?.romaji || "",
+              posterUrl: bestManga.coverImage?.extraLarge || bestManga.coverImage?.large || "",
+              format: bestManga.format || "MANGA",
+              countryOfOrigin: cOrigin,
+              originLabel: cOrigin === "KR" ? "مانهوا" : cOrigin === "CN" ? "مانها" : bestManga.format === "NOVEL" ? "رواية خفيفة" : "مانجا",
+              chapters: bestManga.chapters || null,
+              year: bestManga.startDate?.year || null,
+            };
+          }
+        }
+      } catch {}
     }
 
     return {

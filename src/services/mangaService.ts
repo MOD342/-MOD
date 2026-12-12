@@ -1167,11 +1167,117 @@ export const mangaService = {
     const rawId = decodeURIComponent(String(idOrQuery || "").trim());
     if (!rawId) return null;
 
-    const cacheKey = `manga_details_v5_${rawId}`;
+    const cacheKey = `manga_details_v6_${rawId}`;
     if (!bypassCache) {
       const cached = await serverCache.get<any>(cacheKey, false);
       if (cached) return cached;
     }
+
+    const pickBestAdaptedAnime = (edges: any[]): any | null => {
+      const candidates = (edges || []).filter((edge: any) => {
+        const node = edge?.node;
+        const relType = String(edge?.relationType || "").toUpperCase();
+        const fmt = String(node?.format || "").toUpperCase();
+        return node && node.type === "ANIME" && (relType === "ADAPTATION" || relType === "SOURCE") && fmt !== "MUSIC" && fmt !== "CM";
+      });
+      if (candidates.length === 0) return null;
+      const fmtRank = (f: string) =>
+        f === "TV" ? 0 : f === "ONA" ? 1 : f === "MOVIE" ? 2 : f === "TV_SHORT" ? 3 : f === "OVA" ? 4 : f === "SPECIAL" ? 5 : 9;
+      candidates.sort((a: any, b: any) => {
+        const ra = fmtRank(String(a.node?.format || "TV").toUpperCase());
+        const rb = fmtRank(String(b.node?.format || "TV").toUpperCase());
+        if (ra !== rb) return ra - rb;
+        return Number(a.node?.seasonYear || 9999) - Number(b.node?.seasonYear || 9999);
+      });
+      const node = candidates[0].node;
+      return {
+        id: node.idMal ? String(node.idMal) : `al-${node.id}`,
+        anilistId: Number(node.id) || undefined,
+        malId: node.idMal ? String(node.idMal) : undefined,
+        title: node.title?.english || node.title?.romaji || "Anime",
+        posterUrl: node.coverImage?.extraLarge || node.coverImage?.large || "",
+        format: node.format || "TV",
+        episodes: node.episodes || null,
+        year: node.seasonYear || null,
+      };
+    };
+
+    const resolveAdaptedAnimeByTitle = async (
+      titles: string[],
+      excludeMangaAniIds?: Set<number>,
+    ): Promise<any | null> => {
+      const normCmp = (s: string) =>
+        normalizeConfusableLatin(String(s || ""))
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, "");
+      const cleanCandidates = Array.from(
+        new Set(
+          titles
+            .map((t) => cleanAnimeTitle(normalizeConfusableLatin(String(t || ""))))
+            .filter((t) => t && t.length >= 3),
+        ),
+      );
+      if (cleanCandidates.length === 0) return null;
+      const targetNorms = cleanCandidates.map(normCmp).filter((n) => n.length >= 3);
+      if (targetNorms.length === 0) return null;
+      try {
+        const qRes = await queryAniListManga(
+          `query ($s: String) {
+            Page(page: 1, perPage: 8) {
+              media(search: $s, type: ANIME, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+                id idMal format episodes seasonYear
+                title { english romaji }
+                synonyms
+                coverImage { large extraLarge }
+                relations { edges { relationType node { id type } } }
+              }
+            }
+          }`,
+          { s: cleanCandidates[0] },
+          6 * 60 * 60 * 1000,
+        ).catch(() => null);
+        const list: any[] = Array.isArray(qRes?.Page?.media) ? qRes.Page.media : [];
+        const fmtRank = (f: string) =>
+          f === "TV" ? 0 : f === "ONA" ? 1 : f === "MOVIE" ? 2 : f === "TV_SHORT" ? 3 : f === "OVA" ? 4 : f === "SPECIAL" ? 5 : 9;
+        const scored = list
+          .filter((a: any) => a && a.id && !["MUSIC", "CM", "PV"].includes(String(a.format || "").toUpperCase()))
+          .map((a: any) => {
+            const backLinked =
+              excludeMangaAniIds &&
+              (a.relations?.edges || []).some(
+                (e: any) => e?.node?.type === "MANGA" && excludeMangaAniIds.has(Number(e.node.id)),
+              );
+            const aNorms = [a.title?.english, a.title?.romaji, ...(Array.isArray(a.synonyms) ? a.synonyms.slice(0, 4) : [])]
+              .filter(Boolean)
+              .map(normCmp)
+              .filter((x) => x.length >= 3);
+            const exactMatch = targetNorms.some((tn) => aNorms.some((an) => an === tn));
+            const sharedRoot = targetNorms.some((tn) =>
+              aNorms.some((an) => tn.length >= 6 && (an.includes(tn) || tn.includes(an))),
+            );
+            if (!backLinked && !exactMatch && !sharedRoot) return null;
+            let sc = backLinked ? 200 : exactMatch ? 120 : 60;
+            sc -= fmtRank(String(a.format || "TV").toUpperCase()) * 5;
+            return { a, sc };
+          })
+          .filter(Boolean) as Array<{ a: any; sc: number }>;
+        scored.sort((x, y) => y.sc - x.sc);
+        const best = scored[0]?.a;
+        if (!best) return null;
+        return {
+          id: best.idMal ? String(best.idMal) : `al-${best.id}`,
+          anilistId: Number(best.id) || undefined,
+          malId: best.idMal ? String(best.idMal) : undefined,
+          title: best.title?.english || best.title?.romaji || "Anime",
+          posterUrl: best.coverImage?.extraLarge || best.coverImage?.large || "",
+          format: best.format || "TV",
+          episodes: best.episodes || null,
+          year: best.seasonYear || null,
+        };
+      } catch {
+        return null;
+      }
+    };
 
     return coalesceManga(`${cacheKey}${bypassCache ? ":force" : ""}`, async () => {
 
@@ -1197,21 +1303,26 @@ export const mangaService = {
               const oCode = sType === "MANHWA" ? "KR" : sType === "MANHUA" ? "CN" : "KR";
               const meta = getOriginMeta(oCode, "MANGA");
               const rawDesc = String(post.postContent || post.description || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-              const desc = rawDesc
-                ? needsArabicTranslation(rawDesc)
-                  ? await translateToArabic(rawDesc).catch(() => rawDesc)
-                  : rawDesc
-                : "لا توجد قصة متاحة لهذا العمل حالياً.";
+              const azTitle = String(post.postTitle || term).trim();
+              const azAlts = Array.isArray(post.alternativeTitles) ? post.alternativeTitles.map(String).slice(0, 8) : [];
+              const [desc, adaptedAnime] = await Promise.all([
+                rawDesc
+                  ? needsArabicTranslation(rawDesc)
+                    ? translateToArabic(rawDesc).catch(() => rawDesc)
+                    : Promise.resolve(rawDesc)
+                  : Promise.resolve("لا توجد قصة متاحة لهذا العمل حالياً."),
+                resolveAdaptedAnimeByTitle([azTitle, term, ...azAlts]).catch(() => null),
+              ]);
               const detailPayload = {
                 _id: rawId,
                 anilistId: 0,
                 malId: null,
                 mangadexId: null,
                 mediaType: "manga",
-                title: String(post.postTitle || term).trim(),
-                englishTitle: String(post.postTitle || term).trim(),
-                romajiTitle: Array.isArray(post.alternativeTitles) && post.alternativeTitles[0] ? String(post.alternativeTitles[0]) : "",
-                synonyms: Array.isArray(post.alternativeTitles) ? post.alternativeTitles.map(String).slice(0, 8) : [],
+                title: azTitle,
+                englishTitle: azTitle,
+                romajiTitle: azAlts[0] || "",
+                synonyms: azAlts,
                 posterUrl: post.featuredImage ? buildImageProxyUrl(String(post.featuredImage)) : "",
                 bannerUrl: "",
                 description: desc,
@@ -1228,7 +1339,7 @@ export const mangaService = {
                 characters: [],
                 related: [],
                 recommendations: [],
-                adaptedAnime: null,
+                adaptedAnime,
                 chaptersCount: Number(post?._count?.chapters || 0) || null,
                 releaseYear: null,
               };
@@ -1250,6 +1361,7 @@ export const mangaService = {
               const poster = $("meta[property='og:image']").attr("content") || $(".series-cover img, img.rounded").first().attr("src") || "";
               const rawDesc = ($("meta[property='og:description']").attr("content") || $(".story-content, .description").first().text() || "").trim();
               const meta = getOriginMeta("KR", "MANGA");
+              const adaptedAnime = await resolveAdaptedAnimeByTitle([title, slug.replace(/-/g, " ")]).catch(() => null);
               const detailPayload = {
                 _id: rawId,
                 anilistId: 0,
@@ -1274,7 +1386,7 @@ export const mangaService = {
                 characters: [],
                 related: [],
                 recommendations: [],
-                adaptedAnime: null,
+                adaptedAnime,
                 chaptersCount: null,
                 releaseYear: null,
               };
@@ -1286,6 +1398,10 @@ export const mangaService = {
       }
     }
 
+    const alPrefMatch = rawId.match(/^al-(\d+)$/i);
+    const malPrefMatch = rawId.match(/^mal-(\d+)$/i);
+    const isAlPref = Boolean(alPrefMatch);
+    const isMalPref = Boolean(malPrefMatch);
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId);
     const isNumeric = /^\d+$/.test(rawId);
 
@@ -1368,7 +1484,15 @@ export const mangaService = {
 
     let media: any = null;
     try {
-      if (isNumeric) {
+      if (isAlPref) {
+        const qById = `query ($id: Int) { Media(id: $id, type: MANGA) { ${detailsFields} } }`;
+        const d1 = await queryAniListManga(qById, { id: Number(alPrefMatch![1]) }, 6 * 60 * 60 * 1000).catch(() => null);
+        if (d1?.Media) media = d1.Media;
+      } else if (isMalPref) {
+        const qByMal = `query ($idMal: Int) { Media(idMal: $idMal, type: MANGA) { ${detailsFields} } }`;
+        const d2 = await queryAniListManga(qByMal, { idMal: Number(malPrefMatch![1]) }, 6 * 60 * 60 * 1000).catch(() => null);
+        if (d2?.Media) media = d2.Media;
+      } else if (isNumeric) {
         const num = Number(rawId);
         const qById = `query ($id: Int) { Media(id: $id, type: MANGA) { ${detailsFields} } }`;
         const d1 = await queryAniListManga(qById, { id: num }, 6 * 60 * 60 * 1000).catch(() => null);
@@ -1448,7 +1572,7 @@ export const mangaService = {
             `${MANGADEX_API}/manga/${rawId}?includes[]=cover_art&includes[]=author&includes[]=artist`,
           );
           m = mdRes?.data || null;
-        } else if (!isNumeric) {
+        } else if (!isNumeric && !isAlPref && !isMalPref) {
           const cleanTitleQ = cleanAnimeTitle(normalizeConfusableLatin(rawId.replace(/^search-/i, "").replace(/-/g, " "))).trim();
           if (cleanTitleQ.length >= 2) {
             const mdSearch = await fetchJsonSafe(
@@ -1473,11 +1597,14 @@ export const mangaService = {
             ? buildImageProxyUrl(`https://uploads.mangadex.org/covers/${m.id}/${fileName}.512.jpg`)
             : "";
           const rawDesc = m?.attributes?.description?.ar || m?.attributes?.description?.en || "";
-          const translatedDesc = rawDesc
-            ? /[\u0600-\u06FF]/.test(rawDesc)
-              ? rawDesc
-              : await translateToArabic(rawDesc).catch(() => rawDesc)
-            : "لا توجد قصة متاحة.";
+          const [translatedDesc, mdAdaptedAnime] = await Promise.all([
+            rawDesc
+              ? /[\u0600-\u06FF]/.test(rawDesc)
+                ? Promise.resolve(rawDesc)
+                : translateToArabic(rawDesc).catch(() => rawDesc)
+              : Promise.resolve("لا توجد قصة متاحة."),
+            resolveAdaptedAnimeByTitle([String(title), String(titleObj["ja-ro"] || ""), ...synonyms.slice(0, 3)]).catch(() => null),
+          ]);
           const langCode = String(m?.attributes?.originalLanguage || "ja").toLowerCase();
           const originCode = langCode === "ko" ? "KR" : langCode === "zh" || langCode === "zh-hk" ? "CN" : "JP";
           const meta = getOriginMeta(originCode, "MANGA");
@@ -1514,7 +1641,7 @@ export const mangaService = {
             characters: [],
             related: [],
             recommendations: [],
-            adaptedAnime: null,
+            adaptedAnime: mdAdaptedAnime,
             chaptersCount: Number(m?.attributes?.lastChapter || 0) || null,
             releaseYear: m?.attributes?.year || null,
           };
@@ -1591,7 +1718,7 @@ export const mangaService = {
       imageUrl: e?.node?.image?.large || "",
     }));
 
-    let adaptedAnime: any = null;
+    let adaptedAnime: any = pickBestAdaptedAnime(media.relations?.edges || []);
     const related: any[] = [];
     const seenRel = new Set<number>();
 
@@ -1599,16 +1726,7 @@ export const mangaService = {
       const node = edge?.node;
       if (!node) return;
       const relType = String(edge?.relationType || "").toUpperCase();
-      if (node.type === "ANIME" && !adaptedAnime && (relType === "ADAPTATION" || relType === "SOURCE")) {
-        adaptedAnime = {
-          id: String(node.idMal || node.id),
-          title: node.title?.english || node.title?.romaji || "Anime",
-          posterUrl: node.coverImage?.extraLarge || node.coverImage?.large || "",
-          format: node.format || "TV",
-          episodes: node.episodes || null,
-          year: node.seasonYear || null,
-        };
-      } else if (node.type === "MANGA" && relType !== "CHARACTER") {
+      if (node.type === "MANGA" && relType !== "CHARACTER") {
         const rid = Number(node.id);
         if (!rid || seenRel.has(rid)) return;
         seenRel.add(rid);
@@ -1632,6 +1750,16 @@ export const mangaService = {
         });
       }
     });
+
+    if (!adaptedAnime) {
+      adaptedAnime = await Promise.race([
+        resolveAdaptedAnimeByTitle(
+          [mapped.englishTitle || "", mapped.romajiTitle || "", mapped.title],
+          new Set([Number(media.id || 0)].filter(Boolean)),
+        ).catch(() => null),
+        new Promise<null>((r) => setTimeout(() => r(null), 2200)),
+      ]);
+    }
 
     const recommendations = (media.recommendations?.nodes || [])
       .map((n: any) => n?.mediaRecommendation)
@@ -1710,7 +1838,7 @@ export const mangaService = {
     let detailsYear: number | null = null;
     let expectedChaptersCount = 0;
     if (rawId && /^\d+$/.test(rawId)) {
-      const cachedDetails = bypassCache ? null : await serverCache.get<any>(`manga_details_v5_${rawId}`, true);
+      const cachedDetails = bypassCache ? null : await serverCache.get<any>(`manga_details_v6_${rawId}`, true);
       const details =
         cachedDetails ||
         (bypassCache || candidateSet.size < 3 || !mdId

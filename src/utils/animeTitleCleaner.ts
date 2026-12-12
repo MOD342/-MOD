@@ -53,12 +53,22 @@ export function cleanAnimeTitle(rawTitle: string | null | undefined): string {
     .replace(/[–—]/g, '-')
     .replace(/["“”]/g, '');
 
-  // 1. إذا كان الاسم يحتوي على قوسين بداخلهما اسم إنجليزي مثل: "سولو ليفلينغ (Solo Leveling)"
-  const bracketEnglishMatch = text.match(/\(([^)]*[a-zA-Z]{2,}[^)]*)\)/);
-  if (bracketEnglishMatch && bracketEnglishMatch[1]) {
-    const candidate = bracketEnglishMatch[1].trim();
-    if (candidate.length >= 2) {
-      return candidate;
+  // 1. إذا كان الاسم يحتوي على قوسين بداخلهما اسم إنجليزي فعلي مثل: "سولو ليفلينغ (Solo Leveling)"
+  // مع استبعاد وسوم الصيغة أو الموسم مثل (TV) أو (Season 2) أو (Dub)
+  const bracketMatches = Array.from(text.matchAll(/\(([^)]*[a-zA-Z]{2,}[^)]*)\)/g));
+  for (const m of bracketMatches) {
+    const candidate = (m[1] || '').trim();
+    if (
+      candidate.length >= 2 &&
+      !/^(?:tv|ova|ona|special|movie|film|sub|dub|uncensored|hd|fhd|4k|part\s*\d+|season\s*\d+|cour\s*\d+|\d+(?:st|nd|rd|th)\s*season)$/i.test(
+        candidate,
+      )
+    ) {
+      const outside = text.replace(m[0], '').trim();
+      const outsideHasArabic = /[\u0600-\u06FF]/.test(outside);
+      if (outsideHasArabic || outside.length < 3) {
+        return candidate;
+      }
     }
   }
 

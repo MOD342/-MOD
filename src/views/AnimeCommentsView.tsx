@@ -11,6 +11,7 @@ import AnimeCommentItem from '../components/AnimeCommentItem';
 import PullToRefresh from '../components/PullToRefresh';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
+import ContainedArtwork from '../components/ContainedArtwork';
 
 interface AnimePreviewMeta {
   _id?: string;
@@ -296,16 +297,10 @@ export default function AnimeCommentsView({ animeId, animePreview, focusCommentI
 
             {anime ? (
               <div className="flex items-center gap-2.5 min-w-0">
-                <img
+                <ContainedArtwork
                   src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
                   alt={anime.title || 'أنمي'}
-                  className="w-8 h-10 object-cover rounded-lg shrink-0 border border-neutral-800"
-                  referrerPolicy="no-referrer"
-                  onError={(e) => {
-                    if (e.currentTarget.src !== FALLBACK_POSTER_DATA_URL) {
-                      e.currentTarget.src = FALLBACK_POSTER_DATA_URL;
-                    }
-                  }}
+                  className="w-8 h-10 rounded-lg shrink-0 border border-neutral-800"
                 />
                 <div className="min-w-0">
                   <h2

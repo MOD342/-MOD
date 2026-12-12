@@ -23,6 +23,7 @@ import {
   normalizeAnimeStatusAr,
 } from '../utils/useViewLayoutMode';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
+import ContainedArtwork from '../components/ContainedArtwork';
 
 interface ExploreViewProps {
   onAnimeClick: (id: string) => void;
@@ -847,18 +848,11 @@ export default function ExploreView({
                                   }}
                                   className="flex-1 min-w-0 min-h-[52px] px-2.5 py-1.5 flex items-center gap-2.5 text-right cursor-pointer"
                                 >
-                                  <img
+                                  <ContainedArtwork
                                     src={item.posterUrl || FALLBACK_POSTER_DATA_URL}
                                     alt={itemTitle}
                                     loading="lazy"
-                                    decoding="async"
-                                    referrerPolicy="no-referrer"
-                                    onError={(e) => {
-                                      if (e.currentTarget.src !== FALLBACK_POSTER_DATA_URL) {
-                                        e.currentTarget.src = FALLBACK_POSTER_DATA_URL;
-                                      }
-                                    }}
-                                    className="w-9 h-12 rounded-lg object-cover bg-neutral-900 shrink-0 border border-white/10"
+                                    className="w-9 h-12 rounded-lg shrink-0 border border-white/10"
                                   />
                                   <div className="flex-1 min-w-0">
                                     <p className="text-xs font-black text-white truncate" dir="auto">
@@ -1333,18 +1327,12 @@ export default function ExploreView({
                           }`}
                         >
                           <div className="w-24 sm:w-28 shrink-0 bg-neutral-950 relative border-l border-white/10 overflow-hidden">
-                            <img
+                            <ContainedArtwork
                               src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
                               alt={cleanTitle}
                               loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              onError={(e) => {
-                                if (e.currentTarget.src !== FALLBACK_POSTER_DATA_URL) {
-                                  e.currentTarget.src = FALLBACK_POSTER_DATA_URL;
-                                }
-                              }}
-                              className="w-full h-full object-cover object-[center_18%] group-hover:scale-105 transition-transform duration-300"
+                              className="w-full h-full"
+                              imgClassName="group-hover:scale-105 transition-transform duration-300"
                             />
                           </div>
 
@@ -1429,18 +1417,12 @@ export default function ExploreView({
                         }}
                         className="cv-auto theme-keep-dark cursor-pointer group relative aspect-[3/4] overflow-hidden bg-neutral-950 border-b border-l border-white/10 md:border md:rounded-2xl"
                       >
-                        <img
+                        <ContainedArtwork
                           src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
                           alt={cleanTitle}
                           loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            if (e.currentTarget.src !== FALLBACK_POSTER_DATA_URL) {
-                              e.currentTarget.src = FALLBACK_POSTER_DATA_URL;
-                            }
-                          }}
-                          className="w-full h-full object-cover object-[center_18%] group-hover:scale-105 transition-transform duration-300"
+                          className="w-full h-full"
+                          imgClassName="group-hover:scale-105 transition-transform duration-300"
                         />
 
                         <div
@@ -1458,7 +1440,7 @@ export default function ExploreView({
                         </div>
 
                         <div
-                          className="absolute inset-x-0 bottom-0 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent pointer-events-none flex flex-col justify-end"
+                          className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent pointer-events-none flex flex-col justify-end"
                           style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                         >
                           <h5

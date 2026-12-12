@@ -26,7 +26,7 @@ import { listService, type CustomList, type MainListStatus, isActiveLibraryEntry
 import { getComments, addComment, type Comment } from '../services/animeInteractionService';
 import { downloadManagerService, useDownloadQueue } from '../services/downloadManagerService';
 import { clientCache } from '../utils/clientCache';
-import { cloudCatalogService } from '../services/cloudCatalogService';
+import { cloudCatalogService, rememberAnimeSlugHint } from '../services/cloudCatalogService';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
@@ -37,6 +37,7 @@ import BatchChapterDownloadModal from '../components/BatchChapterDownloadModal';
 import ImageLightboxModal from '../components/ImageLightboxModal';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { translateGenreToArabic } from '../utils/genreTaxonomy';
+import ContainedArtwork from '../components/ContainedArtwork';
 
 interface MangaDetailsViewProps {
   mangaId: string;
@@ -94,13 +95,13 @@ export default function MangaDetailsView({
   } = useAutoHideOnPhoneScroll<HTMLDivElement>({ resetKey: mangaId });
 
   const [manga, setManga] = useState<any>(() =>
-    clientCache.get(`client_manga_details_v11_${mangaId}`),
+    clientCache.get(`client_manga_details_v12_${mangaId}`),
   );
   const [chapters, setChapters] = useState<any[]>(() => {
-    const cached = clientCache.get(`client_manga_chapters_v11_${mangaId}`);
+    const cached = clientCache.get(`client_manga_chapters_v12_${mangaId}`);
     return Array.isArray(cached) && cached.length > 0 ? cached : [];
   });
-  const [loading, setLoading] = useState(() => !clientCache.get(`client_manga_details_v11_${mangaId}`));
+  const [loading, setLoading] = useState(() => !clientCache.get(`client_manga_details_v12_${mangaId}`));
   const [chaptersLoading, setChaptersLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
@@ -188,7 +189,7 @@ export default function MangaDetailsView({
             setManga((prev: any) => {
               if (!prev) return prev;
               const next = { ...prev, description: translatedText };
-              clientCache.set(`client_manga_details_v11_${mangaId}`, next, 6 * 60 * 60 * 1000);
+              clientCache.set(`client_manga_details_v12_${mangaId}`, next, 6 * 60 * 60 * 1000);
               return next;
             });
           }
@@ -207,8 +208,8 @@ export default function MangaDetailsView({
     async (forceBypass = false) => {
       fetchGenRef.current += 1;
       const gen = fetchGenRef.current;
-      const detailsCacheKey = `client_manga_details_v11_${mangaId}`;
-      const chaptersCacheKey = `client_manga_chapters_v11_${mangaId}`;
+      const detailsCacheKey = `client_manga_details_v12_${mangaId}`;
+      const chaptersCacheKey = `client_manga_chapters_v12_${mangaId}`;
 
       // Clean up legacy client caches for this manga if present
       clientCache.delete(`client_manga_details_v5_${mangaId}`);
@@ -221,6 +222,8 @@ export default function MangaDetailsView({
       clientCache.delete(`client_manga_chapters_v9_${mangaId}`);
       clientCache.delete(`client_manga_details_v10_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v10_${mangaId}`);
+      clientCache.delete(`client_manga_details_v11_${mangaId}`);
+      clientCache.delete(`client_manga_chapters_v11_${mangaId}`);
 
       if (forceBypass) {
         clientCache.delete(detailsCacheKey);
@@ -305,8 +308,8 @@ export default function MangaDetailsView({
       setLoadError(true);
       return;
     }
-    const cachedDetails = clientCache.get<any>(`client_manga_details_v11_${cleanId}`);
-    const cachedChapters = clientCache.get<any[]>(`client_manga_chapters_v11_${cleanId}`);
+    const cachedDetails = clientCache.get<any>(`client_manga_details_v12_${cleanId}`);
+    const cachedChapters = clientCache.get<any[]>(`client_manga_chapters_v12_${cleanId}`);
     setManga(cachedDetails && String(cachedDetails.title || '').trim() ? cachedDetails : null);
     setChapters(Array.isArray(cachedChapters) && cachedChapters.length > 0 ? cachedChapters : []);
     void fetchAll(false);
@@ -748,14 +751,24 @@ export default function MangaDetailsView({
           }`}
         >
           {(manga.bannerUrl || manga.posterUrl) && (
-            <img
-              src={manga.bannerUrl || manga.posterUrl}
-              alt={manga.title}
-              decoding="async"
-              fetchPriority="high"
-              referrerPolicy="no-referrer"
-              className={`w-full h-full object-cover ${manga.bannerUrl ? 'object-center' : 'object-[center_18%]'}`}
-            />
+            manga.bannerUrl && manga.bannerUrl !== manga.posterUrl ? (
+              <ContainedArtwork
+                src={manga.bannerUrl}
+                alt={manga.title}
+                loading="eager"
+                fetchPriority="high"
+                className="w-full h-full"
+              />
+            ) : (
+              <img
+                src={manga.posterUrl}
+                alt={manga.title}
+                decoding="async"
+                fetchPriority="high"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-center scale-110 blur-xl brightness-[0.42]"
+              />
+            )
           )}
 
           <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/70 via-black/25 to-transparent pointer-events-none z-10" />
@@ -774,16 +787,15 @@ export default function MangaDetailsView({
                 }
               }}
               aria-label="تكبير غلاف العمل"
-              className="w-24 sm:w-28 md:w-32 aspect-[3/4] rounded-2xl overflow-hidden border border-white/20 hover:border-amber-400/70 bg-neutral-900 shadow-2xl shrink-0 pointer-events-auto cursor-zoom-in transition"
+              className="relative w-24 sm:w-28 md:w-32 aspect-[3/4] rounded-2xl overflow-hidden border border-white/20 hover:border-amber-400/70 bg-neutral-900 shadow-2xl shrink-0 pointer-events-auto cursor-zoom-in transition"
             >
               {manga.posterUrl ? (
-                <img
+                <ContainedArtwork
                   src={manga.posterUrl}
                   alt={manga.title}
-                  decoding="async"
+                  loading="eager"
                   fetchPriority="high"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover object-[center_18%]"
+                  className="w-full h-full"
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-neutral-600">
@@ -893,7 +905,14 @@ export default function MangaDetailsView({
             {manga.adaptedAnime?.id && (
               <button
                 type="button"
-                onClick={() => onAnimeClick(String(manga.adaptedAnime.id))}
+                onClick={() => {
+                  const targetAnimeId = String(manga.adaptedAnime.id);
+                  rememberAnimeSlugHint(targetAnimeId, {
+                    title: manga.adaptedAnime.title,
+                    anilistId: manga.adaptedAnime.anilistId,
+                  });
+                  onAnimeClick(targetAnimeId);
+                }}
                 className="min-h-[48px] px-4 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-purple-300 text-xs font-black flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
               >
                 <Tv size={16} />
@@ -1098,13 +1117,12 @@ export default function MangaDetailsView({
                         className="snap-start theme-keep-dark w-[126px] sm:w-[148px] shrink-0 text-right group cursor-pointer relative aspect-[3/4] rounded-xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-amber-400/60 transition-colors"
                       >
                         {rel.posterUrl ? (
-                          <img
+                          <ContainedArtwork
                             src={rel.posterUrl}
                             alt={rel.title}
                             loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover object-[center_18%] group-hover:scale-105 transition-transform duration-300"
+                            className="w-full h-full"
+                            imgClassName="group-hover:scale-105 transition-transform duration-300"
                           />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-neutral-600">
@@ -1112,7 +1130,7 @@ export default function MangaDetailsView({
                           </div>
                         )}
                         <div
-                          className="absolute inset-x-0 bottom-0 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-center"
+                          className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-center"
                           style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                         >
                           <span className="text-[10px] text-neutral-200 font-bold block">
@@ -1141,13 +1159,12 @@ export default function MangaDetailsView({
                         className="snap-start theme-keep-dark w-[126px] sm:w-[148px] shrink-0 text-right group cursor-pointer relative aspect-[3/4] rounded-xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-amber-400/60 transition-colors"
                       >
                         {rec.posterUrl ? (
-                          <img
+                          <ContainedArtwork
                             src={rec.posterUrl}
                             alt={rec.title}
                             loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover object-[center_18%] group-hover:scale-105 transition-transform duration-300"
+                            className="w-full h-full"
+                            imgClassName="group-hover:scale-105 transition-transform duration-300"
                           />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-neutral-600">
@@ -1155,7 +1172,7 @@ export default function MangaDetailsView({
                           </div>
                         )}
                         <div
-                          className="absolute inset-x-0 bottom-0 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-center"
+                          className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-center"
                           style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                         >
                           <span className="text-[10px] text-amber-300 font-bold tabular-nums block">

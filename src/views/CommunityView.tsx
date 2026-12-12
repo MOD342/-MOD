@@ -32,6 +32,7 @@ import {
 import { clientCache } from '../utils/clientCache';
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
+import ContainedArtwork from '../components/ContainedArtwork';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import CharacterDetailsModal, {
   matchCharacterStoreItems,
@@ -993,15 +994,15 @@ export default function CommunityView({
                             className="cursor-pointer group flex items-stretch bg-[#111216] hover:bg-[#171920] border border-white/5 hover:border-purple-500/30 rounded-2xl overflow-hidden transition-all shadow-md"
                           >
                             <div className="w-28 sm:w-32 shrink-0 relative overflow-hidden bg-neutral-900 self-stretch">
-                              <img
+                              <ContainedArtwork
                                 src={char.imageUrl}
                                 alt={char.name}
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                                 loading="lazy"
-                                referrerPolicy="no-referrer"
+                                className="w-full h-full"
+                                imgClassName="group-hover:scale-105 transition-transform duration-500"
                               />
                               {hasValidRank && (
-                                <span className="absolute top-1.5 right-1.5 bg-black/85 text-amber-400 border border-amber-500/30 text-[10px] font-black px-1.5 py-0.5 rounded-md">
+                                <span className="absolute top-1.5 right-1.5 z-10 bg-black/85 text-amber-400 border border-amber-500/30 text-[10px] font-black px-1.5 py-0.5 rounded-md">
                                   #{char.rank}
                                 </span>
                               )}
@@ -1064,16 +1065,16 @@ export default function CommunityView({
                           onClick={() => setSelectedCharacter(char)}
                           className="theme-keep-dark cursor-pointer group relative aspect-[2/3] w-full bg-neutral-900 border-[0.5px] border-black/40 overflow-hidden"
                         >
-                          <img
+                          <ContainedArtwork
                             src={char.imageUrl}
                             alt={char.name}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                             loading="lazy"
-                            referrerPolicy="no-referrer"
+                            className="w-full h-full"
+                            imgClassName="group-hover:scale-105 transition-transform duration-500"
                           />
 
                           <div
-                            className="absolute top-1.5 inset-x-1.5 flex items-center justify-between pointer-events-none gap-1"
+                            className="absolute top-1.5 inset-x-1.5 z-10 flex items-center justify-between pointer-events-none gap-1"
                             dir="ltr"
                           >
                             {hasValidRank ? (
@@ -1096,7 +1097,7 @@ export default function CommunityView({
                           </div>
 
                           <div
-                            className="absolute inset-x-0 bottom-0 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-center"
+                            className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-center"
                             style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                           >
                             <h3

@@ -421,27 +421,59 @@ export default function MoreTileEmojiArt({
       return (
         <svg viewBox="0 0 64 64" className={baseClass} aria-hidden="true">
           <defs>
-            <linearGradient id={g('blade1')} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#f8fafc" />
-              <stop offset="100%" stopColor="#94a3b8" />
+            <linearGradient id={g('arenaShield')} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#9333ea" />
+              <stop offset="50%" stopColor="#6d28d9" />
+              <stop offset="100%" stopColor="#3b0764" />
             </linearGradient>
-            <linearGradient id={g('hilt')} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fde047" />
-              <stop offset="100%" stopColor="#b45309" />
+            <linearGradient id={g('arenaGold')} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fef08a" />
+              <stop offset="50%" stopColor="#facc15" />
+              <stop offset="100%" stopColor="#d97706" />
             </linearGradient>
+            <linearGradient id={g('katana')} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#ffffff" />
+              <stop offset="60%" stopColor="#cbd5e1" />
+              <stop offset="100%" stopColor="#64748b" />
+            </linearGradient>
+            <radialGradient id={g('core')} cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#fef08a" />
+              <stop offset="45%" stopColor="#f43f5e" />
+              <stop offset="100%" stopColor="#a855f7" stopOpacity="0" />
+            </radialGradient>
           </defs>
-          {/* Clash glow */}
-          <circle cx="32" cy="30" r="16" fill="#a855f7" opacity="0.28" />
-          {/* Sword 1 */}
-          <path d="M16 46L49 11l3 3-31 35-5-3z" fill={`url(#${g('blade1')})`} />
-          <path d="M10 42l12 12" stroke={`url(#${g('hilt')})`} strokeWidth="4.5" strokeLinecap="round" />
-          <path d="M14 48l-6 6" stroke="#ff1744" strokeWidth="4.5" strokeLinecap="round" />
-          {/* Sword 2 */}
-          <path d="M48 46L15 11l-3 3 31 35 5-3z" fill={`url(#${g('blade1')})`} />
-          <path d="M54 42L42 54" stroke={`url(#${g('hilt')})`} strokeWidth="4.5" strokeLinecap="round" />
-          <path d="M50 48l6 6" stroke="#38bdf8" strokeWidth="4.5" strokeLinecap="round" />
-          {/* Golden Clash Spark */}
-          <path d="M32 19l2.4 5.6L40 27l-5.6 2.4L32 35l-2.4-5.6L24 27l5.6-2.4z" fill="#fde047" />
+          {/* Twin Crossed Katana Blades Behind Crest */}
+          <path d="M13 48L50 10l4 2-36 40-5-4z" fill={`url(#${g('katana')})`} />
+          <path d="M51 48L14 10l-4 2 36 40 5-4z" fill={`url(#${g('katana')})`} />
+          {/* Tsuba Guards & Grips */}
+          <path d="M9 44l10 10" stroke={`url(#${g('arenaGold')})`} strokeWidth="3.8" strokeLinecap="round" />
+          <path d="M13 50l-6 6" stroke="#ef4444" strokeWidth="4.2" strokeLinecap="round" />
+          <path d="M55 44L45 54" stroke={`url(#${g('arenaGold')})`} strokeWidth="3.8" strokeLinecap="round" />
+          <path d="M51 50l6 6" stroke="#38bdf8" strokeWidth="4.2" strokeLinecap="round" />
+          {/* Arena Battle Shield Crest */}
+          <path
+            d="M32 13l16 6.5v13.5c0 11.2-7.2 19-16 23-8.8-4-16-11.8-16-23V19.5L32 13z"
+            fill={`url(#${g('arenaShield')})`}
+            stroke={`url(#${g('arenaGold')})`}
+            strokeWidth="2.8"
+            strokeLinejoin="round"
+          />
+          {/* Inner Bevel Ring */}
+          <path
+            d="M32 18l11 4.5v10c0 8.2-4.8 14-11 17-6.2-3-11-8.8-11-17v-10L32 18z"
+            fill="#1e1b4b"
+            opacity="0.65"
+          />
+          {/* Blazing Clash Energy Core */}
+          <circle cx="32" cy="33" r="10.5" fill={`url(#${g('core')})`} />
+          {/* Glowing Battle Star Spark */}
+          <path
+            d="M32 22.5l2.5 6.3 6.5 2.2-6.5 2.2-2.5 6.3-2.5-6.3-6.5-2.2 6.5-2.2z"
+            fill="#fef08a"
+            stroke="#f97316"
+            strokeWidth="1"
+            strokeLinejoin="round"
+          />
         </svg>
       );
 
@@ -449,24 +481,45 @@ export default function MoreTileEmojiArt({
       return (
         <svg viewBox="0 0 64 64" className={baseClass} aria-hidden="true">
           <defs>
-            <linearGradient id={g('bag')} x1="0" y1="0" x2="1" y2="1">
+            <linearGradient id={g('shopWall')} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#fef3c7" />
+              <stop offset="100%" stopColor="#fde68a" />
+            </linearGradient>
+            <linearGradient id={g('window')} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#38bdf8" />
+              <stop offset="100%" stopColor="#0284c7" />
+            </linearGradient>
+            <linearGradient id={g('door')} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#fb923c" />
-              <stop offset="100%" stopColor="#e11d48" />
+              <stop offset="100%" stopColor="#c2410c" />
             </linearGradient>
           </defs>
-          {/* Peeking Golden Coin */}
-          <circle cx="43" cy="19" r="9" fill="#facc15" stroke="#b45309" strokeWidth="2" />
-          <text x="43" y="23" textAnchor="middle" fontSize="11" fontWeight="bold" fill="#92400e">
-            ★
-          </text>
-          {/* Bag Handles */}
-          <path d="M22 22v-4a10 10 0 0 1 20 0v4" fill="none" stroke="#fde047" strokeWidth="4" strokeLinecap="round" />
-          {/* Shopping Bag */}
-          <path d="M13 22h38l-3.5 32h-31L13 22z" fill={`url(#${g('bag')})`} stroke="#fff" strokeWidth="1.2" strokeLinejoin="round" />
-          {/* Highlight Strip */}
-          <path d="M17 26l2 23" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" opacity="0.35" />
-          {/* Emblem Star */}
-          <path d="M32 30l2.6 5.4 6 .8-4.4 4.2 1 6-5.2-2.8-5.2 2.8 1-6-4.4-4.2 6-.8z" fill="#fde047" />
+          {/* Boutique Building Base */}
+          <rect x="11" y="25" width="42" height="29" rx="5" fill={`url(#${g('shopWall')})`} stroke="#d97706" strokeWidth="1.4" />
+          {/* Ground Shadow Strip */}
+          <rect x="8" y="52" width="48" height="4" rx="2" fill="#92400e" />
+          {/* Showcase Window & Warm Door */}
+          <rect x="16" y="33" width="17" height="13" rx="3" fill={`url(#${g('window')})`} stroke="#0369a1" strokeWidth="1.3" />
+          <path d="M19 36l5 7M24 35l4 6" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" opacity="0.55" />
+          <rect x="37" y="33" width="11" height="19" rx="2.5" fill={`url(#${g('door')})`} />
+          <circle cx="45.5" cy="43" r="1.3" fill="#fef08a" />
+          {/* Striped Market Awning */}
+          <path d="M8 20l4-9h40l4 9z" fill="#ef4444" stroke="#b91c1c" strokeWidth="1.2" strokeLinejoin="round" />
+          <polygon points="18,11 24,11 22,20 15,20" fill="#fff" />
+          <polygon points="30,11 34,11 34,20 30,20" fill="#fff" />
+          <polygon points="40,11 46,11 49,20 42,20" fill="#fff" />
+          {/* Scalloped Awning Trim */}
+          <circle cx="13" cy="22" r="5" fill="#dc2626" />
+          <circle cx="22.5" cy="22" r="5" fill="#f8fafc" />
+          <circle cx="32" cy="22" r="5" fill="#dc2626" />
+          <circle cx="41.5" cy="22" r="5" fill="#f8fafc" />
+          <circle cx="51" cy="22" r="5" fill="#dc2626" />
+          {/* Sparkling Floating Gold Coin */}
+          <circle cx="49" cy="12" r="7.5" fill="#facc15" stroke="#b45309" strokeWidth="1.8" />
+          <path
+            d="M49 8l1.2 2.5 2.7.4-2 1.9.5 2.7-2.4-1.3-2.4 1.3.5-2.7-2-1.9 2.7-.4z"
+            fill="#92400e"
+          />
         </svg>
       );
 

@@ -17,7 +17,7 @@ import {
   Crown,
   Mic
 } from 'lucide-react';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { clientCache } from '../utils/clientCache';
 import {
@@ -35,6 +35,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { listService, watchHistoryService } from '../services/listService';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import CinematicHeroBanner from '../components/CinematicHeroBanner';
+import ContainedArtwork from '../components/ContainedArtwork';
 import { LongPressCopy } from '../components/LongPressCopy';
 import {
   DEFAULT_DUAL_HOME_CONFIG,
@@ -160,6 +161,46 @@ export default function HomeView({
   );
   const [dashboardError, setDashboardError] = useState(false);
   const [initialLoading, setInitialLoading] = useState(() => !ramSeedDashboard);
+  const [renderStage, setRenderStage] = useState<1 | 2 | 3>(1);
+  const stage2SentinelRef = useRef<HTMLDivElement>(null);
+  const stage3SentinelRef = useRef<HTMLDivElement>(null);
+
+  // Progressive below-the-fold rendering so initial paint focuses on Hero + Recent + Trending
+  useEffect(() => {
+    if (renderStage >= 3) return;
+    const idleCb = (cb: () => void, ms: number) => {
+      const t = window.setTimeout(() => {
+        const rIC = (window as any).requestIdleCallback;
+        if (typeof rIC === 'function') rIC(cb, { timeout: 600 });
+        else cb();
+      }, ms);
+      return () => window.clearTimeout(t);
+    };
+
+    const cleanupTimer =
+      renderStage === 1
+        ? idleCb(() => setRenderStage((s) => (s < 2 ? 2 : s)), 380)
+        : idleCb(() => setRenderStage(3), 550);
+
+    const targetEl = renderStage === 1 ? stage2SentinelRef.current : stage3SentinelRef.current;
+    let observer: IntersectionObserver | null = null;
+    if (targetEl && typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            setRenderStage((s) => (s < 2 ? 2 : 3));
+          }
+        },
+        { rootMargin: '420px 0px' },
+      );
+      observer.observe(targetEl);
+    }
+
+    return () => {
+      cleanupTimer();
+      observer?.disconnect();
+    };
+  }, [renderStage]);
 
   // Today's schedule on Home View
   const selectedScheduleDay = todayKey;
@@ -760,13 +801,11 @@ export default function HomeView({
                     }}
                     className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[172px]' : display.isShortLandscape ? 'w-[176px]' : display.isTv || display.isLargeDisplay ? 'w-[240px] lg:w-[290px] xl:w-[315px]' : 'w-[205px] sm:w-[232px] md:w-[258px] lg:w-[280px] xl:w-[295px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-blue-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[16/9] bg-neutral-900 shadow-lg`}
                   >
-                    <img
+                    <ContainedArtwork
                       src={item.posterUrl || FALLBACK_POSTER_DATA_URL}
-                      referrerPolicy="no-referrer"
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover object-[center_18%] group-hover:scale-105 transition-transform duration-300"
-                      alt="poster"
+                      alt={item.title || 'poster'}
+                      className="w-full h-full"
+                      imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
                     />
                     {/* Quick Remove Button */}
                     <button
@@ -929,19 +968,14 @@ export default function HomeView({
                 }}
                 className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[196px] lg:w-[214px] xl:w-[228px]'} flex-shrink-0 relative aspect-[3/4] rounded-2xl overflow-hidden border border-neutral-800/80 hover:border-red-500/70 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] bg-neutral-900 shadow-md group`}
               >
-                <img
+                <ContainedArtwork
                   src={epPoster}
-                  onError={(e) => {
-                    const target = e.currentTarget;
-                    if (target.src && target.src.includes('-poster.')) {
-                      target.src = target.src.replace('-poster.', '-thumbnail.');
-                    }
-                  }}
-                  referrerPolicy="no-referrer"
-                  loading="lazy"
-                  decoding="async"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   alt={cleanTitle}
+                  className="w-full h-full"
+                  imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
+                  onErrorFallback={(cur) =>
+                    cur.includes('-poster.') ? cur.replace('-poster.', '-thumbnail.') : null
+                  }
                 />
 
                 <div className="absolute top-2 right-2 z-10 pointer-events-none">
@@ -1014,13 +1048,11 @@ export default function HomeView({
                 }}
                 className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[130px]' : display.isShortLandscape ? 'w-[138px]' : display.isTv || display.isLargeDisplay ? 'w-[185px] sm:w-[210px] lg:w-[238px] xl:w-[258px]' : 'w-[156px] sm:w-[180px] md:w-[202px] lg:w-[220px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-orange-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900 shadow-lg`}
               >
-                <img
+                <ContainedArtwork
                   src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                  referrerPolicy="no-referrer"
-                  loading="lazy"
-                  decoding="async"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   alt={anime.title}
+                  className="w-full h-full"
+                  imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
                 />
 
                 {/* Top Rank Badge */}
@@ -1075,8 +1107,10 @@ export default function HomeView({
       </section>
       )}
 
+      {renderStage < 2 && <div ref={stage2SentinelRef} className="h-px w-full" aria-hidden="true" />}
+
       {/* 7. Current Season */}
-      {animeSec.currentSeason && (initialLoading || displayCurrentSeason.length > 0) && (
+      {renderStage >= 2 && animeSec.currentSeason && (initialLoading || displayCurrentSeason.length > 0) && (
       <section className="cv-auto px-4 md:px-8">
         <div className="flex justify-between items-center mb-2 max-w-7xl mx-auto">
           <h3 className="text-white font-black text-lg flex items-center gap-2">
@@ -1124,22 +1158,20 @@ export default function HomeView({
               }}
               className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-purple-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
             >
-              <img
+              <ContainedArtwork
                 src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                referrerPolicy="no-referrer"
-                loading="lazy"
-                decoding="async"
-                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                alt="poster"
+                alt={anime.title || 'poster'}
+                className="w-full h-full"
+                imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
               />
-              <span className="absolute top-2 right-2 bg-black/80 text-white px-2 py-0.5 rounded text-[10px] font-bold shadow-lg flex items-center gap-1 pointer-events-none tabular-nums">
+              <span className="absolute top-2 right-2 z-10 bg-black/80 text-white px-2 py-0.5 rounded text-[10px] font-bold shadow-lg flex items-center gap-1 pointer-events-none tabular-nums">
                 <Star size={10} className="text-yellow-400" fill="currentColor" /> {anime.rating || 'N/A'}
               </span>
-              <span className="absolute top-2 left-2 bg-purple-600 text-white px-2 py-0.5 rounded text-[10px] font-bold shadow-lg flex items-center gap-1 pointer-events-none">
+              <span className="absolute top-2 left-2 z-10 bg-purple-600 text-white px-2 py-0.5 rounded text-[10px] font-bold shadow-lg flex items-center gap-1 pointer-events-none">
                 <Tv size={10} /> جديد
               </span>
               <div
-                className="absolute inset-x-0 bottom-0 pt-5 pb-2.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
+                className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
                 style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
               >
                 <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white line-clamp-2 text-right dir-rtl">
@@ -1153,7 +1185,7 @@ export default function HomeView({
       )}
 
       {/* 7.5. Top Anime Section */}
-      {animeSec.topAnime && displayTopAnime.length > 0 && (
+      {renderStage >= 2 && animeSec.topAnime && displayTopAnime.length > 0 && (
         <section className="cv-auto px-4 md:px-8">
           <div className="flex justify-between items-center mb-2 max-w-7xl mx-auto">
             <h3 className="text-white font-black text-lg flex items-center gap-2">
@@ -1197,24 +1229,22 @@ export default function HomeView({
                   }}
                   className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-amber-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
                 >
-                  <img
+                  <ContainedArtwork
                     src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                    referrerPolicy="no-referrer"
-                    loading="lazy"
-                    decoding="async"
-                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                     alt={anime.title}
+                    className="w-full h-full"
+                    imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
                   />
-                  <span className="absolute top-2 right-2 bg-amber-500 text-black px-2 py-0.5 rounded text-[10px] font-black shadow-lg pointer-events-none tabular-nums">
+                  <span className="absolute top-2 right-2 z-10 bg-amber-500 text-black px-2 py-0.5 rounded text-[10px] font-black shadow-lg pointer-events-none tabular-nums">
                     #{idx + 1}
                   </span>
                   {anime.episodesCount && (
-                    <span className="absolute top-2 left-2 bg-black/80 text-white px-2 py-0.5 rounded text-[10px] font-bold border border-white/15 pointer-events-none tabular-nums">
+                    <span className="absolute top-2 left-2 z-10 bg-black/80 text-white px-2 py-0.5 rounded text-[10px] font-bold border border-white/15 pointer-events-none tabular-nums">
                       {anime.episodesCount} حلقة
                     </span>
                   )}
                   <div
-                    className="absolute inset-x-0 bottom-0 pt-5 pb-2.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
+                    className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
                     style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                   >
                     <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white line-clamp-2 text-right dir-rtl">
@@ -1229,7 +1259,7 @@ export default function HomeView({
       )}
 
       {/* 7.6. Anime Movies Section */}
-      {animeSec.movies && displayMovies.length > 0 && (
+      {renderStage >= 2 && animeSec.movies && displayMovies.length > 0 && (
         <section className="cv-auto px-4 md:px-8">
           <div className="flex justify-between items-center mb-2 max-w-7xl mx-auto">
             <h3 className="text-white font-black text-lg flex items-center gap-2">
@@ -1273,19 +1303,17 @@ export default function HomeView({
                   }}
                   className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-rose-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
                 >
-                  <img
+                  <ContainedArtwork
                     src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                    referrerPolicy="no-referrer"
-                    loading="lazy"
-                    decoding="async"
-                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                     alt={anime.title}
+                    className="w-full h-full"
+                    imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
                   />
-                  <span className="absolute top-2 left-2 bg-rose-600 text-white px-2 py-0.5 rounded text-[10px] font-black shadow-lg pointer-events-none">
+                  <span className="absolute top-2 left-2 z-10 bg-rose-600 text-white px-2 py-0.5 rounded text-[10px] font-black shadow-lg pointer-events-none">
                     فيلم
                   </span>
                   <div
-                    className="absolute inset-x-0 bottom-0 pt-5 pb-2.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
+                    className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
                     style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                   >
                     <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white line-clamp-2 text-right dir-rtl">
@@ -1299,8 +1327,10 @@ export default function HomeView({
         </section>
       )}
 
+      {renderStage === 2 && <div ref={stage3SentinelRef} className="h-px w-full" aria-hidden="true" />}
+
       {/* 7.7. Dubbed Anime Section — الأنميات المدبلجة */}
-      {animeSec.dubbedAnime && displayDubbedAnime.length > 0 && (
+      {renderStage >= 3 && animeSec.dubbedAnime && displayDubbedAnime.length > 0 && (
         <section className="cv-auto px-4 md:px-8">
           <div className="flex justify-between items-center mb-2 max-w-7xl mx-auto">
             <h3 className="text-white font-black text-lg flex items-center gap-2">
@@ -1344,19 +1374,17 @@ export default function HomeView({
                   }}
                   className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-emerald-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
                 >
-                  <img
+                  <ContainedArtwork
                     src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                    referrerPolicy="no-referrer"
-                    loading="lazy"
-                    decoding="async"
-                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                     alt={anime.title}
+                    className="w-full h-full"
+                    imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
                   />
-                  <span className="absolute top-2 left-2 bg-emerald-600 text-white px-2 py-0.5 rounded text-[10px] font-black shadow-lg pointer-events-none">
+                  <span className="absolute top-2 left-2 z-10 bg-emerald-600 text-white px-2 py-0.5 rounded text-[10px] font-black shadow-lg pointer-events-none">
                     مدبلج
                   </span>
                   <div
-                    className="absolute inset-x-0 bottom-0 pt-5 pb-2.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
+                    className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
                     style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                   >
                     <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white line-clamp-2 text-right dir-rtl">
@@ -1371,7 +1399,7 @@ export default function HomeView({
       )}
 
       {/* 8. Interactive Broadcast Schedule */}
-      {animeSec.schedule && (initialLoading || displaySchedule.length > 0) && (
+      {renderStage >= 3 && animeSec.schedule && (initialLoading || displaySchedule.length > 0) && (
       <section className="cv-auto px-4 md:px-8">
         <div className="max-w-7xl mx-auto space-y-3">
           <div className="flex flex-wrap justify-between items-center gap-2 border-b border-white/5 pb-2.5">
@@ -1438,22 +1466,20 @@ export default function HomeView({
                     }}
                     className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-blue-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
                   >
-                    <img
+                    <ContainedArtwork
                       src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                      referrerPolicy="no-referrer"
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       alt={anime.title}
+                      className="w-full h-full"
+                      imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
                     />
                     {anime.broadcast?.time && (
-                      <span className="absolute top-2 left-2 bg-blue-600/95 text-white px-2 py-0.5 rounded text-[10px] font-black shadow flex items-center gap-1 pointer-events-none tabular-nums">
+                      <span className="absolute top-2 left-2 z-10 bg-blue-600/95 text-white px-2 py-0.5 rounded text-[10px] font-black shadow flex items-center gap-1 pointer-events-none tabular-nums">
                         <Clock size={9} />
                         <span>{anime.broadcast.time}</span>
                       </span>
                     )}
                     <div
-                      className="absolute inset-x-0 bottom-0 pt-5 pb-2.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
+                      className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
                       style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                     >
                       <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white truncate text-center">
@@ -1470,6 +1496,7 @@ export default function HomeView({
       )}
 
       {/* Community Banner */}
+      {renderStage >= 3 && (
       <section className="px-4 md:px-8 max-w-7xl mx-auto" id="social_indicator_banner">
         <div className="bg-gradient-to-r from-neutral-900 to-zinc-950 border border-neutral-800/80 rounded-3xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="text-right">
@@ -1482,9 +1509,10 @@ export default function HomeView({
           </div>
         </div>
       </section>
+      )}
 
       {/* 10. Dynamic Legendary Anime Quotes Engine */}
-      {animeSec.quotes && (
+      {renderStage >= 3 && animeSec.quotes && (
       <section className="cv-auto px-4 md:px-8 pb-4">
         <div className="bg-gradient-to-br from-neutral-900 via-neutral-950 to-black border border-neutral-800 hover:border-purple-500/40 rounded-3xl p-6 md:p-8 relative overflow-hidden transition-all duration-300 shadow-xl max-w-5xl mx-auto">
           <Quote

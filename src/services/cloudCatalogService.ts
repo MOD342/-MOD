@@ -865,8 +865,8 @@ async function fetchLiveAndSyncBundle<T>(
 // ============================================================================
 // Domain 2: Unified Anime Details + Episodes Segmentation (`catalog_anime`)
 // ============================================================================
-const ANIME_CATALOG_SCHEMA_VERSION = 10;
-const ANIME_LOCAL_KEY_PREFIX = 'anime_v10:';
+const ANIME_CATALOG_SCHEMA_VERSION = 11;
+const ANIME_LOCAL_KEY_PREFIX = 'anime_v11:';
 const SLUG_HINTS_STORAGE_KEY = 'otaku_anime_slug_hints_v1';
 const animeSlugHintsMap = new Map<string, { okanimeSlug?: string; title?: string; anilistId?: number | string }>();
 
@@ -1392,8 +1392,8 @@ export async function updateCachedAnimeSynopsis(rawId: string, translatedDesc: s
 // ============================================================================
 // Domain 3: Unified Manga & Chapters (`catalog_manga`)
 // ============================================================================
-const MANGA_CLOUD_SCHEMA_VERSION = 8;
-const MANGA_LOCAL_KEY_PREFIX = 'manga_v11:';
+const MANGA_CLOUD_SCHEMA_VERSION = 9;
+const MANGA_LOCAL_KEY_PREFIX = 'manga_v12:';
 
 function isMangaCacheIncomplete(details: any, chapters: any[], cloudData?: any): boolean {
   if (!Array.isArray(chapters) || chapters.length === 0) return true;
