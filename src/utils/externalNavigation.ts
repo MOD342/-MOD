@@ -130,7 +130,8 @@ export async function openExternalPlayer(
 export async function openDownloadManager(
   downloadUrl: string,
   filename = 'AnimeMOD-Episode.mp4',
-  mimeType = 'video/mp4'
+  mimeType = 'video/mp4',
+  relativeSubDir?: string
 ): Promise<boolean> {
   if (!downloadUrl || typeof window === 'undefined') return false;
   const trimmed = downloadUrl.trim();
@@ -140,6 +141,15 @@ export async function openDownloadManager(
   const bridge = getNativeBridge();
 
   // Preferred: Native Android Download Manager detection (ADM / 1DM / FDM) + Android DownloadManager fallback
+  if (isNative && relativeSubDir && bridge?.openDownloadManagerInDir) {
+    try {
+      const ok = bridge.openDownloadManagerInDir(trimmed, relativeSubDir, filename, mimeType || 'video/mp4');
+      if (ok) return true;
+    } catch (err) {
+      console.warn('[ExternalNav] AndroidNativeBridge.openDownloadManagerInDir error:', err);
+    }
+  }
+
   if (isNative && bridge?.openDownloadManager) {
     try {
       const ok = bridge.openDownloadManager(trimmed, filename, mimeType || 'video/mp4');

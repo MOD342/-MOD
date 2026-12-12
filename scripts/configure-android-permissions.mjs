@@ -1519,18 +1519,20 @@ function patchMainActivityJava() {
 
   generateBackgroundSyncJobServiceJava(packageName, path.dirname(mainActivityPath));
 
-  if (current.includes('MOD_NATIVE_BRIDGE_V8')) {
-    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V8.');
+  if (current.includes('MOD_NATIVE_BRIDGE_V9')) {
+    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V9.');
     return;
   }
 
   const upgradedJava = `package ${packageName};
 
-// MOD_NATIVE_BRIDGE_V8
+// MOD_NATIVE_BRIDGE_V9
 import android.app.DownloadManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -1539,12 +1541,15 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Rect;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.PowerManager;
+import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Base64;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.DownloadListener;
@@ -1562,8 +1567,12 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
@@ -1571,6 +1580,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONArray;
@@ -1581,6 +1592,15 @@ public class MainActivity extends BridgeActivity {
     private static final int REQ_STORAGE_PERMISSION = 9102;
     private final ExecutorService notifExecutor = Executors.newSingleThreadExecutor();
     private volatile String pendingNotificationExtraJson = null;
+
+    private static class PublicDownloadSession {
+        OutputStream out;
+        Uri mediaUri;
+        File legacyFile;
+        String displayPath;
+        String mimeType;
+    }
+    private final ConcurrentHashMap<String, PublicDownloadSession> activePublicDownloads = new ConcurrentHashMap<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -1652,7 +1672,7 @@ public class MainActivity extends BridgeActivity {
                             }
                             final String finalName = guessedName;
                             final String finalMime = (mimetype != null && !mimetype.trim().isEmpty()) ? mimetype : "video/mp4";
-                            runOnUiThread(() -> launchDownloadManagerInternal(trimmed, finalName, finalMime));
+                            runOnUiThread(() -> launchDownloadManagerInternal(trimmed, "اوتاكو MOD", finalName, finalMime));
                         } catch (Throwable ignored) {}
                     }
                 });
@@ -1912,24 +1932,82 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private boolean enqueueSystemDownloadInternal(String url, String filename, String mimeType) {
+    private static String sanitizePathSegmentNative(String raw, String fallback) {
+        String s = raw == null ? "" : raw;
+        s = s.replaceAll("[/\\\\\\\\:]+", " - ");
+        s = s.replaceAll("[<>\\\"|?*\\\\x00-\\\\x1F\\\\x7F]", " ");
+        s = s.replaceAll("\\\\s+", " ").trim();
+        s = s.replaceAll("^[.\\\\s]+|[.\\\\s]+$", "");
+        if (s.isEmpty() || ".".equals(s) || "..".equals(s)) {
+            s = fallback;
+        }
+        if (s.length() > 80) {
+            s = s.substring(0, 80).replaceAll("[.\\\\s-]+$", "").trim();
+            if (s.isEmpty()) s = fallback;
+        }
+        return s;
+    }
+
+    private static String sanitizeRelativePathNative(String relativeDir) {
+        if (relativeDir == null || relativeDir.trim().isEmpty()) {
+            return "اوتاكو MOD";
+        }
+        String[] rawParts = relativeDir.replace('\\\\', '/').split("/");
+        List<String> cleanParts = new ArrayList<>();
+        for (String part : rawParts) {
+            String trimmed = part == null ? "" : part.trim();
+            if (trimmed.isEmpty() || ".".equals(trimmed) || "..".equals(trimmed)) continue;
+            cleanParts.add(sanitizePathSegmentNative(trimmed, "folder"));
+        }
+        if (cleanParts.isEmpty()) return "اوتاكو MOD";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < cleanParts.size(); i++) {
+            if (i > 0) sb.append("/");
+            sb.append(cleanParts.get(i));
+        }
+        return sb.toString();
+    }
+
+    private static String sanitizeFileNameNative(String filename, String fallback) {
+        String input = (filename != null && !filename.trim().isEmpty()) ? filename.trim() : fallback;
+        int lastDot = input.lastIndexOf('.');
+        boolean hasExt = lastDot > 0 && lastDot < input.length() - 1 && (input.length() - lastDot) <= 8;
+        String rawBase = hasExt ? input.substring(0, lastDot) : input;
+        String rawExt = hasExt ? input.substring(lastDot + 1).replaceAll("[^a-zA-Z0-9]", "").toLowerCase(Locale.ROOT) : "";
+        String safeBase = sanitizePathSegmentNative(rawBase, "file");
+        return rawExt.isEmpty() ? safeBase : (safeBase + "." + rawExt);
+    }
+
+    private boolean enqueueSystemDownloadInternal(String url, String relativeDir, String filename, String mimeType) {
         try {
             if (!isAllowedHttpUri(url)) return false;
-            String safeName = (filename != null && !filename.trim().isEmpty()) ? filename.trim() : "AnimeMOD-Episode.mp4";
-            safeName = safeName.replaceAll("[^a-zA-Z0-9._\\\\u0600-\\\\u06FF -]", "_");
+            String safeName = sanitizeFileNameNative(filename, "AnimeMOD-Episode.mp4");
             if (!safeName.contains(".")) safeName += ".mp4";
+            String cleanRelDir = sanitizeRelativePathNative(relativeDir);
+            String subPath = cleanRelDir + "/" + safeName;
 
             DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
             if (dm == null) return false;
 
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url.trim()));
             req.setTitle(safeName);
-            req.setDescription("جاري التحميل عبر اوتاكو MOD");
+            req.setDescription("اوتاكو MOD • " + cleanRelDir);
             if (mimeType != null && !mimeType.trim().isEmpty()) {
                 req.setMimeType(mimeType.trim());
             }
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName);
+            try {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    File pubDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    File targetDir = new File(pubDownloads, cleanRelDir);
+                    if (!targetDir.exists()) {
+                        targetDir.mkdirs();
+                    }
+                }
+                req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, subPath);
+            } catch (Throwable dirErr) {
+                req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "اوتاكو MOD/" + safeName);
+            }
             req.allowScanningByMediaScanner();
             dm.enqueue(req);
             return true;
@@ -1938,12 +2016,13 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private boolean launchDownloadManagerInternal(String url, String filename, String mimeType) {
+    private boolean launchDownloadManagerInternal(String url, String relativeDir, String filename, String mimeType) {
         try {
             if (!isAllowedHttpUri(url)) return false;
             String safeUrl = url.trim();
-            String safeName = (filename != null && !filename.trim().isEmpty()) ? filename.trim() : "AnimeMOD-Episode.mp4";
+            String safeName = sanitizeFileNameNative(filename, "AnimeMOD-Episode.mp4");
             String safeMime = (mimeType != null && !mimeType.trim().isEmpty()) ? mimeType.trim() : "video/mp4";
+            String cleanRelDir = sanitizeRelativePathNative(relativeDir);
             Uri uri = Uri.parse(safeUrl);
 
             String[] knownDownloaders = new String[] {
@@ -1989,8 +2068,8 @@ public class MainActivity extends BridgeActivity {
                 if (safeStartIntent(chooser)) return true;
             }
 
-            // Fallback to Android system DownloadManager notification queue
-            if (enqueueSystemDownloadInternal(safeUrl, safeName, safeMime)) {
+            // Fallback to Android system DownloadManager saving inside Downloads/<App>/<Section>/<Work>/
+            if (enqueueSystemDownloadInternal(safeUrl, cleanRelDir, safeName, safeMime)) {
                 return true;
             }
 
@@ -2016,11 +2095,16 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public boolean openDownloadManager(String url, String filename, String mimeType) {
+            return openDownloadManagerInDir(url, "اوتاكو MOD", filename, mimeType);
+        }
+
+        @JavascriptInterface
+        public boolean openDownloadManagerInDir(String url, String relativeDir, String filename, String mimeType) {
             final boolean[] ok = new boolean[] { false };
             try {
                 if (isAllowedHttpUri(url)) {
                     ok[0] = true;
-                    runOnUiThread(() -> launchDownloadManagerInternal(url, filename, mimeType));
+                    runOnUiThread(() -> launchDownloadManagerInternal(url, relativeDir, filename, mimeType));
                 }
             } catch (Throwable ignored) {}
             return ok[0];
@@ -2028,7 +2112,151 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public boolean enqueueSystemDownload(String url, String filename, String mimeType) {
-            return isAllowedHttpUri(url) && enqueueSystemDownloadInternal(url, filename, mimeType);
+            return enqueueSystemDownloadInDir(url, "اوتاكو MOD", filename, mimeType);
+        }
+
+        @JavascriptInterface
+        public boolean enqueueSystemDownloadInDir(String url, String relativeDir, String filename, String mimeType) {
+            return isAllowedHttpUri(url) && enqueueSystemDownloadInternal(url, relativeDir, filename, mimeType);
+        }
+
+        @JavascriptInterface
+        public boolean isPublicDownloadsReady() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public String beginPublicDownloadFile(String relativeDir, String filename, String mimeType) {
+            JSONObject res = new JSONObject();
+            try {
+                String cleanRelDir = sanitizeRelativePathNative(relativeDir);
+                String safeFile = sanitizeFileNameNative(filename, "file.mp4");
+                String safeMime = (mimeType != null && !mimeType.trim().isEmpty()) ? mimeType.trim() : "application/octet-stream";
+                String sessionId = UUID.randomUUID().toString();
+                PublicDownloadSession session = new PublicDownloadSession();
+                session.mimeType = safeMime;
+                session.displayPath = "التنزيلات / " + cleanRelDir.replace("/", " / ") + " / " + safeFile;
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentResolver resolver = getContentResolver();
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, safeFile);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, safeMime);
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + cleanRelDir);
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+                    Uri itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (itemUri == null) {
+                        res.put("ok", false);
+                        res.put("error", "mediastore_insert_failed");
+                        return res.toString();
+                    }
+                    OutputStream os = resolver.openOutputStream(itemUri, "w");
+                    if (os == null) {
+                        try { resolver.delete(itemUri, null, null); } catch (Throwable ignored) {}
+                        res.put("ok", false);
+                        res.put("error", "open_stream_failed");
+                        return res.toString();
+                    }
+                    session.mediaUri = itemUri;
+                    session.out = new BufferedOutputStream(os, 65536);
+                } else {
+                    File downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    File targetDir = new File(downloadsRoot, cleanRelDir);
+                    if (!targetDir.exists() && !targetDir.mkdirs()) {
+                        res.put("ok", false);
+                        res.put("error", "mkdirs_failed");
+                        return res.toString();
+                    }
+                    File targetFile = new File(targetDir, safeFile);
+                    session.legacyFile = targetFile;
+                    session.out = new BufferedOutputStream(new FileOutputStream(targetFile), 65536);
+                }
+
+                activePublicDownloads.put(sessionId, session);
+                res.put("ok", true);
+                res.put("sessionId", sessionId);
+                res.put("displayPath", session.displayPath);
+                return res.toString();
+            } catch (Throwable err) {
+                try {
+                    res.put("ok", false);
+                    res.put("error", String.valueOf(err.getMessage()));
+                } catch (Throwable ignored) {}
+                return res.toString();
+            }
+        }
+
+        @JavascriptInterface
+        public boolean appendPublicDownloadChunk(String sessionId, String base64Chunk) {
+            if (sessionId == null || base64Chunk == null) return false;
+            PublicDownloadSession session = activePublicDownloads.get(sessionId);
+            if (session == null || session.out == null) return false;
+            try {
+                byte[] bytes = Base64.decode(base64Chunk, Base64.DEFAULT);
+                session.out.write(bytes);
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public String finishPublicDownloadFile(String sessionId) {
+            JSONObject res = new JSONObject();
+            if (sessionId == null) {
+                try { res.put("ok", false); } catch (Throwable ignored) {}
+                return res.toString();
+            }
+            PublicDownloadSession session = activePublicDownloads.remove(sessionId);
+            if (session == null) {
+                try { res.put("ok", false); } catch (Throwable ignored) {}
+                return res.toString();
+            }
+            try {
+                if (session.out != null) {
+                    session.out.flush();
+                    session.out.close();
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && session.mediaUri != null) {
+                    ContentValues doneValues = new ContentValues();
+                    doneValues.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    getContentResolver().update(session.mediaUri, doneValues, null, null);
+                    res.put("uri", session.mediaUri.toString());
+                } else if (session.legacyFile != null) {
+                    MediaScannerConnection.scanFile(
+                        MainActivity.this,
+                        new String[] { session.legacyFile.getAbsolutePath() },
+                        new String[] { session.mimeType },
+                        null
+                    );
+                    res.put("uri", Uri.fromFile(session.legacyFile).toString());
+                }
+                res.put("ok", true);
+                res.put("displayPath", session.displayPath);
+                return res.toString();
+            } catch (Throwable err) {
+                try {
+                    res.put("ok", false);
+                    res.put("error", String.valueOf(err.getMessage()));
+                } catch (Throwable ignored) {}
+                return res.toString();
+            }
+        }
+
+        @JavascriptInterface
+        public void abortPublicDownloadFile(String sessionId) {
+            if (sessionId == null) return;
+            PublicDownloadSession session = activePublicDownloads.remove(sessionId);
+            if (session == null) return;
+            try { if (session.out != null) session.out.close(); } catch (Throwable ignored) {}
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && session.mediaUri != null) {
+                    getContentResolver().delete(session.mediaUri, null, null);
+                } else if (session.legacyFile != null && session.legacyFile.exists()) {
+                    session.legacyFile.delete();
+                }
+            } catch (Throwable ignored) {}
         }
 
         @JavascriptInterface
@@ -2585,7 +2813,7 @@ public class MainActivity extends BridgeActivity {
 `;
 
   fs.writeFileSync(mainActivityPath, upgradedJava, 'utf8');
-  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V8 (أيقونة الشريط + تنزيلات حية + خلفية طفيفة).');
+  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V9 (حفظ التنزيلات في مجلدات منظمة + MediaStore.Downloads).');
 }
 
 function findMatchingBraceEnd(source, openBraceIndex) {

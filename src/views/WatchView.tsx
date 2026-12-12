@@ -50,6 +50,10 @@ import {
   resolveAbsoluteApiUrlForExternalIntent,
 } from '../utils/apiUrl';
 import { openDownloadManager, openExternalPlayer } from '../utils/externalNavigation';
+import {
+  resolveDownloadFolderLocation,
+  saveBlobToStructuredDownloads,
+} from '../utils/deviceDownloadStorage';
 import { downloadManagerService } from '../services/downloadManagerService';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
@@ -1272,14 +1276,36 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     }
 
     const blob = new Blob(chunks, { type: ct.startsWith('video/') ? ct : 'video/mp4' });
+    const folderLoc = resolveDownloadFolderLocation({
+      itemType: 'episode',
+      workTitle: anime?.title,
+      englishTitle: anime?.englishTitle,
+      romajiTitle: anime?.romajiTitle,
+    });
+    const saveRes = await saveBlobToStructuredDownloads(
+      {
+        itemType: 'episode',
+        workTitle: anime?.title,
+        englishTitle: anime?.englishTitle,
+        romajiTitle: anime?.romajiTitle,
+      },
+      filename,
+      blob,
+      { mimeType: blob.type || 'video/mp4', allowBrowserAnchorFallback: false },
+    );
+
     const blobUrl = URL.createObjectURL(blob);
     activeBlobUrlRef.current = blobUrl;
-    triggerHiddenAnchor(blobUrl, filename);
+    if (!saveRes.savedToPublicDownloads) {
+      triggerHiddenAnchor(blobUrl, filename);
+    }
 
     const finalMb = (loaded / (1024 * 1024)).toFixed(1);
     setDownloadFeedback({
       type: 'success',
-      text: `اكتمل التجهيز (${finalMb} MB): ${filename}`,
+      text: saveRes.savedToPublicDownloads
+        ? `تم الحفظ (${finalMb} MB) في: ${saveRes.displayPath}`
+        : `اكتمل التجهيز (${finalMb} MB): ${filename} (${folderLoc.displayDir})`,
       actionUrl: blobUrl,
       actionLabel: `حفظ الملف الآن (${finalMb} MB)`,
     });
@@ -1364,11 +1390,17 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           resolveAbsoluteApiUrlForExternalIntent(data.downloadUrl);
         const admMime = data.externalDirectMime || 'video/mp4';
         if (directTargetUrl && /^https?:\/\//i.test(directTargetUrl)) {
-          const launched = await openDownloadManager(directTargetUrl, filename, admMime);
+          const dlLoc = resolveDownloadFolderLocation({
+            itemType: 'episode',
+            workTitle: anime?.title,
+            englishTitle: anime?.englishTitle,
+            romajiTitle: anime?.romajiTitle,
+          });
+          const launched = await openDownloadManager(directTargetUrl, filename, admMime, dlLoc.relativeDir);
           if (launched) {
             setDownloadFeedback({
               type: 'success',
-              text: `تم بدء التحميل: ${filename}`,
+              text: `تم بدء التحميل: ${filename} (${dlLoc.displayDir})`,
               actionUrl: directTargetUrl,
               actionLabel: 'إعادة المحاولة',
             });
@@ -1564,7 +1596,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       const targetUrl =
         (data.externalDirectUrl as string | null) ||
         resolveAbsoluteApiUrlForExternalIntent(data.downloadUrl);
-      await openDownloadManager(targetUrl, filename, data.externalDirectMime || 'video/mp4');
+      const dlLoc = resolveDownloadFolderLocation({
+        itemType: 'episode',
+        workTitle: anime?.title,
+        englishTitle: anime?.englishTitle,
+        romajiTitle: anime?.romajiTitle,
+      });
+      await openDownloadManager(targetUrl, filename, data.externalDirectMime || 'video/mp4', dlLoc.relativeDir);
     } catch {
       setActionNotice('تعذر بدء التنزيل الخارجي، يرجى المحاولة مرة أخرى.');
     } finally {
@@ -2860,9 +2898,17 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                             onClick={(e) => {
                               if (downloadFeedback.actionUrl && /^https?:\/\//i.test(downloadFeedback.actionUrl)) {
                                 e.preventDefault();
+                                const dlLoc = resolveDownloadFolderLocation({
+                                  itemType: 'episode',
+                                  workTitle: anime?.title,
+                                  englishTitle: anime?.englishTitle,
+                                  romajiTitle: anime?.romajiTitle,
+                                });
                                 void openDownloadManager(
                                   downloadFeedback.actionUrl,
-                                  `${anime?.englishTitle || anime?.title || 'Anime'}-Ep-${episode?.num || 1}.mp4`
+                                  `${anime?.englishTitle || anime?.title || 'Anime'}-Ep-${episode?.num || 1}.mp4`,
+                                  'video/mp4',
+                                  dlLoc.relativeDir
                                 );
                               }
                             }}

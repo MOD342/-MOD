@@ -4,6 +4,14 @@ import { resolveApiUrl, resolveAbsoluteApiUrlForExternalIntent } from '../utils/
 import { openDownloadManager } from '../utils/externalNavigation';
 import { cloudCatalogService } from './cloudCatalogService';
 import { getNotificationPreferences } from '../utils/appPreferences';
+import {
+  resolveDownloadFolderLocation,
+  saveBlobToStructuredDownloads,
+  sanitizePathSegment,
+  sanitizeDownloadFilename,
+  inferImageExtension,
+  type DownloadFolderContext,
+} from '../utils/deviceDownloadStorage';
 
 export type DownloadQualityPref = 'auto' | 'FHD' | 'HD' | 'SD';
 export type MangaChapterQuality = 'high' | 'saver';
@@ -53,6 +61,9 @@ export interface DownloadQueueItem {
   externalDirectUrl?: string | null;
   externalDirectMime?: string | null;
   hasOfflineFile?: boolean;
+  savedRelativeDir?: string;
+  savedDevicePath?: string;
+  savedToSystemDownloads?: boolean;
   errorMessage?: string;
   createdAt: number;
   updatedAt: number;
@@ -329,27 +340,15 @@ function triggerBrowserBlobSave(blobUrl: string, filename: string) {
   } catch {}
 }
 
-let browserSaveQueue: Promise<void> = Promise.resolve();
-function queueBrowserBlobSave(blobUrl: string, filename: string, revokeAfterMs = 60_000): Promise<void> {
-  const job = browserSaveQueue.then(async () => {
-    triggerBrowserBlobSave(blobUrl, filename);
-    await new Promise((r) => setTimeout(r, 550));
-    if (revokeAfterMs > 0 && blobUrl.startsWith('blob:')) {
-      setTimeout(() => {
-        try {
-          URL.revokeObjectURL(blobUrl);
-        } catch {}
-      }, revokeAfterMs);
-    }
-  });
-  browserSaveQueue = job.catch(() => {});
-  return job;
-}
-
 let externalLaunchQueue: Promise<boolean> = Promise.resolve(false);
-function queueExternalDownloadLaunch(url: string, filename: string, mimeType: string): Promise<boolean> {
+function queueExternalDownloadLaunch(
+  url: string,
+  filename: string,
+  mimeType: string,
+  relativeDir?: string,
+): Promise<boolean> {
   const job = externalLaunchQueue.then(async () => {
-    const ok = await openDownloadManager(url, filename, mimeType);
+    const ok = await openDownloadManager(url, filename, mimeType, relativeDir);
     await new Promise((r) => setTimeout(r, 380));
     return ok;
   });
@@ -530,6 +529,15 @@ class DownloadManagerService {
     }
   }
 
+  private getItemFolderContext(item: Pick<DownloadQueueItem, 'itemType' | 'animeTitle' | 'englishTitle' | 'romajiTitle'>): DownloadFolderContext {
+    return {
+      itemType: item.itemType === 'chapter' ? 'chapter' : 'episode',
+      workTitle: item.animeTitle,
+      englishTitle: item.englishTitle,
+      romajiTitle: item.romajiTitle,
+    };
+  }
+
   public enqueueBatch(
     anime: BatchAnimeInput,
     episodes: BatchEpisodeInput[],
@@ -541,6 +549,12 @@ class DownloadManagerService {
     const posterUrl = anime?.posterUrl || anime?.thumbnailUrl || '';
     const now = Date.now();
     const added: DownloadQueueItem[] = [];
+    const folderLoc = resolveDownloadFolderLocation({
+      itemType: 'episode',
+      workTitle: animeTitle,
+      englishTitle: anime?.englishTitle,
+      romajiTitle: anime?.romajiTitle,
+    });
 
     const nextItems = [...this.items];
 
@@ -549,9 +563,8 @@ class DownloadManagerService {
       const epNum = String(ep.num ?? i + 1);
       const seasonNumber = Number(ep.seasonNumber || 1);
       const itemId = `${animeId}__s${seasonNumber}__ep${epNum}`;
-      const cleanNameBase = (anime?.englishTitle || animeTitle || 'Anime')
-        .replace(/[^\w\u0600-\u06FF\s-]/gi, '')
-        .trim() || 'Anime';
+      const cleanNameBase = sanitizePathSegment(anime?.englishTitle || animeTitle || 'Anime', 'Anime');
+      const seasonPart = seasonNumber > 1 ? `-S${seasonNumber}` : '';
 
       const existingIdx = nextItems.findIndex((x) => x.id === itemId);
       const existing = existingIdx >= 0 ? nextItems[existingIdx] : null;
@@ -580,7 +593,9 @@ class DownloadManagerService {
         downloadedBytes: 0,
         totalBytes: 0,
         speedBps: 0,
-        filename: `${cleanNameBase}-Ep-${epNum}.mp4`,
+        filename: `${cleanNameBase}${seasonPart}-Ep-${epNum}.mp4`,
+        savedRelativeDir: folderLoc.relativeDir,
+        savedDevicePath: folderLoc.displayDir,
         createdAt: now + i,
         updatedAt: now + i,
       };
@@ -611,6 +626,10 @@ class DownloadManagerService {
     const added: DownloadQueueItem[] = [];
     const nextItems = [...this.items];
     const qualityArLabel = quality === 'saver' ? 'جودة موفرة' : 'جودة أصلية';
+    const folderLoc = resolveDownloadFolderLocation({
+      itemType: 'chapter',
+      workTitle: title,
+    });
 
     for (let i = 0; i < chapters.length; i++) {
       const ch = chapters[i];
@@ -657,7 +676,9 @@ class DownloadManagerService {
         downloadedBytes: 0,
         totalBytes: 0,
         speedBps: 0,
-        filename: `${title}-Ch-${chNum}`,
+        filename: `${sanitizePathSegment(title, 'مانجا')}-Ch-${chNum}`,
+        savedRelativeDir: folderLoc.relativeDir,
+        savedDevicePath: folderLoc.displayDir,
         createdAt: now + i,
         updatedAt: now + i,
       };
@@ -842,25 +863,69 @@ class DownloadManagerService {
     return pages.map((b) => URL.createObjectURL(b));
   }
 
-  public async saveItemToDevice(id: string): Promise<boolean> {
+  public async saveItemToDeviceDetailed(
+    id: string,
+  ): Promise<{ ok: boolean; displayPath?: string }> {
     const item = this.items.find((x) => x.id === id);
-    if (!item) return false;
+    if (!item) return { ok: false };
+    const folderCtx = this.getItemFolderContext(item);
+
+    if (item.itemType === 'chapter') {
+      const pages = await getChapterPackOffline(id);
+      if (!pages || pages.length === 0) return { ok: false };
+      const cleanCh = sanitizePathSegment(String(item.chapterNum || item.episodeNum || '1'), '1');
+      let savedAny = false;
+      let lastPath = '';
+      for (let idx = 0; idx < pages.length; idx++) {
+        const pageBlob = pages[idx];
+        const ext = inferImageExtension(pageBlob.type);
+        const pageFile = `الفصل-${cleanCh}-صفحة-${String(idx + 1).padStart(3, '0')}.${ext}`;
+        const res = await saveBlobToStructuredDownloads(folderCtx, pageFile, pageBlob, {
+          mimeType: pageBlob.type || 'image/jpeg',
+          allowBrowserAnchorFallback: pages.length === 1,
+        });
+        if (res.savedToPublicDownloads || res.usedBrowserFallback) {
+          savedAny = true;
+          lastPath = res.displayPath;
+        }
+      }
+      if (savedAny) {
+        const folderLoc = resolveDownloadFolderLocation(folderCtx);
+        this.updateItem(id, {
+          savedRelativeDir: folderLoc.relativeDir,
+          savedDevicePath: folderLoc.displayDir,
+          savedToSystemDownloads: true,
+        });
+        return { ok: true, displayPath: lastPath || folderLoc.displayDir };
+      }
+      return { ok: false };
+    }
+
     const blob = await getBlobOffline(id);
     if (blob) {
-      const objUrl = URL.createObjectURL(blob);
-      triggerBrowserBlobSave(objUrl, item.filename);
-      setTimeout(() => {
-        try {
-          URL.revokeObjectURL(objUrl);
-        } catch {}
-      }, 60_000);
-      return true;
+      const saveRes = await saveBlobToStructuredDownloads(folderCtx, item.filename, blob, {
+        mimeType: blob.type || 'video/mp4',
+      });
+      if (saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback) {
+        this.updateItem(id, {
+          savedRelativeDir: saveRes.relativeDir,
+          savedDevicePath: saveRes.displayPath,
+          savedToSystemDownloads: true,
+        });
+        return { ok: true, displayPath: saveRes.displayPath };
+      }
+      return { ok: false };
     }
     if (item.downloadUrl) {
       triggerBrowserBlobSave(resolveApiUrl(item.downloadUrl), item.filename);
-      return true;
+      return { ok: true };
     }
-    return false;
+    return { ok: false };
+  }
+
+  public async saveItemToDevice(id: string): Promise<boolean> {
+    const res = await this.saveItemToDeviceDetailed(id);
+    return res.ok;
   }
 
   public async sendItemToExternalManager(id: string): Promise<boolean> {
@@ -870,7 +935,13 @@ class DownloadManagerService {
       item.externalDirectUrl ||
       (item.downloadUrl ? resolveAbsoluteApiUrlForExternalIntent(item.downloadUrl) : '');
     if (!target) return false;
-    return openDownloadManager(target, item.filename, item.externalDirectMime || 'video/mp4');
+    const folderLoc = resolveDownloadFolderLocation(this.getItemFolderContext(item));
+    return openDownloadManager(
+      target,
+      item.filename,
+      item.externalDirectMime || 'video/mp4',
+      folderLoc.relativeDir,
+    );
   }
 
   private async pumpQueue() {
@@ -1351,7 +1422,28 @@ class DownloadManagerService {
     }
 
     const saved = await saveChapterPackOffline(id, validBlobs);
-    if (!saved) {
+
+    // Save chapter pages directly into Downloads / اوتاكو MOD / المانجا والمانهوا / <Work> /
+    const folderCtx = this.getItemFolderContext(item);
+    const folderLoc = resolveDownloadFolderLocation(folderCtx);
+    const cleanCh = sanitizePathSegment(String(item.chapterNum || item.episodeNum || '1'), '1');
+    let savedToSystem = false;
+
+    for (let i = 0; i < validBlobs.length; i++) {
+      if (controller.signal.aborted) break;
+      const pageBlob = validBlobs[i];
+      const ext = inferImageExtension(pageBlob.type);
+      const pageFilename = `الفصل-${cleanCh}-صفحة-${String(i + 1).padStart(3, '0')}.${ext}`;
+      const res = await saveBlobToStructuredDownloads(folderCtx, pageFilename, pageBlob, {
+        mimeType: pageBlob.type || 'image/jpeg',
+        allowBrowserAnchorFallback: false,
+      });
+      if (res.savedToPublicDownloads) {
+        savedToSystem = true;
+      }
+    }
+
+    if (!saved && !savedToSystem) {
       throw new Error('تعذر حفظ صور الفصل في مساحة التخزين المحلية.');
     }
 
@@ -1363,12 +1455,18 @@ class DownloadManagerService {
       downloadedBytes: totalBytes,
       totalBytes,
       speedBps: 0,
-      hasOfflineFile: true,
+      hasOfflineFile: saved,
+      savedRelativeDir: folderLoc.relativeDir,
+      savedDevicePath: folderLoc.displayDir,
+      savedToSystemDownloads: savedToSystem,
     });
     this.notifyDownloadCompleted({
       ...item,
       status: 'completed',
       progress: 100,
+      savedRelativeDir: folderLoc.relativeDir,
+      savedDevicePath: folderLoc.displayDir,
+      savedToSystemDownloads: savedToSystem,
     });
   }
 
@@ -1448,7 +1546,11 @@ class DownloadManagerService {
       ? `الفصل ${item.chapterNum || item.episodeNum || ''}`
       : `الحلقة ${item.episodeNum || ''}`;
     const title = isChapter ? '📖 اكتمل تنزيل الفصل' : '📥 اكتمل تنزيل الحلقة';
-    const body = `${numLabel} من "${item.animeTitle}" جاهز الآن ${isChapter ? 'للقراءة' : 'للمشاهدة'} بدون إنترنت.`;
+    const pathHint =
+      item.savedToSystemDownloads && item.savedRelativeDir
+        ? ` في التنزيلات/${item.savedRelativeDir}`
+        : '';
+    const body = `${numLabel} من "${item.animeTitle}" جاهز الآن${pathHint}.`;
     const notifId = `dl_${item.id}`;
 
     if (document.visibilityState === 'visible') {
@@ -1542,6 +1644,9 @@ class DownloadManagerService {
         serverName: resolved.serverName || undefined,
       });
 
+      const folderCtx = this.getItemFolderContext(item);
+      const folderLoc = resolveDownloadFolderLocation(folderCtx);
+
       // External Download Manager handoff mode
       if (item.targetMode === 'external') {
         const directTarget =
@@ -1551,17 +1656,24 @@ class DownloadManagerService {
           directTarget,
           resolved.filename,
           resolved.externalDirectMime || 'video/mp4',
+          folderLoc.relativeDir,
         );
         this.updateItem(id, {
           status: 'completed',
           progress: 100,
           speedBps: 0,
+          savedRelativeDir: folderLoc.relativeDir,
+          savedDevicePath: folderLoc.displayDir,
+          savedToSystemDownloads: true,
         });
         this.notifyDownloadCompleted({
           ...item,
           status: 'completed',
           progress: 100,
           filename: resolved.filename,
+          savedRelativeDir: folderLoc.relativeDir,
+          savedDevicePath: folderLoc.displayDir,
+          savedToSystemDownloads: true,
         });
         return;
       }
@@ -1705,26 +1817,44 @@ class DownloadManagerService {
       if (blob.size <= 0) {
         throw new Error('استُلم ملف فارغ من السيرفر، أعد المحاولة.');
       }
+
+      let safeFinalFilename = sanitizeDownloadFilename(finalFilename, item.filename);
+      if (item.seasonNumber > 1 && !/\bS\d+\b/i.test(safeFinalFilename)) {
+        const dotIdx = safeFinalFilename.lastIndexOf('.');
+        if (dotIdx > 0) {
+          safeFinalFilename = `${safeFinalFilename.slice(0, dotIdx)}-S${item.seasonNumber}${safeFinalFilename.slice(dotIdx)}`;
+        } else {
+          safeFinalFilename = `${safeFinalFilename}-S${item.seasonNumber}`;
+        }
+      }
+
       const storedOffline = await saveBlobOffline(id, blob);
 
-      // Trigger staggered save to user's Downloads folder so browsers do not drop batch downloads
-      const blobUrl = URL.createObjectURL(blob);
-      await queueBrowserBlobSave(blobUrl, finalFilename, 60_000);
+      // Save into system Downloads / اوتاكو MOD / الأنمي / <WorkTitle> / <Filename>
+      const saveRes = await saveBlobToStructuredDownloads(folderCtx, safeFinalFilename, blob, {
+        mimeType: blob.type || 'video/mp4',
+      });
 
       this.updateItem(id, {
         status: 'completed',
         progress: 100,
-        filename: finalFilename,
+        filename: safeFinalFilename,
         downloadedBytes: downloaded || blob.size,
         totalBytes: totalBytes || downloaded || blob.size,
         speedBps: 0,
         hasOfflineFile: storedOffline,
+        savedRelativeDir: saveRes.relativeDir,
+        savedDevicePath: saveRes.displayPath,
+        savedToSystemDownloads: saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback,
       });
       this.notifyDownloadCompleted({
         ...item,
         status: 'completed',
         progress: 100,
-        filename: finalFilename,
+        filename: safeFinalFilename,
+        savedRelativeDir: saveRes.relativeDir,
+        savedDevicePath: saveRes.displayPath,
+        savedToSystemDownloads: saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback,
       });
     } catch (err: any) {
       if (this.manualAbortReasons.has(id)) {

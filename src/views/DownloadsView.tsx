@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronRight,
   ChevronDown,
@@ -9,6 +9,7 @@ import {
   Trash2,
   ExternalLink,
   FolderDown,
+  FolderOpen,
   PauseCircle,
   PlayCircle,
   X,
@@ -27,6 +28,12 @@ import {
   formatQualityLabel,
   type DownloadQueueItem,
 } from '../services/downloadManagerService';
+import {
+  resolveDownloadFolderLocation,
+  isBrowserDirectoryPickerSupported,
+  getSavedBrowserDownloadsFolderName,
+  pickBrowserDownloadsDirectory,
+} from '../utils/deviceDownloadStorage';
 import ViewportPortal from '../components/ViewportPortal';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
 
@@ -80,6 +87,15 @@ export default function DownloadsView({
     url: string;
   } | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [browserDirSupported] = useState(() => isBrowserDirectoryPickerSupported());
+  const [linkedFolderName, setLinkedFolderName] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!browserDirSupported) return;
+    void getSavedBrowserDownloadsFolderName().then((name) => {
+      setLinkedFolderName(name);
+    });
+  }, [browserDirSupported]);
 
   const counts = useMemo(() => {
     let active = 0;
@@ -257,10 +273,27 @@ export default function DownloadsView({
   };
 
   const handleSaveDevice = async (item: DownloadQueueItem) => {
-    const ok = await downloadManagerService.saveItemToDevice(item.id);
-    if (!ok) {
+    const res = await downloadManagerService.saveItemToDeviceDetailed(item.id);
+    if (!res.ok) {
       setFeedback('تعذر العثور على الملف المحفوظ، يرجى إعادة المحاولة.');
       setTimeout(() => setFeedback(null), 3500);
+      return;
+    }
+    if (res.displayPath) {
+      setFeedback(`تم الحفظ في: ${res.displayPath}`);
+      setTimeout(() => setFeedback(null), 4500);
+    }
+  };
+
+  const handleLinkBrowserFolder = async () => {
+    const res = await pickBrowserDownloadsDirectory();
+    if (res.ok && res.name) {
+      setLinkedFolderName(res.name);
+      setFeedback(`تم ربط مجلد "${res.name}" — سيتم حفظ التنزيلات داخل: اوتاكو MOD / القسم / العمل.`);
+      setTimeout(() => setFeedback(null), 5000);
+    } else if (res.error) {
+      setFeedback(res.error);
+      setTimeout(() => setFeedback(null), 4000);
     }
   };
 
@@ -456,6 +489,27 @@ export default function DownloadsView({
           )}
         </div>
 
+        {/* Optional Web Folder Link Bar (Native Android saves directly to MediaStore.Downloads) */}
+        {browserDirSupported && (
+          <div className="bg-neutral-900/75 border border-neutral-800/80 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <FolderOpen size={16} className="text-neutral-300 shrink-0" />
+              <span className="text-[11px] sm:text-xs text-neutral-300 truncate">
+                {linkedFolderName
+                  ? `الحفظ المنظّم مفعّل داخل: ${linkedFolderName} / اوتاكو MOD`
+                  : 'اربط مجلد التنزيلات لحفظ الملفات داخل مجلد التطبيق والقسم والعمل'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleLinkBrowserFolder()}
+              className="min-h-[34px] px-3 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-[11px] font-black text-white shrink-0 transition cursor-pointer"
+            >
+              {linkedFolderName ? 'تغيير المجلد' : 'ربط المجلد'}
+            </button>
+          </div>
+        )}
+
         {/* Filter Controls */}
         <div className="flex flex-col sm:flex-row gap-2.5">
           <div className="flex-1 grid grid-cols-4 bg-neutral-900/90 border border-neutral-800/80 rounded-xl p-1 gap-1">
@@ -566,6 +620,10 @@ export default function DownloadsView({
 
               const totalGroupBytes =
                 group.totalBytes > 0 ? group.totalBytes : group.downloadedBytes;
+              const groupFolderLoc = resolveDownloadFolderLocation({
+                itemType: isChapterGroup ? 'chapter' : 'episode',
+                workTitle: group.title,
+              });
 
               return (
                 <section
@@ -621,6 +679,10 @@ export default function DownloadsView({
                           </span>
                         )}
                       </div>
+                      <p className="text-[10px] sm:text-[11px] text-neutral-500 truncate mt-1 flex items-center gap-1">
+                        <FolderOpen size={11} className="shrink-0 text-neutral-500" />
+                        <span className="truncate">{groupFolderLoc.displayDir}</span>
+                      </p>
                       {group.activeCount > 0 && (
                         <div className="w-full h-1 bg-neutral-800 rounded-full overflow-hidden mt-2">
                           <div
@@ -800,12 +862,12 @@ export default function DownloadsView({
                                 </button>
                               )}
 
-                              {isCompleted && item.targetMode === 'internal' && !isChapter && (
+                              {isCompleted && item.targetMode === 'internal' && item.hasOfflineFile && (
                                 <button
                                   type="button"
                                   onClick={() => void handleSaveDevice(item)}
-                                  title="حفظ على الجهاز"
-                                  aria-label="حفظ على الجهاز"
+                                  title="حفظ في مجلد التنزيلات"
+                                  aria-label="حفظ في مجلد التنزيلات"
                                   className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 flex items-center justify-center transition cursor-pointer"
                                 >
                                   <FolderDown size={15} />

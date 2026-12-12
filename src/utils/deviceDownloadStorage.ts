@@ -1,0 +1,437 @@
+import { Capacitor } from '@capacitor/core';
+
+export const APP_DOWNLOADS_ROOT_FOLDER = 'اوتاكو MOD';
+export const ANIME_SECTION_FOLDER = 'الأنمي';
+export const MANGA_SECTION_FOLDER = 'المانجا والمانهوا';
+
+const FS_HANDLE_DB = 'otakumod_fs_handles_v1';
+const FS_HANDLE_STORE = 'handles';
+const DOWNLOADS_DIR_HANDLE_KEY = 'downloads_root_dir';
+const NATIVE_CHUNK_BYTES = 512 * 1024; // 512 KB slices to keep WebView & Bridge memory minimal
+
+export interface DownloadFolderContext {
+  itemType?: 'episode' | 'chapter';
+  workTitle?: string;
+  englishTitle?: string;
+  romajiTitle?: string;
+}
+
+export interface ResolvedDownloadLocation {
+  appFolder: string;
+  sectionFolder: string;
+  workFolder: string;
+  relativeDir: string;
+  displayDir: string;
+}
+
+export interface SaveToDeviceResult {
+  savedToPublicDownloads: boolean;
+  usedBrowserFallback: boolean;
+  displayPath: string;
+  relativeDir: string;
+  nativeUri?: string;
+}
+
+/**
+ * Sanitizes a single directory or file segment for Android MediaStore, FAT32/exFAT,
+ * Windows, macOS, and Linux filesystems while preserving Arabic & English text.
+ */
+export function sanitizePathSegment(raw: string | null | undefined, fallback = 'عمل'): string {
+  let cleaned = String(raw || '')
+    .replace(/[/\\:]+/g, ' - ')
+    .replace(/[<>"|?*\u0000-\u001F\u007F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Remove leading/trailing dots and spaces (forbidden on Windows/some Android storage drivers)
+  cleaned = cleaned.replace(/^[.\s]+|[.\s]+$/g, '');
+
+  if (!cleaned || cleaned === '.' || cleaned === '..') {
+    cleaned = fallback;
+  }
+
+  if (cleaned.length > 80) {
+    cleaned = cleaned.slice(0, 80).replace(/[.\s-]+$/g, '').trim() || fallback;
+  }
+
+  return cleaned;
+}
+
+export function sanitizeDownloadFilename(
+  raw: string | null | undefined,
+  fallback = 'file.mp4',
+): string {
+  const input = String(raw || '').trim() || fallback;
+  const lastDot = input.lastIndexOf('.');
+  const hasExt = lastDot > 0 && lastDot < input.length - 1 && input.length - lastDot <= 8;
+  const rawBase = hasExt ? input.slice(0, lastDot) : input;
+  const rawExt = hasExt ? input.slice(lastDot + 1).replace(/[^a-zA-Z0-9]/g, '').toLowerCase() : '';
+
+  const safeBase = sanitizePathSegment(rawBase, 'file');
+  return rawExt ? `${safeBase}.${rawExt}` : safeBase;
+}
+
+export function resolveDownloadFolderLocation(
+  ctx: DownloadFolderContext,
+): ResolvedDownloadLocation {
+  const sectionFolder =
+    ctx.itemType === 'chapter' ? MANGA_SECTION_FOLDER : ANIME_SECTION_FOLDER;
+  const rawWorkTitle = ctx.workTitle || ctx.englishTitle || ctx.romajiTitle || 'عمل';
+  const workFolder = sanitizePathSegment(rawWorkTitle, 'عمل');
+  const relativeDir = `${APP_DOWNLOADS_ROOT_FOLDER}/${sectionFolder}/${workFolder}`;
+  const displayDir = `التنزيلات / ${APP_DOWNLOADS_ROOT_FOLDER} / ${sectionFolder} / ${workFolder}`;
+
+  return {
+    appFolder: APP_DOWNLOADS_ROOT_FOLDER,
+    sectionFolder,
+    workFolder,
+    relativeDir,
+    displayDir,
+  };
+}
+
+export function inferImageExtension(mimeType?: string | null, fallback = 'jpg'): string {
+  const ct = String(mimeType || '').toLowerCase();
+  if (ct.includes('png')) return 'png';
+  if (ct.includes('webp')) return 'webp';
+  if (ct.includes('gif')) return 'gif';
+  if (ct.includes('avif')) return 'avif';
+  if (ct.includes('jpeg') || ct.includes('jpg')) return 'jpg';
+  return fallback;
+}
+
+function getNativeBridge(): any {
+  return typeof window !== 'undefined' ? (window as any).AndroidNativeBridge : undefined;
+}
+
+export function hasNativePublicDownloadWriter(): boolean {
+  if (!Capacitor.isNativePlatform()) return false;
+  const bridge = getNativeBridge();
+  return Boolean(
+    bridge?.beginPublicDownloadFile &&
+      bridge?.appendPublicDownloadChunk &&
+      bridge?.finishPublicDownloadFile,
+  );
+}
+
+function openHandlesDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(FS_HANDLE_DB, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(FS_HANDLE_STORE)) {
+          db.createObjectStore(FS_HANDLE_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function readStoredDirHandle(): Promise<any | null> {
+  const db = await openHandlesDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    const done = (val: any | null) => {
+      try {
+        db.close();
+      } catch {}
+      resolve(val);
+    };
+    try {
+      const tx = db.transaction(FS_HANDLE_STORE, 'readonly');
+      const req = tx.objectStore(FS_HANDLE_STORE).get(DOWNLOADS_DIR_HANDLE_KEY);
+      req.onsuccess = () => done(req.result || null);
+      req.onerror = () => done(null);
+      tx.onabort = () => done(null);
+    } catch {
+      done(null);
+    }
+  });
+}
+
+async function saveStoredDirHandle(handle: any | null): Promise<void> {
+  const db = await openHandlesDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      try {
+        db.close();
+      } catch {}
+      resolve();
+    };
+    try {
+      const tx = db.transaction(FS_HANDLE_STORE, 'readwrite');
+      const store = tx.objectStore(FS_HANDLE_STORE);
+      if (handle) store.put(handle, DOWNLOADS_DIR_HANDLE_KEY);
+      else store.delete(DOWNLOADS_DIR_HANDLE_KEY);
+      tx.oncomplete = done;
+      tx.onerror = done;
+      tx.onabort = done;
+    } catch {
+      done();
+    }
+  });
+}
+
+export function isBrowserDirectoryPickerSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    !Capacitor.isNativePlatform() &&
+    typeof (window as any).showDirectoryPicker === 'function'
+  );
+}
+
+export async function getSavedBrowserDownloadsFolderName(): Promise<string | null> {
+  if (!isBrowserDirectoryPickerSupported()) return null;
+  try {
+    const handle = await readStoredDirHandle();
+    if (!handle) return null;
+    if (typeof handle.queryPermission === 'function') {
+      const state = await handle.queryPermission({ mode: 'readwrite' });
+      if (state !== 'granted') return null;
+    }
+    return String(handle.name || 'Downloads');
+  } catch {
+    return null;
+  }
+}
+
+export async function pickBrowserDownloadsDirectory(): Promise<{
+  ok: boolean;
+  name?: string;
+  error?: string;
+}> {
+  if (!isBrowserDirectoryPickerSupported()) {
+    return { ok: false, error: 'هذا المتصفح لا يدعم إنشاء المجلدات تلقائياً.' };
+  }
+  try {
+    const picker = (window as any).showDirectoryPicker;
+    const handle = await picker({
+      id: 'otakumod-downloads',
+      mode: 'readwrite',
+      startIn: 'downloads',
+    });
+    if (!handle) return { ok: false };
+    if (typeof handle.requestPermission === 'function') {
+      const perm = await handle.requestPermission({ mode: 'readwrite' });
+      if (perm !== 'granted') {
+        return { ok: false, error: 'لم يتم منح صلاحية الكتابة داخل المجلد.' };
+      }
+    }
+    await saveStoredDirHandle(handle);
+    return { ok: true, name: String(handle.name || 'Downloads') };
+  } catch (err: any) {
+    if (err?.name === 'AbortError') return { ok: false };
+    return { ok: false, error: 'تعذر الوصول إلى المجلد المختار.' };
+  }
+}
+
+export async function clearSavedBrowserDownloadsDirectory(): Promise<void> {
+  await saveStoredDirHandle(null);
+}
+
+async function writeBlobToPickedBrowserFolder(
+  relativeDir: string,
+  filename: string,
+  blob: Blob,
+): Promise<{ ok: boolean; rootName?: string }> {
+  if (!isBrowserDirectoryPickerSupported()) return { ok: false };
+  try {
+    const rootHandle = await readStoredDirHandle();
+    if (!rootHandle) return { ok: false };
+
+    if (typeof rootHandle.queryPermission === 'function') {
+      const state = await rootHandle.queryPermission({ mode: 'readwrite' });
+      if (state !== 'granted') {
+        return { ok: false };
+      }
+    }
+
+    const segments = relativeDir
+      .split('/')
+      .map((s) => sanitizePathSegment(s, 'folder'))
+      .filter(Boolean);
+
+    let currDir = rootHandle;
+    for (const seg of segments) {
+      currDir = await currDir.getDirectoryHandle(seg, { create: true });
+    }
+
+    const safeFile = sanitizeDownloadFilename(filename);
+    const fileHandle = await currDir.getFileHandle(safeFile, { create: true });
+    const writable = await fileHandle.createWritable();
+    await writable.write(blob);
+    await writable.close();
+    return { ok: true, rootName: String(rootHandle.name || 'Downloads') };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    parts.push(String.fromCharCode(...slice));
+  }
+  return btoa(parts.join(''));
+}
+
+async function writeBlobViaAndroidNativeBridge(
+  relativeDir: string,
+  filename: string,
+  mimeType: string,
+  blob: Blob,
+): Promise<{ ok: boolean; displayPath?: string; uri?: string }> {
+  const bridge = getNativeBridge();
+  if (!hasNativePublicDownloadWriter()) return { ok: false };
+
+  const safeFile = sanitizeDownloadFilename(filename);
+  let sessionId = '';
+  try {
+    const startRaw = bridge.beginPublicDownloadFile(
+      relativeDir,
+      safeFile,
+      mimeType || blob.type || 'application/octet-stream',
+    );
+    const startJson = typeof startRaw === 'string' ? JSON.parse(startRaw) : startRaw;
+    if (!startJson?.ok || !startJson?.sessionId) {
+      return { ok: false };
+    }
+    sessionId = String(startJson.sessionId);
+
+    for (let offset = 0; offset < blob.size; offset += NATIVE_CHUNK_BYTES) {
+      const slice = blob.slice(offset, Math.min(blob.size, offset + NATIVE_CHUNK_BYTES));
+      const buf = await slice.arrayBuffer();
+      const b64 = uint8ArrayToBase64(new Uint8Array(buf));
+      const chunkOk = bridge.appendPublicDownloadChunk(sessionId, b64);
+      if (!chunkOk) {
+        throw new Error('NATIVE_CHUNK_WRITE_FAILED');
+      }
+    }
+
+    const finishRaw = bridge.finishPublicDownloadFile(sessionId);
+    const finishJson = typeof finishRaw === 'string' ? JSON.parse(finishRaw) : finishRaw;
+    sessionId = '';
+    if (finishJson?.ok) {
+      return {
+        ok: true,
+        displayPath: finishJson.displayPath || `التنزيلات/${relativeDir}/${safeFile}`,
+        uri: finishJson.uri || undefined,
+      };
+    }
+    return { ok: false };
+  } catch {
+    if (sessionId && bridge?.abortPublicDownloadFile) {
+      try {
+        bridge.abortPublicDownloadFile(sessionId);
+      } catch {}
+    }
+    return { ok: false };
+  }
+}
+
+function triggerAnchorDownload(blobUrl: string, filename: string) {
+  if (typeof document === 'undefined') return;
+  try {
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  } catch {}
+}
+
+let browserFallbackQueue: Promise<void> = Promise.resolve();
+function queueBrowserFallbackDownload(blob: Blob, filename: string): Promise<void> {
+  const job = browserFallbackQueue.then(async () => {
+    const blobUrl = URL.createObjectURL(blob);
+    triggerAnchorDownload(blobUrl, filename);
+    await new Promise((r) => setTimeout(r, 550));
+    setTimeout(() => {
+      try {
+        URL.revokeObjectURL(blobUrl);
+      } catch {}
+    }, 60_000);
+  });
+  browserFallbackQueue = job.catch(() => {});
+  return job;
+}
+
+/**
+ * Saves a Blob directly to the system Downloads folder inside:
+ * Downloads / اوتاكو MOD / <Section> / <WorkTitle> / <Filename>
+ */
+export async function saveBlobToStructuredDownloads(
+  ctx: DownloadFolderContext,
+  filename: string,
+  blob: Blob,
+  opts?: { mimeType?: string; allowBrowserAnchorFallback?: boolean },
+): Promise<SaveToDeviceResult> {
+  const loc = resolveDownloadFolderLocation(ctx);
+  const safeFile = sanitizeDownloadFilename(filename);
+  const mimeType = opts?.mimeType || blob.type || 'application/octet-stream';
+
+  // 1. Native Android Capacitor: stream chunks into public MediaStore.Downloads / Download dir
+  if (Capacitor.isNativePlatform()) {
+    const nativeRes = await writeBlobViaAndroidNativeBridge(
+      loc.relativeDir,
+      safeFile,
+      mimeType,
+      blob,
+    );
+    if (nativeRes.ok) {
+      return {
+        savedToPublicDownloads: true,
+        usedBrowserFallback: false,
+        displayPath: nativeRes.displayPath || `${loc.displayDir} / ${safeFile}`,
+        relativeDir: loc.relativeDir,
+        nativeUri: nativeRes.uri,
+      };
+    }
+    return {
+      savedToPublicDownloads: false,
+      usedBrowserFallback: false,
+      displayPath: `${loc.displayDir} / ${safeFile}`,
+      relativeDir: loc.relativeDir,
+    };
+  }
+
+  // 2. Web Browsers with File System Access directory permission (exact nested folders!)
+  const webFsRes = await writeBlobToPickedBrowserFolder(loc.relativeDir, safeFile, blob);
+  if (webFsRes.ok) {
+    return {
+      savedToPublicDownloads: true,
+      usedBrowserFallback: false,
+      displayPath: `${webFsRes.rootName || 'التنزيلات'} / ${loc.relativeDir.replace(/\//g, ' / ')} / ${safeFile}`,
+      relativeDir: loc.relativeDir,
+    };
+  }
+
+  // 3. Standard Web Browser fallback (<a download> goes to browser's Downloads root)
+  if (opts?.allowBrowserAnchorFallback !== false) {
+    await queueBrowserFallbackDownload(blob, safeFile);
+    return {
+      savedToPublicDownloads: false,
+      usedBrowserFallback: true,
+      displayPath: `التنزيلات / ${safeFile}`,
+      relativeDir: loc.relativeDir,
+    };
+  }
+
+  return {
+    savedToPublicDownloads: false,
+    usedBrowserFallback: false,
+    displayPath: `${loc.displayDir} / ${safeFile}`,
+    relativeDir: loc.relativeDir,
+  };
+}

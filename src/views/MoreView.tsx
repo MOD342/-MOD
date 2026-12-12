@@ -1,13 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  UserCircle,
-  Shield,
   LogOut,
   ChevronLeft,
   Star,
   Coins,
   LayoutGrid,
-  History,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
@@ -21,249 +18,39 @@ import { mangaListService } from '../services/mangaListService';
 import { MAX_ACCOUNT_LEVEL, getRequiredXpForLevel } from '../utils/progressionEngine';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
 import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
+import MoreTileEmojiArt from '../components/MoreTileEmojiArt';
 import { preloadViewChunk } from '../utils/viewPreloader';
 
 interface MoreViewProps {
   onNavigate: (view: string, props?: any) => void;
 }
 
-const TILE_PALETTES: Record<string, { bg: string; glow: string; primary: string; secondary: string }> = {
-  profile: { bg: 'from-sky-950/90 via-sky-900/40 to-indigo-950/90', glow: '#38bdf8', primary: '#7dd3fc', secondary: '#0284c7' },
-  history: { bg: 'from-amber-950/90 via-orange-900/40 to-stone-950/90', glow: '#f59e0b', primary: '#fcd34d', secondary: '#d97706' },
-  account_settings: { bg: 'from-emerald-950/90 via-teal-900/40 to-slate-950/90', glow: '#34d399', primary: '#6ee7b7', secondary: '#059669' },
-  profile_appearance: { bg: 'from-pink-950/90 via-fuchsia-900/40 to-purple-950/90', glow: '#f472b6', primary: '#f9a8d4', secondary: '#db2777' },
-  favorites: { bg: 'from-rose-950/90 via-red-900/40 to-pink-950/90', glow: '#fb7185', primary: '#fda4af', secondary: '#e11d48' },
-  downloads: { bg: 'from-violet-950/90 via-purple-900/40 to-indigo-950/90', glow: '#a78bfa', primary: '#c4b5fd', secondary: '#7c3aed' },
-  notifications: { bg: 'from-indigo-950/90 via-blue-900/40 to-slate-950/90', glow: '#818cf8', primary: '#a5b4fc', secondary: '#4f46e5' },
-  rewards: { bg: 'from-yellow-950/90 via-amber-900/40 to-orange-950/90', glow: '#facc15', primary: '#fde047', secondary: '#ca8a04' },
-  level_perks: { bg: 'from-amber-950/90 via-yellow-900/40 to-rose-950/90', glow: '#fbbf24', primary: '#fde68a', secondary: '#d97706' },
-  manga_hub: { bg: 'from-orange-950/90 via-amber-900/40 to-red-950/90', glow: '#fb923c', primary: '#fdba74', secondary: '#ea580c' },
-  characters: { bg: 'from-fuchsia-950/90 via-purple-900/40 to-indigo-950/90', glow: '#e879f9', primary: '#f5d0fe', secondary: '#a855f7' },
-  ai_chat: { bg: 'from-rose-950/90 via-fuchsia-900/40 to-slate-950/90', glow: '#f43f5e', primary: '#fda4af', secondary: '#be123c' },
-  games: { bg: 'from-purple-950/90 via-violet-900/40 to-fuchsia-950/90', glow: '#c084fc', primary: '#d8b4fe', secondary: '#9333ea' },
-  store: { bg: 'from-orange-950/90 via-rose-900/40 to-amber-950/90', glow: '#fb923c', primary: '#fed7aa', secondary: '#c2410c' },
-  schedule: { bg: 'from-teal-950/90 via-emerald-900/40 to-cyan-950/90', glow: '#2dd4bf', primary: '#99f6e4', secondary: '#0d9488' },
-  top_anime: { bg: 'from-amber-950/90 via-yellow-900/40 to-purple-950/90', glow: '#fbbf24', primary: '#fef08a', secondary: '#b45309' },
-  anime_movies: { bg: 'from-red-950/90 via-rose-900/40 to-slate-950/90', glow: '#f87171', primary: '#fecaca', secondary: '#dc2626' },
-  dubbed_anime: { bg: 'from-emerald-950/90 via-cyan-900/40 to-slate-950/90', glow: '#34d399', primary: '#a7f3d0', secondary: '#047857' },
-  ad_support: { bg: 'from-amber-950/90 via-rose-900/40 to-purple-950/90', glow: '#f59e0b', primary: '#fde68a', secondary: '#d97706' },
-  support_help: { bg: 'from-red-950/90 via-rose-900/40 to-zinc-950/90', glow: '#ff1744', primary: '#fda4af', secondary: '#be123c' },
-  legal_about: { bg: 'from-purple-950/90 via-indigo-900/40 to-slate-950/90', glow: '#a855f7', primary: '#e9d5ff', secondary: '#7e22ce' },
-  app_permissions: { bg: 'from-emerald-950/90 via-green-900/40 to-slate-950/90', glow: '#10b981', primary: '#a7f3d0', secondary: '#047857' },
-  diagnostics: { bg: 'from-amber-950/90 via-orange-900/40 to-zinc-950/90', glow: '#f59e0b', primary: '#fde68a', secondary: '#b45309' },
-  admin: { bg: 'from-red-950/90 via-rose-950/60 to-black', glow: '#ef4444', primary: '#fca5a5', secondary: '#991b1b' },
+const TILE_ACCENT_GLOWS: Record<string, string> = {
+  profile: '#38bdf8',
+  history: '#f59e0b',
+  account_settings: '#34d399',
+  profile_appearance: '#f472b6',
+  favorites: '#ff1744',
+  downloads: '#8b5cf6',
+  notifications: '#facc15',
+  rewards: '#fb7185',
+  level_perks: '#38bdf8',
+  manga_hub: '#fb923c',
+  characters: '#e879f9',
+  ai_chat: '#f43f5e',
+  games: '#a855f7',
+  store: '#fb923c',
+  schedule: '#2dd4bf',
+  top_anime: '#fbbf24',
+  anime_movies: '#ef4444',
+  dubbed_anime: '#34d399',
+  ad_support: '#f59e0b',
+  support_help: '#ff1744',
+  legal_about: '#818cf8',
+  app_permissions: '#10b981',
+  diagnostics: '#f59e0b',
+  admin: '#ef4444',
 };
-
-function TileArtPiece({ id }: { id: string }) {
-  const palette = TILE_PALETTES[id] || TILE_PALETTES.legal_about;
-  const artClass = 'w-12 h-12 sm:w-13 sm:h-13 relative z-10 drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)] group-hover:scale-110 transition-transform duration-200';
-
-  switch (id) {
-    case 'profile':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <circle cx="24" cy="24" r="19" fill="none" stroke={palette.secondary} strokeWidth="1.6" strokeDasharray="4 3" opacity="0.75" />
-          <circle cx="24" cy="18" r="6.5" fill={palette.primary} opacity="0.94" />
-          <path d="M12 37c2.4-6.2 7.2-9 12-9s9.6 2.8 12 9" fill={palette.secondary} opacity="0.9" />
-          <circle cx="35" cy="13" r="2.2" fill="#fff" opacity="0.9" />
-        </svg>
-      );
-    case 'history':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <circle cx="24" cy="24" r="17" fill={palette.secondary} opacity="0.22" />
-          <path d="M11 22a13 13 0 1 1 3 10" fill="none" stroke={palette.primary} strokeWidth="3" strokeLinecap="round" />
-          <path d="M9 17l2 6 6-1.5" fill="none" stroke={palette.primary} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M24 15v9l6 3.5" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" />
-        </svg>
-      );
-    case 'account_settings':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <polygon points="24,6 39,15 39,33 24,42 9,33 9,15" fill={palette.secondary} opacity="0.3" stroke={palette.primary} strokeWidth="1.9" />
-          <circle cx="24" cy="24" r="7" fill="none" stroke="#fff" strokeWidth="2.6" opacity="0.95" />
-          <circle cx="24" cy="24" r="2.6" fill={palette.primary} />
-          <path d="M24 11v4M24 33v4M13 17.5l3.5 2M31.5 28.5l3.5 2M35 17.5l-3.5 2M16.5 28.5l-3.5 2" stroke={palette.primary} strokeWidth="2.1" strokeLinecap="round" />
-        </svg>
-      );
-    case 'profile_appearance':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <circle cx="19" cy="20" r="10.5" fill={palette.secondary} opacity="0.6" />
-          <circle cx="29" cy="22" r="9.5" fill={palette.primary} opacity="0.5" />
-          <path d="M14 34c5-7 13-13 21-16-2 8-8 16-16 20l-5-4z" fill="#fff" opacity="0.92" />
-          <circle cx="34" cy="12" r="2.6" fill={palette.primary} />
-        </svg>
-      );
-    case 'favorites':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <circle cx="24" cy="24" r="18" fill={palette.secondary} opacity="0.22" />
-          <path d="M24 38s-12-7.5-12-16.2C12 16.8 16 13 20.5 13c2.2 0 3.5 1.3 3.5 2.4 0-1.1 1.3-2.4 3.5-2.4C32 13 36 16.8 36 21.8 36 30.5 24 38 24 38z" fill={palette.primary} />
-          <path d="M18 18.5c-1.5 1-2.5 2.6-2.5 4.2" fill="none" stroke="#fff" strokeWidth="2.1" strokeLinecap="round" opacity="0.85" />
-        </svg>
-      );
-    case 'downloads':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <rect x="9" y="29" width="30" height="9" rx="4" fill={palette.secondary} opacity="0.72" />
-          <path d="M24 9v17m0 0l-6.5-6.5M24 26l6.5-6.5" fill="none" stroke={palette.primary} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-          <circle cx="33" cy="33.5" r="1.8" fill="#fff" />
-        </svg>
-      );
-    case 'notifications':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <path d="M14 29c0-7 3.5-14 10-14s10 7 10 14l3 4H11l3-4z" fill={palette.primary} opacity="0.92" />
-          <circle cx="24" cy="36" r="3.2" fill={palette.secondary} />
-          <circle cx="35" cy="13" r="4.2" fill="#ff1744" stroke="#09090f" strokeWidth="1.6" />
-        </svg>
-      );
-    case 'rewards':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <rect x="11" y="21" width="26" height="17" rx="3.5" fill={palette.secondary} opacity="0.88" />
-          <rect x="9" y="16" width="30" height="7" rx="2.5" fill={palette.primary} />
-          <rect x="21.5" y="16" width="5" height="22" fill="#fff" opacity="0.78" />
-          <path d="M24 16c-4.5 0-7-3-5.2-5.4 1.6-2 4.6.4 5.2 5.4zm0 0c4.5 0 7-3 5.2-5.4-1.6-2-4.6.4-5.2 5.4z" fill="#fde047" />
-        </svg>
-      );
-    case 'level_perks':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <polygon points="24,7 39,19 24,41 9,19" fill={palette.secondary} opacity="0.34" stroke={palette.primary} strokeWidth="1.9" />
-          <path d="M26 10l-9 15h8l-2 13 10-16h-8l1-12z" fill={palette.primary} />
-        </svg>
-      );
-    case 'manga_hub':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <path d="M9 13c5-2 11-1 15 2v22c-4-3-10-4-15-2V13z" fill={palette.secondary} opacity="0.88" />
-          <path d="M39 13c-5-2-11-1-15 2v22c4-3 10-4 15-2V13z" fill={palette.primary} opacity="0.94" />
-          <path d="M13 19l7 1M13 25l7 1M28 20l7-1M28 26l7-1" stroke="#18121e" strokeWidth="1.8" strokeLinecap="round" opacity="0.6" />
-        </svg>
-      );
-    case 'characters':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <circle cx="24" cy="24" r="18" fill={palette.secondary} opacity="0.22" />
-          <circle cx="24" cy="17" r="6" fill={palette.primary} />
-          <path d="M14 36c2-5.5 6-8 10-8s8 2.5 10 8" fill={palette.secondary} opacity="0.92" />
-          <polygon points="36,9 37.6,12.5 41.2,13 38.6,15.5 39.2,19 36,17.2 32.8,19 33.4,15.5 30.8,13 34.4,12.5" fill="#fde047" />
-        </svg>
-      );
-    case 'ai_chat':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <rect x="10" y="12" width="28" height="22" rx="8" fill={palette.secondary} opacity="0.88" />
-          <circle cx="19" cy="23" r="3" fill="#fff" />
-          <circle cx="29" cy="23" r="3" fill="#fff" />
-          <path d="M24 6v6" stroke={palette.primary} strokeWidth="2.5" strokeLinecap="round" />
-          <circle cx="24" cy="6" r="2.5" fill={palette.primary} />
-          <path d="M18 29c2 1.8 10 1.8 12 0" fill="none" stroke={palette.primary} strokeWidth="2.1" strokeLinecap="round" />
-        </svg>
-      );
-    case 'games':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <circle cx="24" cy="24" r="17" fill="none" stroke={palette.primary} strokeWidth="1.5" strokeDasharray="3 3" opacity="0.7" />
-          <path d="M12 36L35 13M36 36L13 13" stroke={palette.primary} strokeWidth="3.3" strokeLinecap="round" />
-          <path d="M30 11l7 2-2 7M18 11l-7 2 2 7" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      );
-    case 'store':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <path d="M12 18h24l-2.5 19h-19L12 18z" fill={palette.secondary} opacity="0.9" />
-          <path d="M18 18v-3a6 6 0 0 1 12 0v3" fill="none" stroke={palette.primary} strokeWidth="2.8" strokeLinecap="round" />
-          <polygon points="24,22 26.5,27 31,27.5 27.5,30.5 28.5,35 24,32.5 19.5,35 20.5,30.5 17,27.5 21.5,27" fill="#fde047" />
-        </svg>
-      );
-    case 'schedule':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <rect x="9" y="13" width="30" height="26" rx="5" fill={palette.secondary} opacity="0.76" />
-          <rect x="9" y="13" width="30" height="8" rx="4" fill={palette.primary} />
-          <circle cx="17" cy="28" r="2.2" fill="#fff" />
-          <circle cx="24" cy="28" r="2.2" fill="#fff" />
-          <circle cx="31" cy="28" r="2.2" fill={palette.primary} />
-          <path d="M17 9v6M31 9v6" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" />
-        </svg>
-      );
-    case 'top_anime':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <circle cx="24" cy="24" r="17" fill={palette.secondary} opacity="0.24" />
-          <path d="M10 32l3-15 11 7 11-7 3 15H10z" fill={palette.primary} />
-          <circle cx="13" cy="14" r="2.2" fill="#fff" />
-          <circle cx="24" cy="11" r="2.8" fill="#fde047" />
-          <circle cx="35" cy="14" r="2.2" fill="#fff" />
-        </svg>
-      );
-    case 'anime_movies':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <rect x="9" y="13" width="30" height="22" rx="4" fill={palette.secondary} opacity="0.86" />
-          <polygon points="21,19 31,24 21,29" fill="#fff" />
-          <path d="M13 16v3M20 16v3M28 16v3M35 16v3M13 29v3M20 29v3M28 29v3M35 29v3" stroke={palette.primary} strokeWidth="2.1" strokeLinecap="round" />
-        </svg>
-      );
-    case 'dubbed_anime':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <rect x="19" y="10" width="10" height="17" rx="5" fill={palette.primary} />
-          <path d="M13 23a11 11 0 0 0 22 0M24 34v5M18 39h12" fill="none" stroke={palette.secondary} strokeWidth="2.9" strokeLinecap="round" />
-          <path d="M36 16c2 2 2 6 0 8M12 16c-2 2-2 6 0 8" fill="none" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" opacity="0.75" />
-        </svg>
-      );
-    case 'ad_support':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <circle cx="24" cy="24" r="16" fill={palette.secondary} opacity="0.28" />
-          <path d="M15 26c0-5 4-9 9-9s9 4 9 9c0 5.5-9 11-9 11s-9-5.5-9-11z" fill={palette.primary} />
-          <path d="M24 10l2 4 4 1-3 3 .5 4-3.5-2-3.5 2 .5-4-3-3 4-1z" fill="#fde047" />
-        </svg>
-      );
-    case 'support_help':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <circle cx="24" cy="24" r="15" fill={palette.secondary} opacity="0.34" stroke={palette.primary} strokeWidth="2.1" />
-          <path d="M19.5 18.5a4.7 4.7 0 0 1 9 1.7c0 3.1-4.5 3.8-4.5 6.8" fill="none" stroke="#fff" strokeWidth="2.9" strokeLinecap="round" />
-          <circle cx="24" cy="32.5" r="2.1" fill={palette.primary} />
-        </svg>
-      );
-    case 'legal_about':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <polygon points="24,8 40,24 24,40 8,24" fill={palette.secondary} opacity="0.38" stroke={palette.primary} strokeWidth="1.9" />
-          <circle cx="24" cy="17" r="2.2" fill="#fff" />
-          <path d="M24 22v10" stroke="#fff" strokeWidth="3.1" strokeLinecap="round" />
-        </svg>
-      );
-    case 'app_permissions':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <path d="M24 9l13 5v9c0 8.5-5.5 14-13 17-7.5-3-13-8.5-13-17v-9l13-5z" fill={palette.secondary} opacity="0.76" />
-          <path d="M18.5 24l4 4 7.5-8" fill="none" stroke="#fff" strokeWidth="2.9" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      );
-    case 'diagnostics':
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <rect x="9" y="11" width="30" height="26" rx="5" fill={palette.secondary} opacity="0.3" stroke={palette.primary} strokeWidth="1.7" />
-          <path d="M12 26h5l3.5-8 5 13 3.5-7H36" fill="none" stroke={palette.primary} strokeWidth="2.7" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      );
-    case 'admin':
-    default:
-      return (
-        <svg viewBox="0 0 48 48" className={artClass}>
-          <path d="M24 8l14 6v10c0 9-6 14.5-14 17-8-2.5-14-8-14-17V14l14-6z" fill={palette.secondary} opacity="0.9" />
-          <polygon points="24,15 26.8,21 33,21.8 28.5,26 29.5,32 24,29 18.5,32 19.5,26 15,21.8 21.2,21" fill="#fff" />
-        </svg>
-      );
-  }
-}
 
 export default function MoreView({ onNavigate }: MoreViewProps) {
   const { user, signIn, logout, userData, userRole } = useAuth();
@@ -501,9 +288,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
             id="user_anonymous_welcome"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-11 h-11 rounded-xl bg-[#FF1744]/10 border border-[#FF1744]/20 flex items-center justify-center text-[#FF1744] shrink-0">
-                <UserCircle size={24} />
-              </div>
+              <MoreTileEmojiArt id="profile" className="w-11 h-11 shrink-0" />
               <div className="min-w-0">
                 <h3 className="text-white font-bold text-sm">حساب الزائر</h3>
                 <p className="text-[11px] text-neutral-400 truncate">سجل دخولك لحفظ المفضلة والمشاركة</p>
@@ -531,9 +316,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
         className="w-full min-h-[60px] bg-[#111115] hover:bg-[#16161d] border border-white/10 hover:border-[#FF1744]/40 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-right transition-colors active:scale-[0.99] cursor-pointer"
       >
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 rounded-xl bg-[#FF1744]/10 border border-[#FF1744]/20 flex items-center justify-center text-[#FF1744] shrink-0">
-            <History size={20} />
-          </div>
+          <MoreTileEmojiArt id="history" className="w-10 h-10 shrink-0" />
           <div className="min-w-0">
             <h3 className="text-white font-bold text-sm truncate">سجل المشاهدة والقراءة</h3>
             <p className="text-[11px] text-neutral-400 truncate tabular-nums">
@@ -551,7 +334,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
         </div>
       </button>
 
-      {/* الأقسام والأزرار المدمجة بقطع رسومية فنية */}
+      {/* الأقسام والأزرار المدمجة برسومات إيموجي ملونة */}
       <div
         className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start"
         style={display.isBookPosture ? { gap: 'var(--fold-hinge-gap, 24px)' } : undefined}
@@ -566,9 +349,8 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
 
           return (
             <div key={catIdx} className="bg-[#111115] border border-white/5 rounded-2xl p-3 space-y-2.5 h-full">
-              <h4 className="text-xs font-bold text-neutral-400 flex items-center gap-1.5 px-1 select-none">
-                <span className="w-1 h-3 bg-[#FF1744] rounded-full" />
-                <span>{cat.title}</span>
+              <h4 className="text-xs font-bold text-neutral-300 px-1 pb-1.5 border-b border-white/[0.06] select-none">
+                {cat.title}
               </h4>
 
               <div
@@ -581,7 +363,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
                 } gap-2`}
               >
                 {visibleItems.map((item) => {
-                  const tilePalette = TILE_PALETTES[item.id] || TILE_PALETTES.legal_about;
+                  const glowColor = TILE_ACCENT_GLOWS[item.id] || '#818cf8';
                   return (
                     <button
                       key={item.id}
@@ -598,18 +380,18 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
                           onNavigate(item.id);
                         }
                       }}
-                      className={`group relative overflow-hidden min-h-[88px] bg-gradient-to-br ${tilePalette.bg} border border-white/10 hover:border-[#FF1744]/50 rounded-2xl py-2 px-2 flex flex-col items-center justify-between gap-1 transition-all active:scale-95 cursor-pointer`}
+                      className="group relative overflow-hidden min-h-[92px] bg-[#161620] hover:bg-[#1e1e2b] border border-white/[0.08] hover:border-white/25 rounded-2xl py-2 px-2 flex flex-col items-center justify-between gap-1 transition-all duration-200 active:scale-95 cursor-pointer"
                       id={`btn_more_menu_${item.id}`}
                     >
                       <div
-                        className="absolute -top-4 -right-4 w-14 h-14 rounded-full blur-xl opacity-25 pointer-events-none"
-                        style={{ backgroundColor: tilePalette.glow }}
+                        className="absolute inset-x-3 top-2 h-10 rounded-full blur-xl opacity-20 group-hover:opacity-35 pointer-events-none transition-opacity"
+                        style={{ backgroundColor: glowColor }}
                         aria-hidden="true"
                       />
-                      <div className="flex-1 w-full flex items-center justify-center pt-0.5">
-                        <TileArtPiece id={item.id} />
+                      <div className="flex-1 w-full flex items-center justify-center">
+                        <MoreTileEmojiArt id={item.id} />
                       </div>
-                      <span className="relative z-10 text-white font-bold text-[11px] sm:text-xs group-hover:text-[#FF1744] transition-colors truncate max-w-full leading-tight">
+                      <span className="relative z-10 text-white font-bold text-[11px] sm:text-xs group-hover:text-white transition-colors truncate max-w-full leading-tight">
                         {item.label}
                       </span>
                     </button>
