@@ -59,6 +59,13 @@ import {
   requestBatteryOptimizationExemption,
   type UnifiedPermissionStatus,
 } from '../utils/systemPermissions';
+import {
+  FCM_STATUS_CHANGED_EVENT,
+  getFcmClientStatus,
+  refreshFcmServerStatus,
+  requestFcmPushRegistration,
+  type FcmClientStatus,
+} from '../services/fcmPushService';
 
 interface AccountSecurityViewProps {
   onBack: () => void;
@@ -121,6 +128,7 @@ export default function AccountSecurityView({
   const [batteryOptExempt, setBatteryOptExempt] = useState<boolean | null>(null);
   const [notifTestBusy, setNotifTestBusy] = useState(false);
   const [notifFeedback, setNotifFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [fcmStatus, setFcmStatus] = useState<FcmClientStatus>(() => getFcmClientStatus());
 
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletePasswordInput, setDeletePasswordInput] = useState('');
@@ -135,8 +143,12 @@ export default function AccountSecurityView({
         if (active) setOsNotifStatus(s.notifications);
       });
       if (Capacitor.isNativePlatform()) {
-        setBatteryOptExempt(getBatteryOptimizationStatus());
+        const bOpt = getBatteryOptimizationStatus();
+        setBatteryOptExempt(bOpt.supported ? bOpt.ignoring : null);
       }
+      void refreshFcmServerStatus().then(() => {
+        if (active) setFcmStatus(getFcmClientStatus());
+      });
     };
     syncOsPerms();
 
@@ -145,11 +157,16 @@ export default function AccountSecurityView({
       if (detail) setNotifPrefs(detail);
       else setNotifPrefs(getNotificationPreferences());
     };
+    const onFcmEvent = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail as FcmClientStatus | undefined;
+      setFcmStatus(detail || getFcmClientStatus());
+    };
     const onVis = () => {
       if (document.visibilityState === 'visible') syncOsPerms();
     };
 
     window.addEventListener(NOTIFICATION_PREFS_CHANGED_EVENT, onPrefsEvent);
+    window.addEventListener(FCM_STATUS_CHANGED_EVENT, onFcmEvent);
     window.addEventListener('focus', onVis);
     document.addEventListener('visibilitychange', onVis);
 
@@ -168,6 +185,7 @@ export default function AccountSecurityView({
       active = false;
       removed = true;
       window.removeEventListener(NOTIFICATION_PREFS_CHANGED_EVENT, onPrefsEvent);
+      window.removeEventListener(FCM_STATUS_CHANGED_EVENT, onFcmEvent);
       window.removeEventListener('focus', onVis);
       document.removeEventListener('visibilitychange', onVis);
       resumeHandle?.remove().catch(() => {});
@@ -611,23 +629,42 @@ export default function AccountSecurityView({
                     </p>
                   </div>
                 </div>
-                <span
-                  className={`text-[11px] font-black px-2.5 py-1 rounded-lg border ${
-                    osNotifStatus === 'granted'
-                      ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-300'
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {Capacitor.isNativePlatform() && (
+                    <span
+                      className={`text-[11px] font-black px-2.5 py-1 rounded-lg border ${
+                        fcmStatus.hasToken && fcmStatus.serverConfigured
+                          ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-300'
+                          : fcmStatus.hasToken
+                          ? 'bg-amber-500/12 border-amber-500/25 text-amber-300'
+                          : 'bg-white/[0.04] border-white/10 text-neutral-300'
+                      }`}
+                    >
+                      {fcmStatus.hasToken && fcmStatus.serverConfigured
+                        ? 'FCM فوري متصل ✓'
+                        : fcmStatus.hasToken
+                        ? 'FCM بانتظار مفتاح الخادم'
+                        : 'FCM غير مسجل'}
+                    </span>
+                  )}
+                  <span
+                    className={`text-[11px] font-black px-2.5 py-1 rounded-lg border ${
+                      osNotifStatus === 'granted'
+                        ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-300'
+                        : osNotifStatus === 'denied'
+                        ? 'bg-rose-500/12 border-rose-500/25 text-rose-300'
+                        : 'bg-amber-500/12 border-amber-500/25 text-amber-300'
+                    }`}
+                  >
+                    {osNotifStatus === 'granted'
+                      ? 'إذن النظام مفعّل'
                       : osNotifStatus === 'denied'
-                      ? 'bg-rose-500/12 border-rose-500/25 text-rose-300'
-                      : 'bg-amber-500/12 border-amber-500/25 text-amber-300'
-                  }`}
-                >
-                  {osNotifStatus === 'granted'
-                    ? 'إذن النظام مفعّل'
-                    : osNotifStatus === 'denied'
-                    ? 'إذن النظام محظور'
-                    : osNotifStatus === 'unsupported'
-                    ? 'غير مدعوم بالمتصفح'
-                    : 'بانتظار التفعيل'}
-                </span>
+                      ? 'إذن النظام محظور'
+                      : osNotifStatus === 'unsupported'
+                      ? 'غير مدعوم بالمتصفح'
+                      : 'بانتظار التفعيل'}
+                  </span>
+                </div>
               </div>
 
               {notifFeedback && (
@@ -661,9 +698,14 @@ export default function AccountSecurityView({
                         setOsNotifStatus(st);
                         if (st === 'granted') {
                           setNotifPrefs(setNotificationPreferences({ systemEnabled: true }));
+                          if (Capacitor.isNativePlatform()) {
+                            await requestFcmPushRegistration();
+                            await refreshFcmServerStatus();
+                            setFcmStatus(getFcmClientStatus());
+                          }
                           setNotifFeedback({
                             type: 'success',
-                            text: 'تم منح إذن إشعارات النظام بنجاح.',
+                            text: 'تم منح إذن إشعارات النظام وتفعيل استقبال تنبيهات FCM.',
                           });
                         } else {
                           setNotifFeedback({

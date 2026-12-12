@@ -29,5 +29,8 @@
       "/account-deletion",
       "/about"
     ]
+  },
+  "triggers": {
+    "crons": ["*/15 * * * *"]
   }
 }

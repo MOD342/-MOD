@@ -666,6 +666,7 @@ export default function App() {
     let disposed = false;
     let cleanupDiscovery: (() => void) | null = null;
     let cleanupNativeTap: (() => void) | null = null;
+    let cleanupFcm: (() => void) | null = null;
 
     const handleLocalEpisodeToast = (event: Event) => {
       const detail = (event as CustomEvent)?.detail;
@@ -700,6 +701,17 @@ export default function App() {
             getUserId: () => auth.currentUser?.uid || null,
             onNavigateLink: (linkTo, metadata) => navigateByLinkTo(linkTo, metadata),
             onForegroundEpisodeAlert: (notif) => triggerToast(notif),
+          });
+        })
+        .catch(() => {});
+
+      void import('./services/fcmPushService')
+        .then(({ initFcmPushEngine }) => {
+          if (disposed) return;
+          cleanupFcm = initFcmPushEngine({
+            getUserId: () => auth.currentUser?.uid || null,
+            onNavigateLink: (linkTo, metadata) => navigateByLinkTo(linkTo, metadata),
+            onForegroundPush: (notif) => triggerToast(notif),
           });
         })
         .catch(() => {});
@@ -753,6 +765,7 @@ export default function App() {
       window.removeEventListener('otaku:local-episode-toast', handleLocalEpisodeToast);
       cleanupDiscovery?.();
       cleanupNativeTap?.();
+      cleanupFcm?.();
     };
   }, [navigateByLinkTo]);
 

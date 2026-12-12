@@ -342,6 +342,9 @@ export async function requestSystemNotificationsPermission(): Promise<UnifiedPer
       const mapped = mapCapacitorState(res?.display);
       if (mapped === 'granted') {
         await ensureNotificationChannel();
+        void import('../services/fcmPushService')
+          .then(({ requestFcmPushRegistration }) => requestFcmPushRegistration())
+          .catch(() => {});
       }
       return mapped;
     } catch (err) {
@@ -920,6 +923,7 @@ export interface BackgroundSyncConfig {
   firebaseDbId: string;
   firebaseApiKey: string;
   systemEnabled: boolean;
+  fcmPushActive?: boolean;
   lightweightBgEnabled?: boolean;
   dataSaver?: boolean;
   episodes: 'all' | 'tracked' | 'off';

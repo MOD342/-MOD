@@ -244,6 +244,28 @@ function patchAndroidManifest() {
     content = content.replace('</application>', `${alarmReceiverDeclaration}</application>`);
   }
 
+  if (!content.includes('com.google.firebase.messaging.default_notification_icon') && content.includes('</application>')) {
+    const fcmMetaData = `
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_otakumod" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/otaku_notif_accent" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="animemod_episodes" />
+    `;
+    content = content.replace('</application>', `${fcmMetaData}</application>`);
+  }
+
+  fs.mkdirSync(resValuesDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(resValuesDir, 'otaku_notif_colors.xml'),
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="otaku_notif_accent">#FF1744</color>\n</resources>\n`,
+    'utf8'
+  );
+
   const existingQueryPackages = ['com.dv.adm', 'idm.internet.download.manager', 'org.courville.nova'];
   const needsQueriesUpdate = existingQueryPackages.some((pkg) => !content.includes(pkg));
   if (needsQueriesUpdate && content.includes('</manifest>')) {
@@ -252,7 +274,7 @@ function patchAndroidManifest() {
   }
 
   fs.writeFileSync(manifestPath, content, 'utf8');
-  console.log(`✅ AndroidManifest.xml جاهز (largeHeap + hardwareAccelerated + adjustResize + JobService + queries + ${missingPermissions.length} إذن جديد).`);
+  console.log(`✅ AndroidManifest.xml جاهز (FCM meta-data + largeHeap + hardwareAccelerated + adjustResize + JobService + queries + ${missingPermissions.length} إذن جديد).`);
 }
 
 function patchVariablesGradle() {
@@ -413,10 +435,10 @@ function findMainActivityJava(dir) {
 function generateBackgroundSyncJobServiceJava(packageName, targetDir) {
   const jobServicePath = path.join(targetDir, 'OtakuBackgroundSyncJobService.java');
   const existingJob = fs.existsSync(jobServicePath) ? fs.readFileSync(jobServicePath, 'utf8') : '';
-  if (!existingJob.includes('OTAKU_BG_JOB_V2')) {
+  if (!existingJob.includes('OTAKU_BG_JOB_V3')) {
     const jobServiceJava = `package ${packageName};
 
-// OTAKU_BG_JOB_V2
+// OTAKU_BG_JOB_V3
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -468,11 +490,19 @@ public class OtakuBackgroundSyncJobService extends JobService {
             SharedPreferences prefs = ctx.getSharedPreferences(PREFS_CONFIG, Context.MODE_PRIVATE);
             String raw = prefs.getString("config_json", "");
             boolean enabled = false;
+            boolean fcmPushActive = false;
             boolean lightweightBgEnabled = true;
             if (raw != null && !raw.trim().isEmpty()) {
                 JSONObject obj = new JSONObject(raw);
                 enabled = obj.optBoolean("systemEnabled", false);
+                fcmPushActive = obj.optBoolean("fcmPushActive", false);
                 lightweightBgEnabled = obj.optBoolean("lightweightBgEnabled", true);
+            }
+            if (fcmPushActive) {
+                cancel(ctx);
+                OtakuBackgroundAlarmReceiver.cancel(ctx);
+                OtakuLightweightBgService.syncWithPrefs(ctx, false);
+                return;
             }
             if (enabled) {
                 schedule(ctx);
@@ -2943,12 +2973,30 @@ function patchAppIcons() {
   console.log('✅ تم تطبيق أيقونة اوتاكو MOD الرسمية وأيقونات إشعارات النظام في أندرويد.');
 }
 
+function syncGoogleServicesJson() {
+  const rootGoogleServicesPath = path.join(rootDir, 'google-services.json');
+  if (fs.existsSync(rootGoogleServicesPath)) {
+    const srcRaw = fs.readFileSync(rootGoogleServicesPath, 'utf8');
+    const dstRaw = fs.existsSync(googleServicesJsonPath)
+      ? fs.readFileSync(googleServicesJsonPath, 'utf8')
+      : '';
+    if (srcRaw !== dstRaw) {
+      fs.mkdirSync(path.dirname(googleServicesJsonPath), { recursive: true });
+      fs.writeFileSync(googleServicesJsonPath, srcRaw, 'utf8');
+      console.log('✅ تم نسخ google-services.json إلى android/app/google-services.json تلقائياً.');
+    }
+  } else if (!fs.existsSync(googleServicesJsonPath)) {
+    console.log('ℹ️ ملاحظة FCM: ضع ملف google-services.json في مجلد المشروع أو android/app/ لتفعيل استقبال إشعارات Firebase Cloud Messaging.');
+  }
+}
+
 function runAllAndroidPatches() {
   if (!fs.existsSync(manifestPath)) {
     console.log('⚠️ لم يتم العثور على مجلد android بعد. قم بتشغيل "npm run apk:init" أولاً ليتم إنشاء مشروع الأندرويد.');
     return;
   }
 
+  syncGoogleServicesJson();
   patchAndroidManifest();
   patchVariablesGradle();
   patchStringsXml();

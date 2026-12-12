@@ -170,6 +170,19 @@ service cloud.firestore {
         && data.createdAt == request.time;
     }
 
+    function isValidFcmToken(data, userId) {
+      return data.keys().hasAll(['token', 'platform', 'userId', 'systemEnabled', 'updatedAt'])
+        && data.keys().hasOnly(['token', 'platform', 'userId', 'episodesScope', 'mangaScope', 'systemEnabled', 'soundAndVibrate', 'updatedAt'])
+        && data.token is string && data.token.size() >= 10 && data.token.size() <= 512
+        && data.platform is string && data.platform in ['android', 'web', 'ios']
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && data.systemEnabled is bool
+        && (!data.keys().hasAny(['episodesScope']) || (data.episodesScope is string && data.episodesScope in ['all', 'tracked', 'off']))
+        && (!data.keys().hasAny(['mangaScope']) || (data.mangaScope is string && data.mangaScope in ['all', 'tracked', 'off']))
+        && (!data.keys().hasAny(['soundAndVibrate']) || data.soundAndVibrate is bool)
+        && data.updatedAt == request.time;
+    }
+
     function isValidAnimeEntry(data) {
       return data.keys().hasAll(['title', 'posterUrl', 'updatedAt'])
         && data.keys().size() <= 30
@@ -735,6 +748,13 @@ service cloud.firestore {
           incoming().placedCharacters is map &&
           incoming().updatedAt == request.time;
         allow delete: if isAdminAuth() || (isOwner(userId) && isValidId(listId));
+      }
+
+      match /fcmTokens/{tokenId} {
+        allow get, list: if isOwner(userId) || isAdminAuth();
+        allow create: if isOwner(userId) && isValidId(tokenId) && isValidFcmToken(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(tokenId) && isValidFcmToken(incoming(), userId) && incoming().userId == existing().userId;
+        allow delete: if isAdminAuth() || (isOwner(userId) && isValidId(tokenId));
       }
     }
 

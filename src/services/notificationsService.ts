@@ -364,6 +364,21 @@ export const notificationsService = {
       });
       // Invalidate global notifications cache
       globalNotifsCacheExpireAt = 0;
+
+      // Dispatch real FCM topic push via Cloudflare Worker
+      void import('./fcmPushService')
+        .then(({ sendRemoteBroadcastPushNotification }) =>
+          sendRemoteBroadcastPushNotification({
+            title: String(cleanNotif.title || notif.title || ''),
+            body: String(cleanNotif.body || notif.body || ''),
+            imageUrl: cleanNotif.imageUrl || notif.imageUrl,
+            linkTo: cleanNotif.linkTo || notif.linkTo,
+            notifId: dRef.id,
+            urgent: Boolean(cleanNotif.metadata?.urgent),
+            metadata: cleanNotif.metadata,
+          }),
+        )
+        .catch(() => {});
     } catch(err: any) {
       if (err?.code === 'permission-denied' || String(err).includes('permission')) {
         console.warn("Skipping global notification creation: unauthorized user.");
@@ -400,6 +415,23 @@ export const notificationsService = {
       });
       // Invalidate user notifications cache
       userNotifsCache.delete(userId);
+
+      // Dispatch real FCM push to recipient's registered devices when notifying another user
+      if (auth.currentUser && auth.currentUser.uid !== userId) {
+        void import('./fcmPushService')
+          .then(({ sendRemoteUserPushNotification }) =>
+            sendRemoteUserPushNotification(userId, {
+              title: String(cleanNotif.title || notif.title || ''),
+              body: String(cleanNotif.body || notif.body || ''),
+              type: cleanNotif.type || notif.type,
+              imageUrl: cleanNotif.imageUrl || notif.imageUrl,
+              linkTo: cleanNotif.linkTo || notif.linkTo,
+              notifId: dRef.id,
+              metadata: cleanNotif.metadata,
+            }),
+          )
+          .catch(() => {});
+      }
     } catch(err) {
       console.error("Error creating user notification:", err);
     }

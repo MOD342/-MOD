@@ -452,6 +452,22 @@
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": ["epKey", "servers", "serversCount", "scores", "contentHash", "freshUntil", "staleUntil", "failReports", "updatedAt", "updatedBy"]
+    },
+    "FcmToken": {
+      "title": "FcmToken",
+      "description": "User device FCM push notification registration token and notification delivery preferences",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "maxLength": 512 },
+        "platform": { "type": "string", "enum": ["android", "web", "ios"] },
+        "userId": { "type": "string", "maxLength": 128 },
+        "episodesScope": { "type": "string", "enum": ["all", "tracked", "off"] },
+        "mangaScope": { "type": "string", "enum": ["all", "tracked", "off"] },
+        "systemEnabled": { "type": "boolean" },
+        "soundAndVibrate": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["token", "platform", "userId", "systemEnabled", "updatedAt"]
     }
   },
   "firestore": {
@@ -522,6 +538,10 @@
     "/users/{userId}/tierList/{listId}": {
       "schema": "UserTierList",
       "description": "Stores persistent user anime-character tier lists"
+    },
+    "/users/{userId}/fcmTokens/{tokenId}": {
+      "schema": "FcmToken",
+      "description": "Stores user device FCM tokens for real-time server push notifications"
     },
     "/otakuLeaks/{leakId}": {
       "schema": "OtakuLeak",

@@ -51,14 +51,31 @@ import {
   type MediaCategory,
 } from './sources/registry';
 import { probeSourcesRegistryHealth } from './sources/probe';
+import {
+  FCM_TOPICS,
+  computeTrackedMediaTopic,
+  deleteStaleFirestoreDoc,
+  fetchUserFcmTokensFromFirestore,
+  getGoogleServiceAccessToken,
+  isFcmConfigured,
+  runEdgePushCron,
+  sendFcmV1Message,
+  updateFcmTopicSubscription,
+  type EdgeFcmEnv,
+} from './utils/edgeFcmEngine';
 
-export interface WorkerEnv {
+export interface WorkerEnv extends EdgeFcmEnv {
   ASSETS: { fetch(input: Request | URL | string, init?: RequestInit): Promise<Response> };
   BACKEND_API_URL?: string;
   GEMINI_API_KEY?: string;
   PUBLIC_APP_URL?: string;
   FIREBASE_PROJECT_ID?: string;
   FIREBASE_DATABASE_ID?: string;
+  FCM_PROJECT_ID?: string;
+  FIREBASE_SERVICE_ACCOUNT?: string;
+  FIREBASE_SERVICE_ACCOUNT_JSON?: string;
+  FIREBASE_CLIENT_EMAIL?: string;
+  FIREBASE_PRIVATE_KEY?: string;
   EDGE_TOKEN_SECRET?: string;
   GMAIL_USER?: string;
   GMAIL_SENDER_NAME?: string;
@@ -1331,7 +1348,263 @@ async function proxyToBackend(
   }
 }
 
+async function handleEdgePushRoutes(
+  request: Request,
+  url: URL,
+  env: WorkerEnv,
+): Promise<Response | null> {
+  const pathname = url.pathname;
+  if (!pathname.startsWith('/api/push/')) return null;
+
+  const method = request.method.toUpperCase();
+
+  if (pathname === '/api/push/status' && method === 'GET') {
+    return jsonResponse({
+      success: true,
+      configured: isFcmConfigured(env),
+      runtime: 'cloudflare-workers',
+      cronSchedule: '*/15 * * * *',
+      topics: FCM_TOPICS,
+    });
+  }
+
+  if (!isFcmConfigured(env)) {
+    return jsonResponse(
+      {
+        success: false,
+        fcmUnconfigured: true,
+        message: 'خدمة FCM على Cloudflare Worker بانتظار إضافة FIREBASE_SERVICE_ACCOUNT في Secrets.',
+      },
+      200,
+    );
+  }
+
+  if (pathname === '/api/push/register-device' && method === 'POST') {
+    const body: any = await request.json().catch(() => ({}));
+    const fcmToken = String(body?.fcmToken || '').trim();
+    if (!fcmToken || fcmToken.length < 20 || fcmToken.length > 512) {
+      return jsonResponse({ success: false, message: 'رمز الجهاز غير صالح.' }, 400);
+    }
+
+    const systemEnabled = body?.systemEnabled !== false;
+    const episodesScope =
+      body?.episodesScope === 'tracked' || body?.episodesScope === 'off' ? body.episodesScope : 'all';
+    const mangaScope =
+      body?.mangaScope === 'tracked' || body?.mangaScope === 'off' ? body.mangaScope : 'all';
+    const systemBroadcasts = body?.systemBroadcasts !== false;
+
+    try {
+      const authCtx = await getGoogleServiceAccessToken(env);
+      const jobs: Array<Promise<boolean>> = [
+        updateFcmTopicSubscription(
+          authCtx.accessToken,
+          fcmToken,
+          FCM_TOPICS.ALL_DEVICES,
+          systemEnabled,
+        ),
+        updateFcmTopicSubscription(
+          authCtx.accessToken,
+          fcmToken,
+          FCM_TOPICS.EPISODES_ALL,
+          systemEnabled && episodesScope === 'all',
+        ),
+        updateFcmTopicSubscription(
+          authCtx.accessToken,
+          fcmToken,
+          FCM_TOPICS.MANGA_ALL,
+          systemEnabled && mangaScope === 'all',
+        ),
+        updateFcmTopicSubscription(
+          authCtx.accessToken,
+          fcmToken,
+          FCM_TOPICS.SYSTEM_BROADCASTS,
+          systemEnabled && systemBroadcasts,
+        ),
+      ];
+
+      const trackedTitlesRaw: unknown[] = [
+        ...(systemEnabled && episodesScope === 'tracked' && Array.isArray(body?.trackedAnimeTitles)
+          ? body.trackedAnimeTitles.slice(0, 10)
+          : []),
+        ...(systemEnabled && mangaScope === 'tracked' && Array.isArray(body?.trackedMangaTitles)
+          ? body.trackedMangaTitles.slice(0, 10)
+          : []),
+      ];
+      const trackedTopics = Array.from(
+        new Set(
+          trackedTitlesRaw
+            .map((t) => computeTrackedMediaTopic(String(t || '')))
+            .filter((t): t is string => Boolean(t)),
+        ),
+      ).slice(0, 15);
+      for (const topic of trackedTopics) {
+        jobs.push(updateFcmTopicSubscription(authCtx.accessToken, fcmToken, topic, true));
+      }
+
+      if (Array.isArray(body?.untrackedTopics)) {
+        for (const oldTopic of body.untrackedTopics.slice(0, 10)) {
+          const t = String(oldTopic || '').trim();
+          if (t.startsWith('otaku_trk_')) {
+            jobs.push(updateFcmTopicSubscription(authCtx.accessToken, fcmToken, t, false));
+          }
+        }
+      }
+
+      await Promise.all(jobs);
+      return jsonResponse({
+        success: true,
+        subscribedTrackedTopics: trackedTopics,
+      });
+    } catch (err: any) {
+      return jsonResponse(
+        { success: false, message: err?.message || 'فشل تسجيل موضوعات الإشعارات.' },
+        502,
+      );
+    }
+  }
+
+  if (pathname === '/api/push/broadcast' && method === 'POST') {
+    const admin = await resolveEdgeAdminContext(request, env);
+    if (admin.errorResponse || !admin.ctx) return admin.errorResponse!;
+    const check = checkEdgeActionAuthorization(admin.ctx, 'send_broadcast');
+    if (!check.allowed) {
+      return jsonResponse({ success: false, message: check.reason }, 403);
+    }
+
+    const body: any = await request.json().catch(() => ({}));
+    const title = String(body?.title || '').trim().slice(0, 180);
+    const msgBody = String(body?.body || '').trim().slice(0, 800);
+    if (!title || !msgBody) {
+      return jsonResponse({ success: false, message: 'عنوان الإشعار ونصه مطلوبان.' }, 400);
+    }
+
+    try {
+      const targetTopic = body?.urgent ? FCM_TOPICS.ALL_DEVICES : FCM_TOPICS.SYSTEM_BROADCASTS;
+      const sendRes = await sendFcmV1Message(env, {
+        topic: targetTopic,
+        title,
+        body: msgBody,
+        imageUrl: typeof body?.imageUrl === 'string' ? body.imageUrl : undefined,
+        channelId: 'animemod_system',
+        linkTo: String(body?.linkTo || 'notifications'),
+        notifId: body?.notifId ? String(body.notifId) : undefined,
+        metadata: body?.metadata && typeof body.metadata === 'object' ? body.metadata : undefined,
+      });
+      return jsonResponse(
+        {
+          success: sendRes.ok,
+          topic: targetTopic,
+          ...(sendRes.name ? { messageId: sendRes.name } : {}),
+          ...(sendRes.error ? { message: sendRes.error } : {}),
+        },
+        sendRes.ok ? 200 : 502,
+      );
+    } catch (err: any) {
+      return jsonResponse({ success: false, message: err?.message || 'فشل بث الإشعار.' }, 502);
+    }
+  }
+
+  if (pathname === '/api/push/notify-user' && method === 'POST') {
+    const authHeader = request.headers.get('authorization') || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!token) {
+      return jsonResponse({ success: false, message: 'مطلوب رمز مصادقة صالح.' }, 401);
+    }
+
+    let caller: { uid: string; email: string; emailVerified: boolean };
+    try {
+      caller = await verifyEdgeFirebaseToken(token, env);
+    } catch {
+      return jsonResponse({ success: false, message: 'جلسة المصادقة غير صالحة.' }, 401);
+    }
+
+    const banDoc = await fetchEdgeFirestoreDoc('bannedUsers', caller.uid, token, env);
+    if (banDoc) {
+      return jsonResponse({ success: false, message: 'الحساب مقيد.' }, 403);
+    }
+
+    const body: any = await request.json().catch(() => ({}));
+    const recipientId = String(body?.recipientId || '').trim();
+    const title = String(body?.title || '').trim().slice(0, 180);
+    const msgBody = String(body?.body || '').trim().slice(0, 800);
+    if (!recipientId || recipientId.length > 128 || !title || !msgBody) {
+      return jsonResponse({ success: false, message: 'بيانات الإشعار غير مكتملة.' }, 400);
+    }
+    if (recipientId === caller.uid) {
+      return jsonResponse({ success: true, skipped: 'self_notification' });
+    }
+
+    try {
+      const authCtx = await getGoogleServiceAccessToken(env);
+      const tokens = await fetchUserFcmTokensFromFirestore(env, recipientId, authCtx);
+      if (tokens.length === 0) {
+        return jsonResponse({ success: true, delivered: 0, reason: 'no_registered_devices' });
+      }
+
+      const typeStr = String(body?.type || 'social').toLowerCase();
+      const channelId =
+        typeStr === 'system' || typeStr === 'tournament' || typeStr === 'reward'
+          ? 'animemod_system'
+          : typeStr === 'episode' || typeStr === 'anime' || typeStr === 'manga'
+          ? 'animemod_episodes'
+          : 'animemod_social';
+
+      let delivered = 0;
+      for (const entry of tokens.slice(0, 5)) {
+        const sendRes = await sendFcmV1Message(
+          env,
+          {
+            token: entry.token,
+            title,
+            body: msgBody,
+            imageUrl: typeof body?.imageUrl === 'string' ? body.imageUrl : undefined,
+            channelId,
+            linkTo: String(body?.linkTo || 'notifications'),
+            notifId: body?.notifId ? String(body.notifId) : undefined,
+            soundAndVibrate: entry.soundAndVibrate,
+            metadata: body?.metadata && typeof body.metadata === 'object' ? body.metadata : undefined,
+          },
+          authCtx,
+        );
+        if (sendRes.ok) {
+          delivered++;
+        } else if (sendRes.unregistered && entry.docPath) {
+          await deleteStaleFirestoreDoc(entry.docPath, authCtx.accessToken);
+        }
+      }
+
+      return jsonResponse({ success: true, delivered, totalDevices: tokens.length });
+    } catch (err: any) {
+      return jsonResponse(
+        { success: false, message: err?.message || 'تعذر إرسال إشعار FCM.' },
+        502,
+      );
+    }
+  }
+
+  if (pathname === '/api/push/cron-run' && method === 'POST') {
+    const admin = await resolveEdgeAdminContext(request, env);
+    if (admin.errorResponse || !admin.ctx) return admin.errorResponse!;
+    const check = checkEdgeActionAuthorization(admin.ctx, 'manage_settings');
+    if (!check.allowed) {
+      return jsonResponse({ success: false, message: check.reason }, 403);
+    }
+    const result = await runEdgePushCron(env);
+    return jsonResponse({ success: true, ...result });
+  }
+
+  return null;
+}
+
 export default {
+  async scheduled(_controller: any, env: WorkerEnv, ctx: { waitUntil(promise: Promise<any>): void }): Promise<void> {
+    ctx.waitUntil(
+      runEdgePushCron(env).catch((err) => {
+        console.warn('[EdgePushCron] scheduled run warning:', err);
+      }),
+    );
+  },
+
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
     const pathname = url.pathname;
@@ -1393,6 +1666,11 @@ export default {
       ) {
         const edgeAdminResp = await handleEdgeAdminRoutes(request, pathname, env);
         if (edgeAdminResp) return edgeAdminResp;
+      }
+
+      if (pathname.startsWith('/api/push/')) {
+        const edgePushResp = await handleEdgePushRoutes(request, url, env);
+        if (edgePushResp) return edgePushResp;
       }
 
       const backendUrl = (env.BACKEND_API_URL || '').trim().replace(/\/+$/, '');

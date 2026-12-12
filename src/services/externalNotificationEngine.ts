@@ -26,6 +26,10 @@ import {
   getEffectivePermanentApiUrl,
   GLOBAL_API_URL_CHANGED_EVENT,
 } from '../utils/apiUrl';
+import {
+  FCM_STATUS_CHANGED_EVENT,
+  isFcmPushActiveOnDevice,
+} from './fcmPushService';
 
 const SENT_OS_NOTIFS_KEY = 'mod_ext_notif_sent_ids_v1';
 const KNOWN_EPISODES_KEY = 'mod_ext_notif_known_episodes_v1';
@@ -698,6 +702,7 @@ export function initExternalDiscoveryNotifications(options: {
         firebaseDbId: firebaseClientConfig.firestoreDatabaseId || '(default)',
         firebaseApiKey: firebaseClientConfig.apiKey,
         systemEnabled: prefs.systemEnabled,
+        fcmPushActive: isFcmPushActiveOnDevice(),
         lightweightBgEnabled: prefs.lightweightBackgroundMode,
         dataSaver: getDataSaverEnabled(),
         episodes: prefs.episodes,
@@ -745,7 +750,7 @@ export function initExternalDiscoveryNotifications(options: {
   };
 
   const checkForBrandNewReleasesWhileHidden = async () => {
-    if (disposed || isAppVisible()) return;
+    if (disposed || isAppVisible() || isFcmPushActiveOnDevice()) return;
 
     await checkNewEpisodesAndNotify(false);
     if (disposed || isAppVisible()) return;
@@ -805,6 +810,7 @@ export function initExternalDiscoveryNotifications(options: {
   const scheduleUpcomingNativeDiscovery = async () => {
     if (!Capacitor.isNativePlatform()) return;
     await cancelNativeSystemNotifications(SCHEDULED_DISCOVERY_IDS);
+    if (isFcmPushActiveOnDevice()) return;
 
     const prefs = getNotificationPreferences();
     if (!prefs.systemEnabled || (prefs.episodes === 'off' && prefs.manga === 'off')) {
@@ -909,6 +915,7 @@ export function initExternalDiscoveryNotifications(options: {
   window.addEventListener('otaku:library-updated', handleBackgroundResync);
   window.addEventListener('manga-library-updated', handleBackgroundResync);
   window.addEventListener(GLOBAL_API_URL_CHANGED_EVENT, handleBackgroundResync);
+  window.addEventListener(FCM_STATUS_CHANGED_EVENT, handleBackgroundResync);
 
   return () => {
     disposed = true;
@@ -920,6 +927,7 @@ export function initExternalDiscoveryNotifications(options: {
     window.removeEventListener('otaku:library-updated', handleBackgroundResync);
     window.removeEventListener('manga-library-updated', handleBackgroundResync);
     window.removeEventListener(GLOBAL_API_URL_CHANGED_EVENT, handleBackgroundResync);
+    window.removeEventListener(FCM_STATUS_CHANGED_EVENT, handleBackgroundResync);
   };
 }
 
