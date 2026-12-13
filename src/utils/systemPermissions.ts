@@ -534,10 +534,12 @@ export async function dispatchNativeSystemNotification(params: {
         const bridge = getNativeBridge();
         if (isImmediate && bridge?.showRichNotification) {
           try {
+            const collapseTag = String(params.tag || params.id || '').trim().slice(0, 96);
             const dispatched = bridge.showRichNotification(
               JSON.stringify({
                 id: safeId,
-                title: params.title || 'اوتاكو MOD ⚡',
+                tag: collapseTag,
+                title: params.title || 'اوتاكو MOD',
                 body: params.body || '',
                 channelId,
                 imageUrl: resolvedImageUrl || '',
@@ -558,7 +560,7 @@ export async function dispatchNativeSystemNotification(params: {
           notifications: [
             {
               id: safeId,
-              title: params.title || 'اوتاكو MOD ⚡',
+              title: params.title || 'اوتاكو MOD',
               body: params.body || '',
               channelId,
               smallIcon: ANDROID_SMALL_ICON_RES,
@@ -584,7 +586,7 @@ export async function dispatchNativeSystemNotification(params: {
   }
 
   if ('Notification' in window && Notification.permission === 'granted') {
-    const title = params.title || 'إشعار جديد ⚡';
+    const title = params.title || 'إشعار جديد';
     const webOptions: NotificationOptions = {
       body: params.body || '',
       icon: resolvedIconUrl,
@@ -661,7 +663,7 @@ export async function sendTestSystemNotification(): Promise<{
 
   const dispatched = await dispatchNativeSystemNotification({
     id: `test_sys_${Date.now()}`,
-    title: 'اوتاكو MOD — تجربة إشعار النظام ⚡',
+    title: 'اوتاكو MOD — تجربة إشعار النظام',
     body: 'تم التأكد من عمل إشعارات النظام بنجاح! ستصلك تنبيهات الحلقات والفصول والردود فور توفرها.',
     tag: 'otaku_system_test',
     channel: 'system',
@@ -935,6 +937,8 @@ export interface BackgroundSyncConfig {
   trackedMangaTitles: string[];
   knownEpisodeKeys: string[];
   knownMangaKeys: string[];
+  knownGlobalKeys?: string[];
+  sentSystemKeys?: string[];
 }
 
 export interface BackgroundNotificationSupportInfo {

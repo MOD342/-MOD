@@ -114,3 +114,45 @@ export function cleanAnimeTitle(rawTitle: string | null | undefined): string {
 
   return text || 'Anime';
 }
+
+/**
+ * توحيد اسم العمل عبر كل شاشات التطبيق (البطاقات، التفاصيل، القوائم، التنزيلات، والمشاهدة)
+ * بحيث يظهر اسم موحد وثابت بدون تكرار أو اختلاف مسميات بين شاشة وأخرى.
+ */
+export function getUnifiedWorkTitle(
+  work:
+    | {
+        title?: string | null;
+        englishTitle?: string | null;
+        romajiTitle?: string | null;
+        name?: string | null;
+        titleAr?: string | null;
+      }
+    | string
+    | null
+    | undefined,
+  fallback = 'Anime',
+): string {
+  if (!work) return fallback;
+  if (typeof work === 'string') {
+    const cleaned = cleanAnimeTitle(work);
+    return cleaned && cleaned !== 'Anime' ? cleaned : work.trim() || fallback;
+  }
+  const candidates = [
+    work.englishTitle,
+    work.title,
+    work.romajiTitle,
+    work.name,
+    work.titleAr,
+  ];
+  for (const raw of candidates) {
+    if (!raw || !String(raw).trim()) continue;
+    const cleaned = cleanAnimeTitle(String(raw));
+    if (cleaned && cleaned !== 'Anime') return cleaned;
+  }
+  for (const raw of candidates) {
+    if (raw && String(raw).trim()) return String(raw).trim();
+  }
+  return fallback;
+}
+

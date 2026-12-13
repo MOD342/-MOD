@@ -30,6 +30,20 @@ export interface SaveToDeviceResult {
   displayPath: string;
   relativeDir: string;
   nativeUri?: string;
+  error?: string;
+}
+
+export interface NativeDirectDownloadProgress {
+  downloadedBytes: number;
+  totalBytes: number;
+  progress: number;
+  speedBps: number;
+}
+
+export interface OpenWorkFolderResult {
+  opened: boolean;
+  displayDir: string;
+  relativeDir: string;
 }
 
 /**
@@ -112,6 +126,171 @@ export function hasNativePublicDownloadWriter(): boolean {
       bridge?.appendPublicDownloadChunk &&
       bridge?.finishPublicDownloadFile,
   );
+}
+
+export function hasNativeDirectUrlDownloader(): boolean {
+  if (!Capacitor.isNativePlatform()) return false;
+  const bridge = getNativeBridge();
+  return Boolean(
+    bridge?.startNativePublicUrlDownload &&
+      bridge?.getNativePublicUrlDownloadStatus &&
+      bridge?.cancelNativePublicUrlDownload,
+  );
+}
+
+export async function openWorkDownloadFolder(
+  ctx: DownloadFolderContext,
+): Promise<OpenWorkFolderResult> {
+  const loc = resolveDownloadFolderLocation(ctx);
+  if (Capacitor.isNativePlatform()) {
+    const bridge = getNativeBridge();
+    if (bridge?.openDownloadFolder) {
+      try {
+        const opened = Boolean(bridge.openDownloadFolder(loc.relativeDir));
+        return { opened, displayDir: loc.displayDir, relativeDir: loc.relativeDir };
+      } catch {}
+    }
+  }
+  return { opened: false, displayDir: loc.displayDir, relativeDir: loc.relativeDir };
+}
+
+export async function downloadUrlViaAndroidNativeBridge(
+  url: string,
+  ctx: DownloadFolderContext,
+  filename: string,
+  mimeType: string,
+  signal: AbortSignal,
+  onProgress?: (p: NativeDirectDownloadProgress) => void,
+): Promise<SaveToDeviceResult & { downloadedBytes: number; totalBytes: number }> {
+  const loc = resolveDownloadFolderLocation(ctx);
+  const safeFile = sanitizeDownloadFilename(filename);
+  const bridge = getNativeBridge();
+  if (!hasNativeDirectUrlDownloader()) {
+    return {
+      savedToPublicDownloads: false,
+      usedBrowserFallback: false,
+      displayPath: `${loc.displayDir} / ${safeFile}`,
+      relativeDir: loc.relativeDir,
+      downloadedBytes: 0,
+      totalBytes: 0,
+      error: 'native_downloader_unavailable',
+    };
+  }
+
+  let jobId = '';
+  try {
+    const startRaw = bridge.startNativePublicUrlDownload(
+      url,
+      loc.relativeDir,
+      safeFile,
+      mimeType || 'video/mp4',
+    );
+    const startJson = typeof startRaw === 'string' ? JSON.parse(startRaw) : startRaw;
+    if (!startJson?.ok || !startJson?.jobId) {
+      return {
+        savedToPublicDownloads: false,
+        usedBrowserFallback: false,
+        displayPath: `${loc.displayDir} / ${safeFile}`,
+        relativeDir: loc.relativeDir,
+        downloadedBytes: 0,
+        totalBytes: 0,
+        error: String(startJson?.error || 'start_failed'),
+      };
+    }
+    jobId = String(startJson.jobId);
+
+    const onAbort = () => {
+      try {
+        bridge.cancelNativePublicUrlDownload(jobId);
+      } catch {}
+    };
+    if (signal.aborted) {
+      onAbort();
+      throw new Error('ABORTED');
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    let prevBytes = 0;
+    let prevAt = Date.now();
+
+    try {
+      while (true) {
+        if (signal.aborted) {
+          throw new Error('ABORTED');
+        }
+        await new Promise((r) => setTimeout(r, 420));
+        if (signal.aborted) {
+          throw new Error('ABORTED');
+        }
+        const raw = bridge.getNativePublicUrlDownloadStatus(jobId);
+        const st = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (!st || st.status === 'unknown') {
+          return {
+            savedToPublicDownloads: false,
+            usedBrowserFallback: false,
+            displayPath: `${loc.displayDir} / ${safeFile}`,
+            relativeDir: loc.relativeDir,
+            downloadedBytes: 0,
+            totalBytes: 0,
+            error: 'native_job_lost',
+          };
+        }
+
+        const downloadedBytes = Number(st.downloadedBytes || 0);
+        const totalBytes = Number(st.totalBytes || 0);
+        const now = Date.now();
+        const dt = Math.max(150, now - prevAt);
+        const speedBps = Math.max(0, Math.round(((downloadedBytes - prevBytes) * 1000) / dt));
+        prevBytes = downloadedBytes;
+        prevAt = now;
+
+        const progress =
+          totalBytes > 0
+            ? Math.min(99, Math.max(1, Math.round((downloadedBytes / totalBytes) * 100)))
+            : Math.min(92, Math.max(3, Math.round((downloadedBytes / (downloadedBytes + 90 * 1024 * 1024)) * 92)));
+
+        if (st.status === 'completed') {
+          return {
+            savedToPublicDownloads: true,
+            usedBrowserFallback: false,
+            displayPath: String(st.displayPath || `${loc.displayDir} / ${safeFile}`),
+            relativeDir: loc.relativeDir,
+            nativeUri: st.uri ? String(st.uri) : undefined,
+            downloadedBytes,
+            totalBytes: totalBytes || downloadedBytes,
+          };
+        }
+
+        if (st.status === 'failed' || st.status === 'cancelled') {
+          return {
+            savedToPublicDownloads: false,
+            usedBrowserFallback: false,
+            displayPath: `${loc.displayDir} / ${safeFile}`,
+            relativeDir: loc.relativeDir,
+            downloadedBytes,
+            totalBytes,
+            error: String(st.error || st.status),
+          };
+        }
+
+        onProgress?.({
+          downloadedBytes,
+          totalBytes,
+          progress,
+          speedBps,
+        });
+      }
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  } catch (err: any) {
+    if (jobId) {
+      try {
+        bridge.cancelNativePublicUrlDownload(jobId);
+      } catch {}
+    }
+    throw err;
+  }
 }
 
 function openHandlesDb(): Promise<IDBDatabase | null> {

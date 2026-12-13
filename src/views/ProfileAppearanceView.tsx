@@ -181,7 +181,7 @@ export default function ProfileAppearanceView({
               <img
                 src={equipped.banner.img}
                 alt="غلاف الحساب"
-                className={`w-full h-full object-cover ${equipped.banner.imageStyle || ''}`}
+                className={`w-full h-full object-fill ${equipped.banner.imageStyle || ''}`}
               />
             ) : (
               <div className="w-full h-full bg-gradient-to-tr from-[#090910] via-[#1c1030]/60 to-[#090910]" />
@@ -487,7 +487,7 @@ export default function ProfileAppearanceView({
                         active ? 'border-purple-500 ring-2 ring-purple-500/30' : 'border-white/[0.08]'
                       }`}
                     >
-                      <img src={item.img} alt={item.name} className={`w-full h-full object-cover ${item.imageStyle || ''}`} />
+                      <img src={item.img} alt={item.name} className={`w-full h-full object-fill ${item.imageStyle || ''}`} />
                       <div className="absolute inset-x-0 bottom-0 bg-black/75 px-2 py-1 text-[11px] font-bold text-white truncate">
                         {item.name}
                       </div>

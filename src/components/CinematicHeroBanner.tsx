@@ -3,6 +3,7 @@ import { motion, useMotionValue, animate, type AnimationPlaybackControls } from 
 import { Star, ChevronLeft, ChevronRight, Film, ArrowUpLeft } from 'lucide-react';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { LongPressCopy } from './LongPressCopy';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import type { BannerStyle } from '../types/platformConfig';
 
 export interface HeroBannerItem {
@@ -113,39 +114,25 @@ function UniformCinemaArtwork({
   const posterSrc = item.posterUrl || item.bannerUrl || '';
   const wideSrc = wide ? item.bannerUrl || posterSrc : posterSrc;
 
+  const unifiedTitle = getUnifiedWorkTitle(item, 'Anime');
+
   return (
     <>
-      {/* Mobile (< 640px): Ambient blurred edge-to-edge backdrop + full contained artwork */}
       <BannerImage
         src={posterSrc}
-        alt=""
-        loading={loading}
-        fetchPriority="low"
-        className="sm:hidden absolute inset-0 w-full h-full object-cover object-center scale-110 blur-xl brightness-[0.38] saturate-125 pointer-events-none select-none"
-      />
-      <BannerImage
-        src={posterSrc}
-        alt={item.title}
-        fallbackTitle={item.title}
+        alt={unifiedTitle}
+        fallbackTitle={unifiedTitle}
         loading={loading}
         fetchPriority={fetchPriority}
-        className="sm:hidden absolute inset-0 z-[1] w-full h-full object-contain object-center brightness-105 saturate-105 pointer-events-none select-none"
-      />
-      {/* Tablet & Desktop (>= 640px): Ambient blurred backdrop + full contained wide banner or poster */}
-      <BannerImage
-        src={wideSrc}
-        alt=""
-        loading={loading}
-        fetchPriority="low"
-        className="hidden sm:block absolute inset-0 w-full h-full object-cover object-center scale-110 blur-xl brightness-[0.38] saturate-125 pointer-events-none select-none"
+        className="sm:hidden absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
       />
       <BannerImage
         src={wideSrc}
-        alt={item.title}
-        fallbackTitle={item.title}
+        alt={unifiedTitle}
+        fallbackTitle={unifiedTitle}
         loading={loading}
         fetchPriority={fetchPriority}
-        className="hidden sm:block absolute inset-0 z-[1] w-full h-full object-contain object-center brightness-105 saturate-105 pointer-events-none select-none"
+        className={`hidden sm:block absolute inset-0 w-full h-full ${wide ? 'object-fill' : 'object-cover'} pointer-events-none select-none`}
       />
     </>
   );
@@ -660,7 +647,10 @@ export default function CinematicHeroBanner({
                       </p>
 
                       <h2 className="text-xl sm:text-3xl md:text-[2.5rem] font-black text-white leading-[1.16] line-clamp-2 [text-wrap:balance] drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
-                        <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
+                        {(() => {
+                          const displayTitle = getUnifiedWorkTitle(item, 'Anime');
+                          return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                        })()}
                       </h2>
 
                       <div className="flex items-center flex-wrap gap-x-2 gap-y-1 text-xs sm:text-[13px] text-neutral-100 font-semibold tabular-nums">
@@ -764,9 +754,9 @@ export default function CinematicHeroBanner({
                       alt=""
                       loading={slideLoading}
                       fetchPriority={slideFetchPriority === 'high' ? 'auto' : 'low'}
-                      className="w-full h-full object-cover object-[center_20%] blur-[3px] scale-105 saturate-115"
+                      className={`w-full h-full ${hasGenuineWideBanner(item) ? 'object-fill' : 'object-cover'} opacity-55`}
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/35" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/55 to-black/35" />
                   </div>
 
                   {topControlScrim}
@@ -783,18 +773,11 @@ export default function CinematicHeroBanner({
                     >
                       <BannerImage
                         src={getPosterSrc(item)}
-                        alt=""
-                        loading={slideLoading}
-                        fetchPriority="low"
-                        className="absolute inset-0 w-full h-full object-cover object-center scale-110 blur-lg brightness-[0.42] saturate-125 pointer-events-none select-none"
-                      />
-                      <BannerImage
-                        src={getPosterSrc(item)}
-                        alt={item.title}
-                        fallbackTitle={item.title}
+                        alt={getUnifiedWorkTitle(item, 'Anime')}
+                        fallbackTitle={getUnifiedWorkTitle(item, 'Anime')}
                         loading={slideLoading}
                         fetchPriority={slideFetchPriority}
-                        className="relative z-[1] w-full h-full object-contain object-center"
+                        className="w-full h-full object-cover"
                       />
                     </div>
 
@@ -808,7 +791,10 @@ export default function CinematicHeroBanner({
                       </p>
 
                       <h2 className="text-lg sm:text-2xl md:text-[1.9rem] font-black text-white leading-snug line-clamp-2 [text-wrap:balance] drop-shadow">
-                        <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
+                        {(() => {
+                          const displayTitle = getUnifiedWorkTitle(item, 'Anime');
+                          return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                        })()}
                       </h2>
 
                       <div className="flex items-center flex-wrap gap-x-2 gap-y-1 text-xs sm:text-[13px] text-neutral-100 font-semibold tabular-nums">
@@ -876,9 +862,9 @@ export default function CinematicHeroBanner({
               alt=""
               decoding="async"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-[center_20%] scale-110 blur-lg saturate-125 opacity-60 transition-opacity duration-500"
+              className={`w-full h-full ${hasGenuineWideBanner(visibleItems[displayIdx] || visibleItems[0]) ? 'object-fill' : 'object-cover'} opacity-35 transition-opacity duration-500`}
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/15 to-black/90" />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/35 to-black/95" />
           </div>
         )}
 
@@ -935,18 +921,11 @@ export default function CinematicHeroBanner({
                   >
                     <BannerImage
                       src={getPosterSrc(item)}
-                      alt=""
-                      loading={isNear ? 'eager' : 'lazy'}
-                      fetchPriority="low"
-                      className="absolute inset-0 w-full h-full object-cover object-center scale-110 blur-lg brightness-[0.42] saturate-125 pointer-events-none select-none"
-                    />
-                    <BannerImage
-                      src={getPosterSrc(item)}
-                      alt={item.title}
-                      fallbackTitle={item.title}
+                      alt={getUnifiedWorkTitle(item, 'Anime')}
+                      fallbackTitle={getUnifiedWorkTitle(item, 'Anime')}
                       loading={isNear ? 'eager' : 'lazy'}
                       fetchPriority={isCentered ? 'high' : 'auto'}
-                      className="relative z-[1] w-full h-full object-contain object-center pointer-events-none select-none"
+                      className="w-full h-full object-cover pointer-events-none select-none"
                     />
 
                     <div
@@ -966,7 +945,10 @@ export default function CinematicHeroBanner({
                       </div>
 
                       <h2 className="text-sm sm:text-base font-black text-white line-clamp-1 [text-wrap:balance]">
-                        <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
+                        {(() => {
+                          const displayTitle = getUnifiedWorkTitle(item, 'Anime');
+                          return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                        })()}
                       </h2>
 
                       {metaParts.length > 0 && (
@@ -1018,9 +1000,9 @@ export default function CinematicHeroBanner({
             alt=""
             decoding="async"
             referrerPolicy="no-referrer"
-            className="w-full h-full object-cover object-[center_20%] scale-110 blur-xl saturate-125 opacity-55 transition-opacity duration-500"
+            className={`w-full h-full ${hasGenuineWideBanner(activeSpotlightItem) ? 'object-fill' : 'object-cover'} opacity-35 transition-opacity duration-500`}
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-[#09090d]/45 to-[#060608]/95" />
+          <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-[#09090d]/55 to-[#060608]/95" />
           <div
             className={`absolute inset-0 opacity-25 ${
               isManga
@@ -1079,53 +1061,14 @@ export default function CinematicHeroBanner({
                       dir="rtl"
                       className="w-full h-full flex-[0_0_100%] cursor-pointer relative overflow-hidden bg-neutral-950"
                     >
-                      {wide ? (
-                        <div className="relative w-full h-full overflow-hidden">
-                          <BannerImage
-                            src={wideSrc}
-                            alt=""
-                            loading={slideLoading}
-                            fetchPriority="low"
-                            className="absolute inset-0 w-full h-full object-cover object-center scale-110 blur-xl brightness-[0.4] saturate-125 pointer-events-none select-none"
-                          />
-                          <BannerImage
-                            src={wideSrc}
-                            alt={item.title}
-                            fallbackTitle={item.title}
-                            loading={slideLoading}
-                            fetchPriority={slideFetchPriority}
-                            className="relative z-[1] w-full h-full object-contain object-center brightness-105 saturate-105 pointer-events-none select-none"
-                          />
-                        </div>
-                      ) : (
-                        /* Studio Art Mount for Vertical Posters inside Panoramic Gallery Window */
-                        <div className="relative w-full h-full flex items-center justify-center overflow-hidden">
-                          <BannerImage
-                            src={posterSrc}
-                            alt=""
-                            loading={slideLoading}
-                            fetchPriority="low"
-                            className="absolute inset-0 w-full h-full object-cover object-center blur-md scale-110 brightness-50 saturate-125 pointer-events-none select-none"
-                          />
-                          <div className="relative z-10 h-[88%] aspect-[2/3] rounded-xl overflow-hidden border border-white/25 shadow-[0_16px_38px_rgba(0,0,0,0.85)] bg-neutral-950">
-                            <BannerImage
-                              src={posterSrc}
-                              alt=""
-                              loading={slideLoading}
-                              fetchPriority="low"
-                              className="absolute inset-0 w-full h-full object-cover object-center blur-lg scale-110 brightness-[0.42] saturate-125 pointer-events-none select-none"
-                            />
-                            <BannerImage
-                              src={posterSrc}
-                              alt={item.title}
-                              fallbackTitle={item.title}
-                              loading={slideLoading}
-                              fetchPriority={slideFetchPriority}
-                              className="relative z-[1] w-full h-full object-contain object-center pointer-events-none select-none"
-                            />
-                          </div>
-                        </div>
-                      )}
+                      <BannerImage
+                        src={wide ? wideSrc : posterSrc}
+                        alt={getUnifiedWorkTitle(item, 'Anime')}
+                        fallbackTitle={getUnifiedWorkTitle(item, 'Anime')}
+                        loading={slideLoading}
+                        fetchPriority={slideFetchPriority}
+                        className={`w-full h-full ${wide ? 'object-fill' : 'object-cover'} pointer-events-none select-none`}
+                      />
                       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-14 bg-gradient-to-t from-black/45 to-transparent" />
                     </div>
                   );
@@ -1153,9 +1096,14 @@ export default function CinematicHeroBanner({
               onClick={() => onItemClick(activeSpotlightItem)}
               className="text-lg sm:text-2xl md:text-3xl lg:text-[2.15rem] font-black text-white leading-[1.18] line-clamp-2 [text-wrap:balance] cursor-pointer hover:text-neutral-200 transition-colors"
             >
-              <LongPressCopy text={activeSpotlightItem.title}>
-                {activeSpotlightItem.title}
-              </LongPressCopy>
+              {(() => {
+                const displayTitle = getUnifiedWorkTitle(activeSpotlightItem, 'Anime');
+                return (
+                  <LongPressCopy text={displayTitle}>
+                    {displayTitle}
+                  </LongPressCopy>
+                );
+              })()}
             </h2>
 
             <div className="flex items-center flex-wrap gap-x-2 gap-y-1 text-xs sm:text-[13px] text-neutral-100 font-semibold tabular-nums">

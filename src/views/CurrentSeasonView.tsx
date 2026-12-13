@@ -8,6 +8,7 @@ import PullToRefresh from '../components/PullToRefresh';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
 import ContainedArtwork from '../components/ContainedArtwork';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 
 const SEASONS = [
   { value: 'now', label: 'الموسم الحالي' },
@@ -176,7 +177,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
               >
                 <ContainedArtwork
                   src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                  alt={anime.title || 'poster'}
+                  alt={getUnifiedWorkTitle(anime, 'Anime')}
                   loading="lazy"
                   className="w-full h-full"
                   imgClassName="group-hover:scale-[1.03] transition-all duration-500"
@@ -191,9 +192,14 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
                 >
                   {/* Wrap Title in LongPressCopy element so long pressing copies it */}
                   <h5 className="font-bold text-sm text-white line-clamp-2 text-right dir-rtl select-none pointer-events-auto">
-                    <LongPressCopy text={anime.title} className="hover:text-purple-300 transition-colors">
-                      {anime.title}
-                    </LongPressCopy>
+                    {(() => {
+                      const displayTitle = getUnifiedWorkTitle(anime, 'Anime');
+                      return (
+                        <LongPressCopy text={displayTitle} className="hover:text-purple-300 transition-colors">
+                          {displayTitle}
+                        </LongPressCopy>
+                      );
+                    })()}
                   </h5>
                   {anime.genres?.length > 0 && (
                     <p className="text-[10px] text-neutral-200 mt-0.5 line-clamp-1 text-right">{anime.genres.join(', ')}</p>

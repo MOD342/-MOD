@@ -413,7 +413,7 @@ export default function ProfileView({
               src={bannerImg}
               alt={equipped.banner?.name || 'غلاف الملف الشخصي'}
               referrerPolicy="no-referrer"
-              className={`absolute inset-0 w-full h-full object-cover object-center ${equipped.banner?.imageStyle || ''}`}
+              className={`absolute inset-0 w-full h-full object-fill ${equipped.banner?.imageStyle || ''}`}
             />
           ) : (
             <div className="absolute inset-0 w-full h-full bg-gradient-to-tr from-[#06060b] via-[#130d20] to-[#06060b]" />
@@ -927,8 +927,8 @@ export default function ProfileView({
                   </div>
                 ) : (
                   <>
-                    {/* Library Donut & Breakdown Items Below */}
-                    <div className="bg-[#09090d] border border-white/10 rounded-2xl p-4 flex flex-col items-center gap-4">
+                    {/* Library Donut & Side Breakdown Bars */}
+                    <div className="bg-[#09090d] border border-white/10 rounded-2xl p-4 space-y-4">
                       <div className="w-full flex items-center justify-between text-xs font-black text-white">
                         <span className="flex items-center gap-1.5">
                           <ListVideo size={14} className="text-sky-400" />
@@ -937,87 +937,21 @@ export default function ProfileView({
                         <span className="text-[11px] text-neutral-400 font-mono tabular-nums">{stats.totalListCount} عمل</span>
                       </div>
 
-                      <div className="relative w-32 h-32 flex items-center justify-center shrink-0">
-                        <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
-                          <circle cx="50" cy="50" r="40" className="stroke-[#14141b] fill-none" strokeWidth="9" />
-                          {(() => {
-                            let currentOffset = 0;
-                            const circ = 2 * Math.PI * 40;
-                            return [
-                              { count: stats.listCount.watching, color: '#38bdf8' },
-                              { count: stats.listCount.completed, color: '#10b981' },
-                              { count: stats.listCount.plan_to_watch, color: '#eab308' },
-                              { count: stats.listCount.on_hold, color: '#f97316' },
-                              { count: stats.listCount.dropped, color: '#6b7280' }
-                            ].filter(s => s.count > 0).map((s, i) => {
-                              const pct = s.count / Math.max(1, stats.totalListCount);
-                              const startOffset = currentOffset * circ;
-                              const segmentLength = pct * circ;
-                              currentOffset += pct;
-                              return (
-                                <circle
-                                  key={i}
-                                  cx="50" cy="50" r="40"
-                                  className="fill-none stroke-current"
-                                  strokeWidth="9"
-                                  strokeDasharray={`0 ${startOffset} ${segmentLength} ${circ}`}
-                                  strokeDashoffset={0}
-                                  style={{ color: s.color }}
-                                  strokeLinecap={pct === 1 ? "butt" : "round"}
-                                />
-                              );
-                            });
-                          })()}
-                        </svg>
-                        <div className="absolute flex flex-col items-center leading-none text-center">
-                          <span className="text-lg font-black text-white font-mono tabular-nums">{stats.totalListCount}</span>
-                          <span className="text-[11px] text-neutral-400 mt-1 font-bold">المجموع</span>
-                        </div>
-                      </div>
-
-                      <div className={`grid gap-1.5 w-full ${display.isCoverScreen ? 'grid-cols-2' : 'grid-cols-5'}`}>
-                        {[
-                          { label: 'أشاهد', count: stats.listCount.watching, color: 'text-sky-400', dot: 'bg-sky-400' },
-                          { label: 'مكتمل', count: stats.listCount.completed, color: 'text-emerald-400', dot: 'bg-emerald-500' },
-                          { label: 'مخطط', count: stats.listCount.plan_to_watch, color: 'text-yellow-400', dot: 'bg-yellow-500' },
-                          { label: 'متوقف', count: stats.listCount.on_hold, color: 'text-orange-400', dot: 'bg-orange-500' },
-                          { label: 'ملغي', count: stats.listCount.dropped, color: 'text-neutral-400', dot: 'bg-neutral-500' }
-                        ].map(item => (
-                          <div key={item.label} className="bg-black/40 border border-white/10 rounded-xl p-2 flex flex-col items-center text-center">
-                            <span className="flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-neutral-300">
-                              <span className={`w-1.5 h-1.5 rounded-full ${item.dot} shrink-0`} />
-                              <span>{item.label}</span>
-                            </span>
-                            <span className={`text-xs font-black font-mono tabular-nums ${item.color} mt-0.5`}>{item.count}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {mangaStats.totalListCount > 0 && (
-                      <div className="bg-[#09090d] border border-white/10 rounded-2xl p-4 flex flex-col items-center gap-4">
-                        <div className="w-full flex items-center justify-between text-xs font-black text-white">
-                          <span className="flex items-center gap-1.5">
-                            <BookOpen size={14} className="text-amber-400" />
-                            <span>توزيع قائمة المانجا والمانهوا</span>
-                          </span>
-                          <span className="text-[11px] text-neutral-400 font-mono tabular-nums">{mangaStats.totalListCount} عمل</span>
-                        </div>
-
-                        <div className="relative w-28 h-28 flex items-center justify-center shrink-0">
+                      <div className={`flex ${display.isCoverScreen ? 'flex-col items-center' : 'flex-row items-center'} gap-4`}>
+                        <div className="relative w-28 h-28 sm:w-32 sm:h-32 flex items-center justify-center shrink-0">
                           <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
                             <circle cx="50" cy="50" r="40" className="stroke-[#14141b] fill-none" strokeWidth="9" />
                             {(() => {
                               let currentOffset = 0;
                               const circ = 2 * Math.PI * 40;
                               return [
-                                { count: mangaStats.listCount.watching, color: '#f59e0b' },
-                                { count: mangaStats.listCount.completed, color: '#10b981' },
-                                { count: mangaStats.listCount.plan_to_watch, color: '#38bdf8' },
-                                { count: mangaStats.listCount.on_hold, color: '#f97316' },
-                                { count: mangaStats.listCount.dropped, color: '#6b7280' }
+                                { count: stats.listCount.watching, color: '#38bdf8' },
+                                { count: stats.listCount.completed, color: '#10b981' },
+                                { count: stats.listCount.plan_to_watch, color: '#eab308' },
+                                { count: stats.listCount.on_hold, color: '#f97316' },
+                                { count: stats.listCount.dropped, color: '#6b7280' }
                               ].filter(s => s.count > 0).map((s, i) => {
-                                const pct = s.count / Math.max(1, mangaStats.totalListCount);
+                                const pct = s.count / Math.max(1, stats.totalListCount);
                                 const startOffset = currentOffset * circ;
                                 const segmentLength = pct * circ;
                                 currentOffset += pct;
@@ -1037,27 +971,117 @@ export default function ProfileView({
                             })()}
                           </svg>
                           <div className="absolute flex flex-col items-center leading-none text-center">
-                            <span className="text-base font-black text-white font-mono tabular-nums">{mangaStats.totalListCount}</span>
+                            <span className="text-lg font-black text-white font-mono tabular-nums">{stats.totalListCount}</span>
                             <span className="text-[11px] text-neutral-400 mt-1 font-bold">المجموع</span>
                           </div>
                         </div>
 
-                        <div className={`grid gap-1.5 w-full ${display.isCoverScreen ? 'grid-cols-2' : 'grid-cols-5'}`}>
+                        <div className="flex-1 w-full min-w-0 space-y-2">
                           {[
-                            { label: 'أقرأ', count: mangaStats.listCount.watching, color: 'text-amber-400', dot: 'bg-amber-400' },
-                            { label: 'مكتمل', count: mangaStats.listCount.completed, color: 'text-emerald-400', dot: 'bg-emerald-500' },
-                            { label: 'مخطط', count: mangaStats.listCount.plan_to_watch, color: 'text-sky-400', dot: 'bg-sky-400' },
-                            { label: 'متوقف', count: mangaStats.listCount.on_hold, color: 'text-orange-400', dot: 'bg-orange-500' },
-                            { label: 'ملغي', count: mangaStats.listCount.dropped, color: 'text-neutral-400', dot: 'bg-neutral-500' }
-                          ].map(item => (
-                            <div key={item.label} className="bg-black/40 border border-white/10 rounded-xl p-2 flex flex-col items-center text-center">
-                              <span className="flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-neutral-300">
-                                <span className={`w-1.5 h-1.5 rounded-full ${item.dot} shrink-0`} />
-                                <span>{item.label}</span>
-                              </span>
-                              <span className={`text-xs font-black font-mono tabular-nums ${item.color} mt-0.5`}>{item.count}</span>
+                            { label: 'أشاهد', count: stats.listCount.watching, color: 'text-sky-400', dot: 'bg-sky-400', bar: 'bg-sky-400' },
+                            { label: 'مكتمل', count: stats.listCount.completed, color: 'text-emerald-400', dot: 'bg-emerald-500', bar: 'bg-emerald-500' },
+                            { label: 'مخطط', count: stats.listCount.plan_to_watch, color: 'text-yellow-400', dot: 'bg-yellow-500', bar: 'bg-yellow-500' },
+                            { label: 'متوقف', count: stats.listCount.on_hold, color: 'text-orange-400', dot: 'bg-orange-500', bar: 'bg-orange-500' },
+                            { label: 'ملغي', count: stats.listCount.dropped, color: 'text-neutral-400', dot: 'bg-neutral-500', bar: 'bg-neutral-500' }
+                          ].map(item => {
+                            const pct = stats.totalListCount > 0 ? Math.round((item.count / stats.totalListCount) * 100) : 0;
+                            return (
+                              <div key={item.label} className="space-y-1">
+                                <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                                  <span className="flex items-center gap-1.5 text-neutral-200 truncate">
+                                    <span className={`w-2 h-2 rounded-full ${item.dot} shrink-0`} />
+                                    <span>{item.label}</span>
+                                  </span>
+                                  <span className={`font-mono tabular-nums shrink-0 ${item.color}`}>
+                                    {item.count} <span className="text-[10px] text-neutral-500">({pct}%)</span>
+                                  </span>
+                                </div>
+                                <div className="w-full h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+                                  <div className={`h-full rounded-full ${item.bar} transition-all duration-300`} style={{ width: `${pct}%` }} />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {mangaStats.totalListCount > 0 && (
+                      <div className="bg-[#09090d] border border-white/10 rounded-2xl p-4 space-y-4">
+                        <div className="w-full flex items-center justify-between text-xs font-black text-white">
+                          <span className="flex items-center gap-1.5">
+                            <BookOpen size={14} className="text-amber-400" />
+                            <span>توزيع قائمة المانجا والمانهوا</span>
+                          </span>
+                          <span className="text-[11px] text-neutral-400 font-mono tabular-nums">{mangaStats.totalListCount} عمل</span>
+                        </div>
+
+                        <div className={`flex ${display.isCoverScreen ? 'flex-col items-center' : 'flex-row items-center'} gap-4`}>
+                          <div className="relative w-28 h-28 flex items-center justify-center shrink-0">
+                            <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+                              <circle cx="50" cy="50" r="40" className="stroke-[#14141b] fill-none" strokeWidth="9" />
+                              {(() => {
+                                let currentOffset = 0;
+                                const circ = 2 * Math.PI * 40;
+                                return [
+                                  { count: mangaStats.listCount.watching, color: '#f59e0b' },
+                                  { count: mangaStats.listCount.completed, color: '#10b981' },
+                                  { count: mangaStats.listCount.plan_to_watch, color: '#38bdf8' },
+                                  { count: mangaStats.listCount.on_hold, color: '#f97316' },
+                                  { count: mangaStats.listCount.dropped, color: '#6b7280' }
+                                ].filter(s => s.count > 0).map((s, i) => {
+                                  const pct = s.count / Math.max(1, mangaStats.totalListCount);
+                                  const startOffset = currentOffset * circ;
+                                  const segmentLength = pct * circ;
+                                  currentOffset += pct;
+                                  return (
+                                    <circle
+                                      key={i}
+                                      cx="50" cy="50" r="40"
+                                      className="fill-none stroke-current"
+                                      strokeWidth="9"
+                                      strokeDasharray={`0 ${startOffset} ${segmentLength} ${circ}`}
+                                      strokeDashoffset={0}
+                                      style={{ color: s.color }}
+                                      strokeLinecap={pct === 1 ? "butt" : "round"}
+                                    />
+                                  );
+                                });
+                              })()}
+                            </svg>
+                            <div className="absolute flex flex-col items-center leading-none text-center">
+                              <span className="text-base font-black text-white font-mono tabular-nums">{mangaStats.totalListCount}</span>
+                              <span className="text-[11px] text-neutral-400 mt-1 font-bold">المجموع</span>
                             </div>
-                          ))}
+                          </div>
+
+                          <div className="flex-1 w-full min-w-0 space-y-2">
+                            {[
+                              { label: 'أقرأ', count: mangaStats.listCount.watching, color: 'text-amber-400', dot: 'bg-amber-400', bar: 'bg-amber-400' },
+                              { label: 'مكتمل', count: mangaStats.listCount.completed, color: 'text-emerald-400', dot: 'bg-emerald-500', bar: 'bg-emerald-500' },
+                              { label: 'مخطط', count: mangaStats.listCount.plan_to_watch, color: 'text-sky-400', dot: 'bg-sky-400', bar: 'bg-sky-400' },
+                              { label: 'متوقف', count: mangaStats.listCount.on_hold, color: 'text-orange-400', dot: 'bg-orange-500', bar: 'bg-orange-500' },
+                              { label: 'ملغي', count: mangaStats.listCount.dropped, color: 'text-neutral-400', dot: 'bg-neutral-500', bar: 'bg-neutral-500' }
+                            ].map(item => {
+                              const pct = mangaStats.totalListCount > 0 ? Math.round((item.count / mangaStats.totalListCount) * 100) : 0;
+                              return (
+                                <div key={item.label} className="space-y-1">
+                                  <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                                    <span className="flex items-center gap-1.5 text-neutral-200 truncate">
+                                      <span className={`w-2 h-2 rounded-full ${item.dot} shrink-0`} />
+                                      <span>{item.label}</span>
+                                    </span>
+                                    <span className={`font-mono tabular-nums shrink-0 ${item.color}`}>
+                                      {item.count} <span className="text-[10px] text-neutral-500">({pct}%)</span>
+                                    </span>
+                                  </div>
+                                  <div className="w-full h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+                                    <div className={`h-full rounded-full ${item.bar} transition-all duration-300`} style={{ width: `${pct}%` }} />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
                       </div>
                     )}

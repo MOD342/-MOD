@@ -123,6 +123,10 @@ export async function openExternalPlayer(
     }
   }
 
+  if (/^(content|file):\/\//i.test(trimmed)) {
+    return false;
+  }
+
   // Safe fallback via Capacitor Browser (never raw intent:// in WebView)
   return openExternalUrl(trimmed);
 }

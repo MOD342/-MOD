@@ -40,6 +40,7 @@ import {
 } from '../utils/useViewLayoutMode';
 import CinematicHeroBanner from '../components/CinematicHeroBanner';
 import ContainedArtwork from '../components/ContainedArtwork';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import {
   DEFAULT_DUAL_HOME_CONFIG,
   normalizeDualHomeConfig,
@@ -892,7 +893,7 @@ export default function MangaHubView({
                           {item.posterUrl ? (
                             <ContainedArtwork
                               src={item.posterUrl}
-                              alt={item.title}
+                              alt={getUnifiedWorkTitle(item, 'Manga')}
                               loading="lazy"
                               className="w-full h-full"
                               imgClassName="group-hover:scale-105 transition-transform duration-300"
@@ -923,7 +924,10 @@ export default function MangaHubView({
                             style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                           >
                             <h3 className="font-bold text-xs md:text-sm text-white group-hover:text-amber-300 transition-colors truncate flex-1">
-                              <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
+                              {(() => {
+                                const displayTitle = getUnifiedWorkTitle(item, 'Manga');
+                                return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                              })()}
                             </h3>
                             <span className="text-[10px] text-neutral-200 font-mono flex items-center gap-1 tabular-nums shrink-0">
                               <Clock size={10} />
@@ -981,7 +985,7 @@ export default function MangaHubView({
                         {item.posterUrl ? (
                           <ContainedArtwork
                             src={item.posterUrl}
-                            alt={item.title}
+                            alt={getUnifiedWorkTitle(item, 'Manga')}
                             loading="lazy"
                             className="w-full h-full"
                             imgClassName="group-hover:scale-105 transition-transform duration-300"
@@ -1023,7 +1027,10 @@ export default function MangaHubView({
                             )}
                           </div>
                           <h3 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-300 transition-colors line-clamp-1 truncate mt-0.5">
-                            <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
+                            {(() => {
+                              const displayTitle = getUnifiedWorkTitle(item, 'Manga');
+                              return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                            })()}
                           </h3>
                         </div>
                       </button>
@@ -1110,7 +1117,7 @@ export default function MangaHubView({
                         {item.posterUrl ? (
                           <ContainedArtwork
                             src={item.posterUrl}
-                            alt={item.title}
+                            alt={getUnifiedWorkTitle(item, 'Manga')}
                             loading="lazy"
                             className="w-full h-full"
                             imgClassName="group-hover:scale-105 transition-transform duration-300"
@@ -1144,7 +1151,10 @@ export default function MangaHubView({
                             ) : null}
                           </div>
                           <h3 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-300 transition-colors line-clamp-1 truncate mt-0.5">
-                            <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
+                            {(() => {
+                              const displayTitle = getUnifiedWorkTitle(item, 'Manga');
+                              return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                            })()}
                           </h3>
                         </div>
                       </button>
@@ -1197,7 +1207,7 @@ export default function MangaHubView({
                         {item.posterUrl ? (
                           <ContainedArtwork
                             src={item.posterUrl}
-                            alt={item.title}
+                            alt={getUnifiedWorkTitle(item, 'Manga')}
                             loading="lazy"
                             className="w-full h-full"
                             imgClassName="group-hover:scale-105 transition-transform duration-300"
@@ -1231,7 +1241,10 @@ export default function MangaHubView({
                             ) : null}
                           </div>
                           <h3 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-300 transition-colors line-clamp-1 truncate mt-0.5">
-                            <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
+                            {(() => {
+                              const displayTitle = getUnifiedWorkTitle(item, 'Manga');
+                              return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                            })()}
                           </h3>
                         </div>
                       </button>
@@ -1318,7 +1331,7 @@ export default function MangaHubView({
                                 {item.posterUrl ? (
                                   <ContainedArtwork
                                     src={item.posterUrl}
-                                    alt={item.title}
+                                    alt={getUnifiedWorkTitle(item, 'Manga')}
                                     loading="lazy"
                                     className="w-full h-full"
                                     imgClassName="group-hover:scale-105 transition-transform duration-300"
@@ -1329,7 +1342,10 @@ export default function MangaHubView({
                               </div>
                               <div className="flex-1 min-w-0 flex flex-col justify-center gap-1.5 p-3">
                                 <h3 className="font-black text-sm sm:text-base text-white group-hover:text-amber-400 transition-colors line-clamp-1">
-                                  <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
+                                  {(() => {
+                                    const displayTitle = getUnifiedWorkTitle(item, 'Manga');
+                                    return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                                  })()}
                                 </h3>
                                 <div className="text-xs text-neutral-400 font-bold flex flex-wrap items-center gap-1.5 tabular-nums">
                                   <span className="text-amber-300">{item.originLabel || 'مانجا'}</span>
@@ -1375,7 +1391,7 @@ export default function MangaHubView({
                             {item.posterUrl ? (
                               <ContainedArtwork
                                 src={item.posterUrl}
-                                alt={item.title}
+                                alt={getUnifiedWorkTitle(item, 'Manga')}
                                 loading="lazy"
                                 className="w-full h-full"
                                 imgClassName="group-hover:scale-105 transition-transform duration-300"
@@ -1403,7 +1419,10 @@ export default function MangaHubView({
                                 )}
                               </div>
                               <h3 className="font-black text-xs text-white group-hover:text-amber-300 transition-colors line-clamp-2 text-center leading-tight">
-                                <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
+                                {(() => {
+                                  const displayTitle = getUnifiedWorkTitle(item, 'Manga');
+                                  return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                                })()}
                               </h3>
                             </div>
                           </button>

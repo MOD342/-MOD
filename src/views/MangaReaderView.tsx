@@ -1945,6 +1945,7 @@ export default function MangaReaderView({
                         key={c.id}
                         comment={c}
                         user={user}
+                        workPoster={manga?.posterUrl}
                         replies={repliesByParent[c.id || ''] || []}
                         onAddReply={handleReplyComment}
                         onUserClick={onUserClick}

@@ -13,6 +13,7 @@ import { Loader2 } from 'lucide-react';
 import HomeView from './views/HomeView';
 import { useAuth } from './contexts/AuthContext';
 import { collection, doc, query, orderBy, limit, onSnapshot } from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
 import { db, auth } from './firebase';
 import { isStaffEmail } from './services/moderationService';
 import {
@@ -161,12 +162,21 @@ export default function App() {
   const [visitedBaseTabs, setVisitedBaseTabs] = useState<StackEntry[]>(() => [viewStack[0]]);
   const visitedBaseTabsRef = useRef<StackEntry[]>(visitedBaseTabs);
   const [activeToasts, setActiveToasts] = useState<any[]>([]);
+  const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);
+  const presentedToastKeysRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      setAuthUid(fbUser?.uid || null);
+    });
+    return () => unsub();
+  }, []);
 
   const dismissToast = useCallback((toastId: string) => {
     setActiveToasts(prev => prev.filter(t => t.id !== toastId));
   }, []);
 
-  const triggerToast = (notif: any) => {
+  const triggerToast = useCallback((notif: any) => {
     if (
       !notif?.isEphemeral &&
       !notif?.isAdminNotification &&
@@ -174,6 +184,33 @@ export default function App() {
     ) {
       return;
     }
+
+    const now = Date.now();
+    const idKey = notif?.id ? `id:${String(notif.id)}` : '';
+    const dedupeKey = notif?.metadata?.dedupeKey ? `dedupe:${String(notif.metadata.dedupeKey)}` : '';
+    const contentKey =
+      !notif?.isEphemeral && notif?.title
+        ? `cnt:${String(notif.type || '')}:${String(notif.title)}:${String(notif.linkTo || '')}`
+        : '';
+
+    const seenMap = presentedToastKeysRef.current;
+    if (seenMap.size > 160) {
+      for (const [k, ts] of seenMap.entries()) {
+        if (k.startsWith('cnt:') && now - ts > 120_000) seenMap.delete(k);
+      }
+    }
+
+    if (
+      (idKey && seenMap.has(idKey)) ||
+      (dedupeKey && seenMap.has(dedupeKey)) ||
+      (contentKey && seenMap.has(contentKey) && now - (seenMap.get(contentKey) || 0) < 90_000)
+    ) {
+      return;
+    }
+
+    if (idKey) seenMap.set(idKey, now);
+    if (dedupeKey) seenMap.set(dedupeKey, now);
+    if (contentKey) seenMap.set(contentKey, now);
 
     setActiveToasts(prev => {
       if (prev.some(t => t.id === notif.id)) return prev;
@@ -192,12 +229,16 @@ export default function App() {
             import('./utils/systemPermissions'),
           ]);
           if (shouldMirrorFirestoreNotificationToOS(notif)) {
+            const osTag = String(
+              notif.metadata?.dedupeKey ||
+                (notif.isGlobal ? `global:${notif.id}` : `otaku_${notif.id}`),
+            ).slice(0, 96);
             void dispatchNativeSystemNotification({
-              id: notif.id,
-              title: notif.title || 'اوتاكو MOD ⚡',
+              id: notif.metadata?.dedupeKey || notif.id,
+              title: notif.title || 'اوتاكو MOD',
               body: notif.body || '',
               imageUrl: notif.imageUrl,
-              tag: `fs:${notif.id}`,
+              tag: osTag,
               channel: mapNotificationTypeToChannel(notif.type, Boolean(notif.isGlobal)),
               extra: {
                 linkTo: notif.linkTo,
@@ -210,7 +251,7 @@ export default function App() {
         } catch {}
       })();
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (!user) {
@@ -246,28 +287,37 @@ export default function App() {
     let unsubAdminReports = () => {};
     let unsubAdminSuggestions = () => {};
     let unsubAdminRecommendations = () => {};
+    let isInitialUserSnapshot = true;
+    let isInitialGlobalSnapshot = true;
 
-    // تأجيل مستمعات الإشعارات الفورية قليلاً بعد الإقلاع لإعطاء الأولوية الكاملة لتحميل البيانات الأساسية
     const attachTimer = setTimeout(() => {
       if (disposed) return;
 
-      // 1. Listen to real-time User Specific Notifications
-      unsubUserNotifs = (auth.currentUser && auth.currentUser.uid === user.id)
+      // 1. Listen to real-time User Specific Notifications (attached reliably whenever Firebase Auth UID matches)
+      unsubUserNotifs = (authUid && authUid === user.id)
         ? onSnapshot(
-            query(collection(db, 'users', user.id, 'notifications'), orderBy('createdAt', 'desc'), limit(1)),
+            query(collection(db, 'users', user.id, 'notifications'), orderBy('createdAt', 'desc'), limit(10)),
             (snapshot) => {
               let hasNew = false;
+              const initialPass = isInitialUserSnapshot;
+              isInitialUserSnapshot = false;
+
               snapshot.docChanges().forEach((change) => {
                 if (change.type === 'added') {
                   hasNew = true;
                   const data = change.doc.data();
                   const id = change.doc.id;
+                  if (seenIds.has(id)) return;
+                  seenIds.add(id);
+
                   if (isEphemeralSelfActivityNotification(data)) {
                     return;
                   }
+                  if (data.read) return;
+
                   const createdTime = getDocCreatedTime(data);
-                  if (createdTime >= sessionStartTime - 4000 && !data.read && !seenIds.has(id)) {
-                    seenIds.add(id);
+                  const isFreshDuringMount = createdTime >= sessionStartTime - 8000;
+                  if (!initialPass || isFreshDuringMount) {
                     triggerToast({ id, ...data });
                   }
                 }
@@ -284,17 +334,24 @@ export default function App() {
 
       // 2. Listen to real-time Global Notifications
       unsubGlobalNotifs = onSnapshot(
-        query(collection(db, 'globalNotifications'), orderBy('createdAt', 'desc'), limit(1)),
+        query(collection(db, 'globalNotifications'), orderBy('createdAt', 'desc'), limit(5)),
         (snapshot) => {
           let hasNewGlobal = false;
+          const initialPass = isInitialGlobalSnapshot;
+          isInitialGlobalSnapshot = false;
+
           snapshot.docChanges().forEach((change) => {
             if (change.type === 'added') {
               hasNewGlobal = true;
               const data = change.doc.data();
               const id = change.doc.id;
+              void import('./services/externalNotificationEngine')
+                .then(({ recordKnownGlobalNotificationId }) => recordKnownGlobalNotificationId(id))
+                .catch(() => {});
+              if (seenIds.has(id)) return;
+              seenIds.add(id);
               const createdTime = getDocCreatedTime(data);
-              if (createdTime >= sessionStartTime - 4000 && !seenIds.has(id)) {
-                seenIds.add(id);
+              if (!initialPass || createdTime >= sessionStartTime - 8000) {
                 triggerToast({ id, ...data, isGlobal: true });
               }
             }
@@ -386,7 +443,7 @@ export default function App() {
           (err) => console.warn("Admin real-time recommendations error:", err)
         );
       }
-    }, 900);
+    }, 100);
 
     return () => {
       disposed = true;
@@ -397,7 +454,7 @@ export default function App() {
       unsubAdminSuggestions();
       unsubAdminRecommendations();
     };
-  }, [user, userRole]);
+  }, [user?.id, authUid, userRole]);
 
   const navigateByLinkTo = useCallback((linkTo?: string, metadata?: any) => {
     void import('./services/notificationsService')

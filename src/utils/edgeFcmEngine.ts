@@ -243,6 +243,9 @@ export async function sendFcmV1Message(
   const publicOrigin = (env.PUBLIC_APP_URL || 'https://mod.z-mod342.workers.dev').replace(/\/+$/, '');
   const cleanImage = sanitizeFcmImageUrl(payload.imageUrl, publicOrigin);
   const channelId = payload.channelId || 'animemod_alerts';
+  const collapseTag = payload.notifId
+    ? `otaku_${String(payload.notifId).trim().slice(0, 96)}`
+    : undefined;
 
   const message: Record<string, any> = {
     ...(payload.token ? { token: payload.token } : { topic: payload.topic }),
@@ -254,11 +257,13 @@ export async function sendFcmV1Message(
     android: {
       priority: 'HIGH',
       ttl: '86400s',
+      ...(collapseTag ? { collapse_key: collapseTag.slice(0, 64) } : {}),
       notification: {
         channel_id: channelId,
         icon: 'ic_stat_otakumod',
         color: '#FF1744',
         click_action: 'FCM_PLUGIN_ACTIVITY',
+        ...(collapseTag ? { tag: collapseTag } : {}),
         ...(cleanImage ? { image: cleanImage } : {}),
         ...(payload.soundAndVibrate === false
           ? { default_sound: false, default_vibrate_timings: false }
@@ -365,6 +370,7 @@ export async function fetchUserFcmTokensFromFirestore(
     const json: any = await res.json().catch(() => null);
     const docs = Array.isArray(json?.documents) ? json.documents : [];
     const out: Array<{ docPath: string; token: string; soundAndVibrate?: boolean }> = [];
+    const seenTokens = new Set<string>();
     for (const d of docs) {
       const fields = d?.fields || {};
       const token = String(fields?.token?.stringValue || '').trim();
@@ -376,7 +382,8 @@ export async function fetchUserFcmTokensFromFirestore(
         fields?.soundAndVibrate && 'booleanValue' in fields.soundAndVibrate
           ? Boolean(fields.soundAndVibrate.booleanValue)
           : true;
-      if (token && systemEnabled) {
+      if (token && systemEnabled && !seenTokens.has(token)) {
+        seenTokens.add(token);
         out.push({
           docPath: String(d.name || ''),
           token,

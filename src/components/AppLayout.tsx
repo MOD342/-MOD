@@ -13,6 +13,7 @@ import { ReactNode, useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import NotificationsModal from './NotificationsModal';
 import { db, auth } from '../firebase';
+import { onAuthStateChanged } from 'firebase/auth';
 import { collection, query, where, limit, onSnapshot } from 'firebase/firestore';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
@@ -44,6 +45,14 @@ export function AppLayout({
   const display = useDeviceDisplay();
   const [showNotifications, setShowNotifications] = useState(false);
   const [unreadNotifsCount, setUnreadNotifsCount] = useState(0);
+  const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);
+
+  useEffect(() => {
+    const unsubAuth = onAuthStateChanged(auth, (fbUser) => {
+      setAuthUid(fbUser?.uid || null);
+    });
+    return () => unsubAuth();
+  }, []);
 
   const { resolveItem } = useStoreCatalog();
 
@@ -73,7 +82,7 @@ export function AppLayout({
   });
 
   useEffect(() => {
-    if (!user || !auth.currentUser || auth.currentUser.uid !== user.id) {
+    if (!user || !authUid || authUid !== user.id) {
       setUnreadNotifsCount(0);
       return;
     }
@@ -100,7 +109,7 @@ export function AppLayout({
     );
 
     return () => unsub();
-  }, [user]);
+  }, [user?.id, authUid]);
 
   const handleRandomAnime = () => {
     onNavigateTo('anime_details', { id: 'random', t: Date.now() });

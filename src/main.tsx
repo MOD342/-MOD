@@ -155,9 +155,13 @@ function isEmptyApiJsonPayload(apiRelativePath: string, parsedJson: any): boolea
     apiRelativePath.startsWith('/api/anime/season') ||
     apiRelativePath.startsWith('/api/anime/movies') ||
     apiRelativePath.startsWith('/api/anime/top') ||
-    apiRelativePath.startsWith('/api/anime/servers')
+    apiRelativePath.startsWith('/api/anime/servers') ||
+    apiRelativePath.startsWith('/api/anime/characters')
   ) {
     return !Array.isArray(parsedJson.data) || parsedJson.data.length === 0;
+  }
+  if (apiRelativePath.startsWith('/api/anime/character')) {
+    return !parsedJson.data || typeof parsedJson.data !== 'object';
   }
   return false;
 }
@@ -247,16 +251,16 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
     const isLongCatalogEndpoint =
       isMangaEndpoint || rawPathname.startsWith('/api/anime/details/');
     const timeoutMs = isNonFallbackResolveEndpoint
-      ? 7500
+      ? 5500
       : isMangaEndpoint
-      ? 10000
+      ? 6500
       : isAiChatEndpoint
-      ? 18000
+      ? 15000
       : isLongCatalogEndpoint
-      ? 10000
+      ? 6500
       : isServersEndpoint
-      ? 7500
-      : 6500;
+      ? 5500
+      : 4500;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -333,7 +337,6 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
           rawPathname === '/api/manga/pages' ||
           rawPathname === '/api/anime/translate-synopsis' ||
           rawPathname.startsWith('/api/anime/pictures') ||
-          rawPathname.startsWith('/api/anime/characters') ||
           rawPathname === '/api/anime/genres' ||
           rawPathname === '/api/manga/genres') &&
         contentType.includes('application/json')
@@ -481,7 +484,7 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       const workerController = new AbortController();
       const workerTimer = setTimeout(
         () => workerController.abort(),
-        isNonFallbackResolveEndpoint || isServersEndpoint ? 5500 : 6500,
+        isNonFallbackResolveEndpoint || isServersEndpoint ? 4200 : 4500,
       );
       try {
         const workerOpts = buildSafeOptions(

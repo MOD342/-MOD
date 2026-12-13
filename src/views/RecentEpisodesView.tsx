@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ChevronRight, ChevronLeft, RefreshCw, Play, Star, Calendar, Tv, AlertCircle } from 'lucide-react';
 import { clientCache } from '../utils/clientCache';
 import { recentEpisodesLocal, rememberAnimeSlugHint } from '../services/cloudCatalogService';
-import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
@@ -245,7 +245,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
           ) : (
             displayEpisodes.map((ep: any, idx: number) => {
               const rawAnimeObj = typeof ep.animeId === 'object' && ep.animeId !== null ? ep.animeId : null;
-              const cleanTitle = cleanAnimeTitle(rawAnimeObj?.title || rawAnimeObj?.titleAr || ep.title || 'Anime');
+              const cleanTitle = getUnifiedWorkTitle(rawAnimeObj || ep, 'Anime');
               const epPoster = rawAnimeObj?.posterUrl || ep.thumbnailUrl || ep.posterUrl || rawAnimeObj?.thumbnailUrl || FALLBACK_POSTER_DATA_URL;
               const epNumber = ep.episodeNumber || (ep.title && ep.title.match(/الحلقة\s*(\d+)/)?.[1]) || '1';
               const rawAnimeStringId = typeof ep.animeId === 'string' ? ep.animeId.trim() : '';

@@ -14,6 +14,7 @@ import { mangaListService, type ReadingHistoryItem } from '../services/mangaList
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
 import ContainedArtwork from '../components/ContainedArtwork';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 
 interface HistoryViewProps {
   onBack: () => void;
@@ -317,11 +318,11 @@ export default function HistoryView({
                       type="button"
                       onClick={() => onResumeAnime(item.id, item.lastEpisode)}
                       className="relative w-20 h-28 rounded-xl overflow-hidden bg-zinc-900 shrink-0 cursor-pointer block"
-                      aria-label={item.title}
+                      aria-label={getUnifiedWorkTitle(item, 'Anime')}
                     >
                       <ContainedArtwork
                         src={item.posterUrl || FALLBACK_POSTER_DATA_URL}
-                        alt={item.title}
+                        alt={getUnifiedWorkTitle(item, 'Anime')}
                         className="w-full h-full"
                       />
                     </button>
@@ -329,7 +330,7 @@ export default function HistoryView({
                     <div className="flex-1 min-w-0 flex flex-col justify-between">
                       <div className="space-y-1.5">
                         <h3 className="text-sm font-bold text-white line-clamp-2 leading-snug">
-                          {item.title}
+                          {getUnifiedWorkTitle(item, 'Anime')}
                         </h3>
                         <p className="text-[11px] text-neutral-400 tabular-nums truncate">
                           أنمي · الحلقة {item.lastEpisode} · {formatRelativeTimeAr(item.updatedAt)}
@@ -387,11 +388,11 @@ export default function HistoryView({
                     type="button"
                     onClick={() => onResumeMangaDetails(mItem.mangaId)}
                     className="relative w-20 h-28 rounded-xl overflow-hidden bg-zinc-900 shrink-0 cursor-pointer block"
-                    aria-label={mItem.title}
+                    aria-label={getUnifiedWorkTitle(mItem, 'Manga')}
                   >
                     <ContainedArtwork
                       src={mItem.posterUrl || FALLBACK_POSTER_DATA_URL}
-                      alt={mItem.title}
+                      alt={getUnifiedWorkTitle(mItem, 'Manga')}
                       className="w-full h-full"
                     />
                   </button>
@@ -399,7 +400,7 @@ export default function HistoryView({
                   <div className="flex-1 min-w-0 flex flex-col justify-between">
                     <div className="space-y-1.5">
                       <h3 className="text-sm font-bold text-white line-clamp-2 leading-snug">
-                        {mItem.title}
+                        {getUnifiedWorkTitle(mItem, 'Manga')}
                       </h3>
                       <p className="text-[11px] text-neutral-400 tabular-nums truncate">
                         {originAr} · الفصل {mItem.chapterNum}

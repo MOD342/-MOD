@@ -16,6 +16,8 @@ import {
   type BatchChapterInput,
   type MangaChapterQuality,
 } from '../services/downloadManagerService';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
+import { requestSystemStoragePermission } from '../utils/systemPermissions';
 
 interface BatchChapterDownloadModalProps {
   isOpen: boolean;
@@ -153,10 +155,11 @@ export default function BatchChapterDownloadModal({
     );
   };
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     const chosen = orderedChapters.filter((c) => selectedSet.has(c.id));
     if (chosen.length === 0) return;
 
+    await requestSystemStoragePermission();
     downloadManagerService.enqueueMangaBatch(manga, chosen, chapterQuality);
     onClose();
     onStartDownloads();
@@ -201,7 +204,7 @@ export default function BatchChapterDownloadModal({
                     تنزيل عدة فصول للقراءة أوفلاين
                   </h2>
                   <p className="text-xs text-neutral-400 truncate mt-0.5 tabular-nums">
-                    {manga.title} · {orderedChapters.length} فصل متاح
+                    {getUnifiedWorkTitle(manga, 'مانجا')} · {orderedChapters.length} فصل متاح
                   </p>
                 </div>
                 <button
@@ -414,7 +417,7 @@ export default function BatchChapterDownloadModal({
                 <button
                   type="button"
                   disabled={selectedIds.length === 0}
-                  onClick={handleConfirm}
+                  onClick={() => void handleConfirm()}
                   className="min-h-[48px] px-6 py-2.5 rounded-xl bg-[#FF1744] hover:bg-red-600 disabled:opacity-40 disabled:pointer-events-none text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-red-600/20 transition cursor-pointer whitespace-nowrap"
                 >
                   <Download size={17} />

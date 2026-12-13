@@ -17,6 +17,8 @@ import {
   type DownloadTargetMode,
   formatQualityLabel,
 } from '../services/downloadManagerService';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
+import { requestSystemStoragePermission } from '../utils/systemPermissions';
 
 interface BatchDownloadModalProps {
   isOpen: boolean;
@@ -140,10 +142,11 @@ export default function BatchDownloadModal({
     setSelectedNums(inRange);
   };
 
-  const handleConfirmDownload = () => {
+  const handleConfirmDownload = async () => {
     const chosen = normalizedEpisodes.filter((e) => selectedSet.has(e.epNum));
     if (chosen.length === 0) return;
 
+    await requestSystemStoragePermission();
     downloadManagerService.enqueueBatch(
       anime,
       chosen.map((e) => ({
@@ -197,7 +200,7 @@ export default function BatchDownloadModal({
                     تنزيل عدة حلقات
                   </h2>
                   <p className="text-xs text-neutral-400 truncate mt-0.5">
-                    {anime?.title || 'الأنمي'}
+                    {getUnifiedWorkTitle(anime, 'الأنمي')}
                     {anime?.seasonsList && anime.seasonsList.length > 1
                       ? ` · الموسم ${seasonNumber}`
                       : ''}
@@ -412,7 +415,7 @@ export default function BatchDownloadModal({
                 <button
                   type="button"
                   disabled={selectedNums.length === 0}
-                  onClick={handleConfirmDownload}
+                  onClick={() => void handleConfirmDownload()}
                   className="min-h-[48px] px-6 py-2.5 rounded-xl bg-[#FF1744] hover:bg-red-600 disabled:opacity-40 disabled:pointer-events-none text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-red-600/20 transition cursor-pointer whitespace-nowrap"
                 >
                   <Download size={17} />

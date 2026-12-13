@@ -10,6 +10,7 @@ interface ContainedArtworkProps {
   fetchPriority?: 'high' | 'low' | 'auto';
   className?: string;
   imgClassName?: string;
+  fit?: 'cover' | 'contain' | 'fill';
   withAmbient?: boolean;
   onErrorFallback?: (currentSrc: string) => string | null;
 }
@@ -23,7 +24,7 @@ export default function ContainedArtwork({
   fetchPriority = 'auto',
   className = 'w-full h-full',
   imgClassName = '',
-  withAmbient = true,
+  fit = 'cover',
   onErrorFallback,
 }: ContainedArtworkProps) {
   const [currentSrc, setCurrentSrc] = useState<string>(src || fallbackSrc);
@@ -31,8 +32,6 @@ export default function ContainedArtwork({
   useEffect(() => {
     setCurrentSrc(src || fallbackSrc);
   }, [src, fallbackSrc]);
-
-  const isFallback = !currentSrc || currentSrc === fallbackSrc || currentSrc.startsWith('data:image/svg+xml');
 
   const handleError = () => {
     if (onErrorFallback) {
@@ -47,20 +46,15 @@ export default function ContainedArtwork({
     }
   };
 
+  const fitClass =
+    fit === 'fill'
+      ? 'object-fill'
+      : fit === 'contain'
+      ? 'object-contain'
+      : 'object-cover';
+
   return (
     <div className={`relative overflow-hidden bg-neutral-950 ${className}`}>
-      {withAmbient && !isFallback && (
-        <img
-          src={currentSrc}
-          alt=""
-          aria-hidden="true"
-          loading={loading}
-          decoding="async"
-          referrerPolicy="no-referrer"
-          draggable={false}
-          className="absolute inset-0 w-full h-full object-cover object-center scale-110 blur-xl brightness-[0.42] saturate-125 pointer-events-none select-none"
-        />
-      )}
       <img
         src={currentSrc}
         alt={alt}
@@ -70,7 +64,7 @@ export default function ContainedArtwork({
         referrerPolicy="no-referrer"
         draggable={false}
         onError={handleError}
-        className={`relative z-[1] w-full h-full object-contain object-center pointer-events-none select-none ${imgClassName}`}
+        className={`w-full h-full ${fitClass} pointer-events-none select-none ${imgClassName}`}
       />
     </div>
   );

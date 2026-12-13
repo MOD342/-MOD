@@ -372,6 +372,7 @@ export default function AnimeCommentsView({ animeId, animePreview, focusCommentI
                       key={`${comment.id || cIdx}-${cIdx}`}
                       comment={comment}
                       user={user}
+                      workPoster={anime?.posterUrl}
                       onReply={(c: any) => setNewComment(`@${c.userDisplayName} `)}
                       onDeleteLocally={(id: string) => setComments(prev => prev.filter(c => c.id !== id))}
                       replies={commentReplies}

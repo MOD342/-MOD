@@ -159,7 +159,14 @@ function patchAndroidManifest() {
     );
   }
 
-  content = content.replace(/\s*android:requestLegacyExternalStorage="(true|false)"/g, '');
+  if (content.includes('android:requestLegacyExternalStorage')) {
+    content = content.replace(/android:requestLegacyExternalStorage="(true|false)"/g, 'android:requestLegacyExternalStorage="true"');
+  } else {
+    content = content.replace(
+      '<application',
+      '<application\n        android:requestLegacyExternalStorage="true"'
+    );
+  }
 
   for (const permName of DISALLOWED_PERMISSION_NAMES) {
     const escaped = permName.replace(/\./g, '\\.');
@@ -435,10 +442,10 @@ function findMainActivityJava(dir) {
 function generateBackgroundSyncJobServiceJava(packageName, targetDir) {
   const jobServicePath = path.join(targetDir, 'OtakuBackgroundSyncJobService.java');
   const existingJob = fs.existsSync(jobServicePath) ? fs.readFileSync(jobServicePath, 'utf8') : '';
-  if (!existingJob.includes('OTAKU_BG_JOB_V3')) {
+  if (!existingJob.includes('OTAKU_BG_JOB_V4')) {
     const jobServiceJava = `package ${packageName};
 
-// OTAKU_BG_JOB_V3
+// OTAKU_BG_JOB_V4
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -613,7 +620,7 @@ public class OtakuBackgroundSyncJobService extends JobService {
             return 0;
         }
 
-        if (!cfg.optBoolean("systemEnabled", false)) {
+        if (!cfg.optBoolean("systemEnabled", false) || cfg.optBoolean("fcmPushActive", false)) {
             return 0;
         }
 
@@ -811,7 +818,7 @@ public class OtakuBackgroundSyncJobService extends JobService {
                 extra.put("linkTo", !epStr.isEmpty() ? ("watch_episode:" + animeId + ":" + epStr) : ("anime_details:" + animeId));
                 extra.put("metadata", meta);
 
-                showRichNotification(ctx, Math.abs(key.hashCode()), notifTitle, notifBody, "animemod_episodes", dataSaver ? "" : p.optString("poster", ""), extra.toString());
+                showRichNotification(ctx, Math.abs(key.hashCode()), key, notifTitle, notifBody, "animemod_episodes", dataSaver ? "" : p.optString("poster", ""), extra.toString());
                 posted++;
             }
         } catch (Throwable ignored) {}
@@ -917,7 +924,7 @@ public class OtakuBackgroundSyncJobService extends JobService {
                 extra.put("linkTo", "manga_details:" + mangaId);
                 extra.put("metadata", meta);
 
-                showRichNotification(ctx, Math.abs(key.hashCode()), notifTitle, notifBody, "animemod_episodes", dataSaver ? "" : p.optString("poster", ""), extra.toString());
+                showRichNotification(ctx, Math.abs(key.hashCode()), key, notifTitle, notifBody, "animemod_episodes", dataSaver ? "" : p.optString("poster", ""), extra.toString());
                 posted++;
             }
         } catch (Throwable ignored) {}
@@ -972,7 +979,7 @@ public class OtakuBackgroundSyncJobService extends JobService {
                 if (fields == null) continue;
                 String title = readFsString(fields, "title");
                 String msgBody = readFsString(fields, "body");
-                if (title.isEmpty()) title = "إعلان جديد ⚡";
+                if (title.isEmpty()) title = "إعلان جديد";
                 String img = resolveAssetUrl(readFsString(fields, "imageUrl"), apiBase);
                 String linkTo = readFsString(fields, "linkTo");
                 if (linkTo.isEmpty()) linkTo = "notifications";
@@ -982,7 +989,7 @@ public class OtakuBackgroundSyncJobService extends JobService {
                 extra.put("linkTo", linkTo);
                 extra.put("notifId", docId);
 
-                showRichNotification(ctx, Math.abs(gKey.hashCode()), title, msgBody, "animemod_system", dataSaver ? "" : img, extra.toString());
+                showRichNotification(ctx, Math.abs(gKey.hashCode()), gKey, title, msgBody, "animemod_system", dataSaver ? "" : img, extra.toString());
                 posted++;
             }
         } catch (Throwable ignored) {}
@@ -1194,7 +1201,7 @@ public class OtakuBackgroundSyncJobService extends JobService {
             || lower.contains("/notif_badge.png?");
     }
 
-    private static void showRichNotification(Context ctx, int notifId, String title, String body, String channelId, String imageUrl, String extraJson) {
+    private static void showRichNotification(Context ctx, int notifId, String tag, String title, String body, String channelId, String imageUrl, String extraJson) {
         try {
             ensureChannelExists(ctx, channelId);
             int smallIconRes = ctx.getResources().getIdentifier("ic_stat_otakumod", "drawable", ctx.getPackageName());
@@ -1203,6 +1210,15 @@ public class OtakuBackgroundSyncJobService extends JobService {
             Bitmap posterBitmap = (imageUrl != null && !imageUrl.isEmpty() && !isAppIconAssetUrl(imageUrl))
                 ? downloadBitmapBounded(imageUrl)
                 : null;
+            Bitmap fallbackLargeIcon = null;
+            if (posterBitmap == null) {
+                try {
+                    int largeRes = ctx.getResources().getIdentifier("ic_notification_large", "drawable", ctx.getPackageName());
+                    if (largeRes != 0) {
+                        fallbackLargeIcon = BitmapFactory.decodeResource(ctx.getResources(), largeRes);
+                    }
+                } catch (Throwable ignored) {}
+            }
             NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, channelId)
                 .setSmallIcon(smallIconRes)
                 .setColor(0xFFFF1744)
@@ -1210,6 +1226,7 @@ public class OtakuBackgroundSyncJobService extends JobService {
                 .setContentTitle(title)
                 .setContentText(body)
                 .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
 
@@ -1221,8 +1238,13 @@ public class OtakuBackgroundSyncJobService extends JobService {
                 if (title != null && !title.isEmpty()) style.setBigContentTitle(title);
                 if (body != null && !body.isEmpty()) style.setSummaryText(body);
                 builder.setStyle(style);
-            } else if (body != null && body.length() > 40) {
-                builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
+            } else {
+                if (fallbackLargeIcon != null) {
+                    builder.setLargeIcon(fallbackLargeIcon);
+                }
+                if (body != null && body.length() > 40) {
+                    builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
+                }
             }
 
             Intent tapIntent = new Intent(ctx, MainActivity.class);
@@ -1239,14 +1261,22 @@ public class OtakuBackgroundSyncJobService extends JobService {
             PendingIntent contentIntent = PendingIntent.getActivity(ctx, Math.max(1, notifId), tapIntent, piFlags);
             builder.setContentIntent(contentIntent);
 
-            NotificationManagerCompat.from(ctx).notify(Math.max(1, notifId), builder.build());
+            String cleanTag = (tag != null && !tag.trim().isEmpty())
+                ? (tag.trim().startsWith("otaku_") ? tag.trim() : ("otaku_" + tag.trim()))
+                : null;
+            if (cleanTag != null) {
+                if (cleanTag.length() > 96) cleanTag = cleanTag.substring(0, 96);
+                NotificationManagerCompat.from(ctx).notify(cleanTag, Math.max(1, notifId), builder.build());
+            } else {
+                NotificationManagerCompat.from(ctx).notify(Math.max(1, notifId), builder.build());
+            }
         } catch (Throwable ignored) {}
     }
 }
 `;
 
     fs.writeFileSync(jobServicePath, jobServiceJava, 'utf8');
-    console.log('✅ OtakuBackgroundSyncJobService.java تم تحديثه إلى OTAKU_BG_JOB_V2.');
+    console.log('✅ OtakuBackgroundSyncJobService.java تم تحديثه إلى OTAKU_BG_JOB_V4.');
   }
 
   const alarmReceiverPath = path.join(targetDir, 'OtakuBackgroundAlarmReceiver.java');
@@ -1519,14 +1549,14 @@ function patchMainActivityJava() {
 
   generateBackgroundSyncJobServiceJava(packageName, path.dirname(mainActivityPath));
 
-  if (current.includes('MOD_NATIVE_BRIDGE_V9')) {
-    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V9.');
+  if (current.includes('MOD_NATIVE_BRIDGE_V11')) {
+    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V11.');
     return;
   }
 
   const upgradedJava = `package ${packageName};
 
-// MOD_NATIVE_BRIDGE_V9
+// MOD_NATIVE_BRIDGE_V11
 import android.app.DownloadManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -1584,6 +1614,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -1591,6 +1622,7 @@ public class MainActivity extends BridgeActivity {
     private static final int REQ_NOTIF_PERMISSION = 9101;
     private static final int REQ_STORAGE_PERMISSION = 9102;
     private final ExecutorService notifExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService downloadExecutor = Executors.newFixedThreadPool(2);
     private volatile String pendingNotificationExtraJson = null;
 
     private static class PublicDownloadSession {
@@ -1600,7 +1632,17 @@ public class MainActivity extends BridgeActivity {
         String displayPath;
         String mimeType;
     }
+    private static class NativeUrlDownloadState {
+        volatile String status = "downloading";
+        volatile long downloadedBytes = 0L;
+        volatile long totalBytes = 0L;
+        volatile String displayPath = "";
+        volatile String uri = "";
+        volatile String error = "";
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+    }
     private final ConcurrentHashMap<String, PublicDownloadSession> activePublicDownloads = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, NativeUrlDownloadState> activeNativeUrlDownloads = new ConcurrentHashMap<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -1881,9 +1923,22 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private boolean isLocalContentOrFileUri(String rawUrl) {
+        if (rawUrl == null) return false;
+        try {
+            Uri uri = Uri.parse(rawUrl.trim());
+            String scheme = uri.getScheme();
+            return scheme != null && ("content".equalsIgnoreCase(scheme) || "file".equalsIgnoreCase(scheme));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private boolean launchExternalPlayerInternal(String url, String title, String mimeType) {
         try {
-            if (!isAllowedHttpUri(url)) return false;
+            boolean isHttp = isAllowedHttpUri(url);
+            boolean isLocal = isLocalContentOrFileUri(url);
+            if (!isHttp && !isLocal) return false;
             String safeUrl = url.trim();
             String safeMime = (mimeType != null && !mimeType.trim().isEmpty()) ? mimeType.trim() : "video/*";
             String safeTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : "Anime MOD Video";
@@ -1894,6 +1949,9 @@ public class MainActivity extends BridgeActivity {
             videoIntent.putExtra("title", safeTitle);
             videoIntent.putExtra("Title", safeTitle);
             videoIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (isLocal) {
+                videoIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
 
             PackageManager pm = getPackageManager();
             List<ResolveInfo> videoHandlers = pm.queryIntentActivities(videoIntent, PackageManager.MATCH_DEFAULT_ONLY);
@@ -1919,6 +1977,9 @@ public class MainActivity extends BridgeActivity {
                 genericVideoIntent.setDataAndType(uri, "video/*");
                 genericVideoIntent.putExtra("title", safeTitle);
                 genericVideoIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (isLocal) {
+                    genericVideoIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                }
                 List<ResolveInfo> genericHandlers = pm.queryIntentActivities(genericVideoIntent, PackageManager.MATCH_DEFAULT_ONLY);
                 if (genericHandlers != null && !genericHandlers.isEmpty()) {
                     Intent chooser = Intent.createChooser(genericVideoIntent, "اختر مشغل الفيديو");
@@ -1926,7 +1987,7 @@ public class MainActivity extends BridgeActivity {
                 }
             }
 
-            return openUriInExternalBrowser(safeUrl);
+            return isHttp && openUriInExternalBrowser(safeUrl);
         } catch (Throwable ignored) {
             return false;
         }
@@ -2080,12 +2141,124 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private String withNumericSuffix(String safeFile, int index) {
+        if (index <= 1) return safeFile;
+        int dot = safeFile.lastIndexOf('.');
+        if (dot > 0) {
+            return safeFile.substring(0, dot) + " (" + index + ")" + safeFile.substring(dot);
+        }
+        return safeFile + " (" + index + ")";
+    }
+
+    private PublicDownloadSession openPublicDownloadSessionInternal(String relativeDir, String filename, String mimeType) throws Exception {
+        String cleanRelDir = sanitizeRelativePathNative(relativeDir);
+        String safeFile = sanitizeFileNameNative(filename, "file.mp4");
+        String safeMime = (mimeType != null && !mimeType.trim().isEmpty()) ? mimeType.trim() : "application/octet-stream";
+
+        PublicDownloadSession session = new PublicDownloadSession();
+        session.mimeType = safeMime;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentResolver resolver = getContentResolver();
+            Uri itemUri = null;
+            String chosenName = safeFile;
+            String[] mimeAttempts = "application/octet-stream".equalsIgnoreCase(safeMime)
+                ? new String[] { safeMime }
+                : new String[] { safeMime, "application/octet-stream" };
+
+            for (String tryMime : mimeAttempts) {
+                for (int attempt = 1; attempt <= 8; attempt++) {
+                    String candidateName = withNumericSuffix(safeFile, attempt);
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, candidateName);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, tryMime);
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + cleanRelDir);
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                    try {
+                        itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    } catch (Throwable ignored) {
+                        itemUri = null;
+                    }
+                    if (itemUri != null) {
+                        chosenName = candidateName;
+                        session.mimeType = tryMime;
+                        break;
+                    }
+                }
+                if (itemUri != null) break;
+            }
+
+            if (itemUri != null) {
+                OutputStream os = resolver.openOutputStream(itemUri, "w");
+                if (os != null) {
+                    session.mediaUri = itemUri;
+                    session.displayPath = "التنزيلات / " + cleanRelDir.replace("/", " / ") + " / " + chosenName;
+                    session.out = new BufferedOutputStream(os, 65536);
+                    return session;
+                }
+                try { resolver.delete(itemUri, null, null); } catch (Throwable ignored) {}
+            }
+            if (Build.VERSION.SDK_INT > Build.VERSION_CODES.Q) {
+                throw new Exception("mediastore_insert_failed");
+            }
+        }
+
+        File downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        File targetDir = new File(downloadsRoot, cleanRelDir);
+        if (!targetDir.exists() && !targetDir.mkdirs() && !targetDir.exists()) {
+            throw new Exception("mkdirs_failed");
+        }
+        File targetFile = new File(targetDir, safeFile);
+        for (int attempt = 2; attempt <= 8 && targetFile.exists(); attempt++) {
+            targetFile = new File(targetDir, withNumericSuffix(safeFile, attempt));
+        }
+        session.legacyFile = targetFile;
+        session.displayPath = "التنزيلات / " + cleanRelDir.replace("/", " / ") + " / " + targetFile.getName();
+        session.out = new BufferedOutputStream(new FileOutputStream(targetFile), 65536);
+        return session;
+    }
+
+    private String finalizePublicDownloadSessionInternal(PublicDownloadSession session) throws Exception {
+        if (session.out != null) {
+            session.out.flush();
+            session.out.close();
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && session.mediaUri != null) {
+            ContentValues doneValues = new ContentValues();
+            doneValues.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            getContentResolver().update(session.mediaUri, doneValues, null, null);
+            return session.mediaUri.toString();
+        }
+        if (session.legacyFile != null) {
+            MediaScannerConnection.scanFile(
+                MainActivity.this,
+                new String[] { session.legacyFile.getAbsolutePath() },
+                new String[] { session.mimeType },
+                null
+            );
+            return Uri.fromFile(session.legacyFile).toString();
+        }
+        return "";
+    }
+
+    private void abortPublicDownloadSessionInternal(PublicDownloadSession session) {
+        if (session == null) return;
+        try { if (session.out != null) session.out.close(); } catch (Throwable ignored) {}
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && session.mediaUri != null) {
+                getContentResolver().delete(session.mediaUri, null, null);
+            } else if (session.legacyFile != null && session.legacyFile.exists()) {
+                session.legacyFile.delete();
+            }
+        } catch (Throwable ignored) {}
+    }
+
     public class AndroidNativeBridge {
         @JavascriptInterface
         public boolean openExternalPlayer(String url, String title, String mimeType) {
             final boolean[] ok = new boolean[] { false };
             try {
-                if (isAllowedHttpUri(url)) {
+                if (isAllowedHttpUri(url) || isLocalContentOrFileUri(url)) {
                     ok[0] = true;
                     runOnUiThread(() -> launchExternalPlayerInternal(url, title, mimeType));
                 }
@@ -2121,6 +2294,206 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public boolean openDownloadFolder(String relativeDir) {
+            final boolean[] launched = new boolean[] { false };
+            final String cleanRelDir = sanitizeRelativePathNative(relativeDir);
+            final String fullRelativePath = Environment.DIRECTORY_DOWNLOADS + "/" + cleanRelDir;
+            try {
+                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
+                    File pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    File targetDir = new File(pub, cleanRelDir);
+                    if (!targetDir.exists()) targetDir.mkdirs();
+                }
+                PackageManager pm = getPackageManager();
+                String[] docIds = new String[] {
+                    "primary:" + fullRelativePath,
+                    "primary:" + Environment.DIRECTORY_DOWNLOADS
+                };
+                for (String docId : docIds) {
+                    Uri docUri = Uri.parse("content://com.android.externalstorage.documents/document/" + Uri.encode(docId));
+                    Intent folderIntent = new Intent(Intent.ACTION_VIEW);
+                    folderIntent.setDataAndType(docUri, "vnd.android.document/directory");
+                    folderIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    if (folderIntent.resolveActivity(pm) != null) {
+                        runOnUiThread(() -> safeStartIntent(folderIntent));
+                        launched[0] = true;
+                        return true;
+                    }
+                }
+                Intent dmIntent = new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS);
+                dmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (dmIntent.resolveActivity(pm) != null) {
+                    runOnUiThread(() -> safeStartIntent(dmIntent));
+                    launched[0] = true;
+                    return true;
+                }
+            } catch (Throwable ignored) {}
+            return launched[0];
+        }
+
+        @JavascriptInterface
+        public String startNativePublicUrlDownload(String url, String relativeDir, String filename, String mimeType) {
+            JSONObject res = new JSONObject();
+            try {
+                if (!isAllowedHttpUri(url)) {
+                    res.put("ok", false);
+                    res.put("error", "invalid_url");
+                    return res.toString();
+                }
+                final String jobId = UUID.randomUUID().toString();
+                final NativeUrlDownloadState state = new NativeUrlDownloadState();
+                final String safeName = sanitizeFileNameNative(filename, "Episode.mp4");
+                final String cleanRelDir = sanitizeRelativePathNative(relativeDir);
+                state.displayPath = "التنزيلات / " + cleanRelDir.replace("/", " / ") + " / " + safeName;
+                activeNativeUrlDownloads.put(jobId, state);
+
+                downloadExecutor.execute(() -> {
+                    HttpURLConnection conn = null;
+                    PublicDownloadSession session = null;
+                    try {
+                        String currentUrl = url.trim();
+                        int code = 0;
+                        for (int hop = 0; hop < 5; hop++) {
+                            if (state.cancelled.get()) {
+                                state.status = "cancelled";
+                                return;
+                            }
+                            URL target = new URL(currentUrl);
+                            conn = (HttpURLConnection) target.openConnection();
+                            conn.setInstanceFollowRedirects(false);
+                            conn.setConnectTimeout(20000);
+                            conn.setReadTimeout(30000);
+                            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) OtakuMOD/1.0");
+                            conn.setRequestProperty("Accept", "*/*");
+                            code = conn.getResponseCode();
+                            if (code >= 300 && code < 400) {
+                                String loc = conn.getHeaderField("Location");
+                                conn.disconnect();
+                                conn = null;
+                                if (loc == null || loc.trim().isEmpty()) {
+                                    state.status = "failed";
+                                    state.error = "redirect_empty";
+                                    return;
+                                }
+                                String next = new URL(target, loc.trim()).toString();
+                                if (!isAllowedHttpUri(next)) {
+                                    state.status = "failed";
+                                    state.error = "redirect_disallowed";
+                                    return;
+                                }
+                                currentUrl = next;
+                                continue;
+                            }
+                            break;
+                        }
+                        if (conn == null || code < 200 || code >= 300) {
+                            state.status = "failed";
+                            state.error = "http_" + code;
+                            return;
+                        }
+                        String respCt = conn.getContentType();
+                        if (respCt != null && respCt.toLowerCase(Locale.ROOT).contains("text/html")) {
+                            state.status = "failed";
+                            state.error = "html_response";
+                            return;
+                        }
+                        long cl = 0L;
+                        try {
+                            String clHeader = conn.getHeaderField("Content-Length");
+                            if (clHeader != null) cl = Long.parseLong(clHeader.trim());
+                        } catch (Throwable ignored) {}
+                        if (cl > 0L) state.totalBytes = cl;
+
+                        String effectiveMime = (respCt != null && respCt.toLowerCase(Locale.ROOT).startsWith("video/"))
+                            ? respCt.split(";")[0].trim()
+                            : ((mimeType != null && !mimeType.trim().isEmpty()) ? mimeType.trim() : "video/mp4");
+
+                        session = openPublicDownloadSessionInternal(cleanRelDir, safeName, effectiveMime);
+                        state.displayPath = session.displayPath;
+
+                        InputStream in = conn.getInputStream();
+                        byte[] buf = new byte[32768];
+                        int n;
+                        while ((n = in.read(buf)) != -1) {
+                            if (state.cancelled.get()) {
+                                abortPublicDownloadSessionInternal(session);
+                                state.status = "cancelled";
+                                return;
+                            }
+                            session.out.write(buf, 0, n);
+                            state.downloadedBytes += n;
+                        }
+                        if (state.downloadedBytes <= 0L) {
+                            abortPublicDownloadSessionInternal(session);
+                            state.status = "failed";
+                            state.error = "empty_stream";
+                            return;
+                        }
+                        String uriStr = finalizePublicDownloadSessionInternal(session);
+                        session = null;
+                        state.uri = uriStr;
+                        state.status = "completed";
+                    } catch (Throwable err) {
+                        abortPublicDownloadSessionInternal(session);
+                        if (state.cancelled.get()) {
+                            state.status = "cancelled";
+                        } else {
+                            state.status = "failed";
+                            state.error = String.valueOf(err.getMessage());
+                        }
+                    } finally {
+                        if (conn != null) {
+                            try { conn.disconnect(); } catch (Throwable ignored) {}
+                        }
+                    }
+                });
+
+                res.put("ok", true);
+                res.put("jobId", jobId);
+                return res.toString();
+            } catch (Throwable err) {
+                try {
+                    res.put("ok", false);
+                    res.put("error", String.valueOf(err.getMessage()));
+                } catch (Throwable ignored) {}
+                return res.toString();
+            }
+        }
+
+        @JavascriptInterface
+        public String getNativePublicUrlDownloadStatus(String jobId) {
+            JSONObject res = new JSONObject();
+            try {
+                NativeUrlDownloadState st = jobId != null ? activeNativeUrlDownloads.get(jobId) : null;
+                if (st == null) {
+                    res.put("status", "unknown");
+                    return res.toString();
+                }
+                res.put("status", st.status);
+                res.put("downloadedBytes", st.downloadedBytes);
+                res.put("totalBytes", st.totalBytes);
+                res.put("displayPath", st.displayPath);
+                res.put("uri", st.uri);
+                res.put("error", st.error);
+                if ("completed".equals(st.status) || "failed".equals(st.status) || "cancelled".equals(st.status)) {
+                    activeNativeUrlDownloads.remove(jobId);
+                }
+                return res.toString();
+            } catch (Throwable ignored) {
+                return "{\\"status\\":\\"unknown\\"}";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean cancelNativePublicUrlDownload(String jobId) {
+            if (jobId == null) return false;
+            NativeUrlDownloadState st = activeNativeUrlDownloads.get(jobId);
+            if (st == null) return false;
+            st.cancelled.set(true);
+            return true;
+        }
+
+        @JavascriptInterface
         public boolean isPublicDownloadsReady() {
             return true;
         }
@@ -2129,50 +2502,8 @@ public class MainActivity extends BridgeActivity {
         public String beginPublicDownloadFile(String relativeDir, String filename, String mimeType) {
             JSONObject res = new JSONObject();
             try {
-                String cleanRelDir = sanitizeRelativePathNative(relativeDir);
-                String safeFile = sanitizeFileNameNative(filename, "file.mp4");
-                String safeMime = (mimeType != null && !mimeType.trim().isEmpty()) ? mimeType.trim() : "application/octet-stream";
                 String sessionId = UUID.randomUUID().toString();
-                PublicDownloadSession session = new PublicDownloadSession();
-                session.mimeType = safeMime;
-                session.displayPath = "التنزيلات / " + cleanRelDir.replace("/", " / ") + " / " + safeFile;
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    ContentResolver resolver = getContentResolver();
-                    ContentValues values = new ContentValues();
-                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, safeFile);
-                    values.put(MediaStore.MediaColumns.MIME_TYPE, safeMime);
-                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + cleanRelDir);
-                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-
-                    Uri itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                    if (itemUri == null) {
-                        res.put("ok", false);
-                        res.put("error", "mediastore_insert_failed");
-                        return res.toString();
-                    }
-                    OutputStream os = resolver.openOutputStream(itemUri, "w");
-                    if (os == null) {
-                        try { resolver.delete(itemUri, null, null); } catch (Throwable ignored) {}
-                        res.put("ok", false);
-                        res.put("error", "open_stream_failed");
-                        return res.toString();
-                    }
-                    session.mediaUri = itemUri;
-                    session.out = new BufferedOutputStream(os, 65536);
-                } else {
-                    File downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                    File targetDir = new File(downloadsRoot, cleanRelDir);
-                    if (!targetDir.exists() && !targetDir.mkdirs()) {
-                        res.put("ok", false);
-                        res.put("error", "mkdirs_failed");
-                        return res.toString();
-                    }
-                    File targetFile = new File(targetDir, safeFile);
-                    session.legacyFile = targetFile;
-                    session.out = new BufferedOutputStream(new FileOutputStream(targetFile), 65536);
-                }
-
+                PublicDownloadSession session = openPublicDownloadSessionInternal(relativeDir, filename, mimeType);
                 activePublicDownloads.put(sessionId, session);
                 res.put("ok", true);
                 res.put("sessionId", sessionId);
@@ -2214,24 +2545,8 @@ public class MainActivity extends BridgeActivity {
                 return res.toString();
             }
             try {
-                if (session.out != null) {
-                    session.out.flush();
-                    session.out.close();
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && session.mediaUri != null) {
-                    ContentValues doneValues = new ContentValues();
-                    doneValues.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                    getContentResolver().update(session.mediaUri, doneValues, null, null);
-                    res.put("uri", session.mediaUri.toString());
-                } else if (session.legacyFile != null) {
-                    MediaScannerConnection.scanFile(
-                        MainActivity.this,
-                        new String[] { session.legacyFile.getAbsolutePath() },
-                        new String[] { session.mimeType },
-                        null
-                    );
-                    res.put("uri", Uri.fromFile(session.legacyFile).toString());
-                }
+                String uriStr = finalizePublicDownloadSessionInternal(session);
+                if (!uriStr.isEmpty()) res.put("uri", uriStr);
                 res.put("ok", true);
                 res.put("displayPath", session.displayPath);
                 return res.toString();
@@ -2248,15 +2563,7 @@ public class MainActivity extends BridgeActivity {
         public void abortPublicDownloadFile(String sessionId) {
             if (sessionId == null) return;
             PublicDownloadSession session = activePublicDownloads.remove(sessionId);
-            if (session == null) return;
-            try { if (session.out != null) session.out.close(); } catch (Throwable ignored) {}
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && session.mediaUri != null) {
-                    getContentResolver().delete(session.mediaUri, null, null);
-                } else if (session.legacyFile != null && session.legacyFile.exists()) {
-                    session.legacyFile.delete();
-                }
-            } catch (Throwable ignored) {}
+            abortPublicDownloadSessionInternal(session);
         }
 
         @JavascriptInterface
@@ -2365,15 +2672,19 @@ public class MainActivity extends BridgeActivity {
         public void requestStoragePermissions() {
             runOnUiThread(() -> {
                 try {
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                        ActivityCompat.requestPermissions(
-                            MainActivity.this,
-                            new String[]{
-                                "android.permission.READ_EXTERNAL_STORAGE",
-                                "android.permission.WRITE_EXTERNAL_STORAGE"
-                            },
-                            REQ_STORAGE_PERMISSION
-                        );
+                    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
+                        boolean needRead = ContextCompat.checkSelfPermission(MainActivity.this, "android.permission.READ_EXTERNAL_STORAGE") != PackageManager.PERMISSION_GRANTED;
+                        boolean needWrite = ContextCompat.checkSelfPermission(MainActivity.this, "android.permission.WRITE_EXTERNAL_STORAGE") != PackageManager.PERMISSION_GRANTED;
+                        if (needRead || needWrite) {
+                            ActivityCompat.requestPermissions(
+                                MainActivity.this,
+                                new String[]{
+                                    "android.permission.READ_EXTERNAL_STORAGE",
+                                    "android.permission.WRITE_EXTERNAL_STORAGE"
+                                },
+                                REQ_STORAGE_PERMISSION
+                            );
+                        }
                     }
                 } catch (Throwable ignored) {}
             });
@@ -2390,11 +2701,12 @@ public class MainActivity extends BridgeActivity {
                         : "denied";
                 }
 
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                if (Build.VERSION.SDK_INT > Build.VERSION_CODES.Q) {
                     storage = "granted";
                 } else {
+                    boolean hasWrite = ContextCompat.checkSelfPermission(MainActivity.this, "android.permission.WRITE_EXTERNAL_STORAGE") == PackageManager.PERMISSION_GRANTED;
                     boolean hasRead = ContextCompat.checkSelfPermission(MainActivity.this, "android.permission.READ_EXTERNAL_STORAGE") == PackageManager.PERMISSION_GRANTED;
-                    storage = hasRead ? "granted" : "denied";
+                    storage = (hasWrite && hasRead) ? "granted" : "denied";
                 }
             } catch (Throwable ignored) {}
 
@@ -2411,7 +2723,8 @@ public class MainActivity extends BridgeActivity {
                 }
                 final JSONObject obj = new JSONObject(payloadJson);
                 final int notifId = obj.optInt("id", (int) (System.currentTimeMillis() & 0x7fffffff));
-                final String title = obj.optString("title", "اوتاكو MOD ⚡");
+                final String tag = obj.optString("tag", "").trim();
+                final String title = obj.optString("title", "اوتاكو MOD");
                 final String body = obj.optString("body", "");
                 final String channelId = obj.optString("channelId", "animemod_alerts");
                 final String imageUrl = obj.optString("imageUrl", "").trim();
@@ -2419,7 +2732,7 @@ public class MainActivity extends BridgeActivity {
                     ? String.valueOf(obj.get("extra"))
                     : "";
 
-                notifExecutor.execute(() -> showRichNotificationInternal(notifId, title, body, channelId, imageUrl, extraJson));
+                notifExecutor.execute(() -> showRichNotificationInternal(notifId, tag, title, body, channelId, imageUrl, extraJson));
                 return true;
             } catch (Throwable ignored) {
                 return false;
@@ -2444,6 +2757,8 @@ public class MainActivity extends BridgeActivity {
                 SharedPreferences statePrefs = getSharedPreferences(OtakuBackgroundSyncJobService.PREFS_STATE, Context.MODE_PRIVATE);
                 mergeKnownKeysIntoState(statePrefs, "known_episodes", cfg.optJSONArray("knownEpisodeKeys"), 160);
                 mergeKnownKeysIntoState(statePrefs, "known_manga", cfg.optJSONArray("knownMangaKeys"), 160);
+                mergeKnownKeysIntoState(statePrefs, "known_globals", cfg.optJSONArray("knownGlobalKeys"), 80);
+                mergeKnownKeysIntoState(statePrefs, "sent_keys", cfg.optJSONArray("sentSystemKeys"), 180);
 
                 OtakuBackgroundSyncJobService.syncScheduleFromPrefs(MainActivity.this);
                 return true;
@@ -2755,6 +3070,7 @@ public class MainActivity extends BridgeActivity {
 
     private void showRichNotificationInternal(
         int notifId,
+        String tag,
         String title,
         String body,
         String channelId,
@@ -2769,6 +3085,15 @@ public class MainActivity extends BridgeActivity {
             Bitmap posterBitmap = (imageUrl != null && !imageUrl.isEmpty() && !isAppIconAssetUrlNative(imageUrl))
                 ? downloadBitmapBounded(imageUrl)
                 : null;
+            Bitmap fallbackLargeIcon = null;
+            if (posterBitmap == null) {
+                try {
+                    int largeRes = getResources().getIdentifier("ic_notification_large", "drawable", getPackageName());
+                    if (largeRes != 0) {
+                        fallbackLargeIcon = BitmapFactory.decodeResource(getResources(), largeRes);
+                    }
+                } catch (Throwable ignored) {}
+            }
 
             NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, channelId)
                 .setSmallIcon(smallIconRes)
@@ -2777,6 +3102,7 @@ public class MainActivity extends BridgeActivity {
                 .setContentTitle(title)
                 .setContentText(body)
                 .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
 
@@ -2788,8 +3114,13 @@ public class MainActivity extends BridgeActivity {
                 if (title != null && !title.isEmpty()) style.setBigContentTitle(title);
                 if (body != null && !body.isEmpty()) style.setSummaryText(body);
                 builder.setStyle(style);
-            } else if (body != null && body.length() > 40) {
-                builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
+            } else {
+                if (fallbackLargeIcon != null) {
+                    builder.setLargeIcon(fallbackLargeIcon);
+                }
+                if (body != null && body.length() > 40) {
+                    builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
+                }
             }
 
             Intent tapIntent = new Intent(MainActivity.this, MainActivity.class);
@@ -2806,14 +3137,22 @@ public class MainActivity extends BridgeActivity {
             PendingIntent contentIntent = PendingIntent.getActivity(MainActivity.this, notifId, tapIntent, piFlags);
             builder.setContentIntent(contentIntent);
 
-            NotificationManagerCompat.from(MainActivity.this).notify(notifId, builder.build());
+            String cleanTag = (tag != null && !tag.trim().isEmpty())
+                ? (tag.trim().startsWith("otaku_") ? tag.trim() : ("otaku_" + tag.trim()))
+                : null;
+            if (cleanTag != null) {
+                if (cleanTag.length() > 96) cleanTag = cleanTag.substring(0, 96);
+                NotificationManagerCompat.from(MainActivity.this).notify(cleanTag, notifId, builder.build());
+            } else {
+                NotificationManagerCompat.from(MainActivity.this).notify(notifId, builder.build());
+            }
         } catch (Throwable ignored) {}
     }
 }
 `;
 
   fs.writeFileSync(mainActivityPath, upgradedJava, 'utf8');
-  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V9 (حفظ التنزيلات في مجلدات منظمة + MediaStore.Downloads).');
+  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V11 (تنزيل مباشر سريع + منع تكرار الإشعارات + أيقونات نظيفة).');
 }
 
 function findMatchingBraceEnd(source, openBraceIndex) {
@@ -3180,7 +3519,7 @@ function patchAppIcons() {
     android:viewportHeight="24">
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M12,2L4,5.5v6.2c0,5.2 3.4,9.9 8,11.3c4.6,-1.4 8,-6.1 8,-11.3V5.5L12,2zM16.5,15.5h-2.1v-4.2L12,14.2L9.6,11.3v4.2H7.5V8.3h2.1l2.4,3.1l2.4,-3.1h2.1V15.5z" />
+        android:pathData="M6,2h12c2.21,0 4,1.79 4,4v12c0,2.21 -1.79,4 -4,4H6c-2.21,0 -4,-1.79 -4,-4V6c0,-2.21 1.79,-4 4,-4zM9.6,7.5v9l7.2,-4.5l-7.2,-4.5z" />
 </vector>
 `;
   fs.writeFileSync(path.join(resDrawableDir, 'ic_stat_otakumod.xml'), statNotifVectorXml, 'utf8');

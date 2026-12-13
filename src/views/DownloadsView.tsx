@@ -34,7 +34,11 @@ import {
   isBrowserDirectoryPickerSupported,
   getSavedBrowserDownloadsFolderName,
   pickBrowserDownloadsDirectory,
+  openWorkDownloadFolder,
 } from '../utils/deviceDownloadStorage';
+import { openExternalPlayer } from '../utils/externalNavigation';
+import { resolveAbsoluteApiUrlForExternalIntent } from '../utils/apiUrl';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import ViewportPortal from '../components/ViewportPortal';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
 import ContainedArtwork from '../components/ContainedArtwork';
@@ -87,10 +91,6 @@ export default function DownloadsView({
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
-  const [playingOffline, setPlayingOffline] = useState<{
-    title: string;
-    url: string;
-  } | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [browserDirSupported] = useState(() => isBrowserDirectoryPickerSupported());
   const [linkedFolderName, setLinkedFolderName] = useState<string | null>(null);
@@ -159,11 +159,19 @@ export default function DownloadsView({
 
       let group = map.get(groupKey);
       if (!group) {
+        const normalizedTitle = getUnifiedWorkTitle(
+          {
+            title: item.animeTitle,
+            englishTitle: item.englishTitle,
+            romajiTitle: item.romajiTitle,
+          },
+          isChapter ? 'مانجا' : 'أنمي',
+        );
         group = {
           groupKey,
           itemType: isChapter ? 'chapter' : 'episode',
           workId,
-          title: item.animeTitle || (isChapter ? 'مانجا' : 'أنمي'),
+          title: normalizedTitle,
           posterUrl: item.posterUrl,
           items: [],
           activeCount: 0,
@@ -244,20 +252,18 @@ export default function DownloadsView({
     }
   };
 
-  const handlePlayOffline = async (item: DownloadQueueItem) => {
-    const objUrl = await downloadManagerService.getOfflineVideoUrl(item.id);
-    if (!objUrl) {
-      setFeedback('تم حفظ الحلقة على جهازك؛ يمكنك تشغيلها مباشرة من مجلد التنزيلات في الجهاز.');
-      setTimeout(() => setFeedback(null), 4000);
-      return;
-    }
-    setPlayingOffline({
-      title: `${item.animeTitle} · الحلقة ${item.episodeNum}`,
-      url: objUrl,
+  const handleOpenWorkFolder = async (group: WorkGroup) => {
+    const res = await openWorkDownloadFolder({
+      itemType: group.itemType,
+      workTitle: group.title,
     });
+    if (!res.opened) {
+      setFeedback(`مسار مجلد العمل: ${res.displayDir}`);
+      setTimeout(() => setFeedback(null), 4500);
+    }
   };
 
-  const handleOpenCompletedItem = (item: DownloadQueueItem) => {
+  const handleOpenCompletedItem = async (item: DownloadQueueItem) => {
     if (item.status !== 'completed') return;
     if (item.itemType === 'chapter') {
       if (item.hasOfflineFile) {
@@ -268,20 +274,30 @@ export default function DownloadsView({
       }
       return;
     }
-    if (item.hasOfflineFile) {
-      void handlePlayOffline(item);
-    } else if (item.externalDirectUrl || item.downloadUrl) {
-      void handleExternalHandoff(item);
-    }
-  };
 
-  const closeOfflinePlayer = () => {
-    if (playingOffline?.url) {
-      try {
-        URL.revokeObjectURL(playingOffline.url);
-      } catch {}
+    const epTitle = `${getUnifiedWorkTitle({ title: item.animeTitle, englishTitle: item.englishTitle, romajiTitle: item.romajiTitle }, 'أنمي')} · الحلقة ${item.episodeNum}`;
+    const candidateTarget =
+      item.savedNativeUri ||
+      item.externalDirectUrl ||
+      (item.downloadUrl ? resolveAbsoluteApiUrlForExternalIntent(item.downloadUrl) : '');
+
+    if (candidateTarget) {
+      const opened = await openExternalPlayer(
+        candidateTarget,
+        epTitle,
+        item.externalDirectMime || 'video/*',
+      );
+      if (opened) return;
     }
-    setPlayingOffline(null);
+
+    const folderRes = await openWorkDownloadFolder({
+      itemType: 'episode',
+      workTitle: item.animeTitle,
+      englishTitle: item.englishTitle,
+      romajiTitle: item.romajiTitle,
+    });
+    setFeedback(`شغّل الحلقة عبر مشغل الفيديو الخارجي من مجلد: ${folderRes.displayDir}`);
+    setTimeout(() => setFeedback(null), 4500);
   };
 
   const handleSaveDevice = async (item: DownloadQueueItem) => {
@@ -699,10 +715,19 @@ export default function DownloadsView({
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
+                        onClick={() => void handleOpenWorkFolder(group)}
+                        title={`فتح مجلد ${group.title}`}
+                        aria-label={`فتح مجلد ${group.title}`}
+                        className="min-w-[44px] min-h-[44px] rounded-full hover:bg-emerald-500/15 text-emerald-400 hover:text-emerald-300 flex items-center justify-center transition cursor-pointer"
+                      >
+                        <FolderOpen size={18} />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleRemoveGroup(group)}
                         title="حذف تنزيلات هذا العمل"
                         aria-label={`حذف تنزيلات ${group.title}`}
-                        className="min-w-[40px] min-h-[40px] rounded-full hover:bg-red-950/50 text-neutral-400 hover:text-red-400 flex items-center justify-center transition cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] rounded-full hover:bg-red-950/50 text-neutral-400 hover:text-red-400 flex items-center justify-center transition cursor-pointer"
                       >
                         <Trash2 size={17} />
                       </button>
@@ -710,7 +735,7 @@ export default function DownloadsView({
                         type="button"
                         onClick={() => toggleGroup(group, groupIdx)}
                         aria-label={expanded ? 'طي القائمة' : 'عرض القائمة'}
-                        className="min-w-[40px] min-h-[40px] rounded-full hover:bg-white/5 text-neutral-300 hover:text-white flex items-center justify-center transition cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/5 text-neutral-300 hover:text-white flex items-center justify-center transition cursor-pointer"
                       >
                         <ChevronDown
                           size={20}
@@ -735,7 +760,15 @@ export default function DownloadsView({
                         const isChapter = item.itemType === 'chapter';
                         const canOpenDirectly =
                           isCompleted &&
-                          (item.hasOfflineFile || (!isChapter && Boolean(item.externalDirectUrl || item.downloadUrl)));
+                          (isChapter
+                            ? Boolean(item.hasOfflineFile)
+                            : Boolean(
+                                item.savedNativeUri ||
+                                  item.externalDirectUrl ||
+                                  item.downloadUrl ||
+                                  item.savedToSystemDownloads ||
+                                  item.hasOfflineFile,
+                              ));
 
                         const itemBytes =
                           item.totalBytes > 0 ? item.totalBytes : item.downloadedBytes || 0;
@@ -1038,37 +1071,6 @@ export default function DownloadsView({
         )}
       </ViewportPortal>
 
-      {/* Offline Video Player Overlay */}
-      <ViewportPortal>
-        {playingOffline && (
-          <div
-            className="theme-keep-dark fixed inset-0 z-[150] bg-black/95 flex flex-col items-center justify-center p-4"
-            dir="rtl"
-          >
-            <div className="w-full max-w-4xl flex items-center justify-between gap-3 mb-3">
-              <h3 className="text-sm sm:text-base font-black text-white truncate">
-                {playingOffline.title}
-              </h3>
-              <button
-                type="button"
-                onClick={closeOfflinePlayer}
-                aria-label="إغلاق المشغل"
-                className="min-w-[44px] min-h-[44px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-white flex items-center justify-center cursor-pointer"
-              >
-                <X size={20} />
-              </button>
-            </div>
-            <video
-              key={playingOffline.url}
-              src={playingOffline.url}
-              controls
-              autoPlay
-              playsInline
-              className="w-full max-w-4xl aspect-video bg-black rounded-2xl border border-white/10"
-            />
-          </div>
-        )}
-      </ViewportPortal>
     </div>
   );
 }

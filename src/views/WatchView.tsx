@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import Hls from 'hls.js';
 import {
   MessageSquare,
   Download,
@@ -21,9 +20,6 @@ import {
   RefreshCw,
   X,
   ChevronRight,
-  SlidersHorizontal,
-  Maximize2,
-  Minimize2
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { isStaffEmail } from '../services/moderationService';
@@ -38,7 +34,8 @@ import {
   addDoc,
   serverTimestamp,
   doc,
-  updateDoc
+  updateDoc,
+  increment
 } from 'firebase/firestore';
 import { cleanTitleName } from '../data/storeItems';
 import { resolveStoreItemById } from '../services/storeCatalogService';
@@ -54,19 +51,16 @@ import {
   resolveDownloadFolderLocation,
   saveBlobToStructuredDownloads,
 } from '../utils/deviceDownloadStorage';
+import { requestSystemStoragePermission } from '../utils/systemPermissions';
 import { downloadManagerService } from '../services/downloadManagerService';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import { isDeadLegacyHostUrl, normalizeArabicHostName } from '../utils/arabicSourcesEdge';
 import { REMOTE_ACTION_EVENT, type RemoteActionDetail } from '../utils/tvRemoteNavigation';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import {
   getAdaptiveNetworkProfile,
-  normalizeHlsLevels,
   pickBestAdaptiveMp4SourceIndex,
-  pickDowngradedMp4Source,
-  selectHlsAutoLevelCap,
-  type AdaptiveNetworkProfile,
-  type HlsQualityLevelOption,
 } from '../sources/adaptiveQuality';
 
 interface WatchViewProps {
@@ -102,16 +96,6 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const [launchingExternalDownload, setLaunchingExternalDownload] = useState(false);
   const [qualityPickerMode, setQualityPickerMode] = useState<'play' | 'download' | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
-  const [isPlayerFullscreen, setIsPlayerFullscreen] = useState(false);
-  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
-  const isAnyFullscreenRef = React.useRef(false);
-  const [hlsLevels, setHlsLevels] = useState<HlsQualityLevelOption[]>([]);
-  const [selectedHlsLevel, setSelectedHlsLevel] = useState<number>(-1);
-  const [activeAutoHeight, setActiveAutoHeight] = useState<number | null>(null);
-  const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
-  const [networkProfile, setNetworkProfile] = useState<AdaptiveNetworkProfile>(() =>
-    getAdaptiveNetworkProfile(),
-  );
   const [downloadFeedback, setDownloadFeedback] = useState<{
     type: 'error' | 'success';
     text: string;
@@ -127,13 +111,9 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const autoBackupEpRef = React.useRef<string>('');
   const backupInFlightEpRef = React.useRef<string>('');
   const warmTimerRef = React.useRef<number | null>(null);
-  const playerContainerRef = React.useRef<HTMLDivElement | null>(null);
-  const videoRef = React.useRef<HTMLVideoElement | null>(null);
-  const hlsInstanceRef = React.useRef<Hls | null>(null);
-  const stallTimestampsRef = React.useRef<number[]>([]);
-  const autoDowngradedUrlRef = React.useRef<string>('');
   const { user, userData, userRole } = useAuth();
   const display = useDeviceDisplay();
+  const unifiedAnimeTitle = getUnifiedWorkTitle(anime, 'أنمي');
   const [confirmDeleteChatId, setConfirmDeleteChatId] = useState<string | null>(null);
   const MIN_COMMENT_LEVEL = 5;
   const userLevel = userData?.level || 1;
@@ -141,6 +121,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
 
   // Real-time Watchroom Live Chat States
   const [liveComments, setLiveComments] = useState<any[]>([]);
+  const [likedChatIds, setLikedChatIds] = useState<Record<string, boolean>>({});
   const [newChatText, setNewChatText] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
   const [episodeSearchQuery, setEpisodeSearchQuery] = useState('');
@@ -178,7 +159,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         const pct = totalEps > 0 ? Math.min(95, Math.max(15, Math.round((epNum / totalEps) * 100))) : 35;
         watchHistoryService.recordWatch(user?.id, {
           id: String(anime._id),
-          title: anime.title || 'أنمي',
+          title: unifiedAnimeTitle,
           posterUrl: anime.posterUrl || anime.thumbnailUrl || '',
           lastEpisode: String(epNum),
           progress: pct,
@@ -543,229 +524,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     };
   }, []);
 
-  // Sync fullscreen state & Escape handler
-  useEffect(() => {
-    const onFsChange = () => {
-      const fsEl =
-        document.fullscreenElement ||
-        (document as any).webkitFullscreenElement ||
-        (document as any).mozFullScreenElement;
-      const activeNative = Boolean(fsEl);
-      setIsNativeFullscreen(activeNative);
-      if (!activeNative) {
-        try { (screen.orientation as any)?.unlock?.(); } catch (_) {}
-        // Only clear CSS fallback when user exited native fullscreen that was attached to our container
-        setIsPlayerFullscreen((prev) => (prev ? false : prev));
-      } else {
-        // Lock landscape softly when browser enters fullscreen on mobile if permitted
-        try { (screen.orientation as any)?.lock?.('landscape')?.catch?.(() => {}); } catch (_) {}
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isAnyFullscreenRef.current) {
-        setIsPlayerFullscreen(false);
-        try { (screen.orientation as any)?.unlock?.(); } catch (_) {}
-      }
-    };
-    document.addEventListener('fullscreenchange', onFsChange);
-    document.addEventListener('webkitfullscreenchange', onFsChange);
-    document.addEventListener('mozfullscreenchange', onFsChange);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('fullscreenchange', onFsChange);
-      document.removeEventListener('webkitfullscreenchange', onFsChange);
-      document.removeEventListener('mozfullscreenchange', onFsChange);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, []);
-
-  useEffect(() => {
-    const syncNetwork = () => {
-      const nextProfile = getAdaptiveNetworkProfile();
-      setNetworkProfile(nextProfile);
-      const hls = hlsInstanceRef.current;
-      if (hls && Array.isArray(hls.levels) && hls.levels.length > 0 && selectedHlsLevel === -1) {
-        hls.autoLevelCapping = selectHlsAutoLevelCap(hls.levels, nextProfile.maxAutoHeightCap);
-      }
-    };
-    const conn = typeof navigator !== 'undefined' ? (navigator as any).connection : null;
-    conn?.addEventListener?.('change', syncNetwork);
-    window.addEventListener('online', syncNetwork);
-    window.addEventListener('storage', syncNetwork);
-    return () => {
-      conn?.removeEventListener?.('change', syncNetwork);
-      window.removeEventListener('online', syncNetwork);
-      window.removeEventListener('storage', syncNetwork);
-    };
-  }, [selectedHlsLevel]);
-
-  useEffect(() => {
-    if (hlsInstanceRef.current) {
-      try { hlsInstanceRef.current.destroy(); } catch (_) {}
-      hlsInstanceRef.current = null;
-    }
-    setHlsLevels([]);
-    setSelectedHlsLevel(-1);
-    setActiveAutoHeight(null);
-    setQualityMenuOpen(false);
-    stallTimestampsRef.current = [];
-
-    const videoEl = videoRef.current;
-    if (!extractedStream || !videoEl) return;
-
-    if (extractedStream.type === 'hls') {
-      if (Hls.isSupported()) {
-        const profile = getAdaptiveNetworkProfile();
-        setNetworkProfile(profile);
-        const hls = new Hls({
-          enableWorker: true,
-          lowLatencyMode: false,
-          capLevelToPlayerSize: true,
-          startFragPrefetch: true,
-          maxBufferLength: profile.maxBufferLength,
-          maxMaxBufferLength: profile.saveData ? 32 : 60,
-          backBufferLength: 20,
-          abrEwmaDefaultEstimate: profile.recommendedStartBitrate,
-          manifestLoadingMaxRetry: 3,
-          levelLoadingMaxRetry: 3,
-          fragLoadingMaxRetry: 4,
-        });
-        hlsInstanceRef.current = hls;
-        let networkRetries = 0;
-        let mediaRetries = 0;
-        hls.loadSource(extractedStream.url);
-        hls.attachMedia(videoEl);
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          const parsedLevels = normalizeHlsLevels(hls.levels || []);
-          setHlsLevels(parsedLevels);
-          const capIdx = selectHlsAutoLevelCap(hls.levels || [], profile.maxAutoHeightCap);
-          hls.autoLevelCapping = capIdx;
-          try {
-            if (videoEl.textTracks && videoEl.textTracks.length > 0) {
-              for (let i = 0; i < videoEl.textTracks.length; i++) {
-                videoEl.textTracks[i].mode = i === 0 ? 'showing' : 'disabled';
-              }
-            }
-          } catch {}
-          videoEl.play().catch(() => {});
-        });
-        hls.on(Hls.Events.LEVEL_SWITCHED, (_evt, data) => {
-          const lvl = hls.levels?.[data.level];
-          if (lvl?.height) {
-            setActiveAutoHeight(lvl.height);
-          }
-        });
-        hls.on(Hls.Events.ERROR, (_evt, data) => {
-          if (!data.fatal) return;
-          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
-            networkRetries += 1;
-            try {
-              hls.startLoad();
-              return;
-            } catch (_) {}
-          }
-          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 1) {
-            mediaRetries += 1;
-            try {
-              hls.recoverMediaError();
-              return;
-            } catch (_) {}
-          }
-          try { hls.destroy(); } catch (_) {}
-          hlsInstanceRef.current = null;
-          setExtractedStream(null);
-        });
-      } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
-        videoEl.src = extractedStream.url;
-        videoEl.play().catch(() => {});
-      }
-    }
-
-    return () => {
-      if (hlsInstanceRef.current) {
-        try { hlsInstanceRef.current.destroy(); } catch (_) {}
-        hlsInstanceRef.current = null;
-      }
-    };
-  }, [extractedStream?.url, extractedStream?.type]);
-
-  const exitAnyFullscreenAndOrientation = React.useCallback(async () => {
-    const fsEl =
-      document.fullscreenElement ||
-      (document as any).webkitFullscreenElement ||
-      (document as any).mozFullScreenElement;
-    if (fsEl) {
-      try {
-        if (document.exitFullscreen) await document.exitFullscreen();
-        else if ((document as any).webkitExitFullscreen) (document as any).webkitExitFullscreen();
-      } catch (_) {}
-    }
-    try { (screen.orientation as any)?.unlock?.(); } catch (_) {}
-    setIsPlayerFullscreen(false);
-  }, []);
-
   const handleSafeBack = React.useCallback(() => {
     try {
       (document.activeElement as HTMLElement | null)?.blur?.();
       window.focus?.();
     } catch (_) {}
-    void exitAnyFullscreenAndOrientation();
     onBack();
-  }, [exitAnyFullscreenAndOrientation, onBack]);
-
-  const togglePlayerFullscreen = React.useCallback(async () => {
-    const fsEl =
-      document.fullscreenElement ||
-      (document as any).webkitFullscreenElement ||
-      (document as any).mozFullScreenElement;
-    if (fsEl || isPlayerFullscreen || isNativeFullscreen) {
-      await exitAnyFullscreenAndOrientation();
-      return;
-    }
-
-    // Activate CSS theater fullscreen immediately and attempt native OS fullscreen without breaking playback
-    setIsPlayerFullscreen(true);
-    try { (screen.orientation as any)?.lock?.('landscape')?.catch?.(() => {}); } catch (_) {}
-
-    const target = playerContainerRef.current || videoRef.current;
-    if (!target) return;
-    try {
-      if (typeof target.requestFullscreen === 'function') {
-        await target.requestFullscreen();
-      } else if (typeof (target as any).webkitRequestFullscreen === 'function') {
-        (target as any).webkitRequestFullscreen();
-      } else if (videoRef.current && typeof (videoRef.current as any).webkitEnterFullscreen === 'function') {
-        (videoRef.current as any).webkitEnterFullscreen();
-      }
-    } catch {
-      // Keep CSS theater fullscreen active seamlessly when WebView/platform declines native requestFullscreen
-    }
-  }, [isPlayerFullscreen, isNativeFullscreen, exitAnyFullscreenAndOrientation]);
-
-  useEffect(() => {
-    isAnyFullscreenRef.current = Boolean(isPlayerFullscreen || isNativeFullscreen);
-  }, [isPlayerFullscreen, isNativeFullscreen]);
-
-  // Expose fullscreen exit interceptor using ref so state changes NEVER trigger premature unmount cleanup
-  useEffect(() => {
-    (window as any).__otakuExitWatchFullscreen = () => {
-      const fsEl =
-        document.fullscreenElement ||
-        (document as any).webkitFullscreenElement ||
-        (document as any).mozFullScreenElement;
-      if (fsEl || isAnyFullscreenRef.current) {
-        void exitAnyFullscreenAndOrientation();
-        return true;
-      }
-      return false;
-    };
-    return () => {
-      if ((window as any).__otakuExitWatchFullscreen) {
-        delete (window as any).__otakuExitWatchFullscreen;
-      }
-      void exitAnyFullscreenAndOrientation();
-    };
-  }, [exitAnyFullscreenAndOrientation]);
+  }, [onBack]);
 
   const handleRefreshServers = () => {
     if (!episode || loadingServers) return;
@@ -1135,7 +900,6 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               file: ensureProxiedStreamUrl(String(src.file || '')),
             }));
             const netProf = getAdaptiveNetworkProfile();
-            setNetworkProfile(netProf);
             const initialIdx =
               streamType === 'direct' && mappedSources.length > 1
                 ? pickBestAdaptiveMp4SourceIndex(mappedSources, netProf)
@@ -1143,7 +907,6 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             const initialFile = mappedSources[initialIdx]?.file || ensureProxiedStreamUrl(directUrl);
             const initialType =
               mappedSources[initialIdx]?.type === 'hls' ? 'hls' : streamType;
-            autoDowngradedUrlRef.current = '';
             setExtractedStream({
               url: initialFile,
               type: initialType,
@@ -1278,14 +1041,14 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     const blob = new Blob(chunks, { type: ct.startsWith('video/') ? ct : 'video/mp4' });
     const folderLoc = resolveDownloadFolderLocation({
       itemType: 'episode',
-      workTitle: anime?.title,
+      workTitle: unifiedAnimeTitle,
       englishTitle: anime?.englishTitle,
       romajiTitle: anime?.romajiTitle,
     });
     const saveRes = await saveBlobToStructuredDownloads(
       {
         itemType: 'episode',
-        workTitle: anime?.title,
+        workTitle: unifiedAnimeTitle,
         englishTitle: anime?.englishTitle,
         romajiTitle: anime?.romajiTitle,
       },
@@ -1315,6 +1078,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (downloadingKey) return;
     setDownloadingKey(keyId);
     setDownloadFeedback(null);
+    void requestSystemStoragePermission();
 
     try {
       const candidateUrls = Array.from(
@@ -1392,7 +1156,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         if (directTargetUrl && /^https?:\/\//i.test(directTargetUrl)) {
           const dlLoc = resolveDownloadFolderLocation({
             itemType: 'episode',
-            workTitle: anime?.title,
+            workTitle: unifiedAnimeTitle,
             englishTitle: anime?.englishTitle,
             romajiTitle: anime?.romajiTitle,
           });
@@ -1475,7 +1239,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           : directMp4Sources.find((src) => matchQualityTierFromLabel(src.label) === selectedQuality);
       if (exactMatch?.file) {
         const absUrl = resolveAbsoluteApiUrlForExternalIntent(exactMatch.file);
-        const epTitle = `${anime?.title || 'أنمي'} - ${episode?.title || `الحلقة ${episode?.num || 1}`}`;
+        const epTitle = `${unifiedAnimeTitle} - ${episode?.title || `الحلقة ${episode?.num || 1}`}`;
         const ok = await openExternalPlayer(absUrl, epTitle, 'video/*');
         if (!ok) {
           setActionNotice('تعذر فتح المشغل الخارجي على هذا الجهاز.');
@@ -1486,7 +1250,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
 
     if (selectedQuality === 'auto' && extractedStream?.url && extractedStream.type === 'direct') {
       const absUrl = resolveAbsoluteApiUrlForExternalIntent(extractedStream.url);
-      const epTitle = `${anime?.title || 'أنمي'} - ${episode?.title || `الحلقة ${episode?.num || 1}`}`;
+      const epTitle = `${unifiedAnimeTitle} - ${episode?.title || `الحلقة ${episode?.num || 1}`}`;
       const ok = await openExternalPlayer(absUrl, epTitle, 'video/*');
       if (!ok) {
         setActionNotice('تعذر فتح المشغل الخارجي على هذا الجهاز.');
@@ -1527,21 +1291,21 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         }),
       });
       const data = await resp.json();
-      const epTitle = `${anime?.title || 'أنمي'} - ${episode?.title || `الحلقة ${episode?.num || 1}`}`;
+      const epTitle = `${unifiedAnimeTitle} - ${episode?.title || `الحلقة ${episode?.num || 1}`}`;
       if (data?.success && data?.streamUrl) {
         if (selectedQuality !== 'auto' && data.resolvedQuality && data.resolvedQuality !== selectedQuality) {
           setActionNotice(`تم التشغيل بأقرب جودة متوفرة (${data.resolvedQuality}).`);
         }
         const targetUrl = resolveAbsoluteApiUrlForExternalIntent(data.streamUrl);
         await openExternalPlayer(targetUrl, epTitle, data.mimeType || 'video/*');
-      } else if (activeServerUrl) {
-        await openExternalPlayer(activeServerUrl, epTitle, 'video/*');
+      } else if (resolvedIframeUrl || activeServerUrl) {
+        await openExternalPlayer((resolvedIframeUrl || activeServerUrl)!, epTitle, 'video/*');
       } else {
         setActionNotice('تعذر تجهيز رابط التشغيل الخارجي، يرجى تجربة سيرفر آخر.');
       }
     } catch {
-      if (activeServerUrl) {
-        await openExternalPlayer(activeServerUrl, anime?.title || 'Anime', 'video/*');
+      if (resolvedIframeUrl || activeServerUrl) {
+        await openExternalPlayer((resolvedIframeUrl || activeServerUrl)!, unifiedAnimeTitle, 'video/*');
       } else {
         setActionNotice('تعذر فتح المشغل الخارجي، يرجى المحاولة مجدداً.');
       }
@@ -1598,10 +1362,11 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         resolveAbsoluteApiUrlForExternalIntent(data.downloadUrl);
       const dlLoc = resolveDownloadFolderLocation({
         itemType: 'episode',
-        workTitle: anime?.title,
+        workTitle: unifiedAnimeTitle,
         englishTitle: anime?.englishTitle,
         romajiTitle: anime?.romajiTitle,
       });
+      void requestSystemStoragePermission();
       await openDownloadManager(targetUrl, filename, data.externalDirectMime || 'video/mp4', dlLoc.relativeDir);
     } catch {
       setActionNotice('تعذر بدء التنزيل الخارجي، يرجى المحاولة مرة أخرى.');
@@ -1612,11 +1377,12 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
 
   const handleQueueCurrentEpisode = () => {
     if (!episode) return;
+    void requestSystemStoragePermission();
     downloadManagerService.enqueueBatch(
       {
         _id: anime?._id || anime?.malId || 'anime',
         malId: anime?.malId,
-        title: anime?.title || 'أنمي',
+        title: unifiedAnimeTitle,
         englishTitle: anime?.englishTitle,
         romajiTitle: anime?.romajiTitle,
         okanimeSlug: anime?.okanimeSlug,
@@ -1682,13 +1448,56 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     }
   };
 
-  const handleLikeComment = async (chatId: string, currentLikes: number) => {
-    if (!user) return;
+  const handleLikeComment = async (chat: any) => {
+    if (!user || !chat?.id) return;
+    const chatId = String(chat.id);
+    const wasLiked = Boolean(likedChatIds[chatId]);
+    const isNewLike = !wasLiked;
+    const currentLikes = Number(chat.likes || 0);
+    const nextLikes = isNewLike ? currentLikes + 1 : Math.max(0, currentLikes - 1);
+
+    setLikedChatIds((prev) => ({ ...prev, [chatId]: isNewLike }));
+
+    if (isNewLike && chat.userId && chat.userId !== user.id) {
+      const epCommentsId = `${anime?._id || ''}-ep-${episode?.num || '1'}`;
+      const snippet = String(chat.text || '').trim();
+      void import('../services/notificationsService')
+        .then(({ notificationsService }) =>
+          notificationsService.createUserNotification(String(chat.userId), {
+            title: '👍 إعجاب جديد بتعليقك',
+            body: `أُعجب ${userData?.displayName || user.displayName || 'أحد الأعضاء'} بتعليقك في الحلقة ${episode?.num || ''}: "${snippet.slice(0, 45)}${snippet.length > 45 ? '...' : ''}"`,
+            type: 'social',
+            imageUrl: anime?.posterUrl || undefined,
+            linkTo: `watch_episode:${anime?._id}:${episode?.num || '1'}`,
+            metadata: {
+              animeId: anime?._id,
+              episodeNumber: String(episode?.num || '1'),
+              commentThreadId: epCommentsId,
+              commentId: chatId,
+            },
+            dedupeKey: `like_comment_${user.id}_${chatId}`,
+          }),
+        )
+        .catch(() => {});
+    }
+
     try {
       await updateDoc(doc(db, 'comments', chatId), {
-        likes: currentLikes + 1
+        likes: nextLikes,
       });
+      if (chat.userId) {
+        if (isNewLike) {
+          void import('../services/gamificationService')
+            .then(({ incrementInteraction }) => incrementInteraction(String(chat.userId), 'like'))
+            .catch(() => {});
+        } else {
+          void updateDoc(doc(db, 'users', String(chat.userId)), {
+            likesReceived: increment(-1),
+          }).catch(() => {});
+        }
+      }
     } catch (e) {
+      setLikedChatIds((prev) => ({ ...prev, [chatId]: wasLiked }));
       console.error("Error liking comment", e);
     }
   };
@@ -1735,17 +1544,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     !display.isLandscapePhone &&
     (display.isBookPosture || display.isDesktop || display.viewportWidth >= 1024);
 
-  // Smart TV Remote & Keyboard Playback Controls
+  // Smart TV Remote & Keyboard Navigation Controls
   useEffect(() => {
-    const seekVideoBy = (deltaSeconds: number) => {
-      const videoEl = videoRef.current;
-      if (!videoEl || !Number.isFinite(videoEl.duration || 0)) return;
-      try {
-        const nextTime = Math.max(0, Math.min(videoEl.duration || Number.MAX_SAFE_INTEGER, (videoEl.currentTime || 0) + deltaSeconds));
-        videoEl.currentTime = nextTime;
-      } catch {}
-    };
-
     const onRemoteAction = (ev: Event) => {
       const detail = (ev as CustomEvent<RemoteActionDetail>).detail;
       if (!detail) return;
@@ -1761,43 +1561,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
 
       if (action === 'back') {
         ev.preventDefault();
-        const fsEl =
-          document.fullscreenElement ||
-          (document as any).webkitFullscreenElement ||
-          (document as any).mozFullScreenElement;
-        if (fsEl || isPlayerFullscreen) {
-          void exitAnyFullscreenAndOrientation();
-        } else {
-          handleSafeBack();
-        }
+        handleSafeBack();
         return;
       }
 
-      const videoEl = videoRef.current;
-      if (action === 'play-pause' && videoEl) {
+      if (action === 'play-pause' || action === 'play') {
         ev.preventDefault();
-        if (videoEl.paused) void videoEl.play().catch(() => {});
-        else videoEl.pause();
-        return;
-      }
-      if (action === 'play' && videoEl) {
-        ev.preventDefault();
-        void videoEl.play().catch(() => {});
-        return;
-      }
-      if ((action === 'pause' || action === 'stop') && videoEl) {
-        ev.preventDefault();
-        videoEl.pause();
-        return;
-      }
-      if (action === 'seek-forward' && videoEl) {
-        ev.preventDefault();
-        seekVideoBy(10);
-        return;
-      }
-      if (action === 'seek-backward' && videoEl) {
-        ev.preventDefault();
-        seekVideoBy(-10);
+        openQualityPicker('play');
         return;
       }
       if (action === 'next' && nextEpisode) {
@@ -1810,60 +1580,15 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         ev.preventDefault();
         setEpisode(prevEpisode);
         if (onEpisodeSelect) onEpisodeSelect(prevEpisode);
-        return;
-      }
-      if (
-        (action === 'left' || action === 'right') &&
-        videoEl &&
-        (isPlayerFullscreen || document.activeElement === videoEl || playerContainerRef.current?.contains(document.activeElement))
-      ) {
-        ev.preventDefault();
-        seekVideoBy(action === 'right' ? 10 : -10);
-      }
-    };
-
-    const onPlayerKeyDown = (e: KeyboardEvent) => {
-      if (qualityPickerMode !== null) return;
-      const active = document.activeElement as HTMLElement | null;
-      const tag = active?.tagName?.toLowerCase() || '';
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || active?.isContentEditable) return;
-
-      const videoEl = videoRef.current;
-      const key = e.key.toLowerCase();
-      if (key === 'k' && videoEl) {
-        e.preventDefault();
-        if (videoEl.paused) void videoEl.play().catch(() => {});
-        else videoEl.pause();
-      } else if (e.key === ' ' && videoEl && tag !== 'button' && tag !== 'a') {
-        e.preventDefault();
-        if (videoEl.paused) void videoEl.play().catch(() => {});
-        else videoEl.pause();
-      } else if (key === 'm' && videoEl) {
-        e.preventDefault();
-        videoEl.muted = !videoEl.muted;
-      } else if (key === 'f' && (videoEl || playerContainerRef.current)) {
-        e.preventDefault();
-        void togglePlayerFullscreen();
-      } else if (key === 'j' && videoEl) {
-        e.preventDefault();
-        seekVideoBy(-10);
-      } else if (key === 'l' && videoEl) {
-        e.preventDefault();
-        seekVideoBy(10);
       }
     };
 
     window.addEventListener(REMOTE_ACTION_EVENT, onRemoteAction as EventListener);
-    window.addEventListener('keydown', onPlayerKeyDown);
     return () => {
       window.removeEventListener(REMOTE_ACTION_EVENT, onRemoteAction as EventListener);
-      window.removeEventListener('keydown', onPlayerKeyDown);
     };
   }, [
     qualityPickerMode,
-    isPlayerFullscreen,
-    togglePlayerFullscreen,
-    exitAnyFullscreenAndOrientation,
     handleSafeBack,
     nextEpisode,
     prevEpisode,
@@ -1910,7 +1635,6 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           !display.isLandscapePhone &&
           watchBarGeo.mode === 'flank-center';
         const showWatchCutoutBar =
-          !isPlayerFullscreen &&
           !isSplitWatchLayout &&
           watchBarGeo.hasCutout &&
           watchBarGeo.mode !== 'below-safe-top';
@@ -1919,27 +1643,22 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           : watchBarGeo.hasCutout
           ? watchBarGeo.exactCutoutHeightPx
           : Math.max(0, Math.round(display.safeTop || 0));
+        const activeServerObj = servers.find((s) => s.url === activeServerUrl);
+        const activeServerLabel = activeServerUrl
+          ? getCleanServerMainName(activeServerObj?.serverName || '', activeServerUrl, 0)
+          : '';
+        const watchStageBackdrop = anime?.bannerImage || anime?.posterUrl || anime?.thumbnailUrl || '';
         return (
         <div
-          ref={playerContainerRef}
-          data-tv-trap-arrows={isPlayerFullscreen && Boolean(extractedStream) ? 'true' : undefined}
-          className={
-            isPlayerFullscreen
-              ? 'fixed inset-0 z-[9999] w-screen h-[100dvh] bg-black flex items-center justify-center'
-              : `w-full bg-black border-b border-neutral-900 shadow-2xl ${
-                  isSplitWatchLayout
-                    ? 'rounded-2xl overflow-hidden border border-white/10'
-                    : 'sticky top-0 z-50'
-                }`
-          }
-          style={
-            isPlayerFullscreen
-              ? { paddingTop: 'var(--safe-top, 0px)' }
-                : {
-                    paddingTop: showWatchCutoutBar ? `${watchBarGeo.headerTopPx}px` : `${collapsedPlayerTopPx}px`,
-                    height: display.isTabletopPosture ? 'var(--fold-top-pane, 46dvh)' : undefined,
-                  }
-          }
+          className={`w-full bg-black border-b border-neutral-900 shadow-2xl ${
+            isSplitWatchLayout
+              ? 'rounded-2xl overflow-hidden border border-white/10'
+              : 'sticky top-0 z-50'
+          }`}
+          style={{
+            paddingTop: showWatchCutoutBar ? `${watchBarGeo.headerTopPx}px` : `${collapsedPlayerTopPx}px`,
+            height: display.isTabletopPosture ? 'var(--fold-top-pane, 46dvh)' : undefined,
+          }}
         >
           {showWatchCutoutBar && (
               isFlankCenter ? (
@@ -1964,10 +1683,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                       {onAnimeClick ? (
                         <button
                           type="button"
-                          onClick={() => {
-                            void exitAnyFullscreenAndOrientation();
-                            onAnimeClick();
-                          }}
+                          onClick={onAnimeClick}
                           className="min-h-[38px] px-2.5 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 hover:text-white rounded-xl border border-white/10 text-[11px] font-black transition cursor-pointer shrink-0 flex items-center gap-1"
                         >
                           <Tv size={14} className="text-purple-400" />
@@ -1993,7 +1709,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                         e.stopPropagation();
                         handleSafeBack();
                       }}
-                      aria-label="الرجوع والخروج من المشغل"
+                      aria-label="الرجوع"
                       title="رجوع"
                       className="inline-flex align-middle ml-2 min-h-[38px] px-2.5 bg-neutral-900 hover:bg-red-600/90 text-white rounded-xl items-center justify-center gap-1 border border-white/15 transition-all select-none cursor-pointer active:scale-95"
                     >
@@ -2001,7 +1717,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                       <span className="text-xs font-black">رجوع</span>
                     </button>
                     <span className="inline align-middle text-xs font-black text-white leading-snug">
-                      {anime?.title || 'غرفة المشاهدة'}
+                      {unifiedAnimeTitle}
                     </span>
                   </div>
                 </div>
@@ -2018,10 +1734,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                     {onAnimeClick && (
                       <button
                         type="button"
-                        onClick={() => {
-                          void exitAnyFullscreenAndOrientation();
-                          onAnimeClick();
-                        }}
+                        onClick={onAnimeClick}
                         className="min-h-[38px] px-3 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 hover:text-white rounded-xl border border-white/10 text-[11px] font-black transition cursor-pointer shrink-0 flex items-center gap-1"
                       >
                         <Tv size={14} className="text-purple-400" />
@@ -2041,7 +1754,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                         e.stopPropagation();
                         handleSafeBack();
                       }}
-                      aria-label="الرجوع والخروج من المشغل"
+                      aria-label="الرجوع"
                       title="رجوع"
                       className="min-h-[38px] px-3 bg-neutral-900 hover:bg-red-600/90 text-white rounded-xl flex items-center justify-center gap-1.5 border border-white/15 transition-all select-none cursor-pointer active:scale-95 shrink-0"
                     >
@@ -2049,287 +1762,49 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                       <span className="text-xs font-black">رجوع</span>
                     </button>
                     <span className="text-xs font-black text-white line-clamp-2 leading-snug">
-                      {anime?.title || 'غرفة المشاهدة'}
+                      {unifiedAnimeTitle}
                     </span>
                   </div>
                 </div>
               )
           )}
 
-          <div className={`theme-keep-dark w-full bg-black relative flex flex-col justify-between overflow-hidden group ${
-            isPlayerFullscreen || display.isTabletopPosture ? 'h-full' : 'aspect-video'
+          {/* External Player Launch Stage (no internal HTML5/HLS/iframe player) */}
+          <div className={`theme-keep-dark w-full bg-neutral-950 relative overflow-hidden ${
+            display.isTabletopPosture ? 'h-full' : 'aspect-video max-h-[300px] sm:max-h-[360px]'
           }`}>
-            {(extractedStream || activeServerUrl) && !loadingServers && !extractingStream && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void togglePlayerFullscreen();
-                }}
-                aria-label={isPlayerFullscreen ? 'تصغير الشاشة' : 'تكبير ملء الشاشة'}
-                title={isPlayerFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة'}
-                className="absolute top-3 left-3 z-40 w-9 h-9 rounded-xl bg-black/70 hover:bg-black/90 text-white border border-white/15 backdrop-blur-md flex items-center justify-center transition opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 cursor-pointer"
-              >
-                {isPlayerFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-              </button>
+            {watchStageBackdrop && (
+              <img
+                src={watchStageBackdrop}
+                alt={unifiedAnimeTitle}
+                referrerPolicy="no-referrer"
+                className={`w-full h-full ${anime?.bannerImage && anime.bannerImage !== anime?.posterUrl ? 'object-fill' : 'object-cover'} opacity-40`}
+              />
             )}
-            <div className="absolute inset-0 flex items-center justify-center bg-neutral-950">
-              {loadingServers || extractingStream ? (
-                <div className="flex flex-col items-center gap-3 px-4 text-center">
+            <div className="absolute inset-0 bg-gradient-to-t from-black via-black/70 to-black/55" />
+
+            <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
+              {loadingServers ? (
+                <div className="flex flex-col items-center gap-3">
                   <div className="w-10 h-10 rounded-full border-2 border-purple-500 border-t-transparent animate-spin" />
-                  <span className="text-xs sm:text-sm font-bold text-neutral-400">
-                    {loadingServers ? 'جاري تجهيز الحلقة...' : 'جاري تجهيز البث المباشر...'}
+                  <span className="text-xs sm:text-sm font-bold text-neutral-300">
+                    جاري تجهيز روابط التشغيل الخارجي...
                   </span>
                 </div>
-              ) : extractedStream && (extractedStream.type === 'direct' || extractedStream.type === 'hls') ? (
-                <div className="w-full h-full relative bg-black">
-                  {((extractedStream.type === 'hls' && hlsLevels.length >= 2) ||
-                    (Array.isArray(extractedStream.sources) && extractedStream.sources.length > 1)) && (
-                    <div className="absolute top-14 right-3 z-30 flex flex-col items-end gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setQualityMenuOpen((v) => !v)}
-                        className="px-2.5 py-1.5 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md border border-white/15 text-white text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer"
-                      >
-                        <SlidersHorizontal size={13} className="text-purple-400" />
-                        <span>
-                          {extractedStream.type === 'hls' && hlsLevels.length >= 2
-                            ? selectedHlsLevel === -1
-                              ? `تلقائي${activeAutoHeight ? ` (${activeAutoHeight}p)` : ''}`
-                              : hlsLevels.find((l) => l.index === selectedHlsLevel)?.label || 'HD'
-                            : extractedStream.sources?.find((s) => s.file === extractedStream.url)?.label || 'HD'}
-                        </span>
-                      </button>
-
-                      {qualityMenuOpen && (
-                        <div className="min-w-[190px] bg-neutral-950/95 backdrop-blur-md border border-white/15 rounded-xl p-2 shadow-2xl flex flex-col gap-1">
-                          <div className="px-2 py-1 text-[10px] text-neutral-400 font-medium border-b border-white/10">
-                            {networkProfile.labelAr}
-                          </div>
-
-                          {extractedStream.type === 'hls' && hlsLevels.length >= 2 ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const hls = hlsInstanceRef.current;
-                                  if (hls) {
-                                    hls.currentLevel = -1;
-                                    hls.autoLevelCapping = selectHlsAutoLevelCap(
-                                      hls.levels || [],
-                                      networkProfile.maxAutoHeightCap,
-                                    );
-                                  }
-                                  setSelectedHlsLevel(-1);
-                                  setQualityMenuOpen(false);
-                                }}
-                                className={`w-full text-right px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-between transition cursor-pointer ${
-                                  selectedHlsLevel === -1
-                                    ? 'bg-purple-600 text-white'
-                                    : 'text-neutral-300 hover:bg-white/10'
-                                }`}
-                              >
-                                <span>تلقائي (متكيف)</span>
-                                {activeAutoHeight && selectedHlsLevel === -1 && (
-                                  <span className="text-[10px] opacity-80">{activeAutoHeight}p</span>
-                                )}
-                              </button>
-                              {hlsLevels.map((lvl) => (
-                                <button
-                                  key={`hls-lvl-${lvl.index}`}
-                                  type="button"
-                                  onClick={() => {
-                                    const hls = hlsInstanceRef.current;
-                                    if (hls) {
-                                      hls.autoLevelCapping = -1;
-                                      hls.currentLevel = lvl.index;
-                                    }
-                                    setSelectedHlsLevel(lvl.index);
-                                    setQualityMenuOpen(false);
-                                  }}
-                                  className={`w-full text-right px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-between transition cursor-pointer ${
-                                    selectedHlsLevel === lvl.index
-                                      ? 'bg-purple-600 text-white'
-                                      : 'text-neutral-300 hover:bg-white/10'
-                                  }`}
-                                >
-                                  <span>{lvl.label}</span>
-                                  {lvl.bitrate > 0 && (
-                                    <span className="text-[10px] opacity-70">
-                                      {(lvl.bitrate / 1_000_000).toFixed(1)} Mbps
-                                    </span>
-                                  )}
-                                </button>
-                              ))}
-                            </>
-                          ) : (
-                            extractedStream.sources?.map((src, idx) => {
-                              const isSel = extractedStream.url === src.file;
-                              return (
-                                <button
-                                  key={`${src.label}-${idx}`}
-                                  type="button"
-                                  onClick={() => {
-                                    setQualityMenuOpen(false);
-                                    setExtractedStream((prev) =>
-                                      prev
-                                        ? {
-                                            ...prev,
-                                            url: src.file,
-                                            type: src.type === 'hls' ? 'hls' : 'direct',
-                                          }
-                                        : prev,
-                                    );
-                                  }}
-                                  className={`w-full text-right px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-between transition cursor-pointer ${
-                                    isSel
-                                      ? 'bg-purple-600 text-white'
-                                      : 'text-neutral-300 hover:bg-white/10'
-                                  }`}
-                                >
-                                  <span>{src.label}</span>
-                                  {isSel && <Check size={12} />}
-                                </button>
-                              );
-                            })
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  <video
-                    ref={videoRef}
-                    key={extractedStream.type === 'hls' ? 'hls-player' : extractedStream.url}
-                    src={extractedStream.type === 'hls' ? undefined : extractedStream.url}
-                    crossOrigin={extractedStream.subtitles?.length ? 'anonymous' : undefined}
-                    controls
-                    autoPlay
-                    playsInline
-                    onWaiting={() => {
-                      if (
-                        extractedStream.type === 'direct' &&
-                        Array.isArray(extractedStream.sources) &&
-                        extractedStream.sources.length > 1
-                      ) {
-                        const now = Date.now();
-                        stallTimestampsRef.current = stallTimestampsRef.current
-                          .filter((t) => now - t < 18_000)
-                          .concat(now);
-                        if (
-                          stallTimestampsRef.current.length >= 2 &&
-                          autoDowngradedUrlRef.current !== extractedStream.url
-                        ) {
-                          const lowerSrc = pickDowngradedMp4Source(
-                            extractedStream.sources,
-                            extractedStream.url,
-                          );
-                          if (lowerSrc) {
-                            const resumeTime = videoRef.current?.currentTime || 0;
-                            autoDowngradedUrlRef.current = lowerSrc.file;
-                            stallTimestampsRef.current = [];
-                            setActionNotice(
-                              `تم ضبط الجودة تلقائياً إلى ${lowerSrc.label} لاستقرار البث مع سرعة الإنترنت`,
-                            );
-                            setExtractedStream((prev) =>
-                              prev
-                                ? {
-                                    ...prev,
-                                    url: lowerSrc.file,
-                                    type: lowerSrc.type === 'hls' ? 'hls' : 'direct',
-                                  }
-                                : prev,
-                            );
-                            if (resumeTime > 2) {
-                              window.setTimeout(() => {
-                                try {
-                                  if (videoRef.current && videoRef.current.readyState >= 1) {
-                                    videoRef.current.currentTime = resumeTime;
-                                  }
-                                } catch {}
-                              }, 450);
-                            }
-                          }
-                        }
-                      }
-                    }}
-                    onCanPlay={() => {
-                      if (activeServerUrl && episode) {
-                        void cloudCatalogService.recordServerOutcome(
-                          {
-                            url: episode.id || episode.link || '',
-                            animeId: anime?._id || anime?.malId,
-                            seasonNumber: episode?.seasonNumber || watchSeasonNum || 1,
-                            episodeNum: episode?.num,
-                          },
-                          activeServerUrl,
-                          true,
-                        );
-                      }
-                    }}
-                    onError={() => {
-                      if (activeServerUrl && episode) {
-                        void cloudCatalogService.recordServerOutcome(
-                          {
-                            url: episode.id || episode.link || '',
-                            animeId: anime?._id || anime?.malId,
-                            seasonNumber: episode?.seasonNumber || watchSeasonNum || 1,
-                            episodeNum: episode?.num,
-                          },
-                          activeServerUrl,
-                          false,
-                        );
-                      }
-                      setExtractedStream(null);
-                    }}
-                    className="w-full h-full bg-black"
-                  >
-                    {Array.isArray(extractedStream.subtitles) &&
-                      extractedStream.subtitles.map((sub, sIdx) => (
-                        <track
-                          key={`${sub.file}-${sIdx}`}
-                          kind="subtitles"
-                          src={sub.file}
-                          srcLang={sub.lang || 'ar'}
-                          label={sub.label || 'العربية'}
-                          default={sIdx === 0}
-                        />
-                      ))}
-                  </video>
-                </div>
-              ) : deadServerError ? (
-                <div className="text-center px-4">
-                  <div className="w-14 h-14 mx-auto rounded-full bg-red-500/10 border border-red-500/30 flex items-center justify-center mb-3">
-                    <AlertCircle size={24} className="text-red-400" />
+              ) : deadServerError && servers.filter((s) => s.category !== 'download').length === 0 ? (
+                <div className="max-w-sm space-y-2.5">
+                  <div className="w-12 h-12 mx-auto rounded-full bg-red-500/15 border border-red-500/35 flex items-center justify-center">
+                    <AlertCircle size={22} className="text-red-400" />
                   </div>
-                  <p className="text-neutral-200 font-black text-xs sm:text-sm mb-1.5">
-                    تعذر تشغيل هذا السيرفر لأن الملف غير متاح حالياً
+                  <p className="text-neutral-200 font-black text-xs sm:text-sm">
+                    تعذر الوصول لروابط المشاهدة لهذه الحلقة حالياً
                   </p>
-                  <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
-                    {(() => {
-                      const nextCandidate = servers.find(
-                        (s: any) =>
-                          s &&
-                          s.category !== 'download' &&
-                          s.url &&
-                          s.url !== activeServerUrl &&
-                          !failedServerUrlsRef.current.has(s.url),
-                      );
-                      if (!nextCandidate?.url) return null;
-                      return (
-                        <button
-                          type="button"
-                          onClick={() => handleServerSelect(nextCandidate.url, true)}
-                          className="px-3.5 py-1.5 rounded-xl bg-emerald-600/85 hover:bg-emerald-500 text-white text-xs font-black transition cursor-pointer"
-                        >
-                          تجربة سيرفر آخر
-                        </button>
-                      );
-                    })()}
+                  <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
                       type="button"
                       onClick={handleRefreshServers}
                       disabled={loadingServers}
-                      className="px-3.5 py-1.5 rounded-xl bg-purple-600/80 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-black transition cursor-pointer"
+                      className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-black transition cursor-pointer"
                     >
                       تحديث السيرفرات
                     </button>
@@ -2337,72 +1812,70 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                       type="button"
                       onClick={handleFetchBackupServers}
                       disabled={loadingBackupServers}
-                      className="px-3.5 py-1.5 rounded-xl bg-amber-600/85 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+                      className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
                     >
                       {loadingBackupServers && <Loader2 size={13} className="animate-spin" />}
                       <span>مصدر احتياطي</span>
                     </button>
                   </div>
                 </div>
-              ) : activeServerUrl ? (
-                (() => {
-                  const effectiveIframeTarget = resolvedIframeUrl || activeServerUrl;
-                  const lowerSrv = effectiveIframeTarget.toLowerCase();
-                  const isMegaMax = lowerSrv.includes('megamax') || lowerSrv.includes('share4max');
-                  let iframeSrc = resolveApiUrl(effectiveIframeTarget);
-                  if (isMegaMax) {
-                    iframeSrc = iframeSrc.replace(/\/e\/([A-Za-z0-9_-]+)/i, '/iframe/$1');
-                    if (!iframeSrc.includes('nt=')) {
-                      iframeSrc += (iframeSrc.includes('?') ? '&' : '?') + 'nt=1';
-                    }
-                  }
-                  const gDriveId =
-                    effectiveIframeTarget.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/i)?.[1] ||
-                    effectiveIframeTarget.match(/(?:drive\.google\.com|drive\.usercontent\.google\.com|docs\.google\.com)\/.*?[?&]id=([A-Za-z0-9_-]+)/i)?.[1];
-                  if (gDriveId) {
-                    iframeSrc = `https://drive.google.com/file/d/${gDriveId}/preview`;
-                  }
-                  const isCleanTrustedHost =
-                    lowerSrv.includes('vk.com') ||
-                    lowerSrv.includes('vkvideo') ||
-                    lowerSrv.includes('ok.ru') ||
-                    lowerSrv.includes('dailymotion') ||
-                    lowerSrv.includes('videa.hu') ||
-                    lowerSrv.includes('drive.google') ||
-                    lowerSrv.includes('drive.usercontent') ||
-                    lowerSrv.includes('docs.google.com/file') ||
-                    lowerSrv.includes('mega.nz') ||
-                    isMegaMax ||
-                    lowerSrv.includes('uqload') ||
-                    lowerSrv.includes('sendvid') ||
-                    lowerSrv.includes('mp4upload') ||
-                    lowerSrv.includes('yourupload');
-
-                  return (
-                    <div className="w-full h-full relative bg-black">
-                      <iframe
-                        key={iframeSrc}
-                        src={iframeSrc}
-                        title={episode?.title || `الحلقة ${episode?.num}`}
-                        className="w-full h-full border-0"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-                        allowFullScreen
-                        referrerPolicy="no-referrer"
-                        sandbox={
-                          isCleanTrustedHost
-                            ? undefined
-                            : 'allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock'
-                        }
-                      />
-                    </div>
-                  );
-                })()
-              ) : (
-                <div className="text-center">
-                  <div className="w-14 h-14 mx-auto rounded-full bg-neutral-900/80 border border-neutral-800 flex items-center justify-center mb-3">
-                    <Play size={22} fill="currentColor" className="text-neutral-500 ml-1" />
+              ) : servers.length > 0 || activeServerUrl || extractedStream?.url ? (
+                <div className="max-w-md w-full flex flex-col items-center gap-3">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-black">
+                    <span className="px-2.5 py-1 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-200">
+                      {episode?.title || `الحلقة ${episode?.num || 1}`}
+                    </span>
+                    {activeServerLabel && (
+                      <span className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-neutral-200">
+                        {activeServerLabel}
+                      </span>
+                    )}
+                    {extractingStream && (
+                      <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-200 inline-flex items-center gap-1">
+                        <Loader2 size={11} className="animate-spin" />
+                        تجهيز رابط مباشر...
+                      </span>
+                    )}
                   </div>
-                  <p className="text-neutral-500 font-bold text-xs sm:text-sm">لا تتوفر خيارات تشغيل حالياً</p>
+
+                  <button
+                    type="button"
+                    disabled={launchingExternalPlayer}
+                    onClick={() => openQualityPicker('play')}
+                    className="min-h-[48px] px-6 py-3 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-black text-sm shadow-xl shadow-purple-600/30 border border-white/20 flex items-center justify-center gap-2.5 transition active:scale-[0.98] cursor-pointer disabled:opacity-60"
+                  >
+                    {launchingExternalPlayer ? (
+                      <>
+                        <Loader2 size={18} className="animate-spin" />
+                        <span>جاري التوجيه للمشغل الخارجي...</span>
+                      </>
+                    ) : (
+                      <>
+                        <ExternalLink size={18} />
+                        <span>تشغيل في المشغل الخارجي</span>
+                      </>
+                    )}
+                  </button>
+
+                  <p className="text-[11px] font-bold text-neutral-300/90 max-w-xs leading-relaxed">
+                    يتم فتح الحلقة مباشرة عبر مشغل الفيديو الخارجي على جهازك (مثل VLC أو MX Player).
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="w-12 h-12 mx-auto rounded-full bg-neutral-900/90 border border-neutral-800 flex items-center justify-center">
+                    <ExternalLink size={20} className="text-neutral-400" />
+                  </div>
+                  <p className="text-neutral-300 font-bold text-xs sm:text-sm">لا تتوفر روابط تشغيل حالياً</p>
+                  <button
+                    type="button"
+                    onClick={handleFetchBackupServers}
+                    disabled={loadingBackupServers}
+                    className="min-h-[40px] px-4 py-1.5 rounded-xl bg-amber-600/85 hover:bg-amber-500 text-white text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    {loadingBackupServers && <Loader2 size={13} className="animate-spin" />}
+                    <span>البحث في المصدر الاحتياطي</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -2429,14 +1902,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               <button
                 type="button"
                 onClick={() => {
-                  void exitAnyFullscreenAndOrientation();
                   if (onAnimeClick) onAnimeClick();
                   else onBack();
                 }}
                 className="text-xs sm:text-sm text-neutral-400 hover:text-purple-400 font-bold transition inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Tv size={13} className="text-purple-400 shrink-0" />
-                <span className="truncate">{anime?.title || 'أنمي'}</span>
+                <span className="truncate">{unifiedAnimeTitle}</span>
                 {anime?.seasonsList?.length > 1 ? ` • الموسم ${watchSeasonNum}` : ''}
               </button>
             </div>
@@ -2651,8 +2123,10 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                                      confirmDeleteChatId === chat.id ? 'opacity-100' : 'opacity-85 md:opacity-0 md:group-hover:opacity-100'
                                    }`}>
                                       <button 
-                                        onClick={() => handleLikeComment(chat.id, chat.likes || 0)} 
-                                        className="min-h-[32px] px-1.5 text-[10px] font-bold text-neutral-400 hover:text-blue-400 transition flex items-center gap-1 cursor-pointer tabular-nums"
+                                        onClick={() => handleLikeComment(chat)} 
+                                        className={`min-h-[32px] px-1.5 text-[10px] font-bold transition flex items-center gap-1 cursor-pointer tabular-nums ${
+                                          likedChatIds[chat.id] ? 'text-blue-400' : 'text-neutral-400 hover:text-blue-400'
+                                        }`}
                                       >
                                          <ThumbsUp size={11} /> {chat.likes || 0}
                                       </button>
@@ -2900,13 +2374,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                                 e.preventDefault();
                                 const dlLoc = resolveDownloadFolderLocation({
                                   itemType: 'episode',
-                                  workTitle: anime?.title,
+                                  workTitle: unifiedAnimeTitle,
                                   englishTitle: anime?.englishTitle,
                                   romajiTitle: anime?.romajiTitle,
                                 });
                                 void openDownloadManager(
                                   downloadFeedback.actionUrl,
-                                  `${anime?.englishTitle || anime?.title || 'Anime'}-Ep-${episode?.num || 1}.mp4`,
+                                  `${unifiedAnimeTitle}-Ep-${episode?.num || 1}.mp4`,
                                   'video/mp4',
                                   dlLoc.relativeDir
                                 );

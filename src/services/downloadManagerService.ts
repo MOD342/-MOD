@@ -7,11 +7,15 @@ import { getNotificationPreferences } from '../utils/appPreferences';
 import {
   resolveDownloadFolderLocation,
   saveBlobToStructuredDownloads,
+  downloadUrlViaAndroidNativeBridge,
+  hasNativeDirectUrlDownloader,
   sanitizePathSegment,
   sanitizeDownloadFilename,
   inferImageExtension,
   type DownloadFolderContext,
 } from '../utils/deviceDownloadStorage';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
+import { requestSystemStoragePermission } from '../utils/systemPermissions';
 
 export type DownloadQualityPref = 'auto' | 'FHD' | 'HD' | 'SD';
 export type MangaChapterQuality = 'high' | 'saver';
@@ -63,6 +67,7 @@ export interface DownloadQueueItem {
   hasOfflineFile?: boolean;
   savedRelativeDir?: string;
   savedDevicePath?: string;
+  savedNativeUri?: string;
   savedToSystemDownloads?: boolean;
   errorMessage?: string;
   createdAt: number;
@@ -544,8 +549,11 @@ class DownloadManagerService {
     requestedQuality: DownloadQualityPref = 'auto',
     targetMode: DownloadTargetMode = 'internal',
   ): DownloadQueueItem[] {
+    if (Capacitor.isNativePlatform()) {
+      void requestSystemStoragePermission();
+    }
     const animeId = String(anime?._id || anime?.malId || 'anime');
-    const animeTitle = anime?.title || anime?.englishTitle || 'أنمي';
+    const animeTitle = getUnifiedWorkTitle(anime, 'أنمي');
     const posterUrl = anime?.posterUrl || anime?.thumbnailUrl || '';
     const now = Date.now();
     const added: DownloadQueueItem[] = [];
@@ -619,8 +627,11 @@ class DownloadManagerService {
     chapters: BatchChapterInput[],
     quality: MangaChapterQuality = 'high',
   ): DownloadQueueItem[] {
+    if (Capacitor.isNativePlatform()) {
+      void requestSystemStoragePermission();
+    }
     const mangaId = String(manga._id);
-    const title = manga.title || 'مانجا';
+    const title = getUnifiedWorkTitle(manga, 'مانجا');
     const posterUrl = manga.posterUrl || '';
     const now = Date.now();
     const added: DownloadQueueItem[] = [];
@@ -1443,6 +1454,10 @@ class DownloadManagerService {
       }
     }
 
+    if (Capacitor.isNativePlatform() && !savedToSystem) {
+      throw new Error('تعذر حفظ صور الفصل في مجلد التنزيلات بالهاتف؛ تحقق من إذن التخزين وحاول مجدداً.');
+    }
+
     if (!saved && !savedToSystem) {
       throw new Error('تعذر حفظ صور الفصل في مساحة التخزين المحلية.');
     }
@@ -1619,6 +1634,13 @@ class DownloadManagerService {
     this.activeControllers.set(id, controller);
 
     try {
+      if (Capacitor.isNativePlatform() && item.targetMode !== 'external') {
+        const storagePerm = await requestSystemStoragePermission();
+        if (storagePerm === 'denied') {
+          throw new Error('يلزم السماح بإذن التخزين لحفظ التنزيلات داخل مجلد الهاتف.');
+        }
+      }
+
       this.updateItem(id, { status: 'resolving', speedBps: 0, errorMessage: undefined });
       this.emitLiveDownloadNotification({ ...item, status: 'resolving', progress: 0 }, true);
 
@@ -1681,6 +1703,79 @@ class DownloadManagerService {
       // Internal Download Manager streaming download
       this.updateItem(id, { status: 'downloading', progress: 0, downloadedBytes: 0 });
       this.emitLiveDownloadNotification({ ...item, status: 'downloading', progress: 0 }, true);
+
+      let safePreferredFilename = sanitizeDownloadFilename(resolved.filename, item.filename);
+      if (item.seasonNumber > 1 && !/\bS\d+\b/i.test(safePreferredFilename)) {
+        const dotIdx = safePreferredFilename.lastIndexOf('.');
+        if (dotIdx > 0) {
+          safePreferredFilename = `${safePreferredFilename.slice(0, dotIdx)}-S${item.seasonNumber}${safePreferredFilename.slice(dotIdx)}`;
+        } else {
+          safePreferredFilename = `${safePreferredFilename}-S${item.seasonNumber}`;
+        }
+      }
+
+      // Fast path on Android native APK: stream non-HLS MP4 directly in Java into public Downloads without WebView heap OOM
+      if (
+        Capacitor.isNativePlatform() &&
+        resolved.mode !== 'hls' &&
+        hasNativeDirectUrlDownloader()
+      ) {
+        const nativeUrl =
+          (resolved.externalDirectUrl && /^https?:\/\//i.test(resolved.externalDirectUrl)
+            ? resolved.externalDirectUrl
+            : null) ||
+          resolveAbsoluteApiUrlForExternalIntent(resolved.downloadUrl);
+
+        if (nativeUrl && /^https?:\/\//i.test(nativeUrl)) {
+          const nativeRes = await downloadUrlViaAndroidNativeBridge(
+            nativeUrl,
+            folderCtx,
+            safePreferredFilename,
+            resolved.externalDirectMime || 'video/mp4',
+            controller.signal,
+            (p) => {
+              const patch: Partial<DownloadQueueItem> = {
+                status: 'downloading',
+                downloadedBytes: p.downloadedBytes,
+                totalBytes: p.totalBytes > 0 ? p.totalBytes : Number(resolved.sizeBytes || 0),
+                progress: p.progress,
+                speedBps: p.speedBps,
+              };
+              this.updateItem(id, patch, false);
+              this.emitLiveDownloadNotification({ ...item, ...patch });
+            },
+          );
+
+          if (this.manualAbortReasons.has(id)) return;
+          if (nativeRes.savedToPublicDownloads) {
+            this.updateItem(id, {
+              status: 'completed',
+              progress: 100,
+              filename: safePreferredFilename,
+              downloadedBytes: nativeRes.downloadedBytes,
+              totalBytes: nativeRes.totalBytes || nativeRes.downloadedBytes,
+              speedBps: 0,
+              hasOfflineFile: false,
+              savedRelativeDir: nativeRes.relativeDir,
+              savedDevicePath: nativeRes.displayPath,
+              savedNativeUri: nativeRes.nativeUri,
+              savedToSystemDownloads: true,
+            });
+            this.notifyDownloadCompleted({
+              ...item,
+              status: 'completed',
+              progress: 100,
+              filename: safePreferredFilename,
+              savedRelativeDir: nativeRes.relativeDir,
+              savedDevicePath: nativeRes.displayPath,
+              savedNativeUri: nativeRes.nativeUri,
+              savedToSystemDownloads: true,
+            });
+            return;
+          }
+          // Fall through to WebView fetch+bridge if native direct URL needed proxy/cookies
+        }
+      }
 
       let streamUrl = resolveApiUrl(resolved.downloadUrl);
       let resp = await fetchWithTimeout(
@@ -1828,12 +1923,16 @@ class DownloadManagerService {
         }
       }
 
-      const storedOffline = await saveBlobOffline(id, blob);
-
       // Save into system Downloads / اوتاكو MOD / الأنمي / <WorkTitle> / <Filename>
       const saveRes = await saveBlobToStructuredDownloads(folderCtx, safeFinalFilename, blob, {
         mimeType: blob.type || 'video/mp4',
       });
+
+      if (Capacitor.isNativePlatform() && !saveRes.savedToPublicDownloads) {
+        throw new Error('تعذر حفظ الحلقة في مجلد التنزيلات بالهاتف؛ تحقق من إذن التخزين وحاول مجدداً.');
+      }
+
+      const storedOffline = saveRes.savedToPublicDownloads ? false : await saveBlobOffline(id, blob);
 
       this.updateItem(id, {
         status: 'completed',
@@ -1845,6 +1944,7 @@ class DownloadManagerService {
         hasOfflineFile: storedOffline,
         savedRelativeDir: saveRes.relativeDir,
         savedDevicePath: saveRes.displayPath,
+        savedNativeUri: saveRes.nativeUri,
         savedToSystemDownloads: saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback,
       });
       this.notifyDownloadCompleted({
@@ -1854,6 +1954,7 @@ class DownloadManagerService {
         filename: safeFinalFilename,
         savedRelativeDir: saveRes.relativeDir,
         savedDevicePath: saveRes.displayPath,
+        savedNativeUri: saveRes.nativeUri,
         savedToSystemDownloads: saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback,
       });
     } catch (err: any) {

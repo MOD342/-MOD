@@ -34,6 +34,7 @@ import {
 const SENT_OS_NOTIFS_KEY = 'mod_ext_notif_sent_ids_v1';
 const KNOWN_EPISODES_KEY = 'mod_ext_notif_known_episodes_v1';
 const KNOWN_MANGA_KEY = 'mod_ext_notif_known_manga_v1';
+const KNOWN_GLOBALS_KEY = 'mod_ext_notif_known_globals_v1';
 const KNOWN_DISCOVERY_KEY = 'mod_ext_notif_known_discovery_v1';
 const LAST_LIVE_DISCOVERY_AT_KEY = 'mod_ext_notif_last_live_at_v1';
 const LAST_WARM_POOL_AT_KEY = 'mod_ext_notif_last_warm_at_v1';
@@ -100,8 +101,18 @@ export function markSystemNotificationSent(signature: string): void {
   if (!signature) return;
   const list = readBoundedHistory(SENT_OS_NOTIFS_KEY);
   if (!list.includes(signature)) {
-    writeBoundedHistory(SENT_OS_NOTIFS_KEY, [...list, signature], 100);
+    writeBoundedHistory(SENT_OS_NOTIFS_KEY, [...list, signature], 160);
   }
+}
+
+export function recordKnownGlobalNotificationId(globalDocId: string): void {
+  const clean = String(globalDocId || '').trim();
+  if (!clean) return;
+  const list = readBoundedHistory(KNOWN_GLOBALS_KEY);
+  if (!list.includes(clean)) {
+    writeBoundedHistory(KNOWN_GLOBALS_KEY, [...list, clean], 80);
+  }
+  markSystemNotificationSent(`global:${clean}`);
 }
 
 /**
@@ -130,11 +141,17 @@ export function isSelfActivityOrInternalNotification(notif: any): boolean {
  * device's OS notification tray.
  * - Never repeats self-activity / reward confirmations ("شاهدت حلقة", XP, etc.)
  * - Never duplicates foreground notifications while the user is actively inside the app
- * - Deduplicates by stable signature so the same notification never fires twice
+ * - Never mirrors remote FCM-backed notifications on native devices when FCM push is active
+ * - Deduplicates by unified keys so the same notification never fires twice
  */
 export function shouldMirrorFirestoreNotificationToOS(notif: any): boolean {
   if (!notif || typeof document === 'undefined') return false;
   if (isSelfActivityOrInternalNotification(notif)) return false;
+
+  // On native Android with FCM active, Google FCM delivers remote user/global/episode pushes directly
+  if (Capacitor.isNativePlatform() && isFcmPushActiveOnDevice()) {
+    return false;
+  }
 
   const prefs = getNotificationPreferences();
   if (!prefs.systemEnabled) return false;
@@ -143,10 +160,21 @@ export function shouldMirrorFirestoreNotificationToOS(notif: any): boolean {
   // When the user is actively looking at the app, the swipeable in-app toast already informs them.
   if (document.visibilityState === 'visible') return false;
 
-  const signature = `fs:${notif.id || ''}:${notif.title || ''}:${notif.linkTo || ''}`;
-  if (hasSystemNotificationBeenSent(signature)) return false;
+  const dedupeKey = String(notif.metadata?.dedupeKey || '').trim();
+  const notifId = String(notif.id || '').trim();
+  const candidates = [
+    notifId ? `notif:${notifId}` : '',
+    dedupeKey ? `dedupe:${dedupeKey}` : '',
+    dedupeKey || '',
+    notif.isGlobal && notifId ? `global:${notifId}` : '',
+    `fs:${notifId}:${notif.title || ''}:${notif.linkTo || ''}`,
+  ].filter(Boolean);
 
-  markSystemNotificationSent(signature);
+  if (candidates.some((c) => hasSystemNotificationBeenSent(c))) {
+    return false;
+  }
+
+  candidates.forEach((c) => markSystemNotificationSent(c));
   return true;
 }
 
@@ -488,16 +516,42 @@ export function initExternalDiscoveryNotifications(options: {
                 150
               );
 
+              const fcmActive = isFcmPushActiveOnDevice();
               for (const ep of alertsToSend) {
                 if (disposed) break;
+                if (hasSystemNotificationBeenSent(ep.key) || hasSystemNotificationBeenSent(`dedupe:${ep.key}`)) {
+                  continue;
+                }
+                if (!isAppVisible() && fcmActive) {
+                  continue;
+                }
+
                 const metadata: Record<string, any> = {
+                  dedupeKey: ep.key,
                   ...(ep.animeId ? { animeId: ep.animeId } : {}),
                   ...(ep.okanimeSlug ? { okanimeSlug: ep.okanimeSlug } : {}),
                   ...(ep.animeTitle ? { title: ep.animeTitle } : {}),
                   ...(ep.episodeNumber !== undefined ? { episodeNumber: ep.episodeNumber } : {}),
                 };
 
+                if (prefs.systemEnabled && !isAppVisible() && !fcmActive) {
+                  markSystemNotificationSent(ep.key);
+                  markSystemNotificationSent(`dedupe:${ep.key}`);
+                  localStorage.setItem(LAST_LIVE_DISCOVERY_AT_KEY, String(Date.now()));
+                  await dispatchNativeSystemNotification({
+                    id: ep.key,
+                    title: ep.title,
+                    body: ep.body,
+                    imageUrl: ep.imageUrl,
+                    tag: ep.key,
+                    channel: 'episodes',
+                    extra: { linkTo: ep.linkTo, metadata },
+                    onClick: () => options.onNavigateLink?.(ep.linkTo, metadata),
+                  });
+                }
+
                 if (uid) {
+                  markSystemNotificationSent(`dedupe:${ep.key}`);
                   await notificationsService.createUserNotification(uid, {
                     title: ep.title,
                     body: ep.body,
@@ -505,8 +559,11 @@ export function initExternalDiscoveryNotifications(options: {
                     imageUrl: ep.imageUrl,
                     linkTo: ep.linkTo,
                     metadata,
+                    dedupeKey: ep.key,
+                    dedupeCooldownMs: 6 * 60 * 60 * 1000,
                   });
                 } else if (isAppVisible()) {
+                  markSystemNotificationSent(`dedupe:${ep.key}`);
                   const toastPayload = {
                     id: ep.key,
                     title: ep.title,
@@ -523,21 +580,6 @@ export function initExternalDiscoveryNotifications(options: {
                       new CustomEvent('otaku:local-episode-toast', { detail: toastPayload })
                     );
                   }
-                }
-
-                if (prefs.systemEnabled && !isAppVisible() && !hasSystemNotificationBeenSent(ep.key)) {
-                  markSystemNotificationSent(ep.key);
-                  localStorage.setItem(LAST_LIVE_DISCOVERY_AT_KEY, String(Date.now()));
-                  await dispatchNativeSystemNotification({
-                    id: ep.key,
-                    title: ep.title,
-                    body: ep.body,
-                    imageUrl: ep.imageUrl,
-                    tag: ep.key,
-                    channel: 'episodes',
-                    extra: { linkTo: ep.linkTo, metadata },
-                    onClick: () => options.onNavigateLink?.(ep.linkTo, metadata),
-                  });
                 }
               }
             }
@@ -595,15 +637,41 @@ export function initExternalDiscoveryNotifications(options: {
                 150
               );
 
+              const fcmActive = isFcmPushActiveOnDevice();
               for (const m of mangaAlerts) {
                 if (disposed) break;
+                if (hasSystemNotificationBeenSent(m.key) || hasSystemNotificationBeenSent(`dedupe:${m.key}`)) {
+                  continue;
+                }
+                if (!isAppVisible() && fcmActive) {
+                  continue;
+                }
+
                 const metadata: Record<string, any> = {
+                  dedupeKey: m.key,
                   ...(m.mangaId ? { mangaId: m.mangaId } : {}),
                   ...(m.animeTitle ? { title: m.animeTitle } : {}),
                   ...(m.chapterNumber !== undefined ? { chapterNumber: m.chapterNumber } : {}),
                 };
 
+                if (prefs.systemEnabled && !isAppVisible() && !fcmActive) {
+                  markSystemNotificationSent(m.key);
+                  markSystemNotificationSent(`dedupe:${m.key}`);
+                  localStorage.setItem(LAST_LIVE_DISCOVERY_AT_KEY, String(Date.now()));
+                  await dispatchNativeSystemNotification({
+                    id: m.key,
+                    title: m.title,
+                    body: m.body,
+                    imageUrl: m.imageUrl,
+                    tag: m.key,
+                    channel: 'episodes',
+                    extra: { linkTo: m.linkTo, metadata },
+                    onClick: () => options.onNavigateLink?.(m.linkTo, metadata),
+                  });
+                }
+
                 if (uid) {
+                  markSystemNotificationSent(`dedupe:${m.key}`);
                   await notificationsService.createUserNotification(uid, {
                     title: m.title,
                     body: m.body,
@@ -611,8 +679,11 @@ export function initExternalDiscoveryNotifications(options: {
                     imageUrl: m.imageUrl,
                     linkTo: m.linkTo,
                     metadata,
+                    dedupeKey: m.key,
+                    dedupeCooldownMs: 6 * 60 * 60 * 1000,
                   });
                 } else if (isAppVisible()) {
+                  markSystemNotificationSent(`dedupe:${m.key}`);
                   const toastPayload = {
                     id: m.key,
                     title: m.title,
@@ -629,21 +700,6 @@ export function initExternalDiscoveryNotifications(options: {
                       new CustomEvent('otaku:local-episode-toast', { detail: toastPayload })
                     );
                   }
-                }
-
-                if (prefs.systemEnabled && !isAppVisible() && !hasSystemNotificationBeenSent(m.key)) {
-                  markSystemNotificationSent(m.key);
-                  localStorage.setItem(LAST_LIVE_DISCOVERY_AT_KEY, String(Date.now()));
-                  await dispatchNativeSystemNotification({
-                    id: m.key,
-                    title: m.title,
-                    body: m.body,
-                    imageUrl: m.imageUrl,
-                    tag: m.key,
-                    channel: 'episodes',
-                    extra: { linkTo: m.linkTo, metadata },
-                    onClick: () => options.onNavigateLink?.(m.linkTo, metadata),
-                  });
                 }
               }
             }
@@ -714,6 +770,8 @@ export function initExternalDiscoveryNotifications(options: {
         trackedMangaTitles: Array.from(new Set(trackedMangaTitles)).slice(0, 120),
         knownEpisodeKeys: readBoundedHistory(KNOWN_EPISODES_KEY),
         knownMangaKeys: readBoundedHistory(KNOWN_MANGA_KEY),
+        knownGlobalKeys: readBoundedHistory(KNOWN_GLOBALS_KEY),
+        sentSystemKeys: readBoundedHistory(SENT_OS_NOTIFS_KEY),
       });
     } catch {}
   };

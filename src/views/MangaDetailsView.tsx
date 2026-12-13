@@ -38,6 +38,8 @@ import ImageLightboxModal from '../components/ImageLightboxModal';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { translateGenreToArabic } from '../utils/genreTaxonomy';
 import ContainedArtwork from '../components/ContainedArtwork';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
+import { requestSystemStoragePermission } from '../utils/systemPermissions';
 
 interface MangaDetailsViewProps {
   mangaId: string;
@@ -741,34 +743,30 @@ export default function MangaDetailsView({
         })()}
 
         {/* Full-bleed Hero */}
+        {(() => {
+          const unifiedMangaTitle = getUnifiedWorkTitle(manga, 'Manga');
+          const hasDistinctHero = Boolean(manga.bannerUrl && manga.bannerUrl !== manga.posterUrl);
+          const heroBgSrc = hasDistinctHero ? manga.bannerUrl : manga.posterUrl;
+          const showCoverCardInHero = display.isWideOrUnfolded ? Boolean(manga.posterUrl) : (hasDistinctHero && Boolean(manga.posterUrl));
+          return (
         <div
           onClick={() => {
-            const cover = manga.bannerUrl || manga.posterUrl;
-            if (cover) setLightboxImage({ src: cover, caption: manga.title });
+            const cover = heroBgSrc || manga.posterUrl;
+            if (cover) setLightboxImage({ src: cover, caption: unifiedMangaTitle });
           }}
           className={`theme-keep-dark relative w-full bg-[#0c0c10] overflow-hidden cursor-zoom-in ${
             display.isCoverScreen ? 'h-[42vh] min-h-[280px]' : 'h-[48vh] min-h-[340px] max-h-[460px]'
           }`}
         >
-          {(manga.bannerUrl || manga.posterUrl) && (
-            manga.bannerUrl && manga.bannerUrl !== manga.posterUrl ? (
-              <ContainedArtwork
-                src={manga.bannerUrl}
-                alt={manga.title}
-                loading="eager"
-                fetchPriority="high"
-                className="w-full h-full"
-              />
-            ) : (
-              <img
-                src={manga.posterUrl}
-                alt={manga.title}
-                decoding="async"
-                fetchPriority="high"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover object-center scale-110 blur-xl brightness-[0.42]"
-              />
-            )
+          {heroBgSrc && (
+            <ContainedArtwork
+              src={heroBgSrc}
+              alt={unifiedMangaTitle}
+              loading="eager"
+              fetchPriority="high"
+              fit={hasDistinctHero ? 'fill' : 'cover'}
+              className="w-full h-full"
+            />
           )}
 
           <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/70 via-black/25 to-transparent pointer-events-none z-10" />
@@ -778,31 +776,33 @@ export default function MangaDetailsView({
             className="absolute bottom-5 inset-x-4 max-w-6xl mx-auto z-20 flex items-end gap-4 md:gap-6 pointer-events-none"
             style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
           >
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (manga.posterUrl) {
-                  setLightboxImage({ src: manga.posterUrl, caption: manga.title });
-                }
-              }}
-              aria-label="تكبير غلاف العمل"
-              className="relative w-24 sm:w-28 md:w-32 aspect-[3/4] rounded-2xl overflow-hidden border border-white/20 hover:border-amber-400/70 bg-neutral-900 shadow-2xl shrink-0 pointer-events-auto cursor-zoom-in transition"
-            >
-              {manga.posterUrl ? (
-                <ContainedArtwork
-                  src={manga.posterUrl}
-                  alt={manga.title}
-                  loading="eager"
-                  fetchPriority="high"
-                  className="w-full h-full"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-neutral-600">
-                  <BookOpen size={28} />
-                </div>
-              )}
-            </button>
+            {showCoverCardInHero && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (manga.posterUrl) {
+                    setLightboxImage({ src: manga.posterUrl, caption: unifiedMangaTitle });
+                  }
+                }}
+                aria-label="تكبير غلاف العمل"
+                className="relative w-24 sm:w-28 md:w-32 aspect-[3/4] rounded-2xl overflow-hidden border border-white/20 hover:border-amber-400/70 bg-neutral-900 shadow-2xl shrink-0 pointer-events-auto cursor-zoom-in transition"
+              >
+                {manga.posterUrl ? (
+                  <ContainedArtwork
+                    src={manga.posterUrl}
+                    alt={unifiedMangaTitle}
+                    loading="eager"
+                    fetchPriority="high"
+                    className="w-full h-full"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-neutral-600">
+                    <BookOpen size={28} />
+                  </div>
+                )}
+              </button>
+            )}
 
             <div className="flex-1 min-w-0 space-y-1.5 text-right">
               <div className="flex items-center flex-wrap gap-1.5 text-xs font-bold text-neutral-300 tabular-nums">
@@ -834,17 +834,8 @@ export default function MangaDetailsView({
                 onClick={(e) => e.stopPropagation()}
                 className="pointer-events-auto text-xl sm:text-2xl md:text-3xl font-black text-white leading-tight line-clamp-2"
               >
-                <LongPressCopy text={manga.title}>{manga.title}</LongPressCopy>
+                <LongPressCopy text={unifiedMangaTitle}>{unifiedMangaTitle}</LongPressCopy>
               </h1>
-
-              {manga.englishTitle && manga.englishTitle !== manga.title && (
-                <p
-                  onClick={(e) => e.stopPropagation()}
-                  className="pointer-events-auto text-[11px] sm:text-xs text-neutral-300 font-semibold truncate"
-                >
-                  <LongPressCopy text={manga.englishTitle}>{manga.englishTitle}</LongPressCopy>
-                </p>
-              )}
 
               {manga.releaseYear && (
                 <p className="text-xs text-neutral-300 tabular-nums">
@@ -854,6 +845,8 @@ export default function MangaDetailsView({
             </div>
           </div>
         </div>
+          );
+        })()}
 
         {/* Main Content Area */}
         <div className="max-w-6xl mx-auto px-4 md:px-6 pt-5 space-y-5">
@@ -1413,7 +1406,11 @@ export default function MangaDetailsView({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    downloadManagerService.enqueueMangaBatch(manga, [ch]);
+                                    void requestSystemStoragePermission();
+                                    downloadManagerService.enqueueMangaBatch(
+                                      { ...manga, title: getUnifiedWorkTitle(manga, 'مانجا') },
+                                      [ch],
+                                    );
                                     onNavigateDownloads();
                                   }}
                                   aria-label={`تنزيل الفصل ${ch.num}`}
@@ -1483,6 +1480,7 @@ export default function MangaDetailsView({
                       key={c.id}
                       comment={c}
                       user={user}
+                      workPoster={manga?.posterUrl}
                       replies={repliesByParent[c.id || ''] || []}
                       onAddReply={handleAddReply}
                       onUserClick={onUserClick}
@@ -1604,7 +1602,7 @@ export default function MangaDetailsView({
           manga={{
             _id: String(manga._id),
             mangadexId: manga.mangadexId || null,
-            title: manga.title,
+            title: getUnifiedWorkTitle(manga, 'مانجا'),
             posterUrl: manga.posterUrl,
             mediaFormat: manga.mediaFormat,
           }}
@@ -1614,7 +1612,7 @@ export default function MangaDetailsView({
         />
         <ImageLightboxModal
           src={lightboxImage?.src || null}
-          alt={manga.title}
+          alt={getUnifiedWorkTitle(manga, 'مانجا')}
           caption={lightboxImage?.caption}
           onClose={() => setLightboxImage(null)}
         />

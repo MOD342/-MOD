@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ChevronRight, ChevronLeft, RefreshCw, Play, Star, Tv, Film, Crown, AlertCircle, Mic } from 'lucide-react';
 import { clientCache } from '../utils/clientCache';
 import { cloudCatalogService, rememberAnimeSlugHint } from '../services/cloudCatalogService';
-import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
@@ -81,7 +81,7 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
           const json = await r.json();
           if (json.success && Array.isArray(json.data) && json.data.length > 0) {
             const formatted = json.data.map((item: any, idx: number) => {
-              const cleanTitle = cleanAnimeTitle(item.title || '') || item.title || 'Anime';
+              const cleanTitle = getUnifiedWorkTitle(item, 'Anime');
               const targetId = item._id || item.slug || item.id || `search-${cleanTitle}`;
               const posterImg = item.posterUrl || item.imageUrl || '';
               return {

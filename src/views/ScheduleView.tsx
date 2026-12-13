@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { ChevronRight, Loader2, Clock, Search, AlertCircle, Star, Tv, Calendar, Layers, RefreshCw } from 'lucide-react';
-import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import { cloudCatalogService } from '../services/cloudCatalogService';
 import { clientCache } from '../utils/clientCache';
 import PullToRefresh from '../components/PullToRefresh';
@@ -269,7 +269,7 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
 
   const renderAnimeItem = (anime: any, idx: number, dayId: string, keyPrefix: string) => {
     const localTime = getLocalBroadcastTime(anime.broadcast?.time, dayId);
-    const cleanTitle = cleanAnimeTitle(anime.title_english || anime.title || 'Anime');
+    const cleanTitle = getUnifiedWorkTitle(anime, 'Anime');
     const poster =
       anime.images?.jpg?.large_image_url ||
       anime.images?.jpg?.image_url ||

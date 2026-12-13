@@ -30,7 +30,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { clientCache } from '../utils/clientCache';
-import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import ContainedArtwork from '../components/ContainedArtwork';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
@@ -374,7 +374,7 @@ export default function CommunityView({
 
   // Unified Anime Card Renderer (supports List Mode & Zero-Gap Grid Modes + optional Rank Badge)
   const renderAnimeCard = (anime: any, idx: number, showRankBadge: boolean = false) => {
-    const cleanTitle = cleanAnimeTitle(anime.title);
+    const cleanTitle = getUnifiedWorkTitle(anime, 'Anime');
     const typeCode = getShortTypeCode(anime.type);
     const ratingVal =
       anime.rating && Number(anime.rating) > 0 ? Number(anime.rating).toFixed(1) : '';
@@ -683,12 +683,11 @@ export default function CommunityView({
                   animate={{ opacity: 1, scale: 1 }}
                   className="theme-keep-dark relative rounded-2xl overflow-hidden border border-purple-500/25 bg-[#12141c] shadow-xl"
                 >
-                  {/* خلفية ضبابية من البوستر */}
                   <div className="absolute inset-0 opacity-20 pointer-events-none">
                     <img
-                      src={spotlightAnime.posterUrl}
+                      src={spotlightAnime.bannerUrl || spotlightAnime.posterUrl}
                       alt=""
-                      className="w-full h-full object-cover blur-2xl scale-110"
+                      className={`w-full h-full ${spotlightAnime.bannerUrl && spotlightAnime.bannerUrl !== spotlightAnime.posterUrl ? 'object-fill' : 'object-cover'}`}
                       referrerPolicy="no-referrer"
                     />
                     <div className="absolute inset-0 bg-gradient-to-l from-[#12141c] via-[#12141c]/90 to-transparent" />
@@ -733,7 +732,7 @@ export default function CommunityView({
                           className="text-sm sm:text-base font-black text-white hover:text-purple-400 transition cursor-pointer line-clamp-1"
                           dir="auto"
                         >
-                          {cleanAnimeTitle(spotlightAnime.title)}
+                          {getUnifiedWorkTitle(spotlightAnime, 'Anime')}
                         </h2>
 
                         <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
@@ -1050,7 +1049,7 @@ export default function CommunityView({
                               {char.anime?.title && (
                                 <div className="mt-2 pt-1.5 border-t border-white/5 flex items-center justify-between gap-2">
                                   <span className="text-[10px] font-bold text-neutral-400 truncate">
-                                    العمل: <strong className="text-neutral-200">{cleanAnimeTitle(char.anime.title)}</strong>
+                                    العمل: <strong className="text-neutral-200">{getUnifiedWorkTitle(char.anime, 'Anime')}</strong>
                                   </span>
                                 </div>
                               )}
@@ -1111,7 +1110,7 @@ export default function CommunityView({
                                 className="text-[9px] font-bold text-neutral-200 line-clamp-1 mt-0.5"
                                 dir="ltr"
                               >
-                                {cleanAnimeTitle(char.anime.title)}
+                                {getUnifiedWorkTitle(char.anime, 'Anime')}
                               </p>
                             )}
                           </div>

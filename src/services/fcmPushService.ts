@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { PushNotifications, type Token, type PushNotificationSchema, type ActionPerformed } from '@capacitor/push-notifications';
-import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db } from '../firebase';
 import { listService } from './listService';
@@ -13,6 +13,7 @@ import { getEffectivePermanentApiUrl, resolveApiBaseHost } from '../utils/apiUrl
 import { ensureNotificationChannel } from '../utils/systemPermissions';
 
 const FCM_TOKEN_STORAGE_KEY = 'otaku_fcm_token_v1';
+const FCM_PREV_TOKEN_STORAGE_KEY = 'otaku_fcm_prev_token_v1';
 const FCM_TRACKED_TOPICS_KEY = 'otaku_fcm_tracked_topics_v1';
 const FCM_SERVER_STATUS_KEY = 'otaku_fcm_server_status_v1';
 export const FCM_STATUS_CHANGED_EVENT = 'otaku:fcm-status-changed';
@@ -151,9 +152,17 @@ export async function syncFcmTokenAndTopics(overrideToken?: string): Promise<voi
       const prefs = getNotificationPreferences();
       const uid = auth.currentUser?.uid || null;
 
-      // 1. Persist device token securely under /users/{uid}/fcmTokens/{tokenId}
+      // 1. Persist device token securely under /users/{uid}/fcmTokens/{tokenId} and clean up rotated token
       if (uid && auth.currentUser?.uid === uid) {
         try {
+          const prevToken =
+            typeof window !== 'undefined'
+              ? (localStorage.getItem(FCM_PREV_TOKEN_STORAGE_KEY) || '').trim()
+              : '';
+          if (prevToken && prevToken !== token) {
+            const oldDocId = hashTokenDocId(prevToken);
+            void deleteDoc(doc(db, 'users', uid, 'fcmTokens', oldDocId)).catch(() => {});
+          }
           const docId = hashTokenDocId(token);
           await setDoc(
             doc(db, 'users', uid, 'fcmTokens', docId),
@@ -169,6 +178,9 @@ export async function syncFcmTokenAndTopics(overrideToken?: string): Promise<voi
             },
             { merge: true },
           );
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(FCM_PREV_TOKEN_STORAGE_KEY, token);
+          }
         } catch {}
       }
 
@@ -297,13 +309,29 @@ export function initFcmPushEngine(options: {
       });
       handles.push(errHandle);
 
+      const recentForegroundIds = new Map<string, number>();
+
       const recvHandle = await PushNotifications.addListener(
         'pushNotificationReceived',
         (notification: PushNotificationSchema) => {
           if (disposed) return;
           const data = (notification?.data || {}) as Record<string, any>;
-          const title = String(notification?.title || data.title || 'إشعار جديد ⚡');
+          const title = String(notification?.title || data.title || 'إشعار جديد');
           const body = String(notification?.body || data.body || '');
+          const rawNotifId = String(data.notifId || notification?.id || '');
+          const dedupeKey = rawNotifId || `${title}:${String(data.linkTo || '')}`;
+          const now = Date.now();
+          const prevTs = recentForegroundIds.get(dedupeKey);
+          if (prevTs && now - prevTs < 90_000) {
+            return;
+          }
+          recentForegroundIds.set(dedupeKey, now);
+          if (recentForegroundIds.size > 80) {
+            for (const [k, ts] of recentForegroundIds.entries()) {
+              if (now - ts > 120_000) recentForegroundIds.delete(k);
+            }
+          }
+
           let metadata: any;
           if (typeof data.metadataJson === 'string' && data.metadataJson) {
             try {
@@ -321,7 +349,7 @@ export function initFcmPushEngine(options: {
               : 'system';
 
           const payload = {
-            id: String(data.notifId || notification?.id || `fcm_${Date.now()}`),
+            id: rawNotifId || `fcm_${now}`,
             title,
             body,
             type: type as any,
@@ -419,6 +447,7 @@ export async function sendRemoteUserPushNotification(
     const idToken = await user.getIdToken();
     await fetchEdgePushApi('/api/push/notify-user', {
       method: 'POST',
+      keepalive: true,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,

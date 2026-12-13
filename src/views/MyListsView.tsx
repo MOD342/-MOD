@@ -43,7 +43,7 @@ import {
   computeMangaStats,
 } from '../services/mangaListService';
 import { clientCache } from '../utils/clientCache';
-import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
@@ -937,7 +937,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
               <div className={getLayoutGridClasses(layoutMode, display.isCoverScreen, display.isShortLandscape)}>
                 {currentDisplayEntries.map((anime: any, idx) => {
                   const isManga = libraryTab === 'manga';
-                  const cleanTitle = cleanAnimeTitle(anime.title || (isManga ? 'Manga' : 'Anime'));
+                  const cleanTitle = getUnifiedWorkTitle(anime, isManga ? 'Manga' : 'Anime');
                   const targetId = isManga ? (anime.mangaId || anime.id) : (anime.animeId || anime.id);
                   const matchedStatus = activeLists.find((m) => m.id === anime.status);
                   const statusInfo = matchedStatus?.label || (anime.isFavorite ? 'في المفضلة' : 'محفوظ');

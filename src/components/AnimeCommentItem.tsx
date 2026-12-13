@@ -34,6 +34,7 @@ export default function AnimeCommentItem({
   onAddReply,
   isReply = false,
   onUserClick,
+  workPoster,
 }: any) {
   const { userRole } = useAuth();
   const [isRevealed, setIsRevealed] = useState(!comment.isSpoiler);
@@ -130,38 +131,52 @@ export default function AnimeCommentItem({
   const activeTitle = resolveItem(comment.equippedTitle);
   const activeBadge = resolveItem(comment.equippedBadge);
 
+  const buildCommentNotificationTarget = () => {
+    const rawTarget = String(comment.animeId || '');
+    const isMangaTarget = rawTarget.startsWith('m:') || rawTarget.startsWith('manga:');
+    const mangaId = isMangaTarget ? rawTarget.split(':')[1] : undefined;
+    const linkTo = rawTarget
+      ? `comment_view:${rawTarget}:${comment.id}`
+      : 'notifications';
+    const metadata = isMangaTarget
+      ? { mangaId, commentId: comment.id }
+      : { animeId: rawTarget, commentId: comment.id };
+    return { linkTo, metadata };
+  };
+
   const handleLike = async () => {
     if (!user) return;
     const isNewLike = userVote !== "like";
-    const newLikes = isNewLike ? likes + 1 : likes - 1;
+    const newLikes = isNewLike ? likes + 1 : Math.max(0, likes - 1);
     let newDislikes = dislikes;
-    if (userVote === "dislike") newDislikes -= 1;
+    if (userVote === "dislike") newDislikes = Math.max(0, newDislikes - 1);
     setLikes(newLikes);
     setDislikes(newDislikes);
     setUserVote(isNewLike ? "like" : null);
+
+    if (isNewLike && comment.userId && user.id !== comment.userId) {
+      const { linkTo, metadata } = buildCommentNotificationTarget();
+      const snippet = String(comment.text || '').trim();
+      void notificationsService.createUserNotification(comment.userId, {
+        title: "👍 إعجاب جديد بتعليقك",
+        body: `أُعجب ${user.displayName || "أحد الأعضاء"} بتعليقك: "${snippet.slice(0, 45)}${snippet.length > 45 ? "..." : ""}"`,
+        type: "social",
+        imageUrl: workPoster || undefined,
+        linkTo,
+        metadata,
+        dedupeKey: `like_comment_${user.id}_${comment.id}`,
+      });
+    }
+
     await updateCommentInteraction(comment.id, {
       likes: newLikes,
       dislikes: newDislikes,
     });
     if (isNewLike) {
-      await incrementInteraction(comment.userId, "like");
-      if (user.id !== comment.userId) {
-        const rawTarget = String(comment.animeId || '');
-        const linkTo = rawTarget.startsWith('m:') || rawTarget.startsWith('manga:')
-          ? `manga_details:${rawTarget.split(':')[1]}`
-          : `anime_details:${rawTarget}`;
-        await notificationsService.createUserNotification(comment.userId, {
-          title: "👍 إعجاب جديد بتعليقك",
-          body: `أُعجب ${user.displayName || "أحد الأعضاء"} بتعليقك: "${comment.text.slice(0, 40)}${comment.text.length > 40 ? "..." : ""}"`,
-          type: "social",
-          linkTo,
-          metadata: {
-            animeId: comment.animeId,
-            commentId: comment.id,
-          },
-        });
+      if (comment.userId) {
+        void incrementInteraction(comment.userId, "like");
       }
-    } else {
+    } else if (comment.userId) {
       try {
         const uRef = doc(db, "users", comment.userId);
         await updateDoc(uRef, { likesReceived: increment(-1) });
@@ -172,33 +187,31 @@ export default function AnimeCommentItem({
   const handleDislike = async () => {
     if (!user) return;
     const isNewDislike = userVote !== "dislike";
-    const newDislikes = isNewDislike ? dislikes + 1 : dislikes - 1;
+    const newDislikes = isNewDislike ? dislikes + 1 : Math.max(0, dislikes - 1);
     let newLikes = likes;
-    if (userVote === "like") newLikes -= 1;
+    if (userVote === "like") newLikes = Math.max(0, newLikes - 1);
     setDislikes(newDislikes);
     setLikes(newLikes);
     setUserVote(isNewDislike ? "dislike" : null);
+
+    if (isNewDislike && comment.userId && user.id !== comment.userId) {
+      const { linkTo, metadata } = buildCommentNotificationTarget();
+      const snippet = String(comment.text || '').trim();
+      void notificationsService.createUserNotification(comment.userId, {
+        title: "تفاعل جديد مع تعليقك",
+        body: `تفاعل ${user.displayName || "أحد الأعضاء"} بعدم إعجاب مع تعليقك: "${snippet.slice(0, 45)}${snippet.length > 45 ? "..." : ""}"`,
+        type: "social",
+        imageUrl: workPoster || undefined,
+        linkTo,
+        metadata,
+        dedupeKey: `dislike_comment_${user.id}_${comment.id}`,
+      });
+    }
+
     await updateCommentInteraction(comment.id, {
       likes: newLikes,
       dislikes: newDislikes,
     });
-
-    if (isNewDislike && user.id !== comment.userId) {
-      const rawTarget = String(comment.animeId || '');
-      const linkTo = rawTarget.startsWith('m:') || rawTarget.startsWith('manga:')
-        ? `manga_details:${rawTarget.split(':')[1]}`
-        : `anime_details:${rawTarget}`;
-      await notificationsService.createUserNotification(comment.userId, {
-        title: "تفاعل جديد مع تعليقك",
-        body: `تفاعل ${user.displayName || "أحد الأعضاء"} بعدم إعجاب مع تعليقك: "${comment.text.slice(0, 40)}${comment.text.length > 40 ? "..." : ""}"`,
-        type: "social",
-        linkTo,
-        metadata: {
-          animeId: comment.animeId,
-          commentId: comment.id,
-        },
-      });
-    }
   };
 
   const handleSaveEdit = async () => {

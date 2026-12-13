@@ -389,7 +389,13 @@ export const notificationsService = {
   },
 
   // Create a user-specific notification (self-activity / coins / XP / watch-read confirmations become ephemeral instant banners only)
-  createUserNotification: async (userId: string, notif: Omit<AppNotification, 'id' | 'createdAt' | 'read'>): Promise<void> => {
+  createUserNotification: async (
+    userId: string,
+    notif: Omit<AppNotification, 'id' | 'createdAt' | 'read'> & {
+      dedupeKey?: string;
+      dedupeCooldownMs?: number;
+    }
+  ): Promise<void> => {
     if (!userId) return;
     try {
       if (isEphemeralSelfActivityNotification(notif)) {
@@ -406,8 +412,32 @@ export const notificationsService = {
         return;
       }
 
+      const { dedupeKey, dedupeCooldownMs, ...notifFields } = notif as any;
+      if (dedupeKey && typeof window !== 'undefined') {
+        const cooldown = Math.max(10_000, Number(dedupeCooldownMs || 30 * 60 * 1000));
+        const storageKey = `otaku_notif_dedupe_${userId}_${String(dedupeKey).slice(0, 96)}`;
+        try {
+          const prevAt = Number(sessionStorage.getItem(storageKey) || localStorage.getItem(storageKey) || '0');
+          if (prevAt > 0 && Date.now() - prevAt < cooldown) {
+            return;
+          }
+          const nowStr = String(Date.now());
+          sessionStorage.setItem(storageKey, nowStr);
+          localStorage.setItem(storageKey, nowStr);
+        } catch {}
+      }
+
       const dRef = doc(collection(db, 'users', userId, 'notifications'));
-      const cleanNotif = sanitizeFirestoreData(notif) || {};
+      const enrichedNotif = dedupeKey
+        ? {
+            ...notifFields,
+            metadata: {
+              ...(notifFields.metadata && typeof notifFields.metadata === 'object' ? notifFields.metadata : {}),
+              dedupeKey: String(dedupeKey).slice(0, 128),
+            },
+          }
+        : notifFields;
+      const cleanNotif = sanitizeFirestoreData(enrichedNotif) || {};
       await setDoc(dRef, {
         ...cleanNotif,
         read: false,

@@ -3169,7 +3169,43 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         }
       } catch {}
 
-      const fallbackChars = CURATED_ANIME_LIST.flatMap(a =>
+      try {
+        const jUrl = searchQ
+          ? `https://api.jikan.moe/v4/characters?q=${encodeURIComponent(searchQ)}&order_by=favorites&sort=desc&limit=24&page=${page}`
+          : `https://api.jikan.moe/v4/top/characters?page=${page}&limit=24`;
+        const jRes = await fetchWithTimeout(jUrl, {}, 5000);
+        if (jRes.ok) {
+          const jJson = await jRes.json();
+          const jChars = (jJson?.data || []).map((ch: any, idx: number) => ({
+            id: String(ch.mal_id),
+            mal_id: ch.mal_id,
+            rank: searchQ ? null : (page - 1) * 24 + idx + 1,
+            globalRank: searchQ ? null : (page - 1) * 24 + idx + 1,
+            name: ch.name || 'Unknown',
+            nativeName: ch.name_kanji || '',
+            imageUrl: ch.images?.jpg?.image_url || ch.images?.webp?.image_url || '',
+            favorites: Number(ch.favorites || 0),
+            gender: '',
+            age: '',
+            bloodType: '',
+            role: 'شخصية محورية',
+            about: cleanCharacterAbout(ch.about).slice(0, 650),
+            voiceActor: null,
+            voiceActors: [],
+            anime: null,
+            appearances: [],
+          }));
+          if (jChars.length > 0) {
+            return createSimulatedResponse({
+              success: true,
+              hasNextPage: Boolean(jJson?.pagination?.has_next_page),
+              data: jChars,
+            });
+          }
+        }
+      } catch {}
+
+      const allFallbackChars = CURATED_ANIME_LIST.flatMap(a =>
         (a.characters || []).map((c, idx) => ({
           id: String(a.mal_id * 10 + idx),
           mal_id: a.mal_id * 10 + idx,
@@ -3202,10 +3238,18 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           }],
         }))
       );
+      const qLower = searchQ.toLowerCase();
+      const filteredFallback = qLower
+        ? allFallbackChars.filter(
+            (ch) =>
+              ch.name.toLowerCase().includes(qLower) ||
+              String(ch.anime?.title || '').toLowerCase().includes(qLower),
+          )
+        : allFallbackChars;
       return createSimulatedResponse({
         success: true,
         hasNextPage: false,
-        data: fallbackChars
+        data: filteredFallback,
       });
     }
 

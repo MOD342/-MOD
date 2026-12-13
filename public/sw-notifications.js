@@ -160,6 +160,8 @@ self.addEventListener('message', (event) => {
         });
         state.knownEpisodes = mergeBounded(state.knownEpisodes, cfg.knownEpisodeKeys, 160);
         state.knownManga = mergeBounded(state.knownManga, cfg.knownMangaKeys, 160);
+        state.knownGlobals = mergeBounded(state.knownGlobals, cfg.knownGlobalKeys, 80);
+        state.sentKeys = mergeBounded(state.sentKeys, cfg.sentSystemKeys, 180);
         await writeIdbValue(STATE_KEY, state);
       })(),
     );
@@ -186,7 +188,7 @@ async function runBackgroundNotificationCheck() {
       return;
     }
     const cfg = await readIdbValue(CONFIG_KEY, null);
-    if (!cfg || !cfg.systemEnabled) return;
+    if (!cfg || !cfg.systemEnabled || cfg.fcmPushActive) return;
 
     const state = await readIdbValue(STATE_KEY, {
       knownEpisodes: [],
@@ -407,7 +409,7 @@ async function runBackgroundNotificationCheck() {
             const fields = d?.fields || {};
             return {
               id: docId,
-              title: fields.title?.stringValue || 'إعلان جديد ⚡',
+              title: fields.title?.stringValue || 'إعلان جديد',
               body: fields.body?.stringValue || '',
               imageUrl: skipHeavyImages ? undefined : resolveSwAssetUrl(fields.imageUrl?.stringValue, undefined, apiBase, true),
               linkTo: fields.linkTo?.stringValue || 'notifications',
@@ -501,7 +503,7 @@ self.addEventListener('push', (event) => {
 
   const defaultIconUrl = new URL('./app_icon.png', self.location.origin).toString();
   const defaultBadgeUrl = new URL('./notif_badge.png', self.location.origin).toString();
-  const title = payload.title || 'اوتاكو MOD ⚡';
+  const title = payload.title || 'اوتاكو MOD';
   const resolvedImage = resolveSwAssetUrl(payload.imageUrl || payload.image, undefined, undefined, true);
   const options = {
     body: payload.body || '',

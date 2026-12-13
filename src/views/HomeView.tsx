@@ -29,7 +29,7 @@ import {
 import { db } from '../firebase';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { handleFirestoreError, OperationType } from '../firebaseUtils';
-import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { useAuth } from '../contexts/AuthContext';
 import { listService, watchHistoryService } from '../services/listService';
@@ -803,7 +803,7 @@ export default function HomeView({
                   >
                     <ContainedArtwork
                       src={item.posterUrl || FALLBACK_POSTER_DATA_URL}
-                      alt={item.title || 'poster'}
+                      alt={getUnifiedWorkTitle(item, 'Anime')}
                       className="w-full h-full"
                       imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
                     />
@@ -838,7 +838,10 @@ export default function HomeView({
                         </span>
                       </div>
                       <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white truncate mb-1.5">
-                        <LongPressCopy text={item.title}>{item.title}</LongPressCopy>
+                        {(() => {
+                          const displayTitle = getUnifiedWorkTitle(item, 'Anime');
+                          return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                        })()}
                       </h5>
                       {/* Visual Episode Progress Bar */}
                       <div className="w-full h-1.5 bg-white/15 rounded-full overflow-hidden">
@@ -918,9 +921,7 @@ export default function HomeView({
             </div>
           ) : displayRecentEpisodes.map((ep: any, idx: number) => {
             const rawAnimeObj = typeof ep.animeId === 'object' && ep.animeId !== null ? ep.animeId : null;
-            const cleanTitle = cleanAnimeTitle(
-              rawAnimeObj?.title || rawAnimeObj?.titleAr || ep.title || 'Anime'
-            );
+            const cleanTitle = getUnifiedWorkTitle(rawAnimeObj || ep, 'Anime');
             const rawAnimeStringId = typeof ep.animeId === 'string' ? ep.animeId.trim() : '';
             const animeTargetId = String(
               rawAnimeObj?._id ||
@@ -1050,7 +1051,7 @@ export default function HomeView({
               >
                 <ContainedArtwork
                   src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                  alt={anime.title}
+                  alt={getUnifiedWorkTitle(anime, 'Anime')}
                   className="w-full h-full"
                   imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
                 />
@@ -1097,7 +1098,10 @@ export default function HomeView({
                   style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                 >
                   <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white truncate text-right">
-                    <LongPressCopy text={anime.title}>{anime.title}</LongPressCopy>
+                    {(() => {
+                      const displayTitle = getUnifiedWorkTitle(anime, 'Anime');
+                      return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                    })()}
                   </h5>
                 </div>
               </div>
@@ -1160,7 +1164,7 @@ export default function HomeView({
             >
               <ContainedArtwork
                 src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                alt={anime.title || 'poster'}
+                alt={getUnifiedWorkTitle(anime, 'Anime')}
                 className="w-full h-full"
                 imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
               />
@@ -1175,7 +1179,10 @@ export default function HomeView({
                 style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
               >
                 <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white line-clamp-2 text-right dir-rtl">
-                  <LongPressCopy text={anime.title}>{anime.title}</LongPressCopy>
+                  {(() => {
+                    const displayTitle = getUnifiedWorkTitle(anime, 'Anime');
+                    return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                  })()}
                 </h5>
               </div>
             </div>
@@ -1231,7 +1238,7 @@ export default function HomeView({
                 >
                   <ContainedArtwork
                     src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                    alt={anime.title}
+                    alt={getUnifiedWorkTitle(anime, 'Anime')}
                     className="w-full h-full"
                     imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
                   />
@@ -1248,7 +1255,10 @@ export default function HomeView({
                     style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                   >
                     <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white line-clamp-2 text-right dir-rtl">
-                      <LongPressCopy text={anime.title}>{anime.title}</LongPressCopy>
+                      {(() => {
+                        const displayTitle = getUnifiedWorkTitle(anime, 'Anime');
+                        return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                      })()}
                     </h5>
                   </div>
                 </div>
@@ -1305,7 +1315,7 @@ export default function HomeView({
                 >
                   <ContainedArtwork
                     src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                    alt={anime.title}
+                    alt={getUnifiedWorkTitle(anime, 'Anime')}
                     className="w-full h-full"
                     imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
                   />
@@ -1317,7 +1327,10 @@ export default function HomeView({
                     style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                   >
                     <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white line-clamp-2 text-right dir-rtl">
-                      <LongPressCopy text={anime.title}>{anime.title}</LongPressCopy>
+                      {(() => {
+                        const displayTitle = getUnifiedWorkTitle(anime, 'Anime');
+                        return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                      })()}
                     </h5>
                   </div>
                 </div>
@@ -1376,7 +1389,7 @@ export default function HomeView({
                 >
                   <ContainedArtwork
                     src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                    alt={anime.title}
+                    alt={getUnifiedWorkTitle(anime, 'Anime')}
                     className="w-full h-full"
                     imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
                   />
@@ -1388,7 +1401,10 @@ export default function HomeView({
                     style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                   >
                     <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white line-clamp-2 text-right dir-rtl">
-                      <LongPressCopy text={anime.title}>{anime.title}</LongPressCopy>
+                      {(() => {
+                        const displayTitle = getUnifiedWorkTitle(anime, 'Anime');
+                        return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                      })()}
                     </h5>
                   </div>
                 </div>
@@ -1468,7 +1484,7 @@ export default function HomeView({
                   >
                     <ContainedArtwork
                       src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                      alt={anime.title}
+                      alt={getUnifiedWorkTitle(anime, 'Anime')}
                       className="w-full h-full"
                       imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
                     />
@@ -1483,7 +1499,10 @@ export default function HomeView({
                       style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                     >
                       <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white truncate text-center">
-                        <LongPressCopy text={anime.title}>{anime.title}</LongPressCopy>
+                        {(() => {
+                          const displayTitle = getUnifiedWorkTitle(anime, 'Anime');
+                          return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
+                        })()}
                       </h5>
                     </div>
                   </div>
@@ -1501,7 +1520,7 @@ export default function HomeView({
         <div className="bg-gradient-to-r from-neutral-900 to-zinc-950 border border-neutral-800/80 rounded-3xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="text-right">
             <h4 className="text-white text-xs font-black">
-              مجتمع الأوتاكو ومشاهدة الأنمي المباشرة ⚡
+              مجتمع الأوتاكو ومشاهدة الأنمي المباشرة
             </h4>
             <p className="text-[10px] text-neutral-400 mt-1">
               تصفّح أحدث الحلقات، تابع جدول البث، وشارك تقييماتك وآراءك مع مجتمع الأوتاكو من أي جهاز.

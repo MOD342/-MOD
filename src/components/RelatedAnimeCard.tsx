@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Play } from 'lucide-react';
 import { LongPressCopy } from './LongPressCopy';
 import ContainedArtwork from './ContainedArtwork';
+import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 
 const RELATION_TYPES_AR: Record<string, string> = {
   'sequel': 'تكملة',
@@ -91,7 +92,10 @@ export default function RelatedAnimeCard({ rel, onClick }: any) {
           style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
         >
           <h4 className="text-[10px] font-light text-white line-clamp-2 leading-snug" dir="auto">
-            <LongPressCopy text={String(rel.name || '')}>{rel.name}</LongPressCopy>
+            {(() => {
+              const relTitle = getUnifiedWorkTitle(rel, String(rel?.name || 'Anime'));
+              return <LongPressCopy text={relTitle}>{relTitle}</LongPressCopy>;
+            })()}
           </h4>
         </div>
 

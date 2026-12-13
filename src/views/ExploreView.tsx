@@ -3,7 +3,7 @@ import { Search, Filter, Star, Loader2, ChevronDown, Calendar, Tv, Layers, Refre
 import { motion, AnimatePresence } from 'motion/react';
 import { clientCache } from '../utils/clientCache';
 import { rememberAnimeSlugHint, rememberMangaHint } from '../services/cloudCatalogService';
-import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
+import { cleanAnimeTitle, getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
@@ -811,7 +811,7 @@ export default function ExploreView({
                         ) : (
                           suggestions.map((item, sIdx) => {
                             const isMangaItem = mediaKind === 'manga' || item.mediaType === 'manga';
-                            const itemTitle = cleanAnimeTitle(item.title || item.titleAr || 'Anime');
+                            const itemTitle = getUnifiedWorkTitle(item, isMangaItem ? 'Manga' : 'Anime');
                             const itemRating =
                               item.rating && item.rating !== 'N/A' && Number(item.rating) > 0
                                 ? Number(item.rating).toFixed(1)
@@ -1262,7 +1262,7 @@ export default function ExploreView({
                 <div className={getLayoutGridClasses(layoutMode, display.isCoverScreen, display.isShortLandscape)}>
                   {results.map((anime, idx) => {
                     const isManga = mediaKind === 'manga' || anime.mediaType === 'manga';
-                    const cleanTitle = cleanAnimeTitle(anime.title || anime.titleAr || 'Anime');
+                    const cleanTitle = getUnifiedWorkTitle(anime, isManga ? 'Manga' : 'Anime');
                     const ratingVal =
                       anime.rating && anime.rating !== 'N/A' && Number(anime.rating) > 0
                         ? Number(anime.rating).toFixed(1)

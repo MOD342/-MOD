@@ -1596,37 +1596,39 @@ router.get(
             variables.search = searchQuery;
           }
 
-          const [aniRes, rankMap] = await Promise.all([
-            fetch("https://graphql.anilist.co", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Accept: "application/json",
-              },
-              body: JSON.stringify({ query: gqlQuery, variables }),
-              signal: AbortSignal.timeout(6500),
-            }),
-            searchQuery ? getGlobalCharacterRankMap().catch(() => ({} as Record<string, number>)) : Promise.resolve({} as Record<string, number>),
-          ]);
+          try {
+            const [aniRes, rankMap] = await Promise.all([
+              fetch("https://graphql.anilist.co", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Accept: "application/json",
+                },
+                body: JSON.stringify({ query: gqlQuery, variables }),
+                signal: AbortSignal.timeout(4500),
+              }),
+              searchQuery ? getGlobalCharacterRankMap().catch(() => ({} as Record<string, number>)) : Promise.resolve({} as Record<string, number>),
+            ]);
 
-          if (aniRes.ok) {
-            const json = await aniRes.json();
-            const pageData = json?.data?.Page;
-            const chars = pageData?.characters || [];
-            const hasNextPage = Boolean(pageData?.pageInfo?.hasNextPage);
-            if (chars.length > 0) {
-              const mapped = chars.map((ch: any, idx: number) => {
-                const trueRank = searchQuery
-                  ? (rankMap[String(ch.id)] ?? null)
-                  : (page - 1) * 24 + idx + 1;
-                return mapAniListCharacterRich(ch, trueRank, 650);
-              });
+            if (aniRes.ok) {
+              const json = await aniRes.json();
+              const pageData = json?.data?.Page;
+              const chars = pageData?.characters || [];
+              const hasNextPage = Boolean(pageData?.pageInfo?.hasNextPage);
+              if (chars.length > 0) {
+                const mapped = chars.map((ch: any, idx: number) => {
+                  const trueRank = searchQuery
+                    ? (rankMap[String(ch.id)] ?? null)
+                    : (page - 1) * 24 + idx + 1;
+                  return mapAniListCharacterRich(ch, trueRank, 650);
+                });
 
-              await serverCache.set(cacheKey, { items: mapped, hasNextPage }, 12 * 60 * 60 * 1000);
-              (mapped as any).__hasNextPage = hasNextPage;
-              return mapped;
+                await serverCache.set(cacheKey, { items: mapped, hasNextPage }, 12 * 60 * 60 * 1000);
+                (mapped as any).__hasNextPage = hasNextPage;
+                return mapped;
+              }
             }
-          }
+          } catch {}
 
           // Jikan fallback
           const jikanUrl = searchQuery

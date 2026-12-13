@@ -21,7 +21,7 @@ import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
 import { preloadViewChunk } from '../utils/viewPreloader';
-import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
+import { cleanAnimeTitle, getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import CharacterDetailsModal, { type CharacterPreviewInput } from '../components/CharacterDetailsModal';
 import ContainedArtwork from '../components/ContainedArtwork';
 
@@ -33,12 +33,28 @@ function RecommendationItem({ rec, user, isMod, onDelete }: any) {
   const handleLike = async () => {
     if (!user) return;
     const isNewLike = userVote !== 'like';
-    const newLikes = isNewLike ? likes + 1 : likes - 1;
+    const newLikes = isNewLike ? likes + 1 : Math.max(0, likes - 1);
     let newDislikes = dislikes;
-    if (userVote === 'dislike') newDislikes -= 1;
+    if (userVote === 'dislike') newDislikes = Math.max(0, newDislikes - 1);
     setLikes(newLikes);
     setDislikes(newDislikes);
     setUserVote(isNewLike ? 'like' : null);
+
+    if (isNewLike && rec.userId && rec.userId !== user.id) {
+      const targetAnimeId = String(rec.animeId || rec.targetAnimeId || '');
+      void notificationsService.createUserNotification(rec.userId, {
+        title: '👍 إعجاب جديد بتوصيتك!',
+        body: `أُعجب ${user.displayName || 'أحد الأعضاء'} بتوصيتك لـ "${rec.targetAnimeTitle || 'أنمي'}"`,
+        type: 'social',
+        linkTo: targetAnimeId ? `anime_details:${targetAnimeId}` : 'notifications',
+        metadata: {
+          ...(targetAnimeId ? { animeId: targetAnimeId } : {}),
+          recommendationId: rec.id,
+        },
+        dedupeKey: `like_rec_${user.id}_${rec.id}`,
+      });
+    }
+
     await updateRecommendationInteraction(rec.id, { likes: newLikes, dislikes: newDislikes });
     
     if (isNewLike) {
@@ -356,36 +372,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   const fetchGenerationRef = React.useRef(0);
   const fetchAbortRef = React.useRef<AbortController | null>(null);
   const fetchedPicturesKeyRef = React.useRef<string | null>(null);
+  const fetchedCharactersKeyRef = React.useRef<string | null>(null);
+  const [loadingCharacters, setLoadingCharacters] = useState(false);
   const translatingSynopsisRef = React.useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!anime || activeSeasonEpisodes.length === 0) return;
-    const seasonKey = `${anime._id || anime.malId || 'anime'}_s${selectedSeasonNum}`;
-    if (prefetchedSeasonKeyRef.current === seasonKey) return;
-    prefetchedSeasonKeyRef.current = seasonKey;
-
-    const watchedCount = Array.isArray(userEntry?.watchedEpisodes) ? userEntry.watchedEpisodes.length : 0;
-    const firstEp =
-      activeSeasonEpisodes.find((ep: any, idx: number) => {
-        const epNum = normalizeEpisodeNum(ep?.num, idx + 1, ep?.title);
-        return watchedCount === 0 || !isEpisodeWatched(epNum);
-      }) || activeSeasonEpisodes[0];
-    if (!firstEp) return;
-
-    const timer = window.setTimeout(() => {
-      void cloudCatalogService.prefetchEpisodeServers({
-        url: firstEp.id || firstEp.link || '',
-        animeId: anime?._id || anime?.malId,
-        animeTitle: anime?.englishTitle || anime?.title,
-        englishTitle: anime?.englishTitle || anime?.title,
-        romajiTitle: anime?.romajiTitle,
-        okanimeSlug: anime?.okanimeSlug,
-        seasonNumber: firstEp?.seasonNumber || selectedSeasonNum || 1,
-        episodeNum: firstEp?.num,
-      });
-    }, 80);
-    return () => window.clearTimeout(timer);
-  }, [anime?._id, anime?.malId, selectedSeasonNum, activeSeasonEpisodes.length]);
 
   const translateSynopsisIfNeeded = useCallback((dataObj: any, generation: number) => {
     if (!dataObj || !needsSynopsisArabicTranslation(dataObj.description)) return;
@@ -659,6 +648,95 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         .finally(() => setLoadingPictures(false));
     }
   }, [activeTab, anime, id]);
+
+  // إكمال شخصيات الأنمي تلقائياً من AniList إذا كانت غير موجودة في النسخة المخبأة أو صفحة البث
+  useEffect(() => {
+    if (!anime) return;
+    if (Array.isArray(anime.characters) && anime.characters.length > 0) return;
+    if (activeTab !== 'characters' && activeTab !== 'story') return;
+
+    const key = String(anime._id || anime.malId || anime.anilistId || id || '').trim();
+    if (!key || fetchedCharactersKeyRef.current === key) return;
+    fetchedCharactersKeyRef.current = key;
+
+    let cancelled = false;
+    setLoadingCharacters(true);
+
+    const resolveCharacters = async () => {
+      try {
+        const malNum = Number(anime.malId || (/^\d+$/.test(String(anime._id || '')) ? anime._id : 0));
+        const alNum = Number(anime.anilistId || 0);
+        const searchName = getUnifiedWorkTitle(anime, '');
+        const query = alNum > 0
+          ? `query ($id: Int) { Media(id: $id, type: ANIME) { characters(page: 1, perPage: 24, sort: [ROLE, FAVOURITES_DESC]) { edges { role node { id name { full native } image { large medium } favourites description siteUrl } voiceActors(language: JAPANESE, sort: FAVOURITES_DESC) { id name { full } image { large medium } } } } } }`
+          : malNum > 0
+          ? `query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { characters(page: 1, perPage: 24, sort: [ROLE, FAVOURITES_DESC]) { edges { role node { id name { full native } image { large medium } favourites description siteUrl } voiceActors(language: JAPANESE, sort: FAVOURITES_DESC) { id name { full } image { large medium } } } } } }`
+          : `query ($search: String) { Media(search: $search, type: ANIME) { characters(page: 1, perPage: 24, sort: [ROLE, FAVOURITES_DESC]) { edges { role node { id name { full native } image { large medium } favourites description siteUrl } voiceActors(language: JAPANESE, sort: FAVOURITES_DESC) { id name { full } image { large medium } } } } } }`;
+        const variables = alNum > 0 ? { id: alNum } : malNum > 0 ? { idMal: malNum } : { search: searchName };
+        if (variables.search === '' && !alNum && !malNum) return;
+
+        const resp = await fetch('https://graphql.anilist.co', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ query, variables }),
+        });
+        const json = await resp.json().catch(() => null);
+        const edges = json?.data?.Media?.characters?.edges || [];
+        let mapped: any[] = edges.map((edge: any) => {
+          const va = edge?.voiceActors?.[0];
+          const r = String(edge?.role || '').toUpperCase();
+          return {
+            id: edge?.node?.id,
+            name: edge?.node?.name?.full || 'شخصية',
+            nativeName: edge?.node?.name?.native || '',
+            role: r === 'MAIN' ? 'رئيسي' : 'ثانوي',
+            imageUrl: edge?.node?.image?.large || edge?.node?.image?.medium || '',
+            favorites: Number(edge?.node?.favourites || 0),
+            about: edge?.node?.description || '',
+            siteUrl: edge?.node?.siteUrl || '',
+            voiceActor: va ? { id: va.id, name: va.name?.full || '', imageUrl: va.image?.large || va.image?.medium || '' } : null,
+          };
+        }).filter((c: any) => c.name);
+
+        if (mapped.length === 0 && malNum > 0) {
+          const jRes = await fetch(`https://api.jikan.moe/v4/anime/${malNum}/characters`).catch(() => null);
+          const jJson = await jRes?.json().catch(() => null);
+          if (Array.isArray(jJson?.data)) {
+            mapped = jJson.data.slice(0, 24).map((c: any) => {
+              const va = Array.isArray(c.voice_actors) ? c.voice_actors.find((v: any) => v.language === 'Japanese') || c.voice_actors[0] : null;
+              return {
+                id: c.character?.mal_id,
+                name: c.character?.name || 'شخصية',
+                role: c.role === 'Main' ? 'رئيسي' : 'ثانوي',
+                imageUrl: c.character?.images?.webp?.image_url || c.character?.images?.jpg?.image_url || '',
+                favorites: Number(c.favorites || 0),
+                voiceActor: va ? { id: va.person?.mal_id, name: va.person?.name || '', imageUrl: va.person?.images?.jpg?.image_url || '' } : null,
+              };
+            });
+          }
+        }
+
+        if (!cancelled && mapped.length > 0) {
+          setAnime((prev: any) => {
+            if (!prev || (Array.isArray(prev.characters) && prev.characters.length > 0)) return prev;
+            const next = { ...prev, characters: mapped };
+            if (id && id !== 'random') {
+              clientCache.set(`client_anime_details_v13_${id}`, next, 12 * 60 * 60 * 1000);
+            }
+            return next;
+          });
+        }
+      } catch {
+      } finally {
+        if (!cancelled) setLoadingCharacters(false);
+      }
+    };
+
+    void resolveCharacters();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, anime?._id, anime?.malId, anime?.anilistId, anime?.characters?.length, id]);
 
   const handleDownloadImage = async (url: string) => {
     try {
@@ -1462,6 +1540,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
       {/* Header Image */}
       {(() => {
+        const displayAnimeTitle = getUnifiedWorkTitle(anime, 'Anime');
         const distinctHeroBanner =
           [
             anime.bannerUrl,
@@ -1473,7 +1552,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           distinctHeroBanner ||
           anime.posterUrl ||
           'https://images.unsplash.com/photo-1614583225154-5fc2d153c391?q=80&w=1000&auto=format&fit=crop';
-        const showCoverCardInHero = display.isWideOrUnfolded || !hasDistinctHero;
+        // على الهواتف: إذا وجدت صورة واحدة فقط (البوستر) نعرضها وحدها فقط؛ إذا وجدتا اثنتان (الغلاف + البوستر) نعرضهما معاً
+        const showCoverCardInHero = display.isWideOrUnfolded
+          ? Boolean(anime.posterUrl)
+          : hasDistinctHero && Boolean(anime.posterUrl);
         return (
       <div
         onClick={() => {
@@ -1487,37 +1569,19 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             : 'h-[58vh] min-h-[360px]'
         }`}
       >
-        {hasDistinctHero ? (
-          <ContainedArtwork
-            src={heroBgSrc}
-            alt={anime.title}
-            loading="eager"
-            fetchPriority="high"
-            className="w-full h-full"
-            onErrorFallback={(cur) => {
-              if (cur.includes('-poster.')) return cur.replace('-poster.', '-thumbnail.');
-              if (anime.posterUrl && cur !== anime.posterUrl) return anime.posterUrl;
-              return null;
-            }}
-          />
-        ) : (
-          <img
-            src={heroBgSrc}
-            onError={(e) => {
-              const target = e.currentTarget;
-              if (target.src && target.src.includes('-poster.')) {
-                target.src = target.src.replace('-poster.', '-thumbnail.');
-              } else if (anime.posterUrl && target.src !== anime.posterUrl) {
-                target.src = anime.posterUrl;
-              }
-            }}
-            alt={anime.title}
-            decoding="async"
-            fetchPriority="high"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover object-center scale-110 blur-xl brightness-[0.42]"
-          />
-        )}
+        <ContainedArtwork
+          src={heroBgSrc}
+          alt={displayAnimeTitle}
+          loading="eager"
+          fetchPriority="high"
+          fit={hasDistinctHero ? 'fill' : 'cover'}
+          className="w-full h-full"
+          onErrorFallback={(cur) => {
+            if (cur.includes('-poster.')) return cur.replace('-poster.', '-thumbnail.');
+            if (anime.posterUrl && cur !== anime.posterUrl) return anime.posterUrl;
+            return null;
+          }}
+        />
 
         {/* Compact text-only bottom backdrop */}
         <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/60 via-black/20 to-transparent pointer-events-none z-10" />
@@ -1540,7 +1604,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             >
               <ContainedArtwork
                 src={anime.posterUrl}
-                alt={anime.title}
+                alt={displayAnimeTitle}
                 loading="eager"
                 fetchPriority="high"
                 className="w-full h-full"
@@ -1548,12 +1612,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             </button>
           )}
           {(() => {
-            const displayAnimeTitle = cleanAnimeTitle(anime.title || anime.englishTitle || '') || anime.title || 'Anime';
-            const displaySecondaryTitle =
-              [
-                cleanAnimeTitle(anime.englishTitle || '') || anime.englishTitle || '',
-                cleanAnimeTitle(anime.romajiTitle || '') || anime.romajiTitle || '',
-              ].find((t) => t && t.toLowerCase() !== displayAnimeTitle.toLowerCase()) || '';
             const showSeasonBadge = !['MOVIE', 'OVA', 'SPECIAL', 'MUSIC'].includes(String(anime.type || 'TV').toUpperCase());
             return (
               <div
@@ -1565,13 +1623,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     {displayAnimeTitle}
                   </LongPressCopy>
                 </h1>
-                {displaySecondaryTitle && (
-                  <p className="text-[11px] sm:text-xs text-neutral-300 font-semibold tracking-wider truncate">
-                    <LongPressCopy text={displaySecondaryTitle}>
-                      {displaySecondaryTitle}
-                    </LongPressCopy>
-                  </p>
-                )}
                 <div className="flex flex-row justify-center md:justify-start items-center gap-2 flex-wrap text-xs font-bold">
                   <span className="text-yellow-400 flex items-center justify-center gap-1 bg-black/80 px-2.5 py-1 rounded-lg border border-white/10 tabular-nums">
                     <Star size={14} fill="currentColor" /> {anime.rating || anime.score || '?'}
@@ -2174,7 +2225,12 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
         {activeTab === 'characters' && (
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-            {anime.characters && anime.characters.length > 0 ? (
+            {loadingCharacters && (!anime.characters || anime.characters.length === 0) ? (
+              <div className="flex flex-col items-center justify-center py-12 gap-2 bg-[#1E1E1E] rounded-2xl border border-neutral-800">
+                <Loader2 className="animate-spin text-[#FF1744]" size={22} />
+                <p className="text-xs text-neutral-400 font-bold">جاري تحميل الشخصيات...</p>
+              </div>
+            ) : anime.characters && anime.characters.length > 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {anime.characters.map((char: any, idx: number) => (
                   <button
@@ -2185,7 +2241,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                         ...char,
                         anime: {
                           id: anime._id || anime.malId,
-                          title: anime.englishTitle || anime.title,
+                          title: getUnifiedWorkTitle(anime),
                           posterUrl: anime.posterUrl || anime.thumbnailUrl,
                           rating: anime.rating,
                           type: anime.type,
