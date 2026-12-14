@@ -1684,19 +1684,16 @@ export const mangaService = {
         ? translateToArabic(rawDescription).catch(() => rawDescription)
         : Promise.resolve(rawDescription);
 
-    // Run Arabic synopsis translation AND MangaDex UUID resolution IN PARALLEL with tight fast race caps
-    const [translatedDescRace, mangadexId] = await Promise.all([
-      Promise.race([
-        translationPromise,
-        new Promise<string>((r) => setTimeout(() => r(rawDescription), 1000)),
-      ]),
-      Promise.race([
-        this.resolveMangaDexUuid(mdSearchPool, mapped.anilistId, mapped.releaseYear).catch(() => null),
-        new Promise<null>((r) => setTimeout(() => r(null), 2000)),
-      ]),
+    // Run MangaDex UUID resolution without stalling on slow external translation (client translates asynchronously)
+    const mangadexId = await Promise.race([
+      this.resolveMangaDexUuid(mdSearchPool, mapped.anilistId, mapped.releaseYear).catch(() => null),
+      new Promise<null>((r) => setTimeout(() => r(null), 2000)),
     ]);
 
-    const description = translatedDescRace;
+    const description = await Promise.race([
+      translationPromise,
+      Promise.resolve(rawDescription),
+    ]);
 
     const authors = (media.staff?.edges || [])
       .filter((e: any) => /story|art|author|original creator/i.test(String(e?.role || "")))

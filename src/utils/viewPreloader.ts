@@ -99,20 +99,37 @@ export function warmupCoreViewChunks(): void {
   if (coreWarmStarted || typeof window === 'undefined') return;
   coreWarmStarted = true;
 
-  // Defer light warmup well past first paint and only prefetch primary detail views;
-  // all other routes load on pointer/hover/navigation demand without choking startup.
-  const coreRoutes = ['anime_details', 'manga_details'];
+  // Warm primary interactive screens shortly after first paint so route transitions never wait on lazy JS bundles
+  const tier1Routes = [
+    'watch',
+    'manga_hub',
+    'anime_details',
+    'manga_details',
+    'recent_episodes',
+  ];
+  const tier2Routes = [
+    'watch_episode',
+    'manga_reader',
+    'current_season',
+    'anime_movies',
+    'anime_comments',
+  ];
 
-  const runWarmup = () => {
-    coreRoutes.forEach(preloadViewChunk);
+  const scheduleIdle = (cb: () => void, fallbackMs: number) => {
+    const rIC = (window as any).requestIdleCallback;
+    if (typeof rIC === 'function') {
+      rIC(cb, { timeout: fallbackMs });
+    } else {
+      window.setTimeout(cb, 150);
+    }
   };
 
   window.setTimeout(() => {
-    const rIC = (window as any).requestIdleCallback;
-    if (typeof rIC === 'function') {
-      rIC(runWarmup, { timeout: 2000 });
-    } else {
-      runWarmup();
-    }
-  }, 3200);
+    scheduleIdle(() => {
+      tier1Routes.forEach(preloadViewChunk);
+      window.setTimeout(() => {
+        scheduleIdle(() => tier2Routes.forEach(preloadViewChunk), 1200);
+      }, 900);
+    }, 1000);
+  }, 600);
 }

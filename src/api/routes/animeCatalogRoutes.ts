@@ -288,20 +288,8 @@ router.get(
         cached.description !== "جاري تحديث قصة وتفاصيل هذا الأنمي قريباً."
       ) {
         cached.genres = translateGenresListToArabic(cached.genres || []);
-        const hasEnglishDescription = needsArabicTranslation(cached.description);
-        if (hasEnglishDescription) {
-          const cleanedDesc = cached.description
-            .replace(/<[^>]*>/g, " ")
-            .replace(/\[Written by MAL Rewrite\]/gi, "")
-            .replace(/\(Source:.*?\)/gi, "")
-            .trim();
-          const translated = await raceTimeout(translateToArabic(cleanedDesc), 900, "");
-          if (translated && /[\u0600-\u06FF]/.test(translated)) {
-            cached.description = translated;
-            await serverCache.set(`anime-details-v15-${id}`, cached, 12 * 60 * 60 * 1000);
-          } else {
-            translateDescriptionInBackground(req.params.id, cached.description);
-          }
+        if (needsArabicTranslation(cached.description)) {
+          translateDescriptionInBackground(req.params.id, cached.description);
         }
         return res.json({ success: true, resolvedId: cached._id || id, data: cached });
       }
@@ -950,21 +938,8 @@ router.get(
           .replace(/\s+/g, " ")
           .trim();
 
-        const hasEnglishDescription = needsArabicTranslation(data.description);
-        if (hasEnglishDescription) {
-          try {
-            const fastTranslate = await Promise.race([
-              translateToArabic(data.description),
-              new Promise<null>((resolve) => setTimeout(() => resolve(null), 950)),
-            ]);
-            if (fastTranslate && /[\u0600-\u06FF]/.test(fastTranslate)) {
-              data.description = fastTranslate;
-            } else {
-              translateDescriptionInBackground(req.params.id, data.description);
-            }
-          } catch (e: any) {
-            translateDescriptionInBackground(req.params.id, data.description);
-          }
+        if (needsArabicTranslation(data.description)) {
+          translateDescriptionInBackground(req.params.id, data.description);
         }
       }
 

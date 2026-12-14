@@ -668,6 +668,11 @@ export default function HomeView({
                 title: item.title,
                 okanimeSlug: item.okanimeSlug || item.slug,
                 anilistId: item.anilistId,
+                posterUrl: item.posterUrl,
+                rating: item.rating,
+                type: (item as any).type,
+                releaseYear: (item as any).releaseYear || (item as any).year,
+                status: item.status,
               });
               onAnimeClick?.(String(item._id));
             }}
@@ -957,6 +962,11 @@ export default function HomeView({
                     title: cleanTitle,
                     anilistId: rawAnimeObj?.anilistId || ep.anilistId,
                     fromRecent: true,
+                    posterUrl: epPoster,
+                    rating: ep.rating ?? rawAnimeObj?.rating,
+                    type: ep.type || rawAnimeObj?.type,
+                    releaseYear: ep.year || rawAnimeObj?.releaseYear,
+                    status: ep.status || rawAnimeObj?.status,
                   });
                   onAnimeClick?.(animeTargetId);
                 }}
@@ -1038,6 +1048,11 @@ export default function HomeView({
                     title: anime.title,
                     okanimeSlug: anime.okanimeSlug || anime.slug,
                     anilistId: anime.anilistId,
+                    posterUrl: anime.posterUrl,
+                    rating: anime.rating,
+                    type: anime.type,
+                    releaseYear: anime.releaseYear || anime.year,
+                    status: anime.status,
                   });
                   onAnimeClick?.(anime._id);
                 }}
@@ -1151,6 +1166,11 @@ export default function HomeView({
                   title: anime.title,
                   okanimeSlug: anime.okanimeSlug || anime.slug,
                   anilistId: anime.anilistId,
+                  posterUrl: anime.posterUrl,
+                  rating: anime.rating,
+                  type: anime.type,
+                  releaseYear: anime.releaseYear || anime.year,
+                  status: anime.status,
                 });
                 onAnimeClick?.(anime._id);
               }}
@@ -1225,6 +1245,11 @@ export default function HomeView({
                       title: anime.title,
                       okanimeSlug: anime.okanimeSlug || anime.slug,
                       anilistId: anime.anilistId,
+                      posterUrl: anime.posterUrl,
+                      rating: anime.rating,
+                      type: anime.type,
+                      releaseYear: anime.releaseYear || anime.year,
+                      status: anime.status,
                     });
                     onAnimeClick?.(targetId);
                   }}
@@ -1302,6 +1327,11 @@ export default function HomeView({
                       title: anime.title,
                       okanimeSlug: anime.okanimeSlug || anime.slug,
                       anilistId: anime.anilistId,
+                      posterUrl: anime.posterUrl,
+                      rating: anime.rating,
+                      type: anime.type,
+                      releaseYear: anime.releaseYear || anime.year,
+                      status: anime.status,
                     });
                     onAnimeClick?.(targetId);
                   }}
@@ -1376,6 +1406,11 @@ export default function HomeView({
                       title: anime.title,
                       okanimeSlug: anime.okanimeSlug || anime.slug,
                       anilistId: anime.anilistId,
+                      posterUrl: anime.posterUrl,
+                      rating: anime.rating,
+                      type: anime.type,
+                      releaseYear: anime.releaseYear || anime.year,
+                      status: anime.status,
                     });
                     onAnimeClick?.(targetId);
                   }}
@@ -1471,6 +1506,11 @@ export default function HomeView({
                         title: anime.title,
                         okanimeSlug: anime.okanimeSlug || anime.slug,
                         anilistId: anime.anilistId,
+                        posterUrl: anime.posterUrl,
+                        rating: anime.rating,
+                        type: anime.type,
+                        releaseYear: anime.releaseYear || anime.year,
+                        status: anime.status,
                       });
                       onAnimeClick?.(targetId);
                     }}

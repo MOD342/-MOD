@@ -357,7 +357,7 @@ export default function ExploreView({
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedQuery(query);
-    }, 480);
+    }, 250);
     return () => clearTimeout(timer);
   }, [query]);
 
@@ -819,6 +819,11 @@ export default function ExploreView({
                                         mangadexId: item.mangadexId,
                                         chaptersCount: Number(item.chaptersCount || 0) || undefined,
                                         synonyms: item.synonyms,
+                                        posterUrl: item.posterUrl,
+                                        rating: item.rating,
+                                        originLabel: item.originLabel,
+                                        releaseYear: item.releaseYear,
+                                        status: item.status,
                                       });
                                       if (onMangaClick) onMangaClick(String(item._id));
                                       else onNavigate?.('manga_details');
@@ -827,6 +832,11 @@ export default function ExploreView({
                                         title: itemTitle,
                                         okanimeSlug: item.okanimeSlug || item.slug,
                                         anilistId: item.anilistId,
+                                        posterUrl: item.posterUrl,
+                                        rating: item.rating,
+                                        type: item.type,
+                                        releaseYear: item.releaseYear,
+                                        status: item.status,
                                       });
                                       onAnimeClick(String(item._id));
                                     }
@@ -1279,6 +1289,11 @@ export default function ExploreView({
                           mangadexId: anime.mangadexId,
                           chaptersCount: Number(anime.chaptersCount || 0) || undefined,
                           synonyms: anime.synonyms,
+                          posterUrl: anime.posterUrl,
+                          rating: anime.rating,
+                          originLabel: anime.originLabel,
+                          releaseYear: anime.releaseYear,
+                          status: anime.status,
                         });
                         if (onMangaClick) onMangaClick(String(anime._id));
                         else onNavigate?.('manga_details');
@@ -1287,6 +1302,11 @@ export default function ExploreView({
                           title: cleanTitle,
                           okanimeSlug: anime.okanimeSlug || anime.slug,
                           anilistId: anime.anilistId,
+                          posterUrl: anime.posterUrl,
+                          rating: anime.rating,
+                          type: anime.type,
+                          releaseYear: anime.releaseYear,
+                          status: anime.status,
                         });
                         onAnimeClick(anime._id);
                       }

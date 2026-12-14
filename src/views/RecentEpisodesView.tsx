@@ -278,6 +278,11 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                         title: cleanTitle,
                         anilistId: rawAnimeObj?.anilistId || ep.anilistId,
                         fromRecent: true,
+                        posterUrl: epPoster,
+                        rating: ep.rating ?? rawAnimeObj?.rating,
+                        type: ep.type || rawAnimeObj?.type,
+                        releaseYear: ep.year || rawAnimeObj?.releaseYear,
+                        status: ep.status || rawAnimeObj?.status,
                       });
                       onAnimeClick(animeTargetId);
                     }}
@@ -365,6 +370,11 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                       title: cleanTitle,
                       anilistId: rawAnimeObj?.anilistId || ep.anilistId,
                       fromRecent: true,
+                      posterUrl: epPoster,
+                      rating: ep.rating ?? rawAnimeObj?.rating,
+                      type: ep.type || rawAnimeObj?.type,
+                      releaseYear: ep.year || rawAnimeObj?.releaseYear,
+                      status: ep.status || rawAnimeObj?.status,
                     });
                     onAnimeClick(animeTargetId);
                   }}

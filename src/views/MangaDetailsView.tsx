@@ -28,7 +28,7 @@ import { listService, type CustomList, type MainListStatus, isActiveLibraryEntry
 import { getComments, addComment, type Comment } from '../services/animeInteractionService';
 import { downloadManagerService, useDownloadQueue } from '../services/downloadManagerService';
 import { clientCache } from '../utils/clientCache';
-import { cloudCatalogService, rememberAnimeSlugHint } from '../services/cloudCatalogService';
+import { cloudCatalogService, rememberAnimeSlugHint, getWorkPreview } from '../services/cloudCatalogService';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
@@ -98,14 +98,16 @@ export default function MangaDetailsView({
     isVisible: showMangaTopBar,
   } = useAutoHideOnPhoneScroll<HTMLDivElement>({ resetKey: mangaId });
 
-  const [manga, setManga] = useState<any>(() =>
-    clientCache.get(`client_manga_details_v12_${mangaId}`),
+  const [manga, setManga] = useState<any>(
+    () => clientCache.get(`client_manga_details_v12_${mangaId}`) || getWorkPreview(mangaId) || null,
   );
   const [chapters, setChapters] = useState<any[]>(() => {
     const cached = clientCache.get(`client_manga_chapters_v12_${mangaId}`);
     return Array.isArray(cached) && cached.length > 0 ? cached : [];
   });
-  const [loading, setLoading] = useState(() => !clientCache.get(`client_manga_details_v12_${mangaId}`));
+  const [loading, setLoading] = useState(
+    () => !clientCache.get(`client_manga_details_v12_${mangaId}`) && !getWorkPreview(mangaId),
+  );
   const [chaptersLoading, setChaptersLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
@@ -256,10 +258,23 @@ export default function MangaDetailsView({
             return;
           }
           forceBypass = true;
+        } else if (cachedDetails && String(cachedDetails.title || '').trim()) {
+          setManga(cachedDetails);
+          setLoading(false);
+          translateMangaDescIfNeeded(cachedDetails, gen);
+          void mangaListService.getMangaAppRating(String(cachedDetails._id || mangaId)).then(setAppRating);
+        } else {
+          const preview = getWorkPreview(mangaId);
+          if (preview && preview.title) {
+            setManga(preview);
+            setLoading(false);
+          } else {
+            setLoading(true);
+          }
         }
       }
 
-      if (!manga) setLoading(true);
+      if (forceBypass && !manga) setLoading(true);
       setLoadError(false);
       setChaptersLoading(true);
 
@@ -315,7 +330,10 @@ export default function MangaDetailsView({
     }
     const cachedDetails = clientCache.get<any>(`client_manga_details_v12_${cleanId}`);
     const cachedChapters = clientCache.get<any[]>(`client_manga_chapters_v12_${cleanId}`);
-    setManga(cachedDetails && String(cachedDetails.title || '').trim() ? cachedDetails : null);
+    const preview = getWorkPreview(cleanId);
+    const hasValidCached = Boolean(cachedDetails && String(cachedDetails.title || '').trim());
+    setManga(hasValidCached ? cachedDetails : preview || null);
+    setLoading(!hasValidCached && !preview);
     setChapters(Array.isArray(cachedChapters) && cachedChapters.length > 0 ? cachedChapters : []);
     void fetchAll(false);
   }, [mangaId]);
@@ -958,6 +976,15 @@ export default function MangaDetailsView({
                   {(() => {
                     const rawDesc = String(manga.description || '').trim();
                     if (!rawDesc) {
+                      if (manga.__isPreview || chaptersLoading) {
+                        return (
+                          <div className="space-y-2 py-1 animate-pulse">
+                            <div className="h-3 bg-neutral-800 rounded w-full" />
+                            <div className="h-3 bg-neutral-800 rounded w-11/12" />
+                            <div className="h-3 bg-neutral-800 rounded w-3/4" />
+                          </div>
+                        );
+                      }
                       return (
                         <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
                           لا توجد قصة متاحة لهذا العمل حالياً.

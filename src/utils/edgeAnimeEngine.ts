@@ -1946,39 +1946,7 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
   }
 
   const rawDesc = directDubbedData?.description || media?.description || okanimeData?.description || multiSourceMeta?.description || franchiseMedia?.description || 'قصة هذا الأنمي متوفرة ومحدثة.';
-  const description = await Promise.race([
-    translateSynopsisEdge(rawDesc),
-    new Promise<string>((resolve) => setTimeout(() => resolve(rawDesc), 2200)),
-  ]);
-
-  let related = await expandEdgeRelatedAnime(media || franchiseMedia, posterUrl, resolvedMalId);
-  if (isFranchiseOnlyMatch && franchiseMedia) {
-    const fId: string | number = franchiseMedia.idMal ? Number(franchiseMedia.idMal) : franchiseMedia.id ? `al-${franchiseMedia.id}` : '';
-    const fAniId = Number(franchiseMedia.id || 0);
-    const alreadyInRel = related.some(
-      (r: any) =>
-        (fId && String(r?.mal_id || '') === String(fId)) ||
-        (fAniId > 0 && Number(r?.anilistId || 0) === fAniId),
-    );
-    if (fId && !alreadyInRel) {
-      related = [
-        {
-          relation: requestedSeasonNum > 1 ? 'Prequel' : 'Parent story',
-          name: franchiseMedia.title?.english || franchiseMedia.title?.romaji || 'Season 1',
-          romajiTitle: franchiseMedia.title?.romaji || '',
-          englishTitle: franchiseMedia.title?.english || '',
-          mal_id: fId,
-          anilistId: fAniId || undefined,
-          type: franchiseMedia.format || 'TV',
-          format: franchiseMedia.format || 'TV',
-          episodes: franchiseMedia.episodes || null,
-          year: franchiseMedia.seasonYear || '',
-          posterUrl: franchiseMedia.coverImage?.extraLarge || franchiseMedia.coverImage?.large || posterUrl,
-        },
-        ...related,
-      ];
-    }
-  }
+  const translatePromise = translateSynopsisEdge(rawDesc).catch(() => rawDesc);
 
   const charSourceEdges =
     media?.characters?.edges?.length > 0
@@ -1993,29 +1961,6 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
       ? { name: c.voiceActors[0].name?.full || '', imageUrl: c.voiceActors[0].image?.large || '' }
       : null,
   }));
-
-  if (characters.length === 0 && resolvedMalId && /^\d+$/.test(String(resolvedMalId))) {
-    try {
-      const jCharRes = await fetchEdgeTimeout(
-        `https://api.jikan.moe/v4/anime/${resolvedMalId}/characters`,
-        { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
-        2800,
-      );
-      if (jCharRes.ok) {
-        const cj: any = await jCharRes.json();
-        characters = (Array.isArray(cj?.data) ? cj.data.slice(0, 24) : []).map((c: any) => {
-          const va = c.voice_actors?.find((v: any) => v.language === 'Japanese');
-          return {
-            id: c.character?.mal_id,
-            name: c.character?.name || 'شخصية',
-            role: c.role === 'Main' ? 'رئيسي (Main)' : 'مساند (Supporting)',
-            imageUrl: c.character?.images?.jpg?.image_url || posterUrl,
-            voiceActor: va ? { name: va.person?.name || '', imageUrl: va.person?.images?.jpg?.image_url || '' } : null,
-          };
-        });
-      }
-    } catch {}
-  }
 
   const recSourceNodes =
     media?.recommendations?.nodes?.length > 0
@@ -2034,61 +1979,7 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
       };
     });
 
-  if (jikanRecommendations.length === 0 && resolvedMalId && /^\d+$/.test(String(resolvedMalId))) {
-    try {
-      const jRecRes = await fetchEdgeTimeout(
-        `https://api.jikan.moe/v4/anime/${resolvedMalId}/recommendations`,
-        { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
-        3000,
-      );
-      if (jRecRes.ok) {
-        const jRecJson: any = await jRecRes.json();
-        jikanRecommendations = (Array.isArray(jRecJson?.data) ? jRecJson.data : [])
-          .slice(0, 12)
-          .map((r: any) => ({
-            id: String(r.entry?.mal_id || ''),
-            title: cleanAnimeTitle(r.entry?.title || 'Anime') || r.entry?.title || 'Anime',
-            posterUrl: r.entry?.images?.jpg?.large_image_url || r.entry?.images?.jpg?.image_url || posterUrl,
-          }))
-          .filter((r: any) => r.id);
-      }
-    } catch {}
-  }
-
-  if (jikanRecommendations.length === 0) {
-    try {
-      const simGenres =
-        Array.isArray(metaMedia?.genres) && metaMedia.genres.length > 0
-          ? metaMedia.genres.slice(0, 2)
-          : ['Action', 'Fantasy'];
-      const relSeen = new Set<string>(related.map((x: any) => String(x?.mal_id || x?.anilistId || '')).filter(Boolean));
-      const simData = await queryAniListEdge(
-        `query ($genres: [String], $excludeId: Int) {
-          Page(page: 1, perPage: 10) {
-            media(type: ANIME, genre_in: $genres, id_not: $excludeId, isAdult: false, sort: [SCORE_DESC, POPULARITY_DESC]) {
-              id idMal title { english romaji } coverImage { large extraLarge }
-            }
-          }
-        }`,
-        { genres: simGenres, excludeId: Number(metaMedia?.id || 0) || 0 },
-      ).catch(() => null);
-      jikanRecommendations = (simData?.Page?.media || [])
-        .filter((m: any) => m && !relSeen.has(String(m.id || '')) && !relSeen.has(String(m.idMal || '')))
-        .slice(0, 10)
-        .map((m: any) => {
-          const sTitle = m.title?.english || m.title?.romaji || 'Anime';
-          return {
-            id: m.idMal ? String(m.idMal) : `al-${m.id}`,
-            anilistId: m.id || undefined,
-            title: cleanAnimeTitle(sTitle) || sTitle,
-            posterUrl: m.coverImage?.extraLarge || m.coverImage?.large || posterUrl,
-          };
-        });
-    } catch {}
-  }
-
   // Extract linked source Manga / Manhwa / Light Novel (Hop 1 -> Hop 2 -> Franchise -> Strict Title Match)
-  let sourceManga: any = null;
   const pickSourceMangaFromMedia = (mObj: any): any => {
     const edges = mObj?.relations?.edges || [];
     const filterManga = (list: any[]) =>
@@ -2131,26 +2022,76 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
     };
   };
 
-  sourceManga = pickSourceMangaFromMedia(media) || pickSourceMangaFromMedia(franchiseMedia);
-  if (!sourceManga) {
-    try {
-      const mBaseQuery = stripSeasonAndSubtitleForFranchiseEdge(
-        metaMedia?.title?.english || metaMedia?.title?.romaji || title || '',
-      );
-      if (mBaseQuery.length >= 3) {
-        const mSearchData = await queryAniListEdge(
-          `query ($s: String) {
-            Page(page: 1, perPage: 5) {
-              media(search: $s, type: MANGA, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
-                id idMal format countryOfOrigin chapters startDate { year }
-                title { english romaji }
-                coverImage { large extraLarge }
-                relations { edges { relationType node { id idMal type } } }
-              }
-            }
-          }`,
-          { s: mBaseQuery },
-        ).catch(() => null);
+  let sourceManga: any = pickSourceMangaFromMedia(media) || pickSourceMangaFromMedia(franchiseMedia);
+
+  const relatedPromise = expandEdgeRelatedAnime(media || franchiseMedia, posterUrl, resolvedMalId).catch(() => []);
+
+  const jikanCharsPromise =
+    characters.length === 0 && resolvedMalId && /^\d+$/.test(String(resolvedMalId))
+      ? fetchEdgeTimeout(
+          `https://api.jikan.moe/v4/anime/${resolvedMalId}/characters`,
+          { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
+          2600,
+        )
+          .then(async (r) => {
+            if (!r.ok) return null;
+            const cj: any = await r.json();
+            return (Array.isArray(cj?.data) ? cj.data.slice(0, 24) : []).map((c: any) => {
+              const va = c.voice_actors?.find((v: any) => v.language === 'Japanese');
+              return {
+                id: c.character?.mal_id,
+                name: c.character?.name || 'شخصية',
+                role: c.role === 'Main' ? 'رئيسي (Main)' : 'مساند (Supporting)',
+                imageUrl: c.character?.images?.jpg?.image_url || posterUrl,
+                voiceActor: va ? { name: va.person?.name || '', imageUrl: va.person?.images?.jpg?.image_url || '' } : null,
+              };
+            });
+          })
+          .catch(() => null)
+      : Promise.resolve(null);
+
+  const jikanRecsPromise =
+    jikanRecommendations.length === 0 && resolvedMalId && /^\d+$/.test(String(resolvedMalId))
+      ? fetchEdgeTimeout(
+          `https://api.jikan.moe/v4/anime/${resolvedMalId}/recommendations`,
+          { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
+          2600,
+        )
+          .then(async (r) => {
+            if (!r.ok) return null;
+            const jRecJson: any = await r.json();
+            return (Array.isArray(jRecJson?.data) ? jRecJson.data : [])
+              .slice(0, 12)
+              .map((rec: any) => ({
+                id: String(rec.entry?.mal_id || ''),
+                title: cleanAnimeTitle(rec.entry?.title || 'Anime') || rec.entry?.title || 'Anime',
+                posterUrl: rec.entry?.images?.jpg?.large_image_url || rec.entry?.images?.jpg?.image_url || posterUrl,
+              }))
+              .filter((rec: any) => rec.id);
+          })
+          .catch(() => null)
+      : Promise.resolve(null);
+
+  const sourceMangaPromise = (() => {
+    if (sourceManga) return Promise.resolve(sourceManga);
+    const mBaseQuery = stripSeasonAndSubtitleForFranchiseEdge(
+      metaMedia?.title?.english || metaMedia?.title?.romaji || title || '',
+    );
+    if (mBaseQuery.length < 3) return Promise.resolve(null);
+    return queryAniListEdge(
+      `query ($s: String) {
+        Page(page: 1, perPage: 5) {
+          media(search: $s, type: MANGA, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+            id idMal format countryOfOrigin chapters startDate { year }
+            title { english romaji }
+            coverImage { large extraLarge }
+            relations { edges { relationType node { id idMal type } } }
+          }
+        }
+      }`,
+      { s: mBaseQuery },
+    )
+      .then((mSearchData) => {
         const normExact = (x: string) =>
           normalizeConfusableLatin(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
         const tNorms = [
@@ -2169,26 +2110,99 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
           const cNorms = [normExact(cand.title?.english), normExact(cand.title?.romaji)].filter(Boolean);
           return tNorms.some((tn) => cNorms.some((cn) => cn === tn));
         });
-        if (matchedManga) {
-          const cOrigin = String(matchedManga.countryOfOrigin || 'JP').toUpperCase();
-          sourceManga = {
-            id: String(matchedManga.id),
-            anilistId: Number(matchedManga.id),
-            malId: matchedManga.idMal ? String(matchedManga.idMal) : null,
-            title: matchedManga.title?.english || matchedManga.title?.romaji || 'Manga',
-            englishTitle: matchedManga.title?.english || matchedManga.title?.romaji || 'Manga',
-            romajiTitle: matchedManga.title?.romaji || '',
-            posterUrl: matchedManga.coverImage?.extraLarge || matchedManga.coverImage?.large || '',
-            format: matchedManga.format || 'MANGA',
-            countryOfOrigin: cOrigin,
-            originLabel: cOrigin === 'KR' ? 'مانهوا' : cOrigin === 'CN' ? 'مانها' : matchedManga.format === 'NOVEL' ? 'رواية خفيفة' : 'مانجا',
-            chapters: matchedManga.chapters || null,
-            year: matchedManga.startDate?.year || null,
+        if (!matchedManga) return null;
+        const cOrigin = String(matchedManga.countryOfOrigin || 'JP').toUpperCase();
+        return {
+          id: String(matchedManga.id),
+          anilistId: Number(matchedManga.id),
+          malId: matchedManga.idMal ? String(matchedManga.idMal) : null,
+          title: matchedManga.title?.english || matchedManga.title?.romaji || 'Manga',
+          englishTitle: matchedManga.title?.english || matchedManga.title?.romaji || 'Manga',
+          romajiTitle: matchedManga.title?.romaji || '',
+          posterUrl: matchedManga.coverImage?.extraLarge || matchedManga.coverImage?.large || '',
+          format: matchedManga.format || 'MANGA',
+          countryOfOrigin: cOrigin,
+          originLabel: cOrigin === 'KR' ? 'مانهوا' : cOrigin === 'CN' ? 'مانها' : matchedManga.format === 'NOVEL' ? 'رواية خفيفة' : 'مانجا',
+          chapters: matchedManga.chapters || null,
+          year: matchedManga.startDate?.year || null,
+        };
+      })
+      .catch(() => null);
+  })();
+
+  const [expandedRelated, jChars, jRecs, resolvedSourceManga] = await Promise.all([
+    relatedPromise,
+    jikanCharsPromise,
+    jikanRecsPromise,
+    sourceMangaPromise,
+  ]);
+
+  let related = expandedRelated;
+  if (isFranchiseOnlyMatch && franchiseMedia) {
+    const fId: string | number = franchiseMedia.idMal ? Number(franchiseMedia.idMal) : franchiseMedia.id ? `al-${franchiseMedia.id}` : '';
+    const fAniId = Number(franchiseMedia.id || 0);
+    const alreadyInRel = related.some(
+      (r: any) =>
+        (fId && String(r?.mal_id || '') === String(fId)) ||
+        (fAniId > 0 && Number(r?.anilistId || 0) === fAniId),
+    );
+    if (fId && !alreadyInRel) {
+      related = [
+        {
+          relation: requestedSeasonNum > 1 ? 'Prequel' : 'Parent story',
+          name: franchiseMedia.title?.english || franchiseMedia.title?.romaji || 'Season 1',
+          romajiTitle: franchiseMedia.title?.romaji || '',
+          englishTitle: franchiseMedia.title?.english || '',
+          mal_id: fId,
+          anilistId: fAniId || undefined,
+          type: franchiseMedia.format || 'TV',
+          format: franchiseMedia.format || 'TV',
+          episodes: franchiseMedia.episodes || null,
+          year: franchiseMedia.seasonYear || '',
+          posterUrl: franchiseMedia.coverImage?.extraLarge || franchiseMedia.coverImage?.large || posterUrl,
+        },
+        ...related,
+      ];
+    }
+  }
+  if (Array.isArray(jChars) && jChars.length > 0) characters = jChars;
+  if (Array.isArray(jRecs) && jRecs.length > 0) jikanRecommendations = jRecs;
+  if (!sourceManga && resolvedSourceManga) sourceManga = resolvedSourceManga;
+
+  if (jikanRecommendations.length === 0) {
+    try {
+      const simGenres =
+        Array.isArray(metaMedia?.genres) && metaMedia.genres.length > 0
+          ? metaMedia.genres.slice(0, 2)
+          : ['Action', 'Fantasy'];
+      const relSeen = new Set<string>(related.map((x: any) => String(x?.mal_id || x?.anilistId || '')).filter(Boolean));
+      const simData = await queryAniListEdge(
+        `query ($genres: [String], $excludeId: Int) {
+          Page(page: 1, perPage: 10) {
+            media(type: ANIME, genre_in: $genres, id_not: $excludeId, isAdult: false, sort: [SCORE_DESC, POPULARITY_DESC]) {
+              id idMal title { english romaji } coverImage { large extraLarge }
+            }
+          }
+        }`,
+        { genres: simGenres, excludeId: Number(metaMedia?.id || 0) || 0 },
+      ).catch(() => null);
+      jikanRecommendations = (simData?.Page?.media || [])
+        .filter((m: any) => m && !relSeen.has(String(m.id || '')) && !relSeen.has(String(m.idMal || '')))
+        .slice(0, 10)
+        .map((m: any) => {
+          const sTitle = m.title?.english || m.title?.romaji || 'Anime';
+          return {
+            id: m.idMal ? String(m.idMal) : `al-${m.id}`,
+            anilistId: m.id || undefined,
+            title: cleanAnimeTitle(sTitle) || sTitle,
+            posterUrl: m.coverImage?.extraLarge || m.coverImage?.large || posterUrl,
           };
-        }
-      }
+        });
     } catch {}
   }
+
+  // Only take translated description if it already completed during parallel metadata loading (0ms extra wait; client translates asynchronously otherwise)
+  const description = await Promise.race([translatePromise, Promise.resolve(rawDesc)]);
 
   const pictures = Array.from(
     new Set(
@@ -6334,12 +6348,9 @@ export async function handleEdgeMangaDetails(rawId: string): Promise<Response> {
     .replace(/\(Source:.*?\)/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
-  const description = rawDesc
-    ? await Promise.race([
-        translateSynopsisEdge(rawDesc).catch(() => rawDesc),
-        new Promise<string>((r) => setTimeout(() => r(rawDesc), 2600)),
-      ])
-    : 'لا توجد قصة متاحة لهذا العمل حالياً.';
+  const translatePromise = rawDesc
+    ? translateSynopsisEdge(rawDesc).catch(() => rawDesc)
+    : Promise.resolve('لا توجد قصة متاحة لهذا العمل حالياً.');
 
   const authors = (media.staff?.edges || [])
     .filter((e: any) => /story|art|author|original creator/i.test(String(e?.role || '')))
@@ -6427,6 +6438,10 @@ export async function handleEdgeMangaDetails(rawId: string): Promise<Response> {
         ]),
   ]);
   if (!adaptedAnime && fallbackAdapted) adaptedAnime = fallbackAdapted;
+
+  const description = rawDesc
+    ? await Promise.race([translatePromise, Promise.resolve(rawDesc)])
+    : 'لا توجد قصة متاحة لهذا العمل حالياً.';
 
   return edgeJson({
     success: true,

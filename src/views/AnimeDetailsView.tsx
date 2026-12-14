@@ -10,7 +10,7 @@ import { Recommendation, getApprovedRecommendations, addRecommendation, Comment,
 import { notificationsService } from '../services/notificationsService';
 import { isStaffEmail } from '../services/moderationService';
 import { clientCache } from '../utils/clientCache';
-import { cloudCatalogService, rememberAnimeSlugHint, getAnimeSlugHint, rememberMangaHint, getRecentEpisodeTitleForAnime } from '../services/cloudCatalogService';
+import { cloudCatalogService, rememberAnimeSlugHint, getAnimeSlugHint, rememberMangaHint, getRecentEpisodeTitleForAnime, getWorkPreview } from '../services/cloudCatalogService';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { openExternalUrl } from '../utils/externalNavigation';
 import ViewportPortal from '../components/ViewportPortal';
@@ -237,13 +237,16 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   const { user, signIn, userRole, userData } = useAuth();
   const [anime, setAnime] = useState<any>(() => {
     if (!id || id === 'random') return null;
-    return clientCache.get<any>(`client_anime_details_v13_${id}`) || null;
+    return clientCache.get<any>(`client_anime_details_v13_${id}`) || getWorkPreview(id) || null;
   });
   const [loading, setLoading] = useState<boolean>(() => {
     if (!id || id === 'random') return true;
-    return !clientCache.get<any>(`client_anime_details_v13_${id}`);
+    return !clientCache.get<any>(`client_anime_details_v13_${id}`) && !getWorkPreview(id);
   });
-  const [refreshingDetails, setRefreshingDetails] = useState(false);
+  const [refreshingDetails, setRefreshingDetails] = useState<boolean>(() => {
+    if (!id || id === 'random') return false;
+    return Boolean(!clientCache.get<any>(`client_anime_details_v13_${id}`) && getWorkPreview(id));
+  });
   const [randomLoading, setRandomLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [appRating, setAppRating] = useState<{score: number, count: number}>({score: 0, count: 0});
@@ -538,18 +541,28 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           cached &&
           cachedTitle.length > 0 &&
           hintMatchesCache &&
-          hasValidEpisodes &&
-          hasSections &&
-          Number(cached.catalogSchemaVersion || 0) >= 11 &&
-          cached.description &&
-          cached.description !== 'جاري تحديث قصة وتفاصيل هذا الأنمي قريباً.'
+          hasValidEpisodes
         ) {
           setAnime(cached);
           setLoading(false);
           hasCachedData = true;
+          setRefreshingDetails(
+            !hasSections ||
+              Number(cached.catalogSchemaVersion || 0) < 11 ||
+              !cached.description ||
+              cached.description === 'جاري تحديث قصة وتفاصيل هذا الأنمي قريباً.',
+          );
           translateSynopsisIfNeeded(cached, generation);
         } else {
-          setLoading(true);
+          const preview = getWorkPreview(cleanTargetId);
+          if (preview && preview.title) {
+            setAnime(preview);
+            setLoading(false);
+            setRefreshingDetails(true);
+          } else {
+            setAnime(null);
+            setLoading(true);
+          }
         }
       } else {
         setRefreshingDetails(true);
@@ -1839,6 +1852,15 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 {(() => {
                   const rawDesc = String(anime.description || '').trim();
                   if (!rawDesc) {
+                    if (refreshingDetails || anime.__isPreview) {
+                      return (
+                        <div className="space-y-2 py-1 animate-pulse">
+                          <div className="h-3 bg-neutral-800 rounded w-full" />
+                          <div className="h-3 bg-neutral-800 rounded w-11/12" />
+                          <div className="h-3 bg-neutral-800 rounded w-3/4" />
+                        </div>
+                      );
+                    }
                     return <p className="text-neutral-300 text-xs leading-relaxed">لا توجد قصة متاحة لهذا العمل حالياً.</p>;
                   }
                   const canCollapseOnSmallScreen = !display.isWideOrUnfolded && rawDesc.length > 220;
@@ -2548,7 +2570,13 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                    </div>
                  </>
                );
-             })() : (
+             })() : (refreshingDetails || anime.__isPreview) ? (
+               <div className={`grid gap-3 ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'}`}>
+                 {[...Array(6)].map((_, idx) => (
+                   <div key={idx} className="h-16 rounded-xl bg-[#1E1E1E] border border-neutral-800 animate-pulse" />
+                 ))}
+               </div>
+             ) : (
                <div className="text-center py-10 text-sm font-bold text-neutral-400 bg-[#1E1E1E] rounded-2xl border border-neutral-800 space-y-1.5 p-4">
                  <p className="text-white font-black">
                    {anime.status === 'قادم'

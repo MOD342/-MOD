@@ -174,6 +174,13 @@ function isIncompleteAnimeDetailsResponse(apiRelativePath: string, parsedJson: a
   return !Array.isArray(d.episodes) || d.episodes.length === 0;
 }
 
+const nativePreferCapHttpHosts = new Set<string>();
+
+function isCallerAbortedError(err: any, callerSignal?: AbortSignal): boolean {
+  if (callerSignal?.aborted) return true;
+  return Boolean(err && (err.name === 'AbortError' || err.code === 20));
+}
+
 // معترض الشبكة الهجين لتطبيق الـ APK: يوجه طلبات /api إلى VITE_API_URL أو المضيف الثابت مع CapacitorHttp وطبقة بديلة تلقائية
 async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const urlString =
@@ -190,6 +197,11 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
     const isApkLocalShell = isRunningInAPKOrExternalShell();
     const configuredHost = resolveApiBaseHost();
     const apiRelativePath = extractApiRelativePath(urlString);
+    const callerSignal = init?.signal;
+
+    if (callerSignal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
 
     const rawPathname = apiRelativePath.split('?')[0];
     const isAiChatEndpoint = rawPathname === '/api/ai/chat';
@@ -259,24 +271,23 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
         : (resolvedInput as Request).url || urlString;
 
     const isServersEndpoint = rawPathname === '/api/anime/servers';
-    const isMangaEndpoint = rawPathname.startsWith('/api/manga/');
-    const isLongCatalogEndpoint =
-      isMangaEndpoint || rawPathname.startsWith('/api/anime/details/');
-    const timeoutMs = isOffline
-      ? 1200
-      : isNonFallbackResolveEndpoint
-      ? 4500
-      : isMangaEndpoint
-      ? 4800
-      : isAiChatEndpoint
-      ? 15000
-      : isLongCatalogEndpoint
-      ? 4800
-      : isServersEndpoint
-      ? 4500
-      : 3400;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const isCrossOriginTarget =
+      resolvedUrlLabel.startsWith('http') &&
+      typeof window !== 'undefined' &&
+      !resolvedUrlLabel.startsWith(window.location.origin);
+    let targetHostKey = '';
+    if (resolvedUrlLabel.startsWith('http')) {
+      try {
+        targetHostKey = new URL(resolvedUrlLabel).host;
+      } catch {}
+    }
+
+    // Do NOT impose short artificial timeouts on search, catalog, or details fetching.
+    // Only honor caller AbortSignal when provided, or use a high emergency socket ceiling.
+    const emergencyController = callerSignal ? null : new AbortController();
+    const emergencyTimeoutId = emergencyController
+      ? setTimeout(() => emergencyController.abort(), isOffline ? 5000 : 45000)
+      : null;
 
     let bestLegacyServersResponse: Response | null = null;
     let primaryBackendRespondedJson = false;
@@ -310,34 +321,92 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       return fetchOptions;
     };
 
+    const tryNativeCapacitorHttp = async (): Promise<Response | null> => {
+      if (!isNativeApk || !resolvedUrlLabel.startsWith('http')) return null;
+      try {
+        const method = (init?.method || 'GET').toUpperCase();
+        let parsedBody: any = undefined;
+        if (init?.body && typeof init.body === 'string') {
+          try {
+            parsedBody = JSON.parse(init.body);
+          } catch {
+            parsedBody = init.body;
+          }
+        }
+        const forwardedCapHeaders: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        };
+        if (init?.headers) {
+          if (init.headers instanceof Headers) {
+            init.headers.forEach((v, k) => { forwardedCapHeaders[k] = v; });
+          } else if (Array.isArray(init.headers)) {
+            for (const [k, v] of init.headers) forwardedCapHeaders[k] = String(v);
+          } else if (typeof init.headers === 'object') {
+            for (const [k, v] of Object.entries(init.headers)) {
+              forwardedCapHeaders[k] = String(v);
+            }
+          }
+        }
+        const capRes = await CapacitorHttp.request({
+          url: resolvedUrlLabel,
+          method,
+          headers: forwardedCapHeaders,
+          data: parsedBody,
+          connectTimeout: 30000,
+          readTimeout: 35000,
+        });
+        if (callerSignal?.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        if (capRes && capRes.data) {
+          let payload: any = capRes.data;
+          if (typeof capRes.data === 'string') {
+            try {
+              payload = JSON.parse(capRes.data);
+            } catch {
+              payload = null;
+            }
+          }
+          if (!payload) return null;
+          if (isAiChatEndpoint) {
+            return new Response(JSON.stringify(payload), {
+              status: capRes.status || 200,
+              headers: { 'Content-Type': 'application/json; charset=utf-8' },
+            });
+          }
+          if (capRes.status >= 200 && capRes.status < 300 && !isEmptyApiJsonPayload(apiRelativePath, payload)) {
+            const capResponse = new Response(JSON.stringify(payload), {
+              status: capRes.status,
+              headers: { 'Content-Type': 'application/json; charset=utf-8' },
+            });
+            if (isServersEndpoint && !hasModernWatchServers(payload?.data)) {
+              bestLegacyServersResponse = capResponse;
+              return null;
+            }
+            return capResponse;
+          }
+        }
+      } catch (capErr: any) {
+        if (isCallerAbortedError(capErr, callerSignal)) throw capErr;
+      }
+      return null;
+    };
+
     try {
+      // If a host previously blocked cross-origin WebView fetch on Android APK, skip failing WebView fetch and use CapacitorHttp immediately
+      if (isNativeApk && isCrossOriginTarget && targetHostKey && nativePreferCapHttpHosts.has(targetHostKey)) {
+        const directCap = await tryNativeCapacitorHttp();
+        if (directCap) return directCap;
+      }
+
       const fetchOptions = buildSafeOptions(
-        controller.signal,
-        resolvedUrlLabel.startsWith('http') &&
-          typeof window !== 'undefined' &&
-          !resolvedUrlLabel.startsWith(window.location.origin),
+        callerSignal || emergencyController?.signal,
+        isCrossOriginTarget,
       );
 
-      const maxAttempts = 1;
-      let res: Response | null = null;
-      let contentType = '';
-      let lastFetchErr: any = null;
-
-      for (let attempt = 0; attempt < maxAttempts; attempt++) {
-        try {
-          res = await originalFetch(resolvedInput, fetchOptions);
-          contentType = res.headers.get('content-type') || '';
-          lastFetchErr = null;
-          break;
-        } catch (fetchErr: any) {
-          lastFetchErr = fetchErr;
-          throw fetchErr;
-        }
-      }
-
-      if (lastFetchErr || !res) {
-        throw lastFetchErr || new Error('Network request failed');
-      }
+      const res = await originalFetch(resolvedInput, fetchOptions);
+      const contentType = res.headers.get('content-type') || '';
 
       if (res.headers.get('x-hybrid-fallback') === '1') {
         const { handleFrontendFallback } = await import('./utils/frontendFallback');
@@ -399,82 +468,31 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
         });
       }
     } catch (err: any) {
-      // في تطبيق الـ APK عند تعذر fetch بسبب CORS/شبكة، نجرب CapacitorHttp الأصلي لخادم Cloudflare / الخادم الخلفي أولاً
-      if (isNativeApk && resolvedUrlLabel.startsWith('http')) {
-        try {
-          const method = (init?.method || 'GET').toUpperCase();
-          let parsedBody: any = undefined;
-          if (init?.body && typeof init.body === 'string') {
-            try {
-              parsedBody = JSON.parse(init.body);
-            } catch {
-              parsedBody = init.body;
-            }
-          }
-          const forwardedCapHeaders: Record<string, string> = {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          };
-          if (init?.headers) {
-            if (init.headers instanceof Headers) {
-              init.headers.forEach((v, k) => { forwardedCapHeaders[k] = v; });
-            } else if (Array.isArray(init.headers)) {
-              for (const [k, v] of init.headers) forwardedCapHeaders[k] = String(v);
-            } else if (typeof init.headers === 'object') {
-              for (const [k, v] of Object.entries(init.headers)) {
-                forwardedCapHeaders[k] = String(v);
-              }
-            }
-          }
-          const capRes = await CapacitorHttp.request({
-            url: resolvedUrlLabel,
-            method,
-            headers: forwardedCapHeaders,
-            data: parsedBody,
-            connectTimeout: isAiChatEndpoint ? 20000 : 12000,
-            readTimeout: isAiChatEndpoint ? 20000 : 12000,
-          });
-          if (capRes && capRes.data) {
-            let payload: any = capRes.data;
-            if (typeof capRes.data === 'string') {
-              try {
-                payload = JSON.parse(capRes.data);
-              } catch {
-                payload = null;
-              }
-            }
-            if (!payload) throw new Error('Invalid JSON from native HTTP');
-            if (isAiChatEndpoint) {
-              return new Response(JSON.stringify(payload), {
-                status: capRes.status || 200,
-                headers: { 'Content-Type': 'application/json; charset=utf-8' },
-              });
-            }
-            if (capRes.status >= 200 && capRes.status < 300 && !isEmptyApiJsonPayload(apiRelativePath, payload)) {
-              const capResponse = new Response(JSON.stringify(payload), {
-                status: capRes.status,
-                headers: { 'Content-Type': 'application/json; charset=utf-8' },
-              });
-              if (isServersEndpoint && !hasModernWatchServers(payload?.data)) {
-                bestLegacyServersResponse = capResponse;
-              } else {
-                return capResponse;
-              }
-            }
-          }
-        } catch {}
+      if (isCallerAbortedError(err, callerSignal)) {
+        throw err;
       }
+
+      if (isNativeApk && isCrossOriginTarget && targetHostKey) {
+        nativePreferCapHttpHosts.add(targetHostKey);
+      }
+
+      const capResponse = await tryNativeCapacitorHttp();
+      if (capResponse) return capResponse;
 
       recordTelemetryError({
         source: 'network',
         severity: 'error',
-        title: 'تعذر الاتصال بالخادم الخلفي (Network / CORS / Timeout)',
+        title: 'تعذر الاتصال بالخادم الخلفي (Network / CORS)',
         message: err?.message || `فشل جلب ${apiRelativePath}`,
         url: resolvedUrlLabel,
         stack: err?.stack,
       });
     } finally {
-      clearTimeout(timeoutId);
+      if (emergencyTimeoutId) clearTimeout(emergencyTimeoutId);
+    }
+
+    if (callerSignal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
     }
 
     if (isAiChatEndpoint) {
@@ -495,7 +513,7 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       return bestLegacyServersResponse;
     }
 
-    // طبقة صمود سحابية: عند تعطل الخادم المحلي أو عدم رده، نجرب الخادم السحابي الدائم بمهلة سريعة
+    // طبقة صمود سحابية: عند تعطل الخادم المحلي أو عدم رده، نجرب الخادم السحابي الدائم
     let workerAttempted = false;
     const productionBase = getEffectivePermanentApiUrl();
     const alreadyTargetedProduction =
@@ -508,19 +526,8 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
     ) {
       workerAttempted = true;
       const workerUrl = `${productionBase}${apiRelativePath}`;
-      const workerController = new AbortController();
-      const workerTimer = setTimeout(
-        () => workerController.abort(),
-        isNonFallbackResolveEndpoint || isServersEndpoint ? 3200 : 3400,
-      );
       try {
-        const workerOpts = buildSafeOptions(
-          init?.signal ? undefined : workerController.signal,
-          true,
-        );
-        if (init?.signal) {
-          workerOpts.signal = init.signal;
-        }
+        const workerOpts = buildSafeOptions(callerSignal, true);
         const workerRes = await originalFetch(workerUrl, workerOpts);
         const workerCt = workerRes.headers.get('content-type') || '';
         if (workerRes.ok && workerCt.includes('application/json')) {
@@ -552,10 +559,13 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
             }
           }
         }
-      } catch {
-      } finally {
-        clearTimeout(workerTimer);
+      } catch (workerErr: any) {
+        if (isCallerAbortedError(workerErr, callerSignal)) throw workerErr;
       }
+    }
+
+    if (callerSignal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
     }
 
     // في حال تعذر الوصول للخادم الثابت أو عادت بيانات فارغة، يتولى محرك الجلب المباشر المهمة دون تعطل الواجهة

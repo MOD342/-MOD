@@ -162,6 +162,11 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
                     title: anime.title,
                     okanimeSlug: anime.okanimeSlug || anime.slug,
                     anilistId: anime.anilistId,
+                    posterUrl: anime.posterUrl,
+                    rating: anime.rating,
+                    type: anime.type,
+                    releaseYear: anime.releaseYear || anime.year,
+                    status: anime.status,
                   });
                   onAnimeClick(anime._id);
                 }}

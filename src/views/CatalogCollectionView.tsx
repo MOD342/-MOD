@@ -218,6 +218,11 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
                           title: anime.title,
                           okanimeSlug: anime.okanimeSlug || anime.slug,
                           anilistId: anime.anilistId,
+                          posterUrl: anime.posterUrl,
+                          rating: anime.rating,
+                          type: anime.type,
+                          releaseYear: anime.releaseYear || anime.year,
+                          status: anime.status,
                         });
                         onAnimeClick(String(anime._id));
                       }}
@@ -306,6 +311,11 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
                         title: anime.title,
                         okanimeSlug: anime.okanimeSlug || anime.slug,
                         anilistId: anime.anilistId,
+                        posterUrl: anime.posterUrl,
+                        rating: anime.rating,
+                        type: anime.type,
+                        releaseYear: anime.releaseYear || anime.year,
+                        status: anime.status,
                       });
                       onAnimeClick(String(anime._id));
                     }}
