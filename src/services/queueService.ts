@@ -229,9 +229,21 @@ class QueueManager {
         job.completedAt = Date.now();
         this.logToJob(job.id, `[Pipeline Failure] Task failed all retry attempts.`);
       }
+      this.pruneOldJobs();
     } finally {
       this.activeJobsCount--;
       this.triggerLocalWorker(); // check for next jobs
+    }
+  }
+
+  private pruneOldJobs() {
+    if (this.localJobs.size <= 100) return;
+    const cutoff = Date.now() - 60 * 60 * 1000;
+    for (const [id, job] of this.localJobs.entries()) {
+      if ((job.status === 'completed' || job.status === 'failed') && (job.completedAt || job.createdAt) < cutoff) {
+        this.localJobs.delete(id);
+      }
+      if (this.localJobs.size <= 80) break;
     }
   }
 
@@ -314,6 +326,19 @@ class QueueManager {
   public clearJobs() {
     this.localJobs.clear();
     return true;
+  }
+
+  // Graceful shutdown for BullMQ worker, queue, and Redis client
+  public async shutdown(): Promise<void> {
+    try {
+      if (this.bullWorker) await this.bullWorker.close();
+    } catch {}
+    try {
+      if (this.bullQueue) await this.bullQueue.close();
+    } catch {}
+    try {
+      if (this.redisClient) await this.redisClient.quit();
+    } catch {}
   }
 }
 

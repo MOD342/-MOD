@@ -1584,25 +1584,26 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             ...pictures,
             ...(Array.isArray(anime.pictures) ? anime.pictures : []),
           ].find((u) => typeof u === 'string' && u.trim().length > 0 && u !== anime.posterUrl) || '';
-        const hasDistinctHero = Boolean(distinctHeroBanner);
-        const heroBgSrc =
-          distinctHeroBanner ||
-          anime.posterUrl ||
-          'https://images.unsplash.com/photo-1614583225154-5fc2d153c391?q=80&w=1000&auto=format&fit=crop';
-        const showCoverCardInHero = display.isWideOrUnfolded
-          ? Boolean(anime.posterUrl)
-          : hasDistinctHero && Boolean(anime.posterUrl);
+        const showCoverCardInHero = display.isWideOrUnfolded && Boolean(anime.posterUrl);
+        const heroBgSrc = display.isWideOrUnfolded
+          ? distinctHeroBanner ||
+            anime.posterUrl ||
+            'https://images.unsplash.com/photo-1614583225154-5fc2d153c391?q=80&w=1000&auto=format&fit=crop'
+          : anime.posterUrl ||
+            distinctHeroBanner ||
+            'https://images.unsplash.com/photo-1614583225154-5fc2d153c391?q=80&w=1000&auto=format&fit=crop';
+        const hasDistinctHero = display.isWideOrUnfolded && Boolean(distinctHeroBanner);
         return (
       <div
         onClick={() => {
-          if (distinctHeroBanner || anime.posterUrl) setSelectedPhoto(distinctHeroBanner || anime.posterUrl);
+          if (heroBgSrc) setSelectedPhoto(heroBgSrc);
         }}
         className={`theme-keep-dark relative w-full bg-[#121212] flex-shrink-0 overflow-hidden cursor-zoom-in ${
           display.isCoverScreen
-            ? 'h-[38vh] min-h-[250px] max-h-[360px]'
+            ? 'h-[42vh] min-h-[270px] max-h-[380px]'
             : display.isWideOrUnfolded
             ? 'h-[42vh] md:h-[46vh] max-h-[480px]'
-            : 'h-[44vh] min-h-[290px] max-h-[420px]'
+            : 'h-[50vh] min-h-[340px] max-h-[480px]'
         }`}
       >
         <ContainedArtwork

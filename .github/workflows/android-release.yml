@@ -43,9 +43,7 @@ jobs:
       - name: Install dependencies
         run: |
           set -euo pipefail
-          # package-lock.json is currently out of sync with package.json.
-          # npm install resolves the mismatch in this runner without changing local files.
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
 
       - name: Set optional app environment
         env:
@@ -116,7 +114,7 @@ jobs:
           set -euo pipefail
           cd android
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon --parallel --build-cache assembleDebug
 
       - name: Collect APK
         run: |

@@ -529,12 +529,12 @@ export default function CommunityView({
                 #{rankNum}
               </span>
             )}
-            <span className="bg-black/80 backdrop-blur-md text-white text-[9px] font-black px-1.5 py-0.5 rounded border border-white/15 uppercase tracking-wider leading-none">
+            <span className="bg-black/85 text-white text-[9px] font-black px-1.5 py-0.5 rounded border border-white/15 uppercase tracking-wider leading-none">
               {typeCode}
             </span>
           </div>
           {ratingVal && (
-            <span className="bg-black/80 backdrop-blur-md text-yellow-400 text-[9px] font-black px-1.5 py-0.5 rounded border border-yellow-500/30 flex items-center gap-0.5 leading-none">
+            <span className="bg-black/85 text-yellow-400 text-[9px] font-black px-1.5 py-0.5 rounded border border-yellow-500/30 flex items-center gap-0.5 leading-none">
               ★ {ratingVal}
             </span>
           )}
@@ -1146,7 +1146,7 @@ export default function CommunityView({
                             dir="ltr"
                           >
                             {hasValidRank ? (
-                              <span className="bg-black/80 backdrop-blur-md text-amber-400 text-[9px] font-black px-1.5 py-0.5 rounded border border-amber-500/30 leading-none">
+                              <span className="bg-black/85 text-amber-400 text-[9px] font-black px-1.5 py-0.5 rounded border border-amber-500/30 leading-none">
                                 #{char.rank}
                               </span>
                             ) : (
@@ -1158,7 +1158,7 @@ export default function CommunityView({
                                   <ShoppingBag size={9} />
                                 </span>
                               )}
-                              <span className="bg-black/80 backdrop-blur-md text-rose-400 text-[9px] font-black px-1.5 py-0.5 rounded border border-rose-500/30 flex items-center gap-0.5 leading-none">
+                              <span className="bg-black/85 text-rose-400 text-[9px] font-black px-1.5 py-0.5 rounded border border-rose-500/30 flex items-center gap-0.5 leading-none">
                                 ♥ {favCount}
                               </span>
                             </div>

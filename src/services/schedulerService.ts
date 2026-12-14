@@ -27,6 +27,7 @@ class SchedulerService {
   private scraper: ScraperService;
   private tasks = new Map<string, ScheduledTask>();
   private taskMetadata = new Map<string, ScheduledTaskInfo>();
+  private runningJobs = new Set<string>();
   private isInitialized = false;
 
   constructor() {
@@ -113,28 +114,32 @@ class SchedulerService {
    * Runs every 24 hours.
    */
   public async runRecentAnimeJob(): Promise<void> {
-    const meta = this.taskMetadata.get('recent-anime-24h');
+    const jobId = 'recent-anime-24h';
+    if (this.runningJobs.has(jobId)) return;
+    const meta = this.taskMetadata.get(jobId);
     if (!meta) return;
 
+    this.runningJobs.add(jobId);
     const startTime = Date.now();
     meta.status = 'running';
     meta.lastRunAt = new Date().toISOString();
     console.log(`\n📅 [Cron 24h] Starting scheduled task: "${meta.name}" at ${new Date().toLocaleTimeString()}...`);
 
     try {
-      // 1. Fetch recent episodes from scrapers
-      const recentEpisodes = await this.scraper.getRecentEpisodes();
-      console.log(`[Cron 24h] Scraped ${recentEpisodes?.length || 0} recent episodes successfully.`);
+      const [recentRes, scheduleRes] = await Promise.allSettled([
+        this.scraper.getRecentEpisodes(),
+        this.scraper.getSchedule(),
+      ]);
 
-      // 2. Fetch anime broadcast schedule
-      const scheduleAnime = await this.scraper.getSchedule();
-      console.log(`[Cron 24h] Updated anime schedule list (${scheduleAnime?.length || 0} entries).`);
+      const recentEpisodes = recentRes.status === 'fulfilled' ? recentRes.value : [];
+      const scheduleAnime = scheduleRes.status === 'fulfilled' ? scheduleRes.value : [];
 
-      // 3. Cache the results with 24-hour TTL (86,400,000 ms)
       const ttl24Hours = 24 * 60 * 60 * 1000;
-      await serverCache.set('cron_recent_episodes_24h', recentEpisodes, ttl24Hours);
-      await serverCache.set('cron_schedule_anime_24h', scheduleAnime, ttl24Hours);
-      await serverCache.set('cron_last_anime_sync_timestamp', Date.now(), ttl24Hours);
+      await Promise.all([
+        serverCache.set('cron_recent_episodes_24h', recentEpisodes, ttl24Hours),
+        serverCache.set('cron_schedule_anime_24h', scheduleAnime, ttl24Hours),
+        serverCache.set('cron_last_anime_sync_timestamp', Date.now(), ttl24Hours),
+      ]);
 
       meta.status = 'completed';
       meta.lastError = null;
@@ -146,6 +151,8 @@ class SchedulerService {
       meta.lastError = err.message || 'Unknown error occurred';
       meta.lastDurationMs = Date.now() - startTime;
       console.error(`❌ [Cron 24h] Task "${meta.name}" failed:`, err.message);
+    } finally {
+      this.runningJobs.delete(jobId);
     }
   }
 
@@ -154,21 +161,25 @@ class SchedulerService {
    * Runs every 12 hours to guarantee working, unexpired links.
    */
   public async runScrapeLinksJob(): Promise<void> {
-    const meta = this.taskMetadata.get('scrape-links-12h');
+    const jobId = 'scrape-links-12h';
+    if (this.runningJobs.has(jobId)) return;
+    const meta = this.taskMetadata.get(jobId);
     if (!meta) return;
 
+    this.runningJobs.add(jobId);
     const startTime = Date.now();
     meta.status = 'running';
     meta.lastRunAt = new Date().toISOString();
     console.log(`\n🔗 [Cron 12h] Starting scheduled task: "${meta.name}" at ${new Date().toLocaleTimeString()}...`);
 
     try {
-      // 1. Only inspect cached recent episodes (avoid scraping recent page just to warm old episodes)
-      const cachedRecent = await serverCache.get<any[]>('recent_episodes_okanime_primary_v1_page_1', true);
+      const cachedRecent =
+        (await serverCache.get<any[]>('recent_episodes_okanime_primary_v1_page_1', true)) ||
+        (await serverCache.get<any[]>('cron_recent_episodes_24h', true));
       const sampleEpisodes = (cachedRecent || []).slice(0, 3);
       let refreshedCount = 0;
+      const ttl12Hours = 12 * 60 * 60 * 1000;
 
-      // 2. Refresh at most 3 episodes that aren't already cached
       for (const item of sampleEpisodes) {
         if (item.link || item.id) {
           const existingKey = `servers:${item.id}::${item.episode || ''}`;
@@ -178,7 +189,6 @@ class SchedulerService {
             const servers = await this.scraper.getEpisodeServers(item.id, undefined, item.episode);
             if (servers && servers.length > 0) {
               refreshedCount++;
-              const ttl12Hours = 12 * 60 * 60 * 1000;
               await serverCache.set(existingKey, servers, ttl12Hours);
             }
           } catch (e: any) {
@@ -187,7 +197,6 @@ class SchedulerService {
         }
       }
 
-      const ttl12Hours = 12 * 60 * 60 * 1000;
       await serverCache.set('cron_last_links_refresh_timestamp', Date.now(), ttl12Hours);
 
       meta.status = 'completed';
@@ -200,6 +209,8 @@ class SchedulerService {
       meta.lastError = err.message || 'Unknown error';
       meta.lastDurationMs = Date.now() - startTime;
       console.error(`❌ [Cron 12h] Task "${meta.name}" failed:`, err.message);
+    } finally {
+      this.runningJobs.delete(jobId);
     }
   }
 
@@ -207,9 +218,12 @@ class SchedulerService {
    * Job 3: Hourly cache maintenance and health sweep.
    */
   public async runCacheMaintenanceJob(): Promise<void> {
-    const meta = this.taskMetadata.get('cache-maintenance-1h');
+    const jobId = 'cache-maintenance-1h';
+    if (this.runningJobs.has(jobId)) return;
+    const meta = this.taskMetadata.get(jobId);
     if (!meta) return;
 
+    this.runningJobs.add(jobId);
     const startTime = Date.now();
     meta.status = 'running';
     meta.lastRunAt = new Date().toISOString();
@@ -217,7 +231,7 @@ class SchedulerService {
     try {
       const stats = serverCache.getStats();
       console.log(`[Cron 1h] Cache stats: ${stats.keysCount} cached items, ${stats.hits} hits, ${stats.misses} misses (Hit Ratio: ${stats.hitRatioPercent}%).`);
-      
+
       meta.status = 'completed';
       meta.lastError = null;
       meta.runCount++;
@@ -226,6 +240,8 @@ class SchedulerService {
       meta.status = 'failed';
       meta.lastError = err.message;
       meta.lastDurationMs = Date.now() - startTime;
+    } finally {
+      this.runningJobs.delete(jobId);
     }
   }
 
@@ -233,6 +249,9 @@ class SchedulerService {
    * Manually triggers a specific scheduled job by its ID.
    */
   public async triggerJob(jobId: string): Promise<{ success: boolean; message: string; durationMs?: number }> {
+    if (this.runningJobs.has(jobId)) {
+      return { success: true, message: 'المهمة قيد التنفيذ حالياً بالفعل.', durationMs: 0 };
+    }
     const startTime = Date.now();
     switch (jobId) {
       case 'recent-anime-24h':

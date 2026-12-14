@@ -329,18 +329,18 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
 
                     <div className="absolute top-1.5 inset-x-1.5 z-10 flex items-center justify-between gap-1 pointer-events-none" dir="ltr">
                       <div className="flex items-center gap-1">
-                        <span className="bg-black/80 backdrop-blur-md text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black border border-white/15 uppercase tracking-tight">
+                        <span className="bg-black/85 text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black border border-white/15 uppercase tracking-tight">
                           {shortType}
                         </span>
                         {ratingVal && (
-                          <span className="bg-black/80 backdrop-blur-md text-yellow-400 px-1.5 py-0.5 rounded flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black border border-white/15">
+                          <span className="bg-black/85 text-yellow-400 px-1.5 py-0.5 rounded flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black border border-white/15">
                             <Star size={8} fill="currentColor" />
                             <span>{ratingVal}</span>
                           </span>
                         )}
                       </div>
 
-                      <span className={`${isDubbed ? 'bg-emerald-600/95 text-white' : isMovies ? 'bg-rose-600/95 text-white' : 'bg-amber-500/95 text-black'} backdrop-blur-md px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black shadow`}>
+                      <span className={`${isDubbed ? 'bg-emerald-600/95 text-white' : isMovies ? 'bg-rose-600/95 text-white' : 'bg-amber-500/95 text-black'} px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black shadow`}>
                         {isDubbed ? 'مدبلج' : isMovies ? 'MOVIE' : `#${anime.rank}`}
                       </span>
                     </div>

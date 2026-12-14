@@ -280,6 +280,18 @@ self.addEventListener('activate', (event) => {
     return res.status(404).end();
   });
 
+  app.get('/notif_badge.png', (req: Request, res: Response) => {
+    const candidates = [
+      path.join(process.cwd(), 'public/notif_badge.png'),
+      path.join(process.cwd(), 'dist/notif_badge.png'),
+    ];
+    const found = candidates.find((p) => fs.existsSync(p));
+    if (found) {
+      return res.sendFile(found);
+    }
+    return res.status(404).end();
+  });
+
   app.get(['/privacy-policy', '/privacy'], (_req: Request, res: Response) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');

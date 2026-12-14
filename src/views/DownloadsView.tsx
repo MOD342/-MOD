@@ -357,7 +357,13 @@ export default function DownloadsView({
         ];
         if (isChapter) {
           parts.push(`${item.downloadedPages || 0}/${item.totalPages || '?'} صفحة`);
-          if (item.downloadedBytes > 0) parts.push(formatBytes(item.downloadedBytes));
+          if (item.downloadedBytes > 0) {
+            parts.push(
+              item.totalBytes > 0
+                ? `${formatBytes(item.downloadedBytes)} / ${formatBytes(item.totalBytes)}`
+                : formatBytes(item.downloadedBytes),
+            );
+          }
         } else if (item.downloadedBytes > 0) {
           parts.push(
             item.totalBytes > 0
@@ -641,91 +647,67 @@ export default function DownloadsView({
                   className="bg-[#0f0f13] border border-neutral-800/90 rounded-2xl overflow-hidden"
                 >
                   {/* Series / Work Group Header */}
-                  <div className="flex items-center gap-3 p-3.5 sm:p-4">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isChapterGroup) {
-                          onOpenManga?.(group.workId);
-                        } else {
-                          onOpenAnime?.(group.workId);
-                        }
-                      }}
-                      aria-label={`فتح صفحة ${group.title}`}
-                      className="relative w-12 h-16 rounded-xl bg-neutral-900 border border-white/10 overflow-hidden shrink-0 cursor-pointer flex items-center justify-center"
-                    >
-                      {group.posterUrl ? (
-                        <ContainedArtwork
-                          src={group.posterUrl}
-                          alt={group.title}
-                          className="w-full h-full"
-                        />
-                      ) : isChapterGroup ? (
-                        <BookOpen size={18} className="text-neutral-500" />
-                      ) : (
-                        <Tv size={18} className="text-neutral-500" />
-                      )}
-                    </button>
+                  <div className="p-3.5 sm:p-4 space-y-2.5">
+                    <div className="flex items-start gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isChapterGroup) {
+                            onOpenManga?.(group.workId);
+                          } else {
+                            onOpenAnime?.(group.workId);
+                          }
+                        }}
+                        aria-label={`فتح صفحة ${group.title}`}
+                        className="relative w-12 h-16 rounded-xl bg-neutral-900 border border-white/10 overflow-hidden shrink-0 cursor-pointer flex items-center justify-center mt-0.5"
+                      >
+                        {group.posterUrl ? (
+                          <ContainedArtwork
+                            src={group.posterUrl}
+                            alt={group.title}
+                            className="w-full h-full"
+                          />
+                        ) : isChapterGroup ? (
+                          <BookOpen size={18} className="text-neutral-500" />
+                        ) : (
+                          <Tv size={18} className="text-neutral-500" />
+                        )}
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => toggleGroup(group, groupIdx)}
-                      aria-expanded={expanded}
-                      className="flex-1 min-w-0 text-right cursor-pointer py-1"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <h2 className="text-sm sm:text-base font-black text-white truncate">
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(group, groupIdx)}
+                        aria-expanded={expanded}
+                        className="flex-1 min-w-0 text-right cursor-pointer py-0.5"
+                      >
+                        <h2 className="text-sm sm:text-base font-black text-white line-clamp-2 leading-snug">
                           {group.title}
                         </h2>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                        <p className="text-xs text-neutral-400 tabular-nums truncate">
-                          {metaParts.join(' · ')}
-                        </p>
-                        {totalGroupBytes > 0 && (
-                          <span className="text-[10px] sm:text-[11px] font-black text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-2 py-0.5 rounded-lg tabular-nums shrink-0">
-                            الإجمالي: {formatBytes(totalGroupBytes)}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[10px] sm:text-[11px] text-neutral-500 truncate mt-1 flex items-center gap-1">
-                        <FolderOpen size={11} className="shrink-0 text-neutral-500" />
-                        <span className="truncate">{groupFolderLoc.displayDir}</span>
-                      </p>
-                      {group.activeCount > 0 && (
-                        <div className="w-full h-1 bg-neutral-800 rounded-full overflow-hidden mt-2">
-                          <div
-                            className="h-full bg-[#FF1744] rounded-full transition-all duration-300"
-                            style={{ width: `${Math.max(4, group.avgProgress)}%` }}
-                          />
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <p className="text-xs text-neutral-400 tabular-nums">
+                            {metaParts.join(' · ')}
+                          </p>
+                          {totalGroupBytes > 0 && (
+                            <span className="text-[10px] sm:text-[11px] font-black text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-2 py-0.5 rounded-lg tabular-nums shrink-0">
+                              الإجمالي: {formatBytes(totalGroupBytes)}
+                            </span>
+                          )}
                         </div>
-                      )}
-                    </button>
+                        {group.activeCount > 0 && (
+                          <div className="w-full h-1 bg-neutral-800 rounded-full overflow-hidden mt-2">
+                            <div
+                              className="h-full bg-[#FF1744] rounded-full transition-all duration-300"
+                              style={{ width: `${Math.max(4, group.avgProgress)}%` }}
+                            />
+                          </div>
+                        )}
+                      </button>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => void handleOpenWorkFolder(group)}
-                        title={`فتح مجلد ${group.title}`}
-                        aria-label={`فتح مجلد ${group.title}`}
-                        className="min-w-[44px] min-h-[44px] rounded-full hover:bg-emerald-500/15 text-emerald-400 hover:text-emerald-300 flex items-center justify-center transition cursor-pointer"
-                      >
-                        <FolderOpen size={18} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveGroup(group)}
-                        title="حذف تنزيلات هذا العمل"
-                        aria-label={`حذف تنزيلات ${group.title}`}
-                        className="min-w-[44px] min-h-[44px] rounded-full hover:bg-red-950/50 text-neutral-400 hover:text-red-400 flex items-center justify-center transition cursor-pointer"
-                      >
-                        <Trash2 size={17} />
-                      </button>
                       <button
                         type="button"
                         onClick={() => toggleGroup(group, groupIdx)}
                         aria-label={expanded ? 'طي القائمة' : 'عرض القائمة'}
-                        className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/5 text-neutral-300 hover:text-white flex items-center justify-center transition cursor-pointer"
+                        className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-full hover:bg-white/5 text-neutral-300 hover:text-white flex items-center justify-center transition cursor-pointer shrink-0"
                       >
                         <ChevronDown
                           size={20}
@@ -734,6 +716,36 @@ export default function DownloadsView({
                           }`}
                         />
                       </button>
+                    </div>
+
+                    {/* Compact Footer Action Row (No squeezing of work title) */}
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+                      <p className="text-[10px] sm:text-[11px] text-neutral-500 truncate flex items-center gap-1 min-w-0">
+                        <FolderOpen size={12} className="shrink-0 text-neutral-500" />
+                        <span className="truncate">{groupFolderLoc.displayDir}</span>
+                      </p>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenWorkFolder(group)}
+                          title={`فتح مجلد ${group.title}`}
+                          aria-label={`فتح مجلد ${group.title}`}
+                          className="h-9 min-h-[36px] px-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 text-emerald-400 hover:text-emerald-300 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer"
+                        >
+                          <FolderOpen size={15} />
+                          <span className="hidden xs:inline">المجلد</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveGroup(group)}
+                          title="حذف تنزيلات هذا العمل"
+                          aria-label={`حذف تنزيلات ${group.title}`}
+                          className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl bg-white/[0.03] hover:bg-red-950/50 border border-white/[0.07] text-neutral-400 hover:text-red-400 flex items-center justify-center transition cursor-pointer"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -789,15 +801,15 @@ export default function DownloadsView({
                                   }
                                 : undefined
                             }
-                            className={`px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-3 transition ${
+                            className={`px-3.5 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 transition ${
                               canOpenDirectly
                                 ? 'cursor-pointer hover:bg-white/[0.04] active:bg-white/[0.08]'
                                 : ''
                             }`}
                           >
                             {/* Row Label & Status */}
-                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                              <span className="shrink-0">
+                            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                              <span className="shrink-0 mt-0.5">
                                 {isCompleted ? (
                                   <CheckCircle2 size={16} className="text-emerald-400" />
                                 ) : isFailed ? (
@@ -810,12 +822,12 @@ export default function DownloadsView({
                               </span>
 
                               <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <span className="text-xs sm:text-sm font-bold text-neutral-100 truncate tabular-nums">
+                                <div className="flex items-start justify-between gap-2 min-w-0">
+                                  <span className="text-xs sm:text-sm font-bold text-neutral-100 line-clamp-2 leading-snug tabular-nums flex-1">
                                     {rowTitle}
                                   </span>
                                   {itemBytes > 0 && (
-                                    <span className="text-[10px] font-bold text-neutral-300 bg-neutral-900 border border-neutral-800 px-1.5 py-0.5 rounded-md tabular-nums shrink-0">
+                                    <span className="text-[10px] font-bold text-neutral-300 bg-neutral-900 border border-neutral-800 px-1.5 py-0.5 rounded-md tabular-nums shrink-0 mt-0.5">
                                       {formatBytes(itemBytes)}
                                     </span>
                                   )}
@@ -846,9 +858,9 @@ export default function DownloadsView({
                               </div>
                             </div>
 
-                            {/* Inline Actions (Read & Watch buttons removed; tapping row opens item) */}
+                            {/* Actions placed below row info on phones to leave full width for titles */}
                             <div
-                              className="flex items-center gap-1.5 shrink-0"
+                              className="flex items-center justify-end gap-1.5 shrink-0 sm:pr-1"
                               onClick={(e) => e.stopPropagation()}
                             >
                               {isBusy && (

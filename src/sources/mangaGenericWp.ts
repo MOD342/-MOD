@@ -278,11 +278,13 @@ function parseMadaraChaptersFromHtml(
   const linkRe =
     /<a\b[^>]*href=["']([^"']*\/(?:manga|series|manhwa|webtoon|comic)\/([^/?#"']+)\/([^"']+))["'][^>]*>([\s\S]*?)<\/a>/gi;
   let m: RegExpExecArray | null;
-  let targetDecoded = safeDecodeURIComponent(seriesSlug).toLowerCase();
+  const targetDecoded = safeDecodeURIComponent(seriesSlug).toLowerCase();
+  const targetAlpha = targetDecoded.replace(/[^a-z0-9\u0600-\u06FF]/g, '');
 
   while ((m = linkRe.exec(html)) !== null) {
     const matchedSeriesSlug = safeDecodeURIComponent(m[2] || '').toLowerCase();
-    if (matchedSeriesSlug !== targetDecoded) continue;
+    const matchedAlpha = matchedSeriesSlug.replace(/[^a-z0-9\u0600-\u06FF]/g, '');
+    if (matchedSeriesSlug !== targetDecoded && (!targetAlpha || matchedAlpha !== targetAlpha)) continue;
     const chPathRaw = (m[3] || '').split(/[?#]/)[0].replace(/\/+$/, '');
     if (!chPathRaw || chPathRaw.includes('ajax') || chPathRaw.includes('wp-json')) continue;
 
@@ -509,6 +511,17 @@ async function fetchDilarChapters(
           seen.add(slug);
           const full = href.startsWith('http') ? href : `${origin}${href.startsWith('/') ? '' : '/'}${href}`;
           cands.push({ url: full.split(/[?#]/)[0], slug, score: sc });
+        }
+      }
+      if (cands.length === 0) {
+        const fallbackSlug = cleanQ
+          .toLowerCase()
+          .replace(/['’"`.,:;!?]+/g, '')
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '');
+        if (fallbackSlug.length >= 4) {
+          cands.push({ url: `${origin}/manga/${fallbackSlug}`, slug: fallbackSlug, score: 85 });
+          cands.push({ url: `${origin}/work/${fallbackSlug}`, slug: fallbackSlug, score: 82 });
         }
       }
       cands.sort((a, b) => b.score - a.score);

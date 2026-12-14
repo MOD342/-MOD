@@ -701,7 +701,7 @@ export function AppLayout({
       {!isTvBar && !useSideRail && (
         <div
           style={{ bottom: 'calc(var(--safe-bottom, 0px) + 0.75rem)' }}
-          className={`app-bottom-dock fixed left-0 right-0 mx-auto w-[calc(100%-1.5rem)] max-w-[440px] bg-[#090b12]/45 backdrop-blur-2xl backdrop-saturate-150 border border-white/15 rounded-2xl py-1.5 px-2 shadow-[0_12px_36px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)] z-50 ${
+          className={`app-bottom-dock fixed left-0 right-0 mx-auto w-[calc(100%-1.5rem)] max-w-[440px] border rounded-2xl py-1.5 px-2 z-50 ${
             autoHidePhoneNav
               ? `transition-all duration-200 ${
                   showPhoneNav ? 'translate-y-0 opacity-100' : 'translate-y-24 opacity-0 pointer-events-none'
@@ -709,7 +709,7 @@ export function AppLayout({
               : ''
           }`}
         >
-          <div className="flex justify-between items-center w-full">
+          <div className="flex justify-between items-center w-full gap-0.5">
             {navItems.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -720,18 +720,12 @@ export function AppLayout({
                   onMouseEnter={() => preloadViewChunk(tab.id)}
                   onClick={() => setActiveTab(tab.id)}
                   aria-label={tab.label}
-                  className={`flex flex-col items-center justify-center min-h-[44px] py-0.5 px-1 rounded-xl transition-all duration-200 flex-1 cursor-pointer ${
-                    isActive
-                      ? 'text-blue-400'
-                      : 'text-neutral-400/85 hover:text-neutral-200'
-                  }`}
+                  className={`app-bottom-dock-btn ${isActive ? 'is-active' : ''} flex flex-col items-center justify-center min-h-[44px] py-0.5 px-1 rounded-xl transition-all duration-200 flex-1 cursor-pointer`}
                 >
                   <Icon
                     strokeWidth={isActive ? 2.5 : 1.9}
-                    size={isActive ? 25 : 20}
-                    className={`transition-all duration-200 ${
-                      isActive ? 'drop-shadow-[0_0_8px_rgba(96,165,250,0.45)]' : ''
-                    }`}
+                    size={isActive ? 24 : 20}
+                    className="transition-all duration-200"
                   />
                   {isActive && (
                     <span className="text-[11px] font-black leading-none mt-0.5 whitespace-nowrap">

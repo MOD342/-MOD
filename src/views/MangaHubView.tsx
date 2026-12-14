@@ -745,7 +745,7 @@ export default function MangaHubView({
             </button>
           </div>
         ) : (
-          <div className="space-y-6">
+          <div className="pb-2">
             {/* 1. Cinematic Multi-Style Banner (Always flush at top: 0) */}
             {bannerItems.length > 0 && (
               <CinematicHeroBanner
@@ -762,7 +762,7 @@ export default function MangaHubView({
 
             {/* Admin Manga Announcement Banner (Below hero so banner stays at top: 0) */}
             {bannerCfg.mangaAnnouncement && (
-              <div className="px-3.5 md:px-6 max-w-7xl mx-auto">
+              <div className="mt-2 px-3.5 md:px-6 max-w-7xl mx-auto">
                 <div className="p-3 bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center justify-center gap-2 text-xs font-bold text-amber-200 text-center">
                   <Sparkles size={14} className="text-amber-400 shrink-0" />
                   <span>{bannerCfg.mangaAnnouncement}</span>
@@ -770,9 +770,9 @@ export default function MangaHubView({
               </div>
             )}
 
-            {/* 2. Origin Filter Tabs Directly BELOW Cinematic Banner */}
-            <section className="px-3.5 md:px-6 max-w-7xl mx-auto">
-              <div className="bg-neutral-950/90 border border-white/10 rounded-2xl p-1.5 flex items-center justify-between gap-2 shadow-lg">
+            {/* 2. Origin Filter Tabs Directly BELOW Cinematic Banner (Compact spacing) */}
+            <section className="mt-2 mb-3 px-3.5 md:px-6 max-w-7xl mx-auto">
+              <div className="bg-neutral-950/90 border border-white/10 rounded-2xl p-1 flex items-center justify-between gap-2 shadow-lg">
                 <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar flex-1 snap-x snap-proximity">
                   {ORIGIN_TABS.map((tab) => {
                     const active = origin === tab.id;
@@ -828,7 +828,7 @@ export default function MangaHubView({
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, height: 0 }}
-                  className="px-3.5 md:px-6 max-w-7xl mx-auto"
+                  className="mt-1 px-3.5 md:px-6 max-w-7xl mx-auto"
                 >
                   <div className="flex justify-between items-center mb-3">
                     <div className="flex items-center gap-2">
@@ -951,7 +951,7 @@ export default function MangaHubView({
 
             {/* 4. Trending Strip with Rank Badges */}
             {mangaSec.trending && trending.length > 0 && (
-              <section className="px-3.5 md:px-6 max-w-7xl mx-auto space-y-3">
+              <section className="mt-4 px-3.5 md:px-6 max-w-7xl mx-auto space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="text-white font-black text-base md:text-lg flex items-center gap-2">
                     <span className="w-1 h-5 rounded-full bg-orange-500 shrink-0" aria-hidden="true" />
@@ -1026,7 +1026,7 @@ export default function MangaHubView({
                               </>
                             )}
                           </div>
-                          <h3 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-300 transition-colors line-clamp-1 truncate mt-0.5">
+                          <h3 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-300 transition-colors line-clamp-2 leading-snug mt-0.5">
                             {(() => {
                               const displayTitle = getUnifiedWorkTitle(item, 'Manga');
                               return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
@@ -1041,7 +1041,7 @@ export default function MangaHubView({
             )}
 
             {/* 4.5 Quick Genre & Origin Discovery Cards */}
-            <section className="px-3.5 md:px-6 max-w-7xl mx-auto">
+            <section className="mt-4 px-3.5 md:px-6 max-w-7xl mx-auto">
               <div className="flex items-center justify-between mb-2.5">
                 <h2 className="text-white font-black text-sm md:text-base flex items-center gap-2">
                   <span className="w-1 h-4 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
@@ -1079,7 +1079,7 @@ export default function MangaHubView({
             {/* 4.6 Categorized Curated Shelves (Stage 2 + Stage 3) */}
             {renderStage >= 2 &&
               curatedShelves.slice(0, 3).map((shelf) => (
-                <section key={shelf.id} className="cv-auto px-3.5 md:px-6 max-w-7xl mx-auto space-y-3">
+                <section key={shelf.id} className="mt-5 cv-auto px-3.5 md:px-6 max-w-7xl mx-auto space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-white font-black text-base md:text-lg flex items-center gap-2">
                       <span className={`w-1 h-5 rounded-full shrink-0 ${shelf.borderColor.replace('border-', 'bg-')}`} aria-hidden="true" />
@@ -1150,7 +1150,7 @@ export default function MangaHubView({
                               </>
                             ) : null}
                           </div>
-                          <h3 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-300 transition-colors line-clamp-1 truncate mt-0.5">
+                          <h3 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-300 transition-colors line-clamp-2 leading-snug mt-0.5">
                             {(() => {
                               const displayTitle = getUnifiedWorkTitle(item, 'Manga');
                               return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
@@ -1169,7 +1169,7 @@ export default function MangaHubView({
 
             {renderStage >= 3 &&
               curatedShelves.slice(3).map((shelf) => (
-                <section key={shelf.id} className="cv-auto px-3.5 md:px-6 max-w-7xl mx-auto space-y-3">
+                <section key={shelf.id} className="mt-5 cv-auto px-3.5 md:px-6 max-w-7xl mx-auto space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-white font-black text-base md:text-lg flex items-center gap-2">
                       <span className={`w-1 h-5 rounded-full shrink-0 ${shelf.borderColor.replace('border-', 'bg-')}`} aria-hidden="true" />
@@ -1240,7 +1240,7 @@ export default function MangaHubView({
                               </>
                             ) : null}
                           </div>
-                          <h3 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-300 transition-colors line-clamp-1 truncate mt-0.5">
+                          <h3 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-300 transition-colors line-clamp-2 leading-snug mt-0.5">
                             {(() => {
                               const displayTitle = getUnifiedWorkTitle(item, 'Manga');
                               return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
@@ -1255,7 +1255,7 @@ export default function MangaHubView({
 
             {/* 5. Latest & Popular Catalog with Quick Genre Filter */}
             {renderStage >= 3 && mangaSec.latestCatalog && (
-              <section className="space-y-3.5 max-w-7xl mx-auto">
+              <section className="mt-5 space-y-3.5 max-w-7xl mx-auto">
                 <div className="px-3.5 md:px-6 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <h2 className="text-white font-black text-base md:text-lg flex items-center gap-2">
@@ -1341,7 +1341,7 @@ export default function MangaHubView({
                                 )}
                               </div>
                               <div className="flex-1 min-w-0 flex flex-col justify-center gap-1.5 p-3">
-                                <h3 className="font-black text-sm sm:text-base text-white group-hover:text-amber-400 transition-colors line-clamp-1">
+                                <h3 className="font-black text-sm sm:text-base text-white group-hover:text-amber-400 transition-colors line-clamp-2 leading-snug">
                                   {(() => {
                                     const displayTitle = getUnifiedWorkTitle(item, 'Manga');
                                     return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;

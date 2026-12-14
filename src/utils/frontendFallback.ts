@@ -4157,7 +4157,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
 
       const tryExtractDirectClient = async (
         targetUrl: string,
-      ): Promise<{ directUrl: string; mode: string; mime: string; refererHint?: string } | null> => {
+      ): Promise<{ directUrl: string; mode: string; mime: string; refererHint?: string; actualLabel?: string } | null> => {
         if (!targetUrl || !targetUrl.startsWith('http')) return null;
         try {
           const extracted = await extractClientDirectStream(targetUrl, clientEdgeFetcher, 0, {
@@ -4178,30 +4178,59 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             mode: isHls ? 'hls' : 'mp4',
             mime: isHls ? 'application/x-mpegURL' : 'video/mp4',
             refererHint: picked?.refererHint || extracted.refererHint,
+            actualLabel: picked?.label,
           };
         } catch {
           return null;
         }
       };
 
+      const reqTier = normTier(prefQuality);
+      let fallbackResult: {
+        extracted: NonNullable<Awaited<ReturnType<typeof tryExtractDirectClient>>>;
+        cand: { url: string; quality?: string; serverName?: string };
+        actualTier: string;
+      } | null = null;
+
       for (const cand of sortedCands.slice(0, 8)) {
         const extracted = await tryExtractDirectClient(cand.url);
         if (extracted?.directUrl) {
-          const reqTier = normTier(prefQuality);
-          const actualTier = normTier(cand.quality || 'HD');
-          return createSimulatedResponse({
-            success: true,
-            downloadUrl: extracted.directUrl,
-            externalDirectUrl: extracted.directUrl,
-            externalDirectMime: extracted.mime,
-            externalHeaders: extracted.refererHint ? { Referer: extracted.refererHint } : undefined,
-            mode: extracted.mode,
-            resolvedQuality: actualTier === 'AUTO' ? '720p' : actualTier,
-            usedFallbackQuality: reqTier !== 'AUTO' && reqTier !== actualTier,
-            serverName: cand.serverName || 'Direct',
-            filename: `${rawTitle} - EP ${rawEp}.mp4`,
-          });
+          const labelTier = normTier(extracted.actualLabel);
+          const actualTier = labelTier !== 'AUTO' ? labelTier : normTier(cand.quality || 'HD');
+          if (reqTier === 'AUTO' || actualTier === reqTier) {
+            return createSimulatedResponse({
+              success: true,
+              downloadUrl: extracted.directUrl,
+              externalDirectUrl: extracted.directUrl,
+              externalDirectMime: extracted.mime,
+              externalHeaders: extracted.refererHint ? { Referer: extracted.refererHint } : undefined,
+              mode: extracted.mode,
+              resolvedQuality: actualTier === 'AUTO' ? '720p' : actualTier,
+              usedFallbackQuality: false,
+              serverName: cand.serverName || 'Direct',
+              filename: `${rawTitle} - EP ${rawEp}.mp4`,
+            });
+          }
+          if (!fallbackResult) {
+            fallbackResult = { extracted, cand, actualTier };
+          }
         }
+      }
+
+      if (fallbackResult) {
+        const { extracted, cand, actualTier } = fallbackResult;
+        return createSimulatedResponse({
+          success: true,
+          downloadUrl: extracted.directUrl,
+          externalDirectUrl: extracted.directUrl,
+          externalDirectMime: extracted.mime,
+          externalHeaders: extracted.refererHint ? { Referer: extracted.refererHint } : undefined,
+          mode: extracted.mode,
+          resolvedQuality: actualTier === 'AUTO' ? '720p' : actualTier,
+          usedFallbackQuality: reqTier !== 'AUTO' && reqTier !== actualTier,
+          serverName: cand.serverName || 'Direct',
+          filename: `${rawTitle} - EP ${rawEp}.mp4`,
+        });
       }
 
       return createSimulatedResponse({

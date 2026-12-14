@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
 
 export const APP_DOWNLOADS_ROOT_FOLDER = 'اوتاكو MOD';
 export const ANIME_SECTION_FOLDER = 'الأنمي';
@@ -577,6 +578,35 @@ export async function saveBlobToStructuredDownloads(
         nativeUri: nativeRes.uri,
       };
     }
+
+    // Fallback via Capacitor Filesystem plugin (reliable for manga chapter images & medium files <= 36MB)
+    if (blob.size <= 36 * 1024 * 1024) {
+      try {
+        const b64 = uint8ArrayToBase64(new Uint8Array(await blob.arrayBuffer()));
+        const candidatePaths = [
+          { path: `Download/${loc.relativeDir}/${safeFile}`, dir: Directory.ExternalStorage, display: `${loc.displayDir} / ${safeFile}` },
+          { path: `Download/${APP_DOWNLOADS_ROOT_FOLDER}/${safeFile}`, dir: Directory.ExternalStorage, display: `التنزيلات / ${APP_DOWNLOADS_ROOT_FOLDER} / ${safeFile}` },
+        ];
+        for (const cand of candidatePaths) {
+          try {
+            const writeRes = await Filesystem.writeFile({
+              path: cand.path,
+              data: b64,
+              directory: cand.dir,
+              recursive: true,
+            });
+            return {
+              savedToPublicDownloads: true,
+              usedBrowserFallback: false,
+              displayPath: cand.display,
+              relativeDir: loc.relativeDir,
+              nativeUri: writeRes?.uri || undefined,
+            };
+          } catch {}
+        }
+      } catch {}
+    }
+
     return {
       savedToPublicDownloads: false,
       usedBrowserFallback: false,

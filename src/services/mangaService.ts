@@ -1817,7 +1817,7 @@ export const mangaService = {
 
     // Fast path: check numeric AniList chapter cache immediately before any upstream call
     if (!bypassCache && rawId && /^\d+$/.test(rawId)) {
-      const fastCached = await serverCache.get<MangaChapterItem[]>(`manga_chapters_v11_al_${rawId}`, false);
+      const fastCached = await serverCache.get<MangaChapterItem[]>(`manga_chapters_v13_al_${rawId}`, false);
       if (fastCached && fastCached.length > 0) {
         return { mangadexId: mdId, chapters: fastCached };
       }
@@ -1841,8 +1841,11 @@ export const mangaService = {
       const cachedDetails = bypassCache ? null : await serverCache.get<any>(`manga_details_v6_${rawId}`, true);
       const details =
         cachedDetails ||
-        (bypassCache || candidateSet.size < 3 || !mdId
-          ? await this.getMangaDetails(rawId, bypassCache).catch(() => null)
+        (bypassCache || candidateSet.size < 5 || !mdId
+          ? await Promise.race([
+              this.getMangaDetails(rawId, bypassCache).catch(() => null),
+              new Promise<null>((r) => setTimeout(() => r(null), 2000)),
+            ])
           : null);
       if (details) {
         if (details.mangadexId) mdId = details.mangadexId;
@@ -1889,7 +1892,7 @@ export const mangaService = {
       return { mangadexId: null, chapters: [] };
     }
 
-    const cacheKey = `manga_chapters_v12_${keySuffix}`;
+    const cacheKey = `manga_chapters_v13_${keySuffix}`;
     if (!bypassCache) {
       const cached = await serverCache.get<MangaChapterItem[]>(cacheKey, false);
       if (cached && cached.length > 0) {
@@ -2246,7 +2249,7 @@ export const mangaService = {
     const normTargets = Array.from(new Set(cleanTitles.map(stripTitleWrappers).filter((k) => k.length >= 2)));
     if (normTargets.length === 0) return [];
 
-    const cacheKey = `ar_chapters_v10_${normTargets.slice(0, 4).join("|")}`;
+    const cacheKey = `ar_chapters_v11_${normTargets.slice(0, 4).join("|")}`;
     if (!bypassCache) {
       const cached = await serverCache.get<MangaChapterItem[]>(cacheKey, false);
       if (cached && cached.length > 0) return cached;
@@ -2929,11 +2932,11 @@ export const mangaService = {
           const $ = cheerio.load(html);
           const candidates: { href: string; slug: string; score: number; latestNum: number; hasDupSuffix: boolean; seasonNum: number | null; isColored: boolean }[] = [];
 
-          $(".c-tabs-item__content .post-title a, .tab-content-wrap .post-title a").each((_, el) => {
+          $(".c-tabs-item__content .post-title a, .tab-content-wrap .post-title a, .post-title h3 a, .post-title h4 a, .page-item-detail .post-title a").each((_, el) => {
             const href = ($(el).attr("href") || "").trim();
             const titleText = $(el).text().replace(/\s+/g, " ").trim();
-            const m = href.match(/\/manga\/([^/?#]+)\/?$/);
-            if (!m) return;
+            const m = href.match(/\/(?:manga|series)\/([^/?#]+)\/?/);
+            if (!m || !href.includes("3asq") && !href.startsWith("/")) return;
             const slug = m[1];
             const seasonNum = detectSplitSeasonNumber(titleText);
             let score = scoreTitleMatch(titleText, ["french", "english", "episode a", "crossover", "sbs", "vivre card"]);
@@ -3032,31 +3035,42 @@ export const mangaService = {
         return { score: primary.score, items: chapters };
       };
 
-      const directSlug = cleanTitles[0]
-        .toLowerCase()
-        .replace(/['’"`.,:;!?]+/g, "")
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "");
+      const candidateSlugs = Array.from(
+        new Set(
+          cleanTitles
+            .slice(0, 5)
+            .map((t) =>
+              t
+                .toLowerCase()
+                .replace(/['’"`.,:;!?]+/g, "")
+                .replace(/[^a-z0-9]+/g, "-")
+                .replace(/^-+|-+$/g, ""),
+            )
+            .filter((s) => s.length >= 4),
+        ),
+      ).slice(0, 3);
 
       const firstHits = await search3asq(cleanTitles[0]);
-      // If search page 1 is polluted with French/English/Colored variants (like "One Piece"), also probe canonical directSlug
+      // If search page 1 is polluted or missed Romaji slug, probe canonical slugs from English + Romaji titles
       const hasMainUncoloredExact = firstHits.some(
         (h) => !h.isColored && h.score >= 105 && !/-\d+$/.test(h.slug),
       );
-      if (directSlug.length >= 4 && !hasMainUncoloredExact && !firstHits.some((h) => h.slug === directSlug)) {
-        const directCh = await fetch3asqSeriesChapters(`https://3asq.online/manga/${directSlug}`, directSlug).catch(() => []);
-        if (directCh.length > 0) {
-          if (firstHits.length > 0) {
-            const mergedFirst = await merge3asqHits(firstHits);
-            const have = new Set(directCh.map((c) => c.num));
-            for (const c of mergedFirst.items) {
-              if (!have.has(c.num)) {
-                have.add(c.num);
-                directCh.push(c);
+      for (const directSlug of candidateSlugs) {
+        if (!hasMainUncoloredExact && !firstHits.some((h) => h.slug === directSlug) && Date.now() < providerDeadlineAt - 1200) {
+          const directCh = await fetch3asqSeriesChapters(`https://3asq.online/manga/${directSlug}`, directSlug).catch(() => []);
+          if (directCh.length > 0) {
+            if (firstHits.length > 0) {
+              const mergedFirst = await merge3asqHits(firstHits);
+              const have = new Set(directCh.map((c) => c.num));
+              for (const c of mergedFirst.items) {
+                if (!have.has(c.num)) {
+                  have.add(c.num);
+                  directCh.push(c);
+                }
               }
             }
+            return { score: 118, items: directCh };
           }
-          return { score: 118, items: directCh };
         }
       }
 
@@ -3066,7 +3080,7 @@ export const mangaService = {
       }
 
       if (cleanTitles.length > 1 && Date.now() < providerDeadlineAt - 1500) {
-        const extraSearchHits = await Promise.all(cleanTitles.slice(1, 4).map(search3asq));
+        const extraSearchHits = await Promise.all(cleanTitles.slice(1, 5).map(search3asq));
         const flatExtra = extraSearchHits.flat().sort((a, b) => {
           if (Math.abs(b.score - a.score) > 12) return b.score - a.score;
           if (a.isColored !== b.isColored) return a.isColored ? 1 : -1;

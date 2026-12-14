@@ -522,9 +522,20 @@ class DownloadManagerService {
   private updateItem(id: string, patch: Partial<DownloadQueueItem>, persist = true) {
     const idx = this.items.findIndex((x) => x.id === id);
     if (idx === -1) return;
+    const current = this.items[idx];
+    const abortReason = this.manualAbortReasons.get(id);
+    if (abortReason === 'removed') return;
+    // Prevent late async progress/resolving/failed callbacks from resurrecting a paused download
+    if (abortReason === 'paused' || current.status === 'paused') {
+      const isExplicitTransition =
+        patch.status === 'paused' || patch.status === 'queued';
+      if (!isExplicitTransition) {
+        return;
+      }
+    }
     this.items = [
       ...this.items.slice(0, idx),
-      { ...this.items[idx], ...patch, updatedAt: Date.now() },
+      { ...current, ...patch, updatedAt: Date.now() },
       ...this.items.slice(idx + 1),
     ];
     if (persist) {
@@ -709,6 +720,11 @@ class DownloadManagerService {
   }
 
   public pauseItem(id: string) {
+    const current = this.items.find((x) => x.id === id);
+    if (!current || current.status === 'completed') {
+      this.manualAbortReasons.delete(id);
+      return;
+    }
     this.manualAbortReasons.set(id, 'paused');
     const ctrl = this.activeControllers.get(id);
     if (ctrl) {
@@ -717,12 +733,8 @@ class DownloadManagerService {
       } catch {}
       this.activeControllers.delete(id);
     }
-    this.activeJobIds.delete(id);
-    const current = this.items.find((x) => x.id === id);
-    if (!current || current.status === 'completed') {
-      this.manualAbortReasons.delete(id);
-      return;
-    }
+    // Keep activeJobIds managed by pumpQueue().finally() until the active promise winds down,
+    // preventing duplicate concurrent jobs from starting mid-abort.
     const pausedItem: DownloadQueueItem = { ...current, status: 'paused', speedBps: 0 };
     this.updateItem(id, { status: 'paused', speedBps: 0 });
     this.emitLiveDownloadNotification(pausedItem, true);
@@ -732,6 +744,12 @@ class DownloadManagerService {
     const current = this.items.find((x) => x.id === id);
     if (!current || current.status === 'completed') return;
     this.manualAbortReasons.delete(id);
+    this.liveNotifMeta.delete(id);
+    if (typeof window !== 'undefined') {
+      void import('../utils/systemPermissions')
+        .then(({ cancelLiveDownloadNotification }) => cancelLiveDownloadNotification(id))
+        .catch(() => {});
+    }
     this.updateItem(id, {
       status: 'queued',
       errorMessage: undefined,
@@ -744,6 +762,12 @@ class DownloadManagerService {
     const current = this.items.find((x) => x.id === id);
     if (!current) return;
     this.manualAbortReasons.delete(id);
+    this.liveNotifMeta.delete(id);
+    if (typeof window !== 'undefined') {
+      void import('../utils/systemPermissions')
+        .then(({ cancelLiveDownloadNotification }) => cancelLiveDownloadNotification(id))
+        .catch(() => {});
+    }
     this.updateItem(id, {
       status: 'queued',
       progress: 0,
@@ -756,11 +780,12 @@ class DownloadManagerService {
   }
 
   public retryAllFailed() {
-    let changed = false;
+    const retriedIds: string[] = [];
     this.items = this.items.map((item) => {
       if (item.status === 'failed') {
-        changed = true;
+        retriedIds.push(item.id);
         this.manualAbortReasons.delete(item.id);
+        this.liveNotifMeta.delete(item.id);
         return {
           ...item,
           status: 'queued' as const,
@@ -774,7 +799,14 @@ class DownloadManagerService {
       }
       return item;
     });
-    if (changed) {
+    if (retriedIds.length > 0) {
+      if (typeof window !== 'undefined') {
+        void import('../utils/systemPermissions')
+          .then(({ cancelLiveDownloadNotification }) =>
+            Promise.all(retriedIds.map((rid) => cancelLiveDownloadNotification(rid))),
+          )
+          .catch(() => {});
+      }
       this.emit();
       void this.pumpQueue();
     }
@@ -819,7 +851,6 @@ class DownloadManagerService {
           } catch {}
           this.activeControllers.delete(item.id);
         }
-        this.activeJobIds.delete(item.id);
         if (item.status === 'downloading' || item.status === 'resolving') {
           pausedTargets.push({ ...item, status: 'paused', speedBps: 0 });
         }
@@ -835,9 +866,12 @@ class DownloadManagerService {
   }
 
   public resumeAll() {
+    const resumedIds: string[] = [];
     this.items = this.items.map((item) => {
       if (item.status === 'paused' || item.status === 'failed') {
+        resumedIds.push(item.id);
         this.manualAbortReasons.delete(item.id);
+        this.liveNotifMeta.delete(item.id);
         return {
           ...item,
           status: 'queued' as const,
@@ -848,6 +882,13 @@ class DownloadManagerService {
       }
       return item;
     });
+    if (resumedIds.length > 0 && typeof window !== 'undefined') {
+      void import('../utils/systemPermissions')
+        .then(({ cancelLiveDownloadNotification }) =>
+          Promise.all(resumedIds.map((rid) => cancelLiveDownloadNotification(rid))),
+        )
+        .catch(() => {});
+    }
     this.emit();
     void this.pumpQueue();
   }
@@ -1173,6 +1214,7 @@ class DownloadManagerService {
     playlistUrl: string,
     signal: AbortSignal,
     onProgress: (downloadedBytes: number, totalBytes: number, progress: number, speedBps: number) => void,
+    preferredQuality: DownloadQualityPref = 'auto',
   ): Promise<{ blob: Blob; totalBytes: number }> {
     const resolvePlaylistRef = (ref: string, base: string) => {
       const trimmed = ref.trim();
@@ -1186,32 +1228,43 @@ class DownloadManagerService {
 
     let mediaText = initialPlaylistText;
     let mediaUrl = playlistUrl;
+    let selectedBandwidth = 0;
 
-    // If master playlist, pick highest bandwidth variant
+    // If master playlist, select variant matching preferredQuality (or highest bandwidth if 'auto')
     if (mediaText.includes('#EXT-X-STREAM-INF')) {
       const lines = mediaText.split(/\r?\n/);
-      let bestBw = -1;
-      let bestUri = '';
+      const variants: Array<{ bw: number; height: number; uri: string }> = [];
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i].trim();
         if (line.startsWith('#EXT-X-STREAM-INF')) {
           const bw = Number(line.match(/BANDWIDTH=(\d+)/i)?.[1] || 0);
+          const resMatch = line.match(/RESOLUTION=\d+x(\d+)/i);
+          const height = resMatch?.[1] ? Number(resMatch[1]) : 0;
           for (let j = i + 1; j < lines.length; j++) {
             const nextLine = lines[j].trim();
             if (nextLine && !nextLine.startsWith('#')) {
-              if (bw >= bestBw) {
-                bestBw = bw;
-                bestUri = nextLine;
-              }
+              variants.push({ bw, height, uri: nextLine });
               break;
             }
           }
         }
       }
-      if (!bestUri) {
+      if (variants.length === 0) {
         throw new Error('لم يتم العثور على مسار بث صالح في قائمة HLS.');
       }
-      mediaUrl = resolvePlaylistRef(bestUri, playlistUrl);
+      const targetHeight =
+        preferredQuality === 'FHD' ? 1080 : preferredQuality === 'HD' ? 720 : preferredQuality === 'SD' ? 480 : 0;
+      variants.sort((a, b) => {
+        if (targetHeight > 0 && a.height > 0 && b.height > 0) {
+          const distA = Math.abs(a.height - targetHeight);
+          const distB = Math.abs(b.height - targetHeight);
+          if (distA !== distB) return distA - distB;
+        }
+        return b.bw - a.bw;
+      });
+      const chosen = variants[0];
+      selectedBandwidth = chosen.bw;
+      mediaUrl = resolvePlaylistRef(chosen.uri, playlistUrl);
       const varResp = await fetchWithTimeout(
         mediaUrl,
         {},
@@ -1227,11 +1280,17 @@ class DownloadManagerService {
 
     const lines = mediaText.split(/\r?\n/);
     const segmentUrls: string[] = [];
+    let totalDurationSec = 0;
     for (const rawLine of lines) {
       const line = rawLine.trim();
       if (!line) continue;
       if (line.startsWith('#EXT-X-KEY') && /METHOD=AES-128/i.test(line)) {
         throw new Error('هذا السيرفر يستخدم تشفير HLS غير مدعوم للتنزيل الداخلي؛ جرب التحميل الخارجي.');
+      }
+      if (line.startsWith('#EXTINF:')) {
+        const dur = parseFloat(line.slice(8).split(',')[0] || '0');
+        if (Number.isFinite(dur) && dur > 0) totalDurationSec += dur;
+        continue;
       }
       if (line.startsWith('#EXT-X-MAP')) {
         const mapUri = line.match(/URI="([^"]+)"/i)?.[1];
@@ -1245,6 +1304,14 @@ class DownloadManagerService {
 
     if (segmentUrls.length === 0) {
       throw new Error('لم يتم العثور على مقاطع فيديو صالحة للتنزيل.');
+    }
+
+    const manifestEstimatedTotal =
+      selectedBandwidth > 0 && totalDurationSec > 0
+        ? Math.round((selectedBandwidth * totalDurationSec) / 8)
+        : 0;
+    if (manifestEstimatedTotal > 0 && !signal.aborted) {
+      onProgress(0, manifestEstimatedTotal, 1, 0);
     }
 
     const segBuffers: (ArrayBuffer | null)[] = new Array(segmentUrls.length).fill(null);
@@ -1277,6 +1344,7 @@ class DownloadManagerService {
             }
           } catch {}
         }
+        if (signal.aborted) return;
         if (!buf) {
           throw new Error(`تعذر تحميل مقطع الفيديو (${idx + 1}/${segmentUrls.length})، أعد المحاولة.`);
         }
@@ -1285,7 +1353,8 @@ class DownloadManagerService {
         downloadedBytes += buf.byteLength;
         const elapsedSec = Math.max(0.25, (Date.now() - startedAt) / 1000);
         const speedBps = Math.round(downloadedBytes / elapsedSec);
-        const estimatedTotal = Math.round((downloadedBytes / completed) * segmentUrls.length);
+        const avgBasedTotal = Math.round((downloadedBytes / completed) * segmentUrls.length);
+        const estimatedTotal = avgBasedTotal > 0 ? avgBasedTotal : manifestEstimatedTotal;
         const progress = Math.min(99, Math.max(1, Math.round((completed / segmentUrls.length) * 100)));
         onProgress(downloadedBytes, estimatedTotal, progress, speedBps);
       }
@@ -1389,7 +1458,7 @@ class DownloadManagerService {
         }
       }
 
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || this.manualAbortReasons.has(id)) return;
       if (!blob) {
         void cloudCatalogService.reportBrokenChapterPages(chapterId, chapterQuality);
         throw new Error(`تعذر تحميل الصفحة ${index + 1} من ${totalPages}، أعد المحاولة.`);
@@ -1401,13 +1470,14 @@ class DownloadManagerService {
       const elapsedSec = Math.max(0.15, (Date.now() - startedAt) / 1000);
       const speedBps = Math.round(blob.size / elapsedSec);
       const progress = Math.min(99, Math.round((completedCount / totalPages) * 100));
+      const estTotalBytes = Math.round((totalBytes / completedCount) * totalPages);
 
       const patch: Partial<DownloadQueueItem> = {
         status: 'downloading',
         downloadedPages: completedCount,
         totalPages,
         downloadedBytes: totalBytes,
-        totalBytes,
+        totalBytes: estTotalBytes,
         progress,
         speedBps,
       };
@@ -1417,7 +1487,7 @@ class DownloadManagerService {
 
     const workers = Array.from({ length: concurrency }, async () => {
       while (true) {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || this.manualAbortReasons.has(id)) return;
         const currentIndex = nextIndex++;
         if (currentIndex >= totalPages) return;
         await downloadOnePage(currentIndex);
@@ -1426,7 +1496,7 @@ class DownloadManagerService {
 
     await Promise.all(workers);
 
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted || this.manualAbortReasons.has(id)) return;
     const validBlobs = blobs.filter((b): b is Blob => b instanceof Blob && b.size > 0);
     if (validBlobs.length !== totalPages) {
       throw new Error('لم تكتمل جميع صفحات الفصل، أعد المحاولة.');
@@ -1441,7 +1511,7 @@ class DownloadManagerService {
     let savedToSystem = false;
 
     for (let i = 0; i < validBlobs.length; i++) {
-      if (controller.signal.aborted) break;
+      if (controller.signal.aborted || this.manualAbortReasons.has(id)) return;
       const pageBlob = validBlobs[i];
       const ext = inferImageExtension(pageBlob.type);
       const pageFilename = `الفصل-${cleanCh}-صفحة-${String(i + 1).padStart(3, '0')}.${ext}`;
@@ -1454,9 +1524,7 @@ class DownloadManagerService {
       }
     }
 
-    if (Capacitor.isNativePlatform() && !savedToSystem) {
-      throw new Error('تعذر حفظ صور الفصل في مجلد التنزيلات بالهاتف؛ تحقق من إذن التخزين وحاول مجدداً.');
-    }
+    if (controller.signal.aborted || this.manualAbortReasons.has(id)) return;
 
     if (!saved && !savedToSystem) {
       throw new Error('تعذر حفظ صور الفصل في مساحة التخزين المحلية.');
@@ -1472,7 +1540,7 @@ class DownloadManagerService {
       speedBps: 0,
       hasOfflineFile: saved,
       savedRelativeDir: folderLoc.relativeDir,
-      savedDevicePath: folderLoc.displayDir,
+      savedDevicePath: savedToSystem ? folderLoc.displayDir : 'الذاكرة الداخلية للتطبيق (أوفلاين)',
       savedToSystemDownloads: savedToSystem,
     });
     this.notifyDownloadCompleted({
@@ -1480,7 +1548,7 @@ class DownloadManagerService {
       status: 'completed',
       progress: 100,
       savedRelativeDir: folderLoc.relativeDir,
-      savedDevicePath: folderLoc.displayDir,
+      savedDevicePath: savedToSystem ? folderLoc.displayDir : 'الذاكرة الداخلية للتطبيق (أوفلاين)',
       savedToSystemDownloads: savedToSystem,
     });
   }
@@ -1518,13 +1586,13 @@ class DownloadManagerService {
     let title = '';
     let body = '';
     if (stage === 'resolving') {
-      title = isChapter ? `⏳ تجهيز الفصل: ${item.animeTitle}` : `⏳ تجهيز الحلقة: ${item.animeTitle}`;
-      body = `جاري تحضير ${unitLabel} للبدء بالتنزيل...`;
+      title = `⏳ تجهيز · ${item.animeTitle}`;
+      body = `جاري تحضير ${unitLabel} لبدء التنزيل...`;
     } else if (stage === 'paused') {
-      title = `⏸️ متوقف مؤقتاً: ${item.animeTitle}`;
+      title = `⏸️ متوقف مؤقتاً · ${item.animeTitle}`;
       body = `${unitLabel} — التقدم المحفوظ ${progress}%`;
     } else {
-      title = `⬇️ جاري التنزيل (${progress}%): ${item.animeTitle}`;
+      title = `⬇️ ${item.animeTitle} (${progress}%)`;
       const speedTxt = formatSpeed(item.speedBps || 0);
       if (isChapter && item.totalPages && item.totalPages > 0) {
         body = `${unitLabel} · صفحة ${item.downloadedPages || 0} من ${item.totalPages}${speedTxt ? ` · ${speedTxt}` : ''}`;
@@ -1544,7 +1612,6 @@ class DownloadManagerService {
           stage,
           progress,
           indeterminate: stage === 'resolving' || (stage === 'downloading' && progress === 0),
-          imageUrl: item.posterUrl,
         }),
       )
       .catch(() => {});
@@ -1560,12 +1627,14 @@ class DownloadManagerService {
     const numLabel = isChapter
       ? `الفصل ${item.chapterNum || item.episodeNum || ''}`
       : `الحلقة ${item.episodeNum || ''}`;
-    const title = isChapter ? '📖 اكتمل تنزيل الفصل' : '📥 اكتمل تنزيل الحلقة';
+    const title = isChapter
+      ? `📖 اكتمل تنزيل · ${item.animeTitle}`
+      : `📥 اكتمل تنزيل · ${item.animeTitle}`;
     const pathHint =
       item.savedToSystemDownloads && item.savedRelativeDir
         ? ` في التنزيلات/${item.savedRelativeDir}`
         : '';
-    const body = `${numLabel} من "${item.animeTitle}" جاهز الآن${pathHint}.`;
+    const body = `${numLabel} جاهز الآن${pathHint}.`;
     const notifId = `dl_${item.id}`;
 
     if (document.visibilityState === 'visible') {
@@ -1593,7 +1662,6 @@ class DownloadManagerService {
             stage: 'completed',
             progress: 100,
             indeterminate: false,
-            imageUrl: item.posterUrl,
           }),
         )
         .catch(() => {});
@@ -1614,12 +1682,11 @@ class DownloadManagerService {
       .then(({ dispatchLiveDownloadNotification }) =>
         dispatchLiveDownloadNotification({
           id: item.id,
-          title: isChapter ? '⚠️ تعذر تنزيل الفصل' : '⚠️ تعذر تنزيل الحلقة',
-          body: `${numLabel} من "${item.animeTitle}": ${errorMessage}`,
+          title: `⚠️ تعذر تنزيل · ${item.animeTitle}`,
+          body: `${numLabel} — ${errorMessage}`,
           stage: 'failed',
           progress: item.progress || 0,
           indeterminate: false,
-          imageUrl: item.posterUrl,
         }),
       )
       .catch(() => {});
@@ -1636,11 +1703,13 @@ class DownloadManagerService {
     try {
       if (Capacitor.isNativePlatform() && item.targetMode !== 'external') {
         const storagePerm = await requestSystemStoragePermission();
+        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
         if (storagePerm === 'denied') {
           throw new Error('يلزم السماح بإذن التخزين لحفظ التنزيلات داخل مجلد الهاتف.');
         }
       }
 
+      if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
       this.updateItem(id, { status: 'resolving', speedBps: 0, errorMessage: undefined });
       this.emitLiveDownloadNotification({ ...item, status: 'resolving', progress: 0 }, true);
 
@@ -1680,6 +1749,7 @@ class DownloadManagerService {
           resolved.externalDirectMime || 'video/mp4',
           folderLoc.relativeDir,
         );
+        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
         this.updateItem(id, {
           status: 'completed',
           progress: 100,
@@ -1701,6 +1771,7 @@ class DownloadManagerService {
       }
 
       // Internal Download Manager streaming download
+      if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
       this.updateItem(id, { status: 'downloading', progress: 0, downloadedBytes: 0 });
       this.emitLiveDownloadNotification({ ...item, status: 'downloading', progress: 0 }, true);
 
@@ -1734,6 +1805,7 @@ class DownloadManagerService {
             resolved.externalDirectMime || 'video/mp4',
             controller.signal,
             (p) => {
+              if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
               const patch: Partial<DownloadQueueItem> = {
                 status: 'downloading',
                 downloadedBytes: p.downloadedBytes,
@@ -1746,7 +1818,7 @@ class DownloadManagerService {
             },
           );
 
-          if (this.manualAbortReasons.has(id)) return;
+          if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
           if (nativeRes.savedToPublicDownloads) {
             this.updateItem(id, {
               status: 'completed',
@@ -1777,6 +1849,7 @@ class DownloadManagerService {
         }
       }
 
+      if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
       let streamUrl = resolveApiUrl(resolved.downloadUrl);
       let resp = await fetchWithTimeout(
         streamUrl,
@@ -1787,11 +1860,12 @@ class DownloadManagerService {
       );
 
       // Token may have expired or rotated between Edge isolates: re-resolve once cleanly
-      if ((resp.status === 404 || resp.status === 401 || resp.status === 403) && !controller.signal.aborted) {
+      if ((resp.status === 404 || resp.status === 401 || resp.status === 403) && !controller.signal.aborted && !this.manualAbortReasons.has(id)) {
         try {
           await resp.body?.cancel();
         } catch {}
         resolved = await this.resolveEpisodeWithFallback(item, controller.signal, true);
+        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
         streamUrl = resolveApiUrl(resolved.downloadUrl);
         this.updateItem(id, {
           downloadUrl: resolved.downloadUrl,
@@ -1811,6 +1885,8 @@ class DownloadManagerService {
           'تأخر سيرفر التحميل في الاستجابة، أعد المحاولة.',
         );
       }
+
+      if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
 
       const ct = (resp.headers.get('content-type') || '').toLowerCase();
       if (!resp.ok || ct.includes('text/html') || !resp.body) {
@@ -1836,6 +1912,7 @@ class DownloadManagerService {
 
       if (isHlsResponse) {
         const playlistText = await resp.text();
+        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
         if (!playlistText.includes('#EXTM3U')) {
           throw new Error('استجابة البث غير صالحة للتنزيل، أعد المحاولة.');
         }
@@ -1844,6 +1921,7 @@ class DownloadManagerService {
           streamUrl,
           controller.signal,
           (dlBytes, estTotal, progress, speedBps) => {
+            if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
             const patch: Partial<DownloadQueueItem> = {
               status: 'downloading',
               downloadedBytes: dlBytes,
@@ -1854,14 +1932,20 @@ class DownloadManagerService {
             this.updateItem(id, patch, false);
             this.emitLiveDownloadNotification({ ...item, ...patch });
           },
+          item.requestedQuality,
         );
+        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
         blob = hlsResult.blob;
         downloaded = hlsResult.totalBytes;
         totalBytes = hlsResult.totalBytes;
         finalFilename = finalFilename.replace(/\.(mp4|mkv|webm)$/i, '.ts');
       } else {
         const headerLen = Number(resp.headers.get('content-length') || 0);
-        totalBytes = headerLen > 0 ? headerLen : Number(resolved.sizeBytes || 0);
+        const estHeaderLen = Number(resp.headers.get('x-estimated-total-bytes') || 0);
+        totalBytes = headerLen > 0 ? headerLen : estHeaderLen > 0 ? estHeaderLen : Number(resolved.sizeBytes || 0);
+        if (totalBytes > 0) {
+          this.updateItem(id, { totalBytes }, false);
+        }
         const reader = resp.body.getReader();
         const chunks: BlobPart[] = [];
         let lastUpdate = Date.now();
@@ -1902,6 +1986,7 @@ class DownloadManagerService {
           }
         }
 
+        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
         if (downloaded <= 0) {
           throw new Error('استُلم ملف فارغ من السيرفر، أعد المحاولة.');
         }
@@ -1909,6 +1994,7 @@ class DownloadManagerService {
         blob = new Blob(chunks, { type: ct.startsWith('video/') ? ct : 'video/mp4' });
       }
 
+      if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
       if (blob.size <= 0) {
         throw new Error('استُلم ملف فارغ من السيرفر، أعد المحاولة.');
       }
@@ -1924,15 +2010,18 @@ class DownloadManagerService {
       }
 
       // Save into system Downloads / اوتاكو MOD / الأنمي / <WorkTitle> / <Filename>
+      const saveMime = isHlsResponse ? 'application/octet-stream' : blob.type || 'video/mp4';
       const saveRes = await saveBlobToStructuredDownloads(folderCtx, safeFinalFilename, blob, {
-        mimeType: blob.type || 'video/mp4',
+        mimeType: saveMime,
       });
 
-      if (Capacitor.isNativePlatform() && !saveRes.savedToPublicDownloads) {
+      const storedOffline = saveRes.savedToPublicDownloads ? false : await saveBlobOffline(id, blob);
+
+      if (!saveRes.savedToPublicDownloads && !saveRes.usedBrowserFallback && !storedOffline) {
         throw new Error('تعذر حفظ الحلقة في مجلد التنزيلات بالهاتف؛ تحقق من إذن التخزين وحاول مجدداً.');
       }
 
-      const storedOffline = saveRes.savedToPublicDownloads ? false : await saveBlobOffline(id, blob);
+      if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
 
       this.updateItem(id, {
         status: 'completed',
@@ -1943,7 +2032,10 @@ class DownloadManagerService {
         speedBps: 0,
         hasOfflineFile: storedOffline,
         savedRelativeDir: saveRes.relativeDir,
-        savedDevicePath: saveRes.displayPath,
+        savedDevicePath:
+          saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback
+            ? saveRes.displayPath
+            : 'الذاكرة الداخلية للتطبيق (أوفلاين)',
         savedNativeUri: saveRes.nativeUri,
         savedToSystemDownloads: saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback,
       });
@@ -1953,12 +2045,15 @@ class DownloadManagerService {
         progress: 100,
         filename: safeFinalFilename,
         savedRelativeDir: saveRes.relativeDir,
-        savedDevicePath: saveRes.displayPath,
+        savedDevicePath:
+          saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback
+            ? saveRes.displayPath
+            : 'الذاكرة الداخلية للتطبيق (أوفلاين)',
         savedNativeUri: saveRes.nativeUri,
         savedToSystemDownloads: saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback,
       });
     } catch (err: any) {
-      if (this.manualAbortReasons.has(id)) {
+      if (this.manualAbortReasons.has(id) || controller.signal.aborted) {
         return;
       }
       const errMsg =

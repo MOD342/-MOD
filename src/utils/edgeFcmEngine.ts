@@ -177,6 +177,7 @@ export async function getGoogleServiceAccessToken(env: EdgeFcmEnv): Promise<{
       grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
       assertion: jwt,
     }).toString(),
+    signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined,
   });
 
   const tokenJson: any = await tokenRes.json().catch(() => null);
@@ -292,6 +293,7 @@ export async function sendFcmV1Message(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ message }),
+    signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined,
   });
 
   const json: any = await res.json().catch(() => null);
@@ -566,6 +568,11 @@ export async function runEdgePushCron(env: EdgeFcmEnv): Promise<{
   const knownMangaSet = new Set(state.knownManga);
   const publicOrigin = (env.PUBLIC_APP_URL || 'https://mod.z-mod342.workers.dev').replace(/\/+$/, '');
 
+  const [epRespResult, mgRespResult] = await Promise.allSettled([
+    handleEdgeAnimeRecent(new URL(`${publicOrigin}/api/anime/recent?page=1`)),
+    handleEdgeMangaHub(new URL(`${publicOrigin}/api/manga/hub?origin=all&page=1`), 'latest'),
+  ]);
+
   const newEpisodePushes: Array<{
     key: string;
     animeId: string;
@@ -577,8 +584,8 @@ export async function runEdgePushCron(env: EdgeFcmEnv): Promise<{
   }> = [];
 
   try {
-    const epResp = await handleEdgeAnimeRecent(new URL(`${publicOrigin}/api/anime/recent?page=1`));
-    const epJson: any = await epResp.json().catch(() => null);
+    const epResp = epRespResult.status === 'fulfilled' ? epRespResult.value : null;
+    const epJson: any = epResp ? await epResp.json().catch(() => null) : null;
     const items = Array.isArray(epJson?.data) ? epJson.data.slice(0, 18) : [];
     for (const item of items) {
       const animeObj = item?.animeId && typeof item.animeId === 'object' ? item.animeId : item?.anime;
@@ -633,11 +640,8 @@ export async function runEdgePushCron(env: EdgeFcmEnv): Promise<{
   }> = [];
 
   try {
-    const mgResp = await handleEdgeMangaHub(
-      new URL(`${publicOrigin}/api/manga/hub?origin=all&page=1`),
-      'latest',
-    );
-    const mgJson: any = await mgResp.json().catch(() => null);
+    const mgResp = mgRespResult.status === 'fulfilled' ? mgRespResult.value : null;
+    const mgJson: any = mgResp ? await mgResp.json().catch(() => null) : null;
     const items = Array.isArray(mgJson?.data?.latest) ? mgJson.data.latest.slice(0, 18) : [];
     for (const item of items) {
       const mangaId = String(item?._id || item?.id || '').trim();

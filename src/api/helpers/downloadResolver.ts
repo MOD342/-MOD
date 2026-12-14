@@ -764,11 +764,11 @@ export async function resolveBestDownloadTarget(
     }
 
     if (preferPublicExternal) {
-      if (firstPublicMp4 && (preferredQuality === "auto" || firstPublicMp4.resolvedQuality === preferredQuality || i >= 3)) break;
-      if (firstPublicHls && i >= 3) break;
-    } else if (firstMp4 && firstPublicMp4 && (preferredQuality === "auto" || firstMp4.resolvedQuality === preferredQuality || i >= 3)) {
+      if (firstPublicMp4 && (preferredQuality === "auto" || firstPublicMp4.resolvedQuality === preferredQuality)) break;
+      if (firstPublicHls && preferredQuality === "auto" && i >= 3) break;
+    } else if (firstMp4 && firstPublicMp4 && (preferredQuality === "auto" || firstMp4.resolvedQuality === preferredQuality)) {
       break;
-    } else if ((firstMp4 || firstHlsFallback) && i >= 6) {
+    } else if ((firstMp4 || firstHlsFallback) && preferredQuality === "auto" && i >= 6) {
       break;
     }
   }
@@ -796,7 +796,7 @@ function sendVideoHeaders(
   );
   res.setHeader("Content-Type", contentType || "video/mp4");
   res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range, Content-Disposition, Accept-Ranges");
+  res.setHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range, Content-Disposition, Accept-Ranges, X-Estimated-Total-Bytes");
   if (contentLength) {
     res.setHeader("Content-Length", String(contentLength));
   }
@@ -1051,13 +1051,17 @@ export async function streamResolvedDownloadTarget(
   }
 
   res.status(upstream.status);
+  const upstreamContentLen = upstream.headers.get("content-length");
   sendVideoHeaders(
     res,
     target.filename,
     upstreamCt.startsWith("video/") ? upstreamCt : "video/mp4",
     asAttachment,
-    upstream.headers.get("content-length"),
+    upstreamContentLen,
   );
+  if (!upstreamContentLen && target.sizeBytes && target.sizeBytes > 0) {
+    res.setHeader("X-Estimated-Total-Bytes", String(target.sizeBytes));
+  }
   const contentRange = upstream.headers.get("content-range");
   if (contentRange) res.setHeader("Content-Range", contentRange);
   res.setHeader("Accept-Ranges", upstream.headers.get("accept-ranges") || "bytes");

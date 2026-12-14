@@ -446,6 +446,27 @@ export async function probePlayableStream(
     }
   }
 
+  let resolvedTotalSize = totalSize;
+  if (resolvedTotalSize === undefined && response.status === 200) {
+    try {
+      const headCtrl = new AbortController();
+      const headTimer = setTimeout(() => headCtrl.abort(), 1600);
+      const headResp = await fetch(finalUrl, {
+        method: 'HEAD',
+        headers: {
+          'User-Agent': reqHeaders['User-Agent'],
+          Accept: '*/*',
+          ...(reqHeaders.Referer ? { Referer: reqHeaders.Referer } : {}),
+        },
+        signal: headCtrl.signal,
+      }).finally(() => clearTimeout(headTimer));
+      if (headResp.ok) {
+        const hLen = Number(headResp.headers.get('content-length') || 0);
+        if (Number.isFinite(hLen) && hLen > 0) resolvedTotalSize = hLen;
+      }
+    } catch {}
+  }
+
   return {
     ok: true,
     url: streamUrl,
@@ -453,7 +474,7 @@ export async function probePlayableStream(
     status: response.status,
     mode: 'mp4',
     contentType: ct || 'video/mp4',
-    contentLength: totalSize,
+    contentLength: resolvedTotalSize,
     ttfbMs,
     speedTier,
     scoreBonus,

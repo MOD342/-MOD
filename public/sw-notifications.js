@@ -107,6 +107,19 @@ function cleanTitleSimple(raw) {
     .trim();
 }
 
+async function fetchWithTimeout(url, init = {}, timeoutMs = 8500) {
+  if (typeof AbortController === 'undefined') {
+    return fetch(url, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function resolveSwAssetUrl(rawUrl, fallbackUrl, apiBaseUrl, isBodyImage = false) {
   var trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
   if (!trimmed) return fallbackUrl;
@@ -225,7 +238,7 @@ async function runBackgroundNotificationCheck() {
     // 1. Check recent anime episodes
     if (cfg.episodes && cfg.episodes !== 'off') {
       try {
-        const res = await fetch(`${apiBase}/api/anime/recent?page=1`, { cache: 'no-store' });
+        const res = await fetchWithTimeout(`${apiBase}/api/anime/recent?page=1`, { cache: 'no-store' });
         if (res.ok) {
           const json = await res.json();
           const list = json?.success && Array.isArray(json.data) ? json.data.slice(0, 18) : [];
@@ -315,7 +328,7 @@ async function runBackgroundNotificationCheck() {
     // 2. Check recent manga / manhwa chapters
     if (cfg.manga && cfg.manga !== 'off') {
       try {
-        const res = await fetch(`${apiBase}/api/manga/hub?origin=all&page=1`, { cache: 'no-store' });
+        const res = await fetchWithTimeout(`${apiBase}/api/manga/hub?origin=all&page=1`, { cache: 'no-store' });
         if (res.ok) {
           const json = await res.json();
           const latest = Array.isArray(json?.data?.latest) ? json.data.latest.slice(0, 18) : [];
@@ -399,7 +412,7 @@ async function runBackgroundNotificationCheck() {
     if (cfg.systemBroadcasts !== false && cfg.firebaseProjectId && cfg.firebaseDbId && cfg.firebaseApiKey) {
       try {
         const fsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.firebaseProjectId)}/databases/${encodeURIComponent(cfg.firebaseDbId)}/documents/globalNotifications?pageSize=5&orderBy=createdAt%20desc&key=${encodeURIComponent(cfg.firebaseApiKey)}`;
-        const res = await fetch(fsUrl, { cache: 'no-store' });
+        const res = await fetchWithTimeout(fsUrl, { cache: 'no-store' });
         if (res.ok) {
           const json = await res.json();
           const docs = Array.isArray(json?.documents) ? json.documents : [];

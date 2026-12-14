@@ -4134,7 +4134,7 @@ async function resolveSingleCandidateEdge(
       if (!bestMp4 || compositeScore > bestMp4.score) {
         bestMp4 = { target, score: compositeScore };
       }
-      if (probe.speedTier === 'fast' && scoreQualityMatch(cand.qTier, preferredQuality) >= 40) {
+      if (probe.speedTier === 'fast' && (preferredQuality === 'auto' || cand.qTier === preferredQuality)) {
         break;
       }
     }
@@ -4254,8 +4254,8 @@ async function resolveBestDownloadEdge(
     }
 
     if (preferPublicExternal) {
-      if (firstPubMp4 && (preferredQuality === 'auto' || firstPubMp4.resolvedQuality === preferredQuality || i >= 3)) break;
-    } else if (firstMp4 && firstPubMp4 && (preferredQuality === 'auto' || firstMp4.resolvedQuality === preferredQuality || i >= 3)) {
+      if (firstPubMp4 && (preferredQuality === 'auto' || firstPubMp4.resolvedQuality === preferredQuality)) break;
+    } else if (firstMp4 && firstPubMp4 && (preferredQuality === 'auto' || firstMp4.resolvedQuality === preferredQuality)) {
       break;
     }
   }

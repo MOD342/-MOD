@@ -23,6 +23,7 @@ const variablesGradlePath = path.join(androidDir, 'variables.gradle');
 const appBuildGradlePath = path.join(androidDir, 'app/build.gradle');
 const proguardRulesPath = path.join(androidDir, 'app/proguard-rules.pro');
 const gradlePropertiesPath = path.join(androidDir, 'gradle.properties');
+const gradleWrapperPropsPath = path.join(androidDir, 'gradle/wrapper/gradle-wrapper.properties');
 const googleServicesJsonPath = path.join(androidDir, 'app/google-services.json');
 
 const REQUIRED_PERMISSIONS = [
@@ -287,6 +288,17 @@ function patchAndroidManifest() {
 function patchVariablesGradle() {
   if (!fs.existsSync(variablesGradlePath)) return;
   let content = fs.readFileSync(variablesGradlePath, 'utf8');
+  const setExtNumber = (src, key, val) => {
+    const rx = new RegExp(`^([ \\t]*${key}\\s*=\\s*)\\d+`, 'm');
+    if (rx.test(src)) return src.replace(rx, `$1${val}`);
+    if (src.includes('ext {')) return src.replace('ext {', `ext {\n    ${key} = ${val}`);
+    return `${src}\next {\n    ${key} = ${val}\n}\n`;
+  };
+
+  content = setExtNumber(content, 'minSdkVersion', 24);
+  content = setExtNumber(content, 'compileSdkVersion', 36);
+  content = setExtNumber(content, 'targetSdkVersion', 36);
+
   if (content.includes('rgcfaIncludeGoogle')) {
     content = content.replace(/rgcfaIncludeGoogle\s*=\s*(true|false)/g, 'rgcfaIncludeGoogle = true');
   } else if (content.includes('ext {')) {
@@ -295,7 +307,28 @@ function patchVariablesGradle() {
     content += '\next {\n    rgcfaIncludeGoogle = true\n}\n';
   }
   fs.writeFileSync(variablesGradlePath, content, 'utf8');
-  console.log('✅ android/variables.gradle تم تفعيل rgcfaIncludeGoogle = true.');
+  console.log('✅ android/variables.gradle تم تحديثه (SDK 36 / minSdk 24 + rgcfaIncludeGoogle = true).');
+}
+
+function patchGradleWrapper() {
+  if (!fs.existsSync(gradleWrapperPropsPath)) return;
+  let content = fs.readFileSync(gradleWrapperPropsPath, 'utf8');
+  const targetUrl = 'https\\://services.gradle.org/distributions/gradle-8.14.3-all.zip';
+  if (/^distributionUrl=.*$/m.test(content)) {
+    content = content.replace(/^distributionUrl=.*$/m, `distributionUrl=${targetUrl}`);
+  } else {
+    content += `\ndistributionUrl=${targetUrl}\n`;
+  }
+  if (/^networkTimeout=.*$/m.test(content)) {
+    content = content.replace(/^networkTimeout=.*$/m, 'networkTimeout=15000');
+  } else {
+    content += 'networkTimeout=15000\n';
+  }
+  if (!/^validateDistributionUrl=/m.test(content)) {
+    content += 'validateDistributionUrl=true\n';
+  }
+  fs.writeFileSync(gradleWrapperPropsPath, content, 'utf8');
+  console.log('✅ Gradle Wrapper تم ضبطه على Gradle 8.14.3 المتوافق مع AGP 8.13 و JDK 21.');
 }
 
 function upsertStringResource(xmlContent, name, value) {
@@ -442,10 +475,10 @@ function findMainActivityJava(dir) {
 function generateBackgroundSyncJobServiceJava(packageName, targetDir) {
   const jobServicePath = path.join(targetDir, 'OtakuBackgroundSyncJobService.java');
   const existingJob = fs.existsSync(jobServicePath) ? fs.readFileSync(jobServicePath, 'utf8') : '';
-  if (!existingJob.includes('OTAKU_BG_JOB_V4')) {
+  if (!existingJob.includes('OTAKU_BG_JOB_V5')) {
     const jobServiceJava = `package ${packageName};
 
-// OTAKU_BG_JOB_V4
+// OTAKU_BG_JOB_V5
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -547,8 +580,12 @@ public class OtakuBackgroundSyncJobService extends JobService {
 
             ComponentName component = new ComponentName(ctx, OtakuBackgroundSyncJobService.class);
             JobInfo.Builder builder = new JobInfo.Builder(JOB_ID, component)
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPeriodic(15L * 60L * 1000L);
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                builder.setPeriodic(15L * 60L * 1000L, 5L * 60L * 1000L);
+            } else {
+                builder.setPeriodic(15L * 60L * 1000L);
+            }
 
             if (ContextCompat.checkSelfPermission(ctx, "android.permission.RECEIVE_BOOT_COMPLETED") == PackageManager.PERMISSION_GRANTED) {
                 builder.setPersisted(true);
@@ -587,6 +624,13 @@ public class OtakuBackgroundSyncJobService extends JobService {
     public boolean onStopJob(JobParameters params) {
         cancelled.set(true);
         return true;
+    }
+
+    @Override
+    public void onDestroy() {
+        cancelled.set(true);
+        try { executor.shutdownNow(); } catch (Throwable ignored) {}
+        super.onDestroy();
     }
 
     public static int runSyncWorkForContext(Context ctx, AtomicBoolean cancelFlag) {
@@ -1108,16 +1152,17 @@ public class OtakuBackgroundSyncJobService extends JobService {
             conn.setRequestProperty("Accept", "application/json");
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) return null;
-            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            int totalChars = 0;
-            while ((line = br.readLine()) != null) {
-                totalChars += line.length();
-                if (totalChars > 1048576) break;
-                sb.append(line).append('\\n');
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
+                StringBuilder sb = new StringBuilder();
+                String line;
+                int totalChars = 0;
+                while ((line = br.readLine()) != null) {
+                    totalChars += line.length();
+                    if (totalChars > 1048576) break;
+                    sb.append(line).append('\\n');
+                }
+                return sb.toString();
             }
-            return sb.toString();
         } catch (Throwable ignored) {
             return null;
         } finally {
@@ -1149,17 +1194,18 @@ public class OtakuBackgroundSyncJobService extends JobService {
                     continue;
                 }
                 if (code < 200 || code >= 300) return null;
-                InputStream in = conn.getInputStream();
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                int total = 0;
-                int n;
-                while ((n = in.read(buf)) != -1) {
-                    total += n;
-                    if (total > 2621440) return null;
-                    out.write(buf, 0, n);
+                byte[] bytes;
+                try (InputStream in = conn.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[8192];
+                    int total = 0;
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        total += n;
+                        if (total > 2621440) return null;
+                        out.write(buf, 0, n);
+                    }
+                    bytes = out.toByteArray();
                 }
-                byte[] bytes = out.toByteArray();
                 if (bytes.length == 0) return null;
                 BitmapFactory.Options bounds = new BitmapFactory.Options();
                 bounds.inJustDecodeBounds = true;
@@ -1276,15 +1322,15 @@ public class OtakuBackgroundSyncJobService extends JobService {
 `;
 
     fs.writeFileSync(jobServicePath, jobServiceJava, 'utf8');
-    console.log('✅ OtakuBackgroundSyncJobService.java تم تحديثه إلى OTAKU_BG_JOB_V4.');
+    console.log('✅ OtakuBackgroundSyncJobService.java تم تحديثه إلى OTAKU_BG_JOB_V5.');
   }
 
   const alarmReceiverPath = path.join(targetDir, 'OtakuBackgroundAlarmReceiver.java');
   const existingAlarm = fs.existsSync(alarmReceiverPath) ? fs.readFileSync(alarmReceiverPath, 'utf8') : '';
-  if (!existingAlarm.includes('OTAKU_BG_ALARM_V1')) {
+  if (!existingAlarm.includes('OTAKU_BG_ALARM_V2')) {
     const alarmReceiverJava = `package ${packageName};
 
-// OTAKU_BG_ALARM_V1
+// OTAKU_BG_ALARM_V2
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
@@ -1353,13 +1399,17 @@ public class OtakuBackgroundAlarmReceiver extends BroadcastReceiver {
                 );
                 String raw = cfgPrefs.getString("config_json", "");
                 boolean enabled = false;
+                boolean fcmPushActive = false;
                 if (raw != null && !raw.trim().isEmpty()) {
-                    enabled = new JSONObject(raw).optBoolean("systemEnabled", false);
+                    JSONObject obj = new JSONObject(raw);
+                    enabled = obj.optBoolean("systemEnabled", false);
+                    fcmPushActive = obj.optBoolean("fcmPushActive", false);
                 }
-                if (enabled) {
+                if (enabled && !fcmPushActive) {
                     OtakuBackgroundSyncJobService.syncScheduleFromPrefs(appCtx);
                     OtakuBackgroundSyncJobService.runSyncWorkForContext(appCtx, null);
                 } else {
+                    OtakuBackgroundSyncJobService.syncScheduleFromPrefs(appCtx);
                     cancel(appCtx);
                 }
             } catch (Throwable ignored) {
@@ -1373,15 +1423,15 @@ public class OtakuBackgroundAlarmReceiver extends BroadcastReceiver {
 }
 `;
     fs.writeFileSync(alarmReceiverPath, alarmReceiverJava, 'utf8');
-    console.log('✅ OtakuBackgroundAlarmReceiver.java تم إنشاؤه لاستمرار الإشعارات بعد الإغلاق وإعادة التشغيل.');
+    console.log('✅ OtakuBackgroundAlarmReceiver.java تم تحديثه إلى OTAKU_BG_ALARM_V2 لاستمرار الإشعارات بكفاءة.');
   }
 
   const lightweightPath = path.join(targetDir, 'OtakuLightweightBgService.java');
   const existingLightweight = fs.existsSync(lightweightPath) ? fs.readFileSync(lightweightPath, 'utf8') : '';
-  if (!existingLightweight.includes('OTAKU_LIGHT_BG_V1')) {
+  if (!existingLightweight.includes('OTAKU_LIGHT_BG_V2')) {
     const lightweightJava = `package ${packageName};
 
-// OTAKU_LIGHT_BG_V1
+// OTAKU_LIGHT_BG_V2
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -1445,15 +1495,33 @@ public class OtakuLightweightBgService extends Service {
                 boolean active = false;
                 if (raw != null && !raw.trim().isEmpty()) {
                     JSONObject obj = new JSONObject(raw);
-                    active = obj.optBoolean("systemEnabled", false) && obj.optBoolean("lightweightBgEnabled", true);
+                    active = obj.optBoolean("systemEnabled", false)
+                        && obj.optBoolean("lightweightBgEnabled", true)
+                        && !obj.optBoolean("fcmPushActive", false);
                 }
                 if (!active) {
-                    stopSelf();
+                    stopGracefully();
                     return;
                 }
                 OtakuBackgroundSyncJobService.runSyncWorkForContext(getApplicationContext(), stopped);
             } catch (Throwable ignored) {}
         }, 90L, 900L, TimeUnit.SECONDS);
+    }
+
+    private void stopGracefully() {
+        stopped.set(true);
+        if (scheduler != null) {
+            try { scheduler.shutdownNow(); } catch (Throwable ignored) {}
+            scheduler = null;
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+            } else {
+                stopForeground(true);
+            }
+        } catch (Throwable ignored) {}
+        try { stopSelf(); } catch (Throwable ignored) {}
     }
 
     private void startForegroundSafely() {
@@ -1515,12 +1583,27 @@ public class OtakuLightweightBgService extends Service {
     }
 
     @Override
+    public void onTimeout(int startId) {
+        stopGracefully();
+    }
+
+    @Override
+    public void onTimeout(int startId, int fgsType) {
+        stopGracefully();
+    }
+
+    @Override
     public void onDestroy() {
         stopped.set(true);
         if (scheduler != null) {
             try { scheduler.shutdownNow(); } catch (Throwable ignored) {}
             scheduler = null;
         }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+            }
+        } catch (Throwable ignored) {}
         super.onDestroy();
     }
 
@@ -1531,7 +1614,7 @@ public class OtakuLightweightBgService extends Service {
 }
 `;
     fs.writeFileSync(lightweightPath, lightweightJava, 'utf8');
-    console.log('✅ OtakuLightweightBgService.java تم إنشاؤه لوضع التشغيل الطفيف بالخلفية.');
+    console.log('✅ OtakuLightweightBgService.java تم ترقيته إلى OTAKU_LIGHT_BG_V2 (دعم Android 15/16 onTimeout ومنع التعارض).');
   }
 }
 
@@ -1549,14 +1632,14 @@ function patchMainActivityJava() {
 
   generateBackgroundSyncJobServiceJava(packageName, path.dirname(mainActivityPath));
 
-  if (current.includes('MOD_NATIVE_BRIDGE_V11')) {
-    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V11.');
+  if (current.includes('MOD_NATIVE_BRIDGE_V12')) {
+    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V12.');
     return;
   }
 
   const upgradedJava = `package ${packageName};
 
-// MOD_NATIVE_BRIDGE_V11
+// MOD_NATIVE_BRIDGE_V12
 import android.app.DownloadManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -1684,6 +1767,13 @@ public class MainActivity extends BridgeActivity {
     public void onStop() {
         super.onStop();
         OtakuBackgroundSyncJobService.syncScheduleFromPrefs(this);
+    }
+
+    @Override
+    public void onDestroy() {
+        try { notifExecutor.shutdownNow(); } catch (Throwable ignored) {}
+        try { downloadExecutor.shutdownNow(); } catch (Throwable ignored) {}
+        super.onDestroy();
     }
 
     private void attachNativeBridgeAndCutoutListener() {
@@ -2162,28 +2252,43 @@ public class MainActivity extends BridgeActivity {
             ContentResolver resolver = getContentResolver();
             Uri itemUri = null;
             String chosenName = safeFile;
+            String chosenRelDir = cleanRelDir;
             String[] mimeAttempts = "application/octet-stream".equalsIgnoreCase(safeMime)
                 ? new String[] { safeMime }
                 : new String[] { safeMime, "application/octet-stream" };
+            String[] relAttempts = cleanRelDir.equals("اوتاكو MOD")
+                ? new String[] { cleanRelDir }
+                : new String[] { cleanRelDir, "اوتاكو MOD" };
+            Uri[] collectionAttempts = new Uri[] {
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                MediaStore.Files.getContentUri("external")
+            };
 
-            for (String tryMime : mimeAttempts) {
-                for (int attempt = 1; attempt <= 8; attempt++) {
-                    String candidateName = withNumericSuffix(safeFile, attempt);
-                    ContentValues values = new ContentValues();
-                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, candidateName);
-                    values.put(MediaStore.MediaColumns.MIME_TYPE, tryMime);
-                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + cleanRelDir);
-                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-                    try {
-                        itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                    } catch (Throwable ignored) {
-                        itemUri = null;
+            for (Uri collectionUri : collectionAttempts) {
+                for (String tryRelDir : relAttempts) {
+                    for (String tryMime : mimeAttempts) {
+                        for (int attempt = 1; attempt <= 5; attempt++) {
+                            String candidateName = withNumericSuffix(safeFile, attempt);
+                            ContentValues values = new ContentValues();
+                            values.put(MediaStore.MediaColumns.DISPLAY_NAME, candidateName);
+                            values.put(MediaStore.MediaColumns.MIME_TYPE, tryMime);
+                            values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + tryRelDir);
+                            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                            try {
+                                itemUri = resolver.insert(collectionUri, values);
+                            } catch (Throwable ignored) {
+                                itemUri = null;
+                            }
+                            if (itemUri != null) {
+                                chosenName = candidateName;
+                                chosenRelDir = tryRelDir;
+                                session.mimeType = tryMime;
+                                break;
+                            }
+                        }
+                        if (itemUri != null) break;
                     }
-                    if (itemUri != null) {
-                        chosenName = candidateName;
-                        session.mimeType = tryMime;
-                        break;
-                    }
+                    if (itemUri != null) break;
                 }
                 if (itemUri != null) break;
             }
@@ -2192,30 +2297,39 @@ public class MainActivity extends BridgeActivity {
                 OutputStream os = resolver.openOutputStream(itemUri, "w");
                 if (os != null) {
                     session.mediaUri = itemUri;
-                    session.displayPath = "التنزيلات / " + cleanRelDir.replace("/", " / ") + " / " + chosenName;
+                    session.displayPath = "التنزيلات / " + chosenRelDir.replace("/", " / ") + " / " + chosenName;
                     session.out = new BufferedOutputStream(os, 65536);
                     return session;
                 }
                 try { resolver.delete(itemUri, null, null); } catch (Throwable ignored) {}
-            }
-            if (Build.VERSION.SDK_INT > Build.VERSION_CODES.Q) {
-                throw new Exception("mediastore_insert_failed");
             }
         }
 
         File downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         File targetDir = new File(downloadsRoot, cleanRelDir);
         if (!targetDir.exists() && !targetDir.mkdirs() && !targetDir.exists()) {
-            throw new Exception("mkdirs_failed");
+            File fallbackDir = new File(downloadsRoot, "اوتاكو MOD");
+            if (!fallbackDir.exists() && !fallbackDir.mkdirs() && !fallbackDir.exists()) {
+                throw new Exception(Build.VERSION.SDK_INT > Build.VERSION_CODES.Q ? "mediastore_insert_failed" : "mkdirs_failed");
+            }
+            targetDir = fallbackDir;
+            cleanRelDir = "اوتاكو MOD";
         }
         File targetFile = new File(targetDir, safeFile);
         for (int attempt = 2; attempt <= 8 && targetFile.exists(); attempt++) {
             targetFile = new File(targetDir, withNumericSuffix(safeFile, attempt));
         }
-        session.legacyFile = targetFile;
-        session.displayPath = "التنزيلات / " + cleanRelDir.replace("/", " / ") + " / " + targetFile.getName();
-        session.out = new BufferedOutputStream(new FileOutputStream(targetFile), 65536);
-        return session;
+        try {
+            session.out = new BufferedOutputStream(new FileOutputStream(targetFile), 65536);
+            session.legacyFile = targetFile;
+            session.displayPath = "التنزيلات / " + cleanRelDir.replace("/", " / ") + " / " + targetFile.getName();
+            return session;
+        } catch (Throwable fileErr) {
+            if (Build.VERSION.SDK_INT > Build.VERSION_CODES.Q) {
+                throw new Exception("mediastore_insert_failed");
+            }
+            throw fileErr;
+        }
     }
 
     private String finalizePublicDownloadSessionInternal(PublicDownloadSession session) throws Exception {
@@ -2411,17 +2525,18 @@ public class MainActivity extends BridgeActivity {
                         session = openPublicDownloadSessionInternal(cleanRelDir, safeName, effectiveMime);
                         state.displayPath = session.displayPath;
 
-                        InputStream in = conn.getInputStream();
-                        byte[] buf = new byte[32768];
-                        int n;
-                        while ((n = in.read(buf)) != -1) {
-                            if (state.cancelled.get()) {
-                                abortPublicDownloadSessionInternal(session);
-                                state.status = "cancelled";
-                                return;
+                        try (InputStream in = conn.getInputStream()) {
+                            byte[] buf = new byte[32768];
+                            int n;
+                            while ((n = in.read(buf)) != -1) {
+                                if (state.cancelled.get()) {
+                                    abortPublicDownloadSessionInternal(session);
+                                    state.status = "cancelled";
+                                    return;
+                                }
+                                session.out.write(buf, 0, n);
+                                state.downloadedBytes += n;
                             }
-                            session.out.write(buf, 0, n);
-                            state.downloadedBytes += n;
                         }
                         if (state.downloadedBytes <= 0L) {
                             abortPublicDownloadSessionInternal(session);
@@ -2710,7 +2825,7 @@ public class MainActivity extends BridgeActivity {
                 }
             } catch (Throwable ignored) {}
 
-            return "{\\"notifications\\":\\"" + notif + "\\",\\"storage\\":\\"" + storage + "\\"}";
+            return "{\\"notifications\\":\\"" + notif + "\\",\\"storage\\":\\"" + storage + "\\",\\"sdkInt\\":" + Build.VERSION.SDK_INT + "}";
         }
 
         @JavascriptInterface
@@ -2965,19 +3080,20 @@ public class MainActivity extends BridgeActivity {
                 }
                 if (code < 200 || code >= 300) return null;
 
-                InputStream in = conn.getInputStream();
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                int total = 0;
-                int n;
-                while ((n = in.read(buf)) != -1) {
-                    total += n;
-                    if (total > 2621440) {
-                        return null;
+                byte[] bytes;
+                try (InputStream in = conn.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[8192];
+                    int total = 0;
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        total += n;
+                        if (total > 2621440) {
+                            return null;
+                        }
+                        out.write(buf, 0, n);
                     }
-                    out.write(buf, 0, n);
+                    bytes = out.toByteArray();
                 }
-                byte[] bytes = out.toByteArray();
                 if (bytes.length == 0) return null;
 
                 BitmapFactory.Options bounds = new BitmapFactory.Options();
@@ -3030,6 +3146,7 @@ public class MainActivity extends BridgeActivity {
             NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, channelId)
                 .setSmallIcon(smallIconRes)
                 .setColor(0xFFFF1744)
+                .setGroup("otaku_dl_" + notifId)
                 .setSubText("اوتاكو MOD • التنزيلات")
                 .setContentTitle(title)
                 .setContentText(body)
@@ -3039,6 +3156,16 @@ public class MainActivity extends BridgeActivity {
                 .setSilent(silent)
                 .setPriority(ongoing ? NotificationCompat.PRIORITY_LOW : NotificationCompat.PRIORITY_HIGH)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+
+            try {
+                int largeRes = getResources().getIdentifier("ic_notification_large", "drawable", getPackageName());
+                if (largeRes != 0) {
+                    Bitmap appLogo = BitmapFactory.decodeResource(getResources(), largeRes);
+                    if (appLogo != null) {
+                        builder.setLargeIcon(appLogo);
+                    }
+                }
+            } catch (Throwable ignored) {}
 
             if (ongoing || (!indeterminate && progress > 0 && progress < 100)) {
                 builder.setProgress(100, progress, indeterminate);
@@ -3152,7 +3279,7 @@ public class MainActivity extends BridgeActivity {
 `;
 
   fs.writeFileSync(mainActivityPath, upgradedJava, 'utf8');
-  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V11 (تنزيل مباشر سريع + منع تكرار الإشعارات + أيقونات نظيفة).');
+  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V12 (تنزيل مباشر سريع + إدارة أنظف للخيوط والإشعارات).');
 }
 
 function findMatchingBraceEnd(source, openBraceIndex) {
@@ -3437,11 +3564,18 @@ function findCompatibleGradleJdk() {
 function patchGradleProperties() {
   if (!fs.existsSync(gradlePropertiesPath)) return;
   let content = fs.readFileSync(gradlePropertiesPath, 'utf8');
-  if (/^org\.gradle\.jvmargs=/m.test(content)) {
-    content = content.replace(/^org\.gradle\.jvmargs=.*$/m, 'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8');
-  } else {
-    content += '\norg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\n';
-  }
+  const upsertGradleProp = (src, key, value) => {
+    const escapedKey = key.replace(/\./g, '\\.');
+    const rx = new RegExp(`^(?:#\\s*)?${escapedKey}=.*$`, 'm');
+    if (rx.test(src)) return src.replace(rx, `${key}=${value}`);
+    return `${src.trimEnd()}\n${key}=${value}\n`;
+  };
+
+  content = upsertGradleProp(content, 'org.gradle.jvmargs', '-Xmx2048m -XX:+UseParallelGC -Dfile.encoding=UTF-8');
+  content = upsertGradleProp(content, 'org.gradle.parallel', 'true');
+  content = upsertGradleProp(content, 'org.gradle.caching', 'true');
+  content = upsertGradleProp(content, 'android.useAndroidX', 'true');
+  content = upsertGradleProp(content, 'android.nonTransitiveRClass', 'true');
 
   const compatibleJdk = findCompatibleGradleJdk();
   if (compatibleJdk) {
@@ -3507,22 +3641,22 @@ function patchAppIcons() {
   }
 
   const resDrawableDir = path.join(androidMainDir, 'res/drawable');
+  const resDrawableXxhdpiDir = path.join(androidMainDir, 'res/drawable-xxhdpi');
   fs.mkdirSync(resDrawableDir, { recursive: true });
+  fs.mkdirSync(resDrawableXxhdpiDir, { recursive: true });
   fs.copyFileSync(sourceIcon, path.join(resDrawableDir, 'splash.png'));
   fs.copyFileSync(sourceIcon, path.join(resDrawableDir, 'ic_notification_large.png'));
 
-  const statNotifVectorXml = `<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M6,2h12c2.21,0 4,1.79 4,4v12c0,2.21 -1.79,4 -4,4H6c-2.21,0 -4,-1.79 -4,-4V6c0,-2.21 1.79,-4 4,-4zM9.6,7.5v9l7.2,-4.5l-7.2,-4.5z" />
-</vector>
-`;
-  fs.writeFileSync(path.join(resDrawableDir, 'ic_stat_otakumod.xml'), statNotifVectorXml, 'utf8');
+  const sourceStatBadge = path.join(rootDir, 'public/notif_badge.png');
+  const legacyXmlPath = path.join(resDrawableDir, 'ic_stat_otakumod.xml');
+  const legacyPngPath = path.join(resDrawableDir, 'ic_stat_otakumod.png');
+  try { fs.rmSync(legacyXmlPath, { force: true }); } catch {}
+  try { fs.rmSync(legacyPngPath, { force: true }); } catch {}
+  if (fs.existsSync(sourceStatBadge)) {
+    fs.copyFileSync(sourceStatBadge, path.join(resDrawableXxhdpiDir, 'ic_stat_otakumod.png'));
+  } else {
+    fs.copyFileSync(sourceIcon, path.join(resDrawableXxhdpiDir, 'ic_stat_otakumod.png'));
+  }
 
   const bgColorXmlPath = path.join(resValuesDir, 'ic_launcher_background.xml');
   fs.mkdirSync(resValuesDir, { recursive: true });
@@ -3566,6 +3700,7 @@ function runAllAndroidPatches() {
   syncGoogleServicesJson();
   patchAndroidManifest();
   patchVariablesGradle();
+  patchGradleWrapper();
   patchStringsXml();
   patchStylesXml();
   patchMainActivityJava();

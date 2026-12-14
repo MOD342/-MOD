@@ -321,7 +321,7 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
 
           <div className="flex-1 min-w-0 flex flex-col justify-center items-start text-right gap-1.5 p-2.5 sm:p-3">
             <h3
-              className="w-full font-black text-sm sm:text-base text-white group-hover:text-blue-400 transition-colors line-clamp-1 leading-snug text-right"
+              className="w-full font-black text-sm sm:text-base text-white group-hover:text-blue-400 transition-colors line-clamp-2 leading-snug text-right"
               dir="auto"
             >
               <LongPressCopy text={cleanTitle}>{cleanTitle}</LongPressCopy>
@@ -408,11 +408,11 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
 
         <div className="absolute top-1.5 inset-x-1.5 z-10 flex items-center justify-between gap-1 pointer-events-none" dir="ltr">
           <div className="flex items-center gap-1">
-            <span className="bg-black/80 backdrop-blur-md text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black border border-white/15 uppercase tracking-tight">
+            <span className="bg-black/85 text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black border border-white/15 uppercase tracking-tight">
               {shortType}
             </span>
             {score && (
-              <span className="bg-black/80 backdrop-blur-md text-yellow-400 px-1.5 py-0.5 rounded flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black border border-white/15">
+              <span className="bg-black/85 text-yellow-400 px-1.5 py-0.5 rounded flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black border border-white/15">
                 <Star size={8} fill="currentColor" />
                 <span>{score}</span>
               </span>
@@ -420,7 +420,7 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
           </div>
 
           {localTime && (
-            <span className="bg-blue-600/95 backdrop-blur-md text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black shadow flex items-center gap-0.5">
+            <span className="bg-blue-600/95 text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black shadow flex items-center gap-0.5">
               <Clock size={8} />
               <span>{localTime}</span>
             </span>

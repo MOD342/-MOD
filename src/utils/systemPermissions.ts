@@ -178,6 +178,10 @@ export async function registerNotificationServiceWorker(): Promise<ServiceWorker
             updateViaCache: 'none',
           }));
 
+        if (existing) {
+          existing.update().catch(() => {});
+        }
+
         if (!reg.active) {
           await Promise.race([
             navigator.serviceWorker.ready,
@@ -187,9 +191,20 @@ export async function registerNotificationServiceWorker(): Promise<ServiceWorker
         try {
           const anyReg = reg as any;
           if (anyReg?.periodicSync && typeof anyReg.periodicSync.register === 'function') {
-            await anyReg.periodicSync.register('otaku-bg-releases', {
-              minInterval: 15 * 60 * 1000,
-            });
+            let canPeriodic = true;
+            if (navigator.permissions?.query) {
+              try {
+                const perm = await navigator.permissions.query({
+                  name: 'periodic-background-sync' as PermissionName,
+                });
+                canPeriodic = perm.state === 'granted';
+              } catch {}
+            }
+            if (canPeriodic) {
+              await anyReg.periodicSync.register('otaku-bg-releases', {
+                minInterval: 15 * 60 * 1000,
+              });
+            }
           }
         } catch {}
         return reg;
@@ -214,12 +229,18 @@ export async function checkSystemPermissionsStatus(): Promise<SystemPermissionsS
   }
 
   // 1. Check native Android bridge snapshot if available
+  let nativeSdkInt = 0;
+  let hasNativeStorageSnap = false;
   try {
     const bridge = getNativeBridge();
     if (bridge?.getPermissionsSnapshot) {
       const snap = JSON.parse(String(bridge.getPermissionsSnapshot()));
       if (snap?.notifications) result.notifications = mapCapacitorState(snap.notifications);
-      if (snap?.storage) result.storage = mapCapacitorState(snap.storage);
+      if (snap?.storage) {
+        result.storage = mapCapacitorState(snap.storage);
+        hasNativeStorageSnap = true;
+      }
+      if (typeof snap?.sdkInt === 'number') nativeSdkInt = snap.sdkInt;
     }
   } catch {}
 
@@ -230,11 +251,13 @@ export async function checkSystemPermissionsStatus(): Promise<SystemPermissionsS
       result.notifications = mapCapacitorState(notifCheck?.display);
     } catch {}
 
-    if (result.storage !== 'granted') {
+    // On Android 11+ (API >= 30), MediaStore.Downloads doesn't use WRITE_EXTERNAL_STORAGE,
+    // and Filesystem.checkPermissions() can falsely return 'denied'. Respect native snapshot first.
+    if (result.storage !== 'granted' && (!hasNativeStorageSnap || nativeSdkInt <= 29)) {
       try {
         const fsCheck = await Filesystem.checkPermissions();
         const mapped = mapCapacitorState(fsCheck?.publicStorage);
-        if (mapped === 'granted' || result.storage === 'default') {
+        if (mapped === 'granted' || (result.storage === 'default' && !hasNativeStorageSnap)) {
           result.storage = mapped;
         }
       } catch {}
@@ -373,35 +396,94 @@ export async function requestSystemStoragePermission(): Promise<UnifiedPermissio
   if (typeof window === 'undefined') return 'unsupported';
 
   if (Capacitor.isNativePlatform()) {
-    let status: UnifiedPermissionStatus = 'default';
+    const readNativeSnap = (): { storage?: UnifiedPermissionStatus; sdkInt?: number } => {
+      try {
+        const bridge = getNativeBridge();
+        if (bridge?.getPermissionsSnapshot) {
+          const snap = JSON.parse(String(bridge.getPermissionsSnapshot()));
+          return {
+            storage: snap?.storage ? mapCapacitorState(snap.storage) : undefined,
+            sdkInt: typeof snap?.sdkInt === 'number' ? snap.sdkInt : undefined,
+          };
+        }
+      } catch {}
+      return {};
+    };
 
-    // 1. Android < 10 legacy storage permission prompt (Android 10+ uses Scoped Storage automatically)
+    const initialSnap = readNativeSnap();
+    // Android 11+ (SDK >= 30): MediaStore Scoped Storage is already ready without runtime WRITE_EXTERNAL_STORAGE.
+    if (initialSnap.sdkInt && initialSnap.sdkInt >= 30 && initialSnap.storage === 'granted') {
+      if (navigator.storage?.persist) {
+        navigator.storage.persist().catch(() => {});
+      }
+      return 'granted';
+    }
+    if (initialSnap.storage === 'granted') {
+      if (navigator.storage?.persist) {
+        navigator.storage.persist().catch(() => {});
+      }
+      return 'granted';
+    }
+
+    let status: UnifiedPermissionStatus = initialSnap.storage || 'default';
+
+    // 1. Trigger native Android runtime storage permission prompt (Android <= 10)
+    let triggeredNative = false;
     try {
       const bridge = getNativeBridge();
       if (bridge?.requestStoragePermissions) {
         bridge.requestStoragePermissions();
+        triggeredNative = true;
       }
     } catch {}
 
-    // 2. Official Capacitor Filesystem runtime check/request
+    // 2. Also call Capacitor Filesystem runtime check/request so Android 9/10 WebView receives the result reliably
     try {
       const res = await Filesystem.requestPermissions();
-      status = mapCapacitorState(res?.publicStorage);
+      const mapped = mapCapacitorState(res?.publicStorage);
+      if (mapped === 'granted' || !triggeredNative) {
+        status = mapped;
+      }
     } catch (err) {
       console.warn('[Permissions] Filesystem.requestPermissions error:', err);
     }
 
-    // Wait briefly so native Android permission dialog callback updates snapshot
-    await new Promise((r) => setTimeout(r, 450));
-    try {
-      const bridge = getNativeBridge();
-      if (bridge?.getPermissionsSnapshot) {
-        const snap = JSON.parse(String(bridge.getPermissionsSnapshot()));
-        if (snap?.storage) {
-          status = mapCapacitorState(snap.storage);
-        }
+    // Wait briefly (polling native snapshot & listening for window focus return) for native bridge callback sync
+    const deadline = Date.now() + 2200;
+    while (Date.now() < deadline) {
+      const snap = readNativeSnap();
+      if (snap.storage === 'granted') {
+        status = 'granted';
+        break;
       }
-    } catch {}
+      if (snap.sdkInt && snap.sdkInt >= 30 && snap.storage) {
+        status = snap.storage;
+        break;
+      }
+      let focusFired = false;
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = (fromFocus = false) => {
+          if (done) return;
+          done = true;
+          focusFired = fromFocus;
+          window.removeEventListener('focus', onFocus);
+          resolve();
+        };
+        const onFocus = () => finish(true);
+        window.addEventListener('focus', onFocus, { once: true });
+        setTimeout(() => finish(false), 320);
+      });
+      const afterSnap = readNativeSnap();
+      if (afterSnap.storage === 'granted') {
+        status = 'granted';
+        break;
+      }
+      if (focusFired && afterSnap.storage === 'denied') {
+        status = 'denied';
+        break;
+      }
+    }
 
     if (navigator.storage?.persist) {
       navigator.storage.persist().catch(() => {});
@@ -796,7 +878,6 @@ export async function dispatchLiveDownloadNotification(params: {
   const tag = `dl_live_${params.id}`;
   const isOngoing = params.stage === 'resolving' || params.stage === 'downloading';
   const isSilent = isOngoing || params.stage === 'paused' || !prefs.soundAndVibrate;
-  const resolvedImageUrl = resolveNotificationImageUrl(params.imageUrl);
   const resolvedIconUrl = resolveNotificationAppIconUrl();
   const resolvedBadgeUrl = resolveNotificationBadgeUrl();
 
@@ -808,6 +889,7 @@ export async function dispatchLiveDownloadNotification(params: {
           bridge.showDownloadProgressNotification(
             JSON.stringify({
               id: safeId,
+              tag,
               title: params.title,
               body: params.body,
               stage: params.stage,
@@ -815,7 +897,6 @@ export async function dispatchLiveDownloadNotification(params: {
               indeterminate: Boolean(params.indeterminate),
               ongoing: isOngoing,
               silent: isSilent,
-              imageUrl: !isOngoing ? resolvedImageUrl || '' : '',
               extra: { linkTo: 'downloads' },
             }),
           ),
@@ -826,7 +907,6 @@ export async function dispatchLiveDownloadNotification(params: {
           id: safeId,
           title: params.title,
           body: params.body,
-          imageUrl: resolvedImageUrl,
           tag,
           channel: 'downloads',
           extra: { linkTo: 'downloads' },
@@ -851,9 +931,6 @@ export async function dispatchLiveDownloadNotification(params: {
         notifId: tag,
       },
     };
-    if (!isOngoing && resolvedImageUrl) {
-      webOptions.image = resolvedImageUrl;
-    }
 
     try {
       const swReg = await registerNotificationServiceWorker();

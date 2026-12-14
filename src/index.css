@@ -311,16 +311,28 @@ html[data-resolved-theme="dark"] :is(
 ):is(
   .bg-black\/90, .bg-\[\#060608\]\/90, .bg-\[\#06060a\]\/95, .bg-\[\#07070b\]\/90,
   .bg-\[\#07070b\]\/95, .bg-\[\#09090b\]\/80, .bg-\[\#09090b\]\/95, .bg-\[\#0a0a0f\]\/90,
-  .bg-\[\#0d0d11\]\/95, .bg-neutral-950\/90, .bg-zinc-950\/90, .bg-neutral-900\/95, .bg-zinc-900\/95
+  .bg-\[\#0d0d11\]\/95, .bg-\[\#07070b\]\/\[0\.97\], .bg-neutral-950\/90, .bg-zinc-950\/90, .bg-neutral-900\/95, .bg-zinc-900\/95
 ):not(.theme-keep-dark) {
   background-color: rgba(12, 14, 22, 0.92) !important;
 }
 
 html[data-resolved-theme="dark"] .app-bottom-dock {
-  background-color: rgba(14, 17, 27, 0.42) !important;
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  border-color: rgba(255, 255, 255, 0.16) !important;
+  background-color: rgba(20, 25, 37, 0.90) !important;
+  backdrop-filter: blur(12px) saturate(135%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55) !important;
+}
+
+html[data-resolved-theme="dark"] .app-bottom-dock-btn {
+  color: #94a3b8 !important;
+}
+html[data-resolved-theme="dark"] .app-bottom-dock-btn:hover {
+  color: #f1f5f9 !important;
+}
+html[data-resolved-theme="dark"] .app-bottom-dock-btn.is-active {
+  color: #60a5fa !important;
+  background-color: rgba(59, 130, 246, 0.14) !important;
 }
 
 /* ----------------------------------------------------------------------------
@@ -381,16 +393,28 @@ html[data-resolved-theme="amoled"] :is(
 ):is(
   .bg-black\/90, .bg-\[\#060608\]\/90, .bg-\[\#06060a\]\/95, .bg-\[\#07070b\]\/90,
   .bg-\[\#07070b\]\/95, .bg-\[\#09090b\]\/80, .bg-\[\#09090b\]\/95, .bg-\[\#0a0a0f\]\/90,
-  .bg-\[\#0d0d11\]\/95, .bg-neutral-950\/90, .bg-zinc-950\/90, .bg-neutral-900\/95, .bg-zinc-900\/95
+  .bg-\[\#0d0d11\]\/95, .bg-\[\#07070b\]\/\[0\.97\], .bg-neutral-950\/90, .bg-zinc-950\/90, .bg-neutral-900\/95, .bg-zinc-900\/95
 ):not(.theme-keep-dark) {
   background-color: rgba(0, 0, 0, 0.94) !important;
 }
 
 html[data-resolved-theme="amoled"] .app-bottom-dock {
-  background-color: rgba(6, 6, 10, 0.44) !important;
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  border-color: rgba(255, 255, 255, 0.16) !important;
+  background-color: rgba(8, 8, 12, 0.94) !important;
+  backdrop-filter: blur(12px) saturate(135%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  border-color: rgba(255, 255, 255, 0.15) !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.85) !important;
+}
+
+html[data-resolved-theme="amoled"] .app-bottom-dock-btn {
+  color: #9ca3af !important;
+}
+html[data-resolved-theme="amoled"] .app-bottom-dock-btn:hover {
+  color: #ffffff !important;
+}
+html[data-resolved-theme="amoled"] .app-bottom-dock-btn.is-active {
+  color: #60a5fa !important;
+  background-color: rgba(59, 130, 246, 0.14) !important;
 }
 
 /* ----------------------------------------------------------------------------
@@ -488,18 +512,29 @@ html[data-resolved-theme="light"] :is(
   aside[aria-label]
 ):is(
   .bg-black\/90, .bg-black\/95, .bg-black\/85, .bg-black\/80,
-  .bg-\[\#060608\]\/90, .bg-\[\#07070b\]\/95
+  .bg-\[\#060608\]\/90, .bg-\[\#07070b\]\/95, .bg-\[\#07070b\]\/\[0\.97\]
 ):not(.theme-keep-dark) {
   background-color: rgba(255, 255, 255, 0.94) !important;
   box-shadow: 0 8px 30px rgba(15, 23, 42, 0.09);
 }
 
 html[data-resolved-theme="light"] .app-bottom-dock {
-  background-color: rgba(255, 255, 255, 0.52) !important;
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  border-color: rgba(15, 23, 42, 0.12) !important;
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12) !important;
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  backdrop-filter: blur(12px) saturate(135%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12) !important;
+}
+
+html[data-resolved-theme="light"] .app-bottom-dock-btn {
+  color: #475569 !important;
+}
+html[data-resolved-theme="light"] .app-bottom-dock-btn:hover {
+  color: #0f172a !important;
+}
+html[data-resolved-theme="light"] .app-bottom-dock-btn.is-active {
+  color: #1d4ed8 !important;
+  background-color: rgba(37, 99, 235, 0.10) !important;
 }
 
 /* Modal Backdrops stay softly dimmed in Light Mode */

@@ -5,6 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import { createApiExpressApp } from './src/serverApp';
 import { schedulerService } from './src/services/schedulerService';
+import { ScraperQueue } from './src/services/queueService';
 
 async function startServer() {
   const app = createApiExpressApp();
@@ -32,7 +33,7 @@ async function startServer() {
   // Initialize background cron scheduler only on persistent server runtime
   if (!process.env.VERCEL) {
     try {
-      schedulerService.init();
+      await schedulerService.init();
     } catch (schedErr) {
       console.warn('[SchedulerService] Startup init warning:', schedErr);
     }
@@ -41,6 +42,7 @@ async function startServer() {
   // Vite middleware for development vs Static files for production
   const distPath = path.join(process.cwd(), 'dist');
   const hasDist = fs.existsSync(path.join(distPath, 'index.html'));
+  let viteServer: { close(): Promise<void> } | null = null;
 
   if (process.env.NODE_ENV !== 'production' || !hasDist) {
     const { createServer: createViteServer } = await import('vite');
@@ -52,6 +54,7 @@ async function startServer() {
       },
       appType: 'spa',
     });
+    viteServer = vite;
     app.use(vite.middlewares);
   } else {
     app.use(express.static(distPath));
@@ -61,6 +64,27 @@ async function startServer() {
     });
   }
 
+  let shuttingDown = false;
+  const gracefulShutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[Server] Received ${signal}, shutting down background services cleanly...`);
+    try {
+      schedulerService.stopAll();
+    } catch {}
+    await ScraperQueue.shutdown().catch(() => {});
+    if (viteServer) {
+      await viteServer.close().catch(() => {});
+    }
+    httpServer.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
+
+  process.once('SIGINT', () => void gracefulShutdown('SIGINT'));
+  process.once('SIGTERM', () => void gracefulShutdown('SIGTERM'));
+
   httpServer.on('error', (err: NodeJS.ErrnoException) => {
     console.error(`[Server] Listen error on port ${PORT}:`, err.message);
     if (err.code === 'EADDRINUSE') {
@@ -69,7 +93,7 @@ async function startServer() {
   });
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`\n  VITE v6.2.3  ready in 150 ms\n`);
+    console.log(`\n  VITE v6.4.6  ready in 150 ms\n`);
     console.log(`  ➜  Local:   http://localhost:${PORT}/`);
     console.log(`  ➜  Network: http://0.0.0.0:${PORT}/\n`);
   });

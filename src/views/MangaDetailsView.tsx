@@ -764,7 +764,7 @@ export default function MangaDetailsView({
           );
         })()}
 
-        {/* Poster Hero (no duplicate cover card or stretched banner) */}
+        {/* Poster Hero (single enlarged poster on phones, adaptive cover/banner on wide screens) */}
         {(() => {
           const unifiedMangaTitle = getUnifiedWorkTitle(manga, 'Manga');
           const heroPosterSrc = manga.posterUrl || manga.bannerUrl;
@@ -775,10 +775,10 @@ export default function MangaDetailsView({
           }}
           className={`theme-keep-dark relative w-full bg-[#0c0c10] overflow-hidden cursor-zoom-in ${
             display.isCoverScreen
-              ? 'h-[38vh] min-h-[250px] max-h-[360px]'
+              ? 'h-[42vh] min-h-[270px] max-h-[380px]'
               : display.isWideOrUnfolded
               ? 'h-[42vh] md:h-[46vh] max-h-[460px]'
-              : 'h-[44vh] min-h-[290px] max-h-[420px]'
+              : 'h-[50vh] min-h-[340px] max-h-[480px]'
           }`}
         >
           {heroPosterSrc && (
@@ -952,53 +952,6 @@ export default function MangaDetailsView({
           {/* Info Tab */}
           {activeTab === 'info' && (
             <div className="space-y-5">
-              {/* Scannable Quick Stats Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div className="bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-3 flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-yellow-500/10 border border-yellow-500/25 flex items-center justify-center text-yellow-400 shrink-0">
-                    <Star size={16} fill="currentColor" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-bold text-neutral-400">التقييم العام</div>
-                    <div className="text-sm font-black text-white tabular-nums">
-                      {manga.rating > 0 ? Number(manga.rating).toFixed(1) : 'غير متوفر'}
-                    </div>
-                  </div>
-                </div>
-                <div className="bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-3 flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400 shrink-0">
-                    <BookOpen size={16} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-bold text-neutral-400">عدد الفصول</div>
-                    <div className="text-sm font-black text-white tabular-nums">
-                      {manga.chaptersCount || chapters.length || '—'}
-                    </div>
-                  </div>
-                </div>
-                <div className="bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-3 flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-400 shrink-0">
-                    <CheckCircle2 size={16} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-bold text-neutral-400">الحالة</div>
-                    <div className="text-xs sm:text-sm font-black text-white truncate">
-                      {manga.status || 'غير محدد'}
-                    </div>
-                  </div>
-                </div>
-                <div className="bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-3 flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/25 flex items-center justify-center text-sky-400 shrink-0">
-                    <List size={16} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-bold text-neutral-400">النوع</div>
-                    <div className="text-xs sm:text-sm font-black text-white truncate">
-                      {manga.originLabel || 'مانجا'}
-                    </div>
-                  </div>
-                </div>
-              </div>
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <div className="lg:col-span-8 bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-4 sm:p-5 space-y-3">
                   <h2 className="text-sm font-black text-white">القصة</h2>

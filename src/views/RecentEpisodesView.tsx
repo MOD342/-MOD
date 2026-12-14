@@ -308,7 +308,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
 
                     <div className="flex-1 min-w-0 flex flex-col justify-center items-start text-right gap-1.5 p-2.5 sm:p-3">
                       <h5
-                        className="w-full font-black text-sm sm:text-base text-white group-hover:text-red-400 transition-colors line-clamp-1 leading-snug text-right"
+                        className="w-full font-black text-sm sm:text-base text-white group-hover:text-red-400 transition-colors line-clamp-2 leading-snug text-right"
                         dir="auto"
                       >
                         <LongPressCopy text={cleanTitle}>{cleanTitle}</LongPressCopy>
@@ -390,18 +390,18 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
 
                   <div className="absolute top-1.5 inset-x-1.5 z-10 flex items-center justify-between gap-1 pointer-events-none" dir="ltr">
                     <div className="flex items-center gap-1">
-                      <span className="bg-black/80 backdrop-blur-md text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black border border-white/15 uppercase tracking-tight">
+                      <span className="bg-black/85 text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black border border-white/15 uppercase tracking-tight">
                         {shortType}
                       </span>
                       {ratingVal && (
-                        <span className="bg-black/80 backdrop-blur-md text-yellow-400 px-1.5 py-0.5 rounded flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black border border-white/15">
+                        <span className="bg-black/85 text-yellow-400 px-1.5 py-0.5 rounded flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black border border-white/15">
                           <Star size={8} fill="currentColor" />
                           <span>{ratingVal}</span>
                         </span>
                       )}
                     </div>
 
-                    <span className="bg-red-600/95 backdrop-blur-md text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black shadow">
+                    <span className="bg-red-600/95 text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black shadow">
                       EP {epNumber}
                     </span>
                   </div>

@@ -571,15 +571,16 @@ export default function ExploreView({
           {/* شريط العنوان والبحث العلوي */}
           {(() => {
             const barGeo = computeCutoutBarGeometry(display, {
-              minLeftZonePx: 146,
-              minRightZonePx: 72,
-              compactMinLeftPx: 120,
-              compactMinRightPx: 58,
-              minTotalRowWidth: 220,
+              minLeftZonePx: 122,
+              minRightZonePx: 68,
+              compactMinLeftPx: 108,
+              compactMinRightPx: 54,
+              minTotalRowWidth: 204,
               rowHeight: 38,
             });
             const isFlankCenter =
               !display.isWideOrUnfolded && !display.isLandscapePhone && barGeo.mode === 'flank-center';
+            const putLayoutInLeftZone = !isFlankCenter || barGeo.leftZoneWidth === 0 || barGeo.leftZoneWidth >= 104;
             return (
           <div
             ref={exploreHeaderRef}
@@ -617,7 +618,7 @@ export default function ExploreView({
                   onChange={switchMediaKind}
                   iconOnly={display.isCoverScreen || isFlankCenter}
                 />
-                {!isFlankCenter && <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />}
+                {putLayoutInLeftZone && <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />}
               </div>
 
               {isFlankCenter && (
@@ -636,7 +637,7 @@ export default function ExploreView({
                 <h1 className={`font-black ${display.isCoverScreen || isFlankCenter ? 'text-sm' : 'text-base md:text-lg'} text-white ${isFlankCenter ? 'line-clamp-2 leading-tight' : 'whitespace-normal leading-tight'}`}>
                   {isFlankCenter ? 'استكشف' : mediaKind === 'manga' ? 'استكشف المانجا والمانهوا' : 'استكشف الأنمي'}
                 </h1>
-                {isFlankCenter && <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />}
+                {!putLayoutInLeftZone && <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />}
               </div>
             </div>
 
@@ -1322,7 +1323,7 @@ export default function ExploreView({
 
                           <div className="flex-1 min-w-0 flex flex-col justify-center items-start text-right gap-1.5 p-2.5 sm:p-3">
                             <h5
-                              className={`w-full font-black text-sm sm:text-base text-white transition-colors line-clamp-1 leading-snug text-right ${
+                              className={`w-full font-black text-sm sm:text-base text-white transition-colors line-clamp-2 leading-snug text-right ${
                                 isManga ? 'group-hover:text-amber-400' : 'group-hover:text-purple-400'
                               }`}
                               dir="auto"

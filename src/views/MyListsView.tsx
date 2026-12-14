@@ -466,105 +466,49 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
         <div className="max-w-7xl mx-auto">
           {(() => {
             const barGeo = computeCutoutBarGeometry(display, {
-              minLeftZonePx: 146,
-              minRightZonePx: 112,
-              compactMinLeftPx: 86,
-              compactMinRightPx: 96,
-              minTotalRowWidth: 210,
+              minLeftZonePx: 126,
+              minRightZonePx: 72,
+              compactMinLeftPx: 108,
+              compactMinRightPx: 64,
+              minTotalRowWidth: 204,
               rowHeight: 38,
             });
             const isFlankCenter =
               !display.isWideOrUnfolded &&
               !display.isLandscapePhone &&
               barGeo.mode === 'flank-center';
-            return (
-          <div
-            ref={listsHeaderRef}
-            style={{ paddingTop: `${barGeo.headerTopPx}px` }}
-            className={`sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 pb-2 space-y-2 tv-overscan-px ${
-              autoHideListsHeader
-                ? `transition-[transform,opacity] duration-200 will-change-transform ${
-                    showListsHeader
-                      ? 'translate-y-0 opacity-100 pointer-events-auto'
-                      : '-translate-y-full opacity-0 pointer-events-none'
-                  }`
-                : ''
-            }`}
-          >
-            <div
-              dir="ltr"
-              style={{
-                paddingLeft: `${barGeo.paddingLeftPx}px`,
-                paddingRight: `${barGeo.paddingRightPx}px`,
-              }}
-              className="flex flex-nowrap items-center justify-between gap-2 pt-0.5"
-            >
-              <div
-                style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
-                className="flex items-center justify-start gap-1.5 shrink-0 min-w-0"
-              >
-                <MediaKindSwitch
-                  value={libraryTab}
-                  onChange={setLibraryTab}
-                  iconOnly={isFlankCenter}
-                />
-              </div>
+            const putLayoutInLeftZone = !isFlankCenter || barGeo.leftZoneWidth === 0 || barGeo.leftZoneWidth >= 104;
+            const renderViewSortControl = (anchorLeft: boolean) => (
+              <div className="relative shrink-0" ref={viewSortMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setShowViewSortMenu((prev) => !prev)}
+                  aria-expanded={showViewSortMenu}
+                  aria-label="تخطيط العرض وفرز الأعمال"
+                  title="تخطيط العرض والفرز"
+                  className={`w-9 h-9 min-w-[36px] min-h-[36px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-xl border flex items-center justify-center transition cursor-pointer ${
+                    showViewSortMenu
+                      ? libraryTab === 'manga'
+                        ? 'bg-amber-400 text-black border-amber-300 shadow-lg shadow-amber-500/20'
+                        : 'bg-purple-600 text-white border-purple-400 shadow-lg shadow-purple-600/25'
+                      : 'bg-neutral-900 border-neutral-800 text-neutral-200 hover:text-white hover:border-neutral-700'
+                  }`}
+                >
+                  <SlidersHorizontal size={16} />
+                </button>
 
-              {isFlankCenter && (
-                <div
-                  aria-hidden="true"
-                  className="shrink-0 pointer-events-none"
-                  style={{ width: `${barGeo.cutoutSpacerWidth}px`, height: '1px' }}
-                />
-              )}
-
-              <div
-                dir="rtl"
-                style={isFlankCenter ? { width: `${barGeo.rightZoneWidth}px` } : undefined}
-                className={`${isFlankCenter ? '' : 'flex-1'} flex items-center justify-between gap-1.5 min-w-0`}
-              >
-                <div className="min-w-0 flex items-center gap-2">
-                  <h1 className="font-black text-sm sm:text-base md:text-lg text-white whitespace-nowrap leading-tight">مكتبتي</h1>
-                  {!loading && !isFlankCenter && (
-                    <span className="hidden sm:inline text-[11px] font-bold text-neutral-400 tabular-nums truncate">
-                      {libraryTab === 'manga'
-                        ? `· ${mangaStats.totalListCount} عمل`
-                        : `· ${libraryStats.totalInLibrary} عمل`}
-                    </span>
-                  )}
-                </div>
-
-                {/* أيقونة العرض والفرز المدمجة في البار العلوي */}
-                <div className="relative shrink-0" ref={viewSortMenuRef}>
-                  <button
-                    type="button"
-                    onClick={() => setShowViewSortMenu((prev) => !prev)}
-                    aria-expanded={showViewSortMenu}
-                    aria-label="تخطيط العرض وفرز الأعمال"
-                    title="تخطيط العرض والفرز"
-                    className={`w-9 h-9 min-w-[36px] min-h-[36px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-xl border flex items-center justify-center transition cursor-pointer ${
-                      showViewSortMenu
-                        ? libraryTab === 'manga'
-                          ? 'bg-amber-400 text-black border-amber-300 shadow-lg shadow-amber-500/20'
-                          : 'bg-purple-600 text-white border-purple-400 shadow-lg shadow-purple-600/25'
-                        : 'bg-neutral-900 border-neutral-800 text-neutral-200 hover:text-white hover:border-neutral-700'
-                    }`}
-                  >
-                    <SlidersHorizontal size={16} />
-                  </button>
-
-                  <AnimatePresence>
-                    {showViewSortMenu && (
-                      <motion.div
-                        initial={{ opacity: 0, y: -6, scale: 0.97 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -6, scale: 0.97 }}
-                        transition={{ duration: 0.14 }}
-                        dir="rtl"
-                        className={`absolute top-full mt-2 w-[272px] sm:w-[300px] max-w-[calc(100vw-24px)] bg-[#101016] border border-white/15 rounded-2xl shadow-2xl shadow-black/95 p-3 z-50 space-y-3 ${
-                          isFlankCenter ? 'right-0' : 'left-0'
-                        }`}
-                      >
+                <AnimatePresence>
+                  {showViewSortMenu && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6, scale: 0.97 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -6, scale: 0.97 }}
+                      transition={{ duration: 0.14 }}
+                      dir="rtl"
+                      className={`absolute top-full mt-2 w-[272px] sm:w-[300px] max-w-[calc(100vw-24px)] bg-[#101016] border border-white/15 rounded-2xl shadow-2xl shadow-black/95 p-3 z-50 space-y-3 ${
+                        anchorLeft ? 'left-0' : 'right-0'
+                      }`}
+                    >
                         {/* قسم تخطيط العرض */}
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between text-[11px] font-black text-neutral-400 px-0.5">
@@ -662,6 +606,65 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                     )}
                   </AnimatePresence>
                 </div>
+            );
+            return (
+          <div
+            ref={listsHeaderRef}
+            style={{ paddingTop: `${barGeo.headerTopPx}px` }}
+            className={`sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 pb-2 space-y-2 tv-overscan-px ${
+              autoHideListsHeader
+                ? `transition-[transform,opacity] duration-200 will-change-transform ${
+                    showListsHeader
+                      ? 'translate-y-0 opacity-100 pointer-events-auto'
+                      : '-translate-y-full opacity-0 pointer-events-none'
+                  }`
+                : ''
+            }`}
+          >
+            <div
+              dir="ltr"
+              style={{
+                paddingLeft: `${barGeo.paddingLeftPx}px`,
+                paddingRight: `${barGeo.paddingRightPx}px`,
+              }}
+              className="flex flex-nowrap items-center justify-between gap-2 pt-0.5"
+            >
+              <div
+                style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
+                className="flex items-center justify-start gap-1.5 shrink-0 min-w-0"
+              >
+                <MediaKindSwitch
+                  value={libraryTab}
+                  onChange={setLibraryTab}
+                  iconOnly={isFlankCenter}
+                />
+                {putLayoutInLeftZone && renderViewSortControl(true)}
+              </div>
+
+              {isFlankCenter && (
+                <div
+                  aria-hidden="true"
+                  className="shrink-0 pointer-events-none"
+                  style={{ width: `${barGeo.cutoutSpacerWidth}px`, height: '1px' }}
+                />
+              )}
+
+              <div
+                dir="rtl"
+                style={isFlankCenter ? { width: `${barGeo.rightZoneWidth}px` } : undefined}
+                className={`${isFlankCenter ? '' : 'flex-1'} flex items-center justify-between gap-1.5 min-w-0`}
+              >
+                <div className="min-w-0 flex items-center gap-2">
+                  <h1 className="font-black text-sm sm:text-base md:text-lg text-white whitespace-nowrap leading-tight">مكتبتي</h1>
+                  {!loading && !isFlankCenter && (
+                    <span className="hidden sm:inline text-[11px] font-bold text-neutral-400 tabular-nums truncate">
+                      {libraryTab === 'manga'
+                        ? `· ${mangaStats.totalListCount} عمل`
+                        : `· ${libraryStats.totalInLibrary} عمل`}
+                    </span>
+                  )}
+                </div>
+                {!putLayoutInLeftZone && renderViewSortControl(false)}
               </div>
             </div>
 
@@ -956,7 +959,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
 
                         <div className="flex-1 min-w-0 flex flex-col justify-center items-start text-right gap-1.5 p-2.5 sm:p-3">
                           <h3
-                            className={`w-full font-black text-sm sm:text-base text-white transition-colors line-clamp-1 leading-snug text-right ${
+                            className={`w-full font-black text-sm sm:text-base text-white transition-colors line-clamp-2 leading-snug text-right ${
                               isManga ? 'group-hover:text-amber-400' : 'group-hover:text-purple-400'
                             }`}
                             dir="auto"
@@ -1029,11 +1032,11 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
 
                       <div className="absolute top-1.5 inset-x-1.5 z-10 flex items-center justify-between gap-1" dir="ltr">
                         <div className="flex items-center gap-1 pointer-events-none">
-                          <span className="bg-black/80 backdrop-blur-md text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black border border-white/15 uppercase tracking-tight">
+                          <span className="bg-black/85 text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black border border-white/15 uppercase tracking-tight">
                             {shortType}
                           </span>
                           {scoreVal && (
-                            <span className="bg-black/80 backdrop-blur-md text-yellow-400 px-1.5 py-0.5 rounded flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black border border-white/15 tabular-nums">
+                            <span className="bg-black/85 text-yellow-400 px-1.5 py-0.5 rounded flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black border border-white/15 tabular-nums">
                               <Star size={8} fill="currentColor" />
                               <span>{scoreVal}</span>
                             </span>
@@ -1043,7 +1046,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                         <button
                           title="حذف من المكتبة"
                           onClick={(e) => removeEntry(anime.id, e)}
-                          className="w-8 h-8 rounded-lg bg-black/80 backdrop-blur-md flex items-center justify-center text-red-400 hover:bg-red-500 hover:text-white transition-colors cursor-pointer border border-white/15"
+                          className="w-8 h-8 rounded-lg bg-black/85 flex items-center justify-center text-red-400 hover:bg-red-500 hover:text-white transition-colors cursor-pointer border border-white/15"
                         >
                           <Trash2 size={13} />
                         </button>
