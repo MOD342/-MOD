@@ -238,6 +238,18 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       if (fbRes) return fbRes;
     }
 
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (
+      isOffline &&
+      apiRelativePath.startsWith('/api/') &&
+      !isAiChatEndpoint &&
+      !isNonFallbackResolveEndpoint
+    ) {
+      const { handleFrontendFallback } = await import('./utils/frontendFallback');
+      const fbRes = await handleFrontendFallback(apiRelativePath, init);
+      if (fbRes) return fbRes;
+    }
+
     const resolvedInput = resolveFetchInput(input);
     const resolvedUrlLabel =
       typeof resolvedInput === 'string'
@@ -250,17 +262,19 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
     const isMangaEndpoint = rawPathname.startsWith('/api/manga/');
     const isLongCatalogEndpoint =
       isMangaEndpoint || rawPathname.startsWith('/api/anime/details/');
-    const timeoutMs = isNonFallbackResolveEndpoint
-      ? 5500
+    const timeoutMs = isOffline
+      ? 1200
+      : isNonFallbackResolveEndpoint
+      ? 4500
       : isMangaEndpoint
-      ? 6500
+      ? 4800
       : isAiChatEndpoint
       ? 15000
       : isLongCatalogEndpoint
-      ? 6500
+      ? 4800
       : isServersEndpoint
-      ? 5500
-      : 4500;
+      ? 4500
+      : 3400;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -421,7 +435,15 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
             readTimeout: isAiChatEndpoint ? 20000 : 12000,
           });
           if (capRes && capRes.data) {
-            const payload = typeof capRes.data === 'string' ? JSON.parse(capRes.data) : capRes.data;
+            let payload: any = capRes.data;
+            if (typeof capRes.data === 'string') {
+              try {
+                payload = JSON.parse(capRes.data);
+              } catch {
+                payload = null;
+              }
+            }
+            if (!payload) throw new Error('Invalid JSON from native HTTP');
             if (isAiChatEndpoint) {
               return new Response(JSON.stringify(payload), {
                 status: capRes.status || 200,
@@ -478,13 +500,18 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
     const productionBase = getEffectivePermanentApiUrl();
     const alreadyTargetedProduction =
       Boolean(productionBase) && resolvedUrlLabel.startsWith(productionBase);
-    if (productionBase && apiRelativePath.startsWith('/api/') && !alreadyTargetedProduction) {
+    if (
+      !isOffline &&
+      productionBase &&
+      apiRelativePath.startsWith('/api/') &&
+      !alreadyTargetedProduction
+    ) {
       workerAttempted = true;
       const workerUrl = `${productionBase}${apiRelativePath}`;
       const workerController = new AbortController();
       const workerTimer = setTimeout(
         () => workerController.abort(),
-        isNonFallbackResolveEndpoint || isServersEndpoint ? 4200 : 4500,
+        isNonFallbackResolveEndpoint || isServersEndpoint ? 3200 : 3400,
       );
       try {
         const workerOpts = buildSafeOptions(

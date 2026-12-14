@@ -5,7 +5,6 @@ import {
   Play,
   BookOpen,
   Trash2,
-  Tv,
   AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -15,6 +14,7 @@ import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
 import ContainedArtwork from '../components/ContainedArtwork';
 import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
+import { TriMediaFilterSwitch } from '../components/MediaKindSwitch';
 
 interface HistoryViewProps {
   onBack: () => void;
@@ -244,52 +244,20 @@ export default function HistoryView({
           </div>
         )}
 
-        {/* أزرار التصفية */}
-        <div className="grid grid-cols-3 gap-2 bg-[#111115] border border-white/5 p-1.5 rounded-2xl">
-          <button
-            type="button"
-            onClick={() => {
-              setFilter('all');
+        {/* أزرار التصفية المدمجة بالرموز */}
+        <div className="flex justify-center sm:justify-start">
+          <TriMediaFilterSwitch
+            value={filter}
+            onChange={(next) => {
+              setFilter(next);
               setConfirmClearAll(false);
             }}
-            className={`min-h-[44px] rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 tabular-nums ${
-              filter === 'all'
-                ? 'bg-[#FF1744] text-white'
-                : 'text-neutral-400 hover:text-white hover:bg-white/5'
-            }`}
-          >
-            <span>الكل ({totalCount})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setFilter('anime');
-              setConfirmClearAll(false);
+            counts={{
+              all: totalCount,
+              anime: animeHistory.length,
+              manga: mangaHistory.length,
             }}
-            className={`min-h-[44px] rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 tabular-nums ${
-              filter === 'anime'
-                ? 'bg-[#FF1744] text-white'
-                : 'text-neutral-400 hover:text-white hover:bg-white/5'
-            }`}
-          >
-            <Tv size={14} />
-            <span>الأنمي ({animeHistory.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setFilter('manga');
-              setConfirmClearAll(false);
-            }}
-            className={`min-h-[44px] rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 tabular-nums ${
-              filter === 'manga'
-                ? 'bg-amber-500 text-black font-black'
-                : 'text-neutral-400 hover:text-white hover:bg-white/5'
-            }`}
-          >
-            <BookOpen size={14} />
-            <span>المانجا ({mangaHistory.length})</span>
-          </button>
+          />
         </div>
 
         {/* قائمة السجل */}

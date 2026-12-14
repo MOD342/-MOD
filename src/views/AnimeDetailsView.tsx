@@ -10,7 +10,7 @@ import { Recommendation, getApprovedRecommendations, addRecommendation, Comment,
 import { notificationsService } from '../services/notificationsService';
 import { isStaffEmail } from '../services/moderationService';
 import { clientCache } from '../utils/clientCache';
-import { cloudCatalogService, rememberAnimeSlugHint, getAnimeSlugHint, rememberMangaHint } from '../services/cloudCatalogService';
+import { cloudCatalogService, rememberAnimeSlugHint, getAnimeSlugHint, rememberMangaHint, getRecentEpisodeTitleForAnime } from '../services/cloudCatalogService';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { openExternalUrl } from '../utils/externalNavigation';
 import ViewportPortal from '../components/ViewportPortal';
@@ -24,6 +24,7 @@ import { preloadViewChunk } from '../utils/viewPreloader';
 import { cleanAnimeTitle, getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import CharacterDetailsModal, { type CharacterPreviewInput } from '../components/CharacterDetailsModal';
 import ContainedArtwork from '../components/ContainedArtwork';
+import { shareContent, buildAnimeSharePayload } from '../utils/shareHelper';
 
 function RecommendationItem({ rec, user, isMod, onDelete }: any) {
   const [likes, setLikes] = useState(rec.likes || 0);
@@ -256,6 +257,12 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
   const consumedAutoplayRef = React.useRef<string | null>(null);
 
+  const resolvedRecentTitle = anime ? getRecentEpisodeTitleForAnime(anime, id) : null;
+  const displayAnimeTitle = anime
+    ? resolvedRecentTitle || getUnifiedWorkTitle(anime, 'Anime')
+    : '';
+  const animeDisplayTitle = displayAnimeTitle || anime?.title || '';
+
   // Autoplay episode if specified (single-shot per id+episode so synopsis updates/back-navigation never loop)
   useEffect(() => {
     if (anime && autoplayEpisode) {
@@ -265,10 +272,14 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       if (targetEp) {
         consumedAutoplayRef.current = key;
         console.log(`[Autoplay] Launching watch player for episode ${autoplayEpisode}`);
-        onWatch(targetEp, anime);
+        onWatch(targetEp, {
+          ...anime,
+          title: animeDisplayTitle || anime.title,
+          ...(resolvedRecentTitle ? { recentMatchedTitle: resolvedRecentTitle } : {}),
+        });
       }
     }
-  }, [id, anime, autoplayEpisode, onWatch]);
+  }, [id, anime, animeDisplayTitle, resolvedRecentTitle, autoplayEpisode, onWatch]);
   
   const [userEntry, setUserEntry] = useState<AnimeEntry | null>(null);
   const [customLists, setCustomLists] = useState<CustomList[]>([]);
@@ -746,7 +757,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       const blobUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = blobUrl;
-      link.download = `${anime?.title || 'anime'}-image.jpg`;
+      link.download = `${animeDisplayTitle || anime?.title || 'anime'}-image.jpg`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -944,7 +955,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     // Optimistic local update!
     setUserEntry({
       id: anime._id,
-      title: anime.title,
+      title: animeDisplayTitle || anime.title,
       posterUrl: anime.posterUrl,
       releaseYear: anime.releaseYear || '',
       status: targetStatus,
@@ -961,7 +972,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
     try {
       await listService.saveAnimeEntry(user.id, anime._id, {
-        title: anime.title,
+        title: animeDisplayTitle || anime.title,
         posterUrl: anime.posterUrl,
         releaseYear: anime.releaseYear,
         status: targetStatus,
@@ -1015,7 +1026,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
     try {
       await listService.saveAnimeEntry(user.id, anime._id, {
-        title: anime.title,
+        title: animeDisplayTitle || anime.title,
         posterUrl: anime.posterUrl,
         releaseYear: anime.releaseYear,
         status: userEntry?.status || 'none',
@@ -1045,7 +1056,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
         setUserEntry(prev => ({
           id: anime._id,
-          title: anime.title,
+          title: animeDisplayTitle || anime.title,
           posterUrl: anime.posterUrl,
           releaseYear: anime.releaseYear || '',
           status: currentStatus,
@@ -1060,7 +1071,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         }));
 
         listService.saveAnimeEntry(user.id, anime._id, {
-          title: anime.title,
+          title: animeDisplayTitle || anime.title,
           posterUrl: anime.posterUrl,
           releaseYear: anime.releaseYear || '',
           status: currentStatus,
@@ -1072,7 +1083,15 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         }).catch(console.error);
       }
     }
-    onWatch({ ...ep, num: epNum }, { ...anime, episodes: activeSeasonEpisodes });
+    onWatch(
+      { ...ep, num: epNum },
+      {
+        ...anime,
+        title: animeDisplayTitle || anime.title,
+        ...(resolvedRecentTitle ? { recentMatchedTitle: resolvedRecentTitle } : {}),
+        episodes: activeSeasonEpisodes,
+      },
+    );
   };
 
   const handleToggleWatchedEpisode = async (rawEpNum: number | string, e?: React.MouseEvent) => {
@@ -1103,7 +1122,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         if (!prev) {
           return {
             id: anime._id,
-            title: anime.title,
+            title: animeDisplayTitle || anime.title,
             posterUrl: anime.posterUrl,
             releaseYear: anime.releaseYear || '',
             status: newStatus,
@@ -1117,6 +1136,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         }
         return {
           ...prev,
+          title: animeDisplayTitle || prev.title,
           watchedEpisodes: newWatched,
           status: newStatus,
           progress: newWatched.length
@@ -1152,7 +1172,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
     try {
       await listService.saveAnimeEntry(user.id, anime._id, {
-        title: anime.title,
+        title: animeDisplayTitle || anime.title,
         posterUrl: anime.posterUrl,
         releaseYear: anime.releaseYear,
         status: userEntry?.status || 'none',
@@ -1184,7 +1204,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       });
       
       await listService.saveAnimeEntry(user.id, anime._id, {
-        title: anime.title,
+        title: animeDisplayTitle || anime.title,
         posterUrl: anime.posterUrl,
         releaseYear: anime.releaseYear,
         status: userEntry?.status || 'none',
@@ -1388,11 +1408,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       {/* Camera-Cutout Aware Floating Top Navbar */}
       {(() => {
         const barGeo = computeCutoutBarGeometry(display, {
-          minLeftZonePx: 84,
+          minLeftZonePx: 120,
           minRightZonePx: 84,
-          compactMinLeftPx: 72,
+          compactMinLeftPx: 104,
           compactMinRightPx: 72,
-          minTotalRowWidth: 160,
+          minTotalRowWidth: 190,
           rowHeight: 40,
         });
         const isFlankCenter =
@@ -1422,7 +1442,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 : ''
             }`}
           >
-            {/* Physical Left: Random + Favorite */}
+            {/* Physical Left: Favorite + Random + Share */}
             <div
               style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
               className={`flex items-center justify-start ${isCompact ? 'gap-1' : 'gap-1.5'} min-w-0`}
@@ -1490,6 +1510,24 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   </svg>
                 )}
               </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void shareContent(
+                    buildAnimeSharePayload({
+                      _id: anime._id,
+                      title: animeDisplayTitle,
+                      rating: anime.rating || anime.score,
+                      episodesCount: anime.episodes?.length || anime.episodesCount,
+                    }),
+                  )
+                }
+                title="مشاركة الأنمي"
+                aria-label="مشاركة الأنمي"
+                className={`${btnCls} bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] hover:text-emerald-400 hover:scale-105 active:scale-95 transition-all duration-300 pointer-events-auto cursor-pointer shrink-0`}
+              >
+                <Share2 size={isCompact ? 16 : 18} />
+              </button>
             </div>
 
             {isFlankCenter && (
@@ -1540,7 +1578,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
       {/* Header Image */}
       {(() => {
-        const displayAnimeTitle = getUnifiedWorkTitle(anime, 'Anime');
         const distinctHeroBanner =
           [
             anime.bannerUrl,
@@ -1552,7 +1589,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           distinctHeroBanner ||
           anime.posterUrl ||
           'https://images.unsplash.com/photo-1614583225154-5fc2d153c391?q=80&w=1000&auto=format&fit=crop';
-        // على الهواتف: إذا وجدت صورة واحدة فقط (البوستر) نعرضها وحدها فقط؛ إذا وجدتا اثنتان (الغلاف + البوستر) نعرضهما معاً
         const showCoverCardInHero = display.isWideOrUnfolded
           ? Boolean(anime.posterUrl)
           : hasDistinctHero && Boolean(anime.posterUrl);
@@ -1563,18 +1599,19 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         }}
         className={`theme-keep-dark relative w-full bg-[#121212] flex-shrink-0 overflow-hidden cursor-zoom-in ${
           display.isCoverScreen
-            ? 'h-[48vh] min-h-[300px]'
+            ? 'h-[38vh] min-h-[250px] max-h-[360px]'
             : display.isWideOrUnfolded
-            ? 'h-[44vh] md:h-[48vh] max-h-[520px]'
-            : 'h-[58vh] min-h-[360px]'
+            ? 'h-[42vh] md:h-[46vh] max-h-[480px]'
+            : 'h-[44vh] min-h-[290px] max-h-[420px]'
         }`}
       >
         <ContainedArtwork
           src={heroBgSrc}
-          alt={displayAnimeTitle}
+          alt={animeDisplayTitle}
           loading="eager"
           fetchPriority="high"
-          fit={hasDistinctHero ? 'fill' : 'cover'}
+          fit="cover"
+          imgClassName={hasDistinctHero ? 'object-center' : 'object-[center_20%]'}
           className="w-full h-full"
           onErrorFallback={(cur) => {
             if (cur.includes('-poster.')) return cur.replace('-poster.', '-thumbnail.');
@@ -1584,12 +1621,12 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         />
 
         {/* Compact text-only bottom backdrop */}
-        <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/60 via-black/20 to-transparent pointer-events-none z-10" />
-        <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-black/85 via-black/40 to-transparent pointer-events-none z-20" />
+        <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/60 via-black/20 to-transparent pointer-events-none z-10" />
+        <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none z-20" />
 
-        {/* Info Overlay */}
+        {/* Clean Title + Single-Row Badges Overlay Over Poster/Banner */}
         <div
-          className="absolute bottom-5 right-4 left-4 max-w-6xl mx-auto z-30 flex flex-col items-center md:items-start text-center md:text-right gap-3 md:flex-row md:gap-6 pointer-events-none"
+          className="absolute bottom-3.5 right-3.5 left-3.5 max-w-6xl mx-auto z-30 flex items-end gap-3 md:gap-5 pointer-events-none"
           style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
         >
           {showCoverCardInHero && anime.posterUrl && (
@@ -1600,80 +1637,105 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 if (anime.posterUrl) setSelectedPhoto(anime.posterUrl);
               }}
               aria-label="تكبير صورة الأنمي"
-              className={`relative ${display.isWideOrUnfolded ? 'hidden md:block w-32 lg:w-36' : 'w-28 sm:w-32'} aspect-[3/4] rounded-2xl overflow-hidden border border-white/20 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/40 transition`}
+              className={`relative ${display.isWideOrUnfolded ? 'hidden md:block w-28 lg:w-32' : 'w-20 sm:w-24'} aspect-[3/4] rounded-2xl overflow-hidden border border-white/20 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/40 transition`}
             >
               <ContainedArtwork
                 src={anime.posterUrl}
-                alt={displayAnimeTitle}
+                alt={animeDisplayTitle}
                 loading="eager"
                 fetchPriority="high"
+                fit="cover"
+                imgClassName="object-[center_20%]"
                 className="w-full h-full"
               />
             </button>
           )}
-          {(() => {
-            const showSeasonBadge = !['MOVIE', 'OVA', 'SPECIAL', 'MUSIC'].includes(String(anime.type || 'TV').toUpperCase());
-            return (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="pointer-events-auto space-y-2 flex-1 min-w-0"
-              >
-                <h1 className="text-xl sm:text-2xl md:text-3xl lg:text-4xl font-black text-white leading-tight drop-shadow-2xl">
-                  <LongPressCopy text={displayAnimeTitle}>
-                    {displayAnimeTitle}
-                  </LongPressCopy>
-                </h1>
-                <div className="flex flex-row justify-center md:justify-start items-center gap-2 flex-wrap text-xs font-bold">
-                  <span className="text-yellow-400 flex items-center justify-center gap-1 bg-black/80 px-2.5 py-1 rounded-lg border border-white/10 tabular-nums">
-                    <Star size={14} fill="currentColor" /> {anime.rating || anime.score || '?'}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`pointer-events-auto flex-1 min-w-0 ${showCoverCardInHero ? 'text-right' : 'text-center md:text-right'}`}
+          >
+            <h1 className="text-lg sm:text-2xl md:text-3xl lg:text-4xl font-black text-white leading-tight drop-shadow-2xl line-clamp-2">
+              <LongPressCopy text={animeDisplayTitle}>
+                {animeDisplayTitle}
+              </LongPressCopy>
+            </h1>
+
+            {(() => {
+              const showSeasonBadge = !['MOVIE', 'OVA', 'SPECIAL', 'MUSIC'].includes(String(anime.type || 'TV').toUpperCase());
+              const seasonYearLabel = (() => {
+                const s = String(anime.season || '').toLowerCase().trim();
+                const yr = anime.releaseYear && String(anime.releaseYear) !== 'غير معروف' ? String(anime.releaseYear) : '';
+                if (s === 'winter') return yr ? `شتاء ${yr}` : 'شتاء';
+                if (s === 'spring') return yr ? `ربيع ${yr}` : 'ربيع';
+                if (s === 'summer') return yr ? `صيف ${yr}` : 'صيف';
+                if (s === 'fall' || s === 'autumn') return yr ? `خريف ${yr}` : 'خريف';
+                return anime.season || (yr ? `${yr}` : '');
+              })();
+              const statusLabel = (() => {
+                const st = String(anime.status || '').toLowerCase().trim();
+                if (st.includes('now') || st.includes('airing') || st.includes('releasing') || st.includes('ongoing') || st.includes('مستمر') || st.includes('يعرض')) return 'مستمر';
+                if (st.includes('finished') || st.includes('complete') || st.includes('مكتمل') || st.includes('منتهي')) return 'مكتمل';
+                if (st.includes('not yet') || st.includes('upcoming') || st.includes('قادم')) return 'قادم';
+                return anime.status || 'مستمر';
+              })();
+              const rankValue = Number(anime.rank || anime.popularity || 0);
+              return (
+                <div
+                  className={`mt-1.5 flex items-center flex-nowrap gap-1 overflow-x-auto no-scrollbar text-[10px] sm:text-xs font-black tabular-nums ${
+                    showCoverCardInHero ? 'justify-start' : 'justify-center md:justify-start'
+                  }`}
+                >
+                  <span className="shrink-0 bg-black/70 border border-yellow-400/30 text-yellow-300 px-2 py-0.5 rounded-md inline-flex items-center gap-1 whitespace-nowrap">
+                    <Star size={11} fill="currentColor" />
+                    {anime.rating || anime.score || '?'}
                   </span>
+                  {rankValue > 0 && (
+                    <span className="shrink-0 bg-black/70 border border-amber-400/30 text-amber-300 px-2 py-0.5 rounded-md whitespace-nowrap">
+                      #{rankValue}
+                    </span>
+                  )}
                   {showSeasonBadge && (
-                    <span className="bg-purple-950/85 px-2.5 py-1 rounded-lg border border-purple-400/35 text-purple-200">
+                    <span className="shrink-0 bg-purple-600/80 border border-purple-400/30 text-white px-2 py-0.5 rounded-md whitespace-nowrap">
                       {currentSeasonLabelAr}
                     </span>
                   )}
-                  <span className="bg-black/80 px-2.5 py-1 rounded-lg border border-white/10 text-purple-300">
-                    {(() => {
-                      const s = String(anime.season || '').toLowerCase().trim();
-                      const yr = anime.releaseYear && String(anime.releaseYear) !== 'غير معروف' ? String(anime.releaseYear) : '';
-                      if (s === 'winter') return yr ? `شتاء ${yr}` : 'شتاء';
-                      if (s === 'spring') return yr ? `ربيع ${yr}` : 'ربيع';
-                      if (s === 'summer') return yr ? `صيف ${yr}` : 'صيف';
-                      if (s === 'fall' || s === 'autumn') return yr ? `خريف ${yr}` : 'خريف';
-                      return anime.season || (yr ? `عام ${yr}` : 'غير محدد');
-                    })()}
-                  </span>
-                  <span className="bg-black/80 px-2.5 py-1 rounded-lg border border-white/10 text-blue-300 tabular-nums">
+                  {seasonYearLabel && (
+                    <span className="shrink-0 bg-black/70 border border-white/15 text-neutral-100 px-2 py-0.5 rounded-md whitespace-nowrap">
+                      {seasonYearLabel}
+                    </span>
+                  )}
+                  <span className="shrink-0 bg-sky-500/20 border border-sky-400/30 text-sky-200 px-2 py-0.5 rounded-md whitespace-nowrap">
                     {anime.episodes?.length || anime.episodesCount || '?'} حلقة
                   </span>
-                  <span className="bg-black/80 px-2.5 py-1 rounded-lg border border-white/10 text-green-300">
-                    {(() => {
-                      const st = String(anime.status || '').toLowerCase().trim();
-                      if (st.includes('now') || st.includes('airing') || st.includes('releasing') || st.includes('ongoing') || st.includes('مستمر') || st.includes('يعرض')) return 'مستمر';
-                      if (st.includes('finished') || st.includes('complete') || st.includes('مكتمل') || st.includes('منتهي')) return 'مكتمل';
-                      if (st.includes('not yet') || st.includes('upcoming') || st.includes('قادم')) return 'قادم';
-                      return anime.status || 'مستمر';
-                    })()}
+                  <span
+                    className={`shrink-0 px-2 py-0.5 rounded-md border whitespace-nowrap ${
+                      statusLabel === 'مستمر'
+                        ? 'bg-emerald-500/20 border-emerald-400/35 text-emerald-300'
+                        : statusLabel === 'مكتمل'
+                        ? 'bg-blue-500/20 border-blue-400/35 text-blue-200'
+                        : 'bg-amber-500/20 border-amber-400/35 text-amber-200'
+                    }`}
+                  >
+                    {statusLabel}
                   </span>
                 </div>
-              </div>
-            );
-          })()}
+              );
+            })()}
+          </div>
         </div>
       </div>
         );
       })()}
 
-      <div className="max-w-6xl mx-auto px-4 md:px-6 mt-5 relative z-10 space-y-4">
-
+      <div className="max-w-6xl mx-auto px-4 md:px-6 mt-3.5 relative z-10 space-y-3.5">
         <div>
-          <div className="flex gap-2 mb-3">
+          <div className="flex items-center flex-nowrap gap-2 mb-3">
             <button 
               onClick={() => {
                 if (!user) signIn();
                 else setShowListModal(true);
               }}
-              className={`flex-1 py-3 rounded-xl font-black flex items-center justify-center gap-2 transition text-white shadow-lg ${
+              className={`flex-1 min-w-0 min-h-[46px] px-2.5 sm:px-4 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 transition text-white shadow-lg cursor-pointer ${
                 isSaved 
                   ? (userEntry.status === 'watching' ? 'bg-green-600 hover:bg-green-500' :
                      userEntry.status === 'completed' ? 'bg-blue-600 hover:bg-blue-500' :
@@ -1681,17 +1743,17 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                      userEntry.status === 'on_hold' ? 'bg-yellow-600 hover:bg-yellow-500 text-yellow-900 border-none' :
                      userEntry.status === 'dropped' ? 'bg-neutral-600 hover:bg-neutral-500' :
                      'bg-[#FF1744] hover:bg-red-600')
-                  : 'bg-[#FF1744] hover:bg-red-600 shadow-[0_0_20px_rgba(255,23,68,0.4)]'
+                  : 'bg-[#FF1744] hover:bg-red-600 shadow-[0_0_20px_rgba(255,23,68,0.35)]'
               }`}
             >
               {(() => {
-                 if (!isSaved) return <><Plus size={20} /> أضف للقائمة</>;
+                 if (!isSaved) return <><Plus size={18} className="shrink-0" /><span className="truncate">أضف للقائمة</span></>;
                  const activeList = MAIN_LISTS.find(l => l.id === userEntry.status);
                  if (activeList) {
                    const Icon = activeList.icon;
-                   return <><Icon size={20} /> {activeList.label}</>;
+                   return <><Icon size={18} className="shrink-0" /><span className="truncate">{activeList.label}</span></>;
                  }
-                 return <><List size={20} /> في قائمتك</>;
+                 return <><List size={18} className="shrink-0" /><span className="truncate">في قائمتك</span></>;
               })()}
             </button>
             
@@ -1704,41 +1766,41 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     animeId: anime._id || id,
                     animePreview: {
                       _id: anime._id || id,
-                      title: anime.title,
+                      title: animeDisplayTitle || anime.title,
                       posterUrl: anime.posterUrl,
                     },
                   });
                 }
               }}
-              className="w-12 h-12 bg-[#1E1E1E] rounded-xl flex items-center justify-center text-[#FF1744] hover:bg-neutral-800 hover:border-[#FF1744]/40 transition border border-neutral-850 shrink-0 cursor-pointer select-none"
+              className="w-[46px] min-h-[46px] p-0 bg-[#1E1E1E] rounded-xl flex items-center justify-center text-[#FF1744] hover:bg-neutral-800 hover:border-[#FF1744]/40 transition border border-neutral-800 shrink-0 cursor-pointer select-none"
               title="النقاشات والتعليقات"
+              aria-label="النقاشات والتعليقات"
             >
-              <MessageCircle size={20} />
+              <MessageCircle size={19} />
             </button>
-          </div>
 
-          {anime.sourceManga?.id && (
-            <button
-              type="button"
-              onClick={() => {
-                const targetMangaId = String(anime.sourceManga.id);
-                rememberMangaHint(targetMangaId, {
-                  title: anime.sourceManga.title,
-                  englishTitle: anime.sourceManga.englishTitle || anime.sourceManga.title,
-                  romajiTitle: anime.sourceManga.romajiTitle,
-                });
-                if (onMangaClick) onMangaClick(targetMangaId);
-                else onNavigate?.('manga_details', { id: targetMangaId });
-              }}
-              className="w-full min-h-[44px] mb-3 px-4 py-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/30 text-amber-300 font-black text-xs flex items-center justify-between gap-2 transition cursor-pointer"
-            >
-              <span className="flex items-center gap-2 min-w-0">
+            {anime.sourceManga?.id && (
+              <button
+                type="button"
+                onClick={() => {
+                  const targetMangaId = String(anime.sourceManga.id);
+                  rememberMangaHint(targetMangaId, {
+                    title: anime.sourceManga.title,
+                    englishTitle: anime.sourceManga.englishTitle || anime.sourceManga.title,
+                    romajiTitle: anime.sourceManga.romajiTitle,
+                  });
+                  if (onMangaClick) onMangaClick(targetMangaId);
+                  else onNavigate?.('manga_details', { id: targetMangaId });
+                }}
+                className="min-h-[46px] px-2.5 sm:px-3.5 rounded-xl bg-amber-500/12 hover:bg-amber-500/20 border border-amber-500/35 text-amber-300 font-black text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+                title={`اقرأ ${anime.sourceManga.originLabel || 'المانجا'}`}
+              >
                 <BookOpen size={16} className="shrink-0" />
-                <span className="truncate">اقرأ المانجا / المانهوا: {anime.sourceManga.title || 'الأصلية'}</span>
-              </span>
-              <ChevronRight size={16} className="rotate-180 shrink-0" />
-            </button>
-          )}
+                <span className="sm:hidden">{anime.sourceManga.originLabel || 'المانجا'}</span>
+                <span className="hidden sm:inline">اقرأ {anime.sourceManga.originLabel || 'المانجا'}</span>
+              </button>
+            )}
+          </div>
           
           {/* Tabs */}
           <div className="flex gap-2 overflow-x-auto hide-scrollbar border-b border-neutral-800 pb-2 mt-3">
@@ -2338,43 +2400,96 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                  list = [...list].reverse();
                }
 
-               const useChunks = !trimmedQuery && list.length > EPISODES_CHUNK_SIZE;
-               const totalChunks = useChunks ? Math.ceil(list.length / EPISODES_CHUNK_SIZE) : 1;
-               const safePageIdx = Math.min(episodePageIdx, Math.max(0, totalChunks - 1));
-               const visibleList = useChunks
-                 ? list.slice(safePageIdx * EPISODES_CHUNK_SIZE, (safePageIdx + 1) * EPISODES_CHUNK_SIZE)
-                 : list;
+               const { visibleList, chunkTabs } = (() => {
+                 if (trimmedQuery) {
+                   return { visibleList: list, chunkTabs: [] as { key: string; label: string; items: typeof list }[] };
+                 }
+                 const bucketsMap = new Map<number, { items: typeof list; maxInt: number }>();
+                 for (const item of list) {
+                   const epNum = normalizeEpisodeNum(item.ep?.num, item.origFallback, item.ep?.title);
+                   const intNum = Math.max(1, Math.floor(epNum));
+                   const bucketIdx = Math.floor((intNum - 1) / EPISODES_CHUNK_SIZE);
+                   let bucket = bucketsMap.get(bucketIdx);
+                   if (!bucket) {
+                     bucket = { items: [], maxInt: intNum };
+                     bucketsMap.set(bucketIdx, bucket);
+                   }
+                   bucket.items.push(item);
+                   if (intNum > bucket.maxInt) bucket.maxInt = intNum;
+                 }
+                 const sortedBucketEntries = Array.from(bucketsMap.entries()).sort((a, b) =>
+                   episodeSortDesc ? b[0] - a[0] : a[0] - b[0],
+                 );
+                 const highestBucketIdx =
+                   sortedBucketEntries.length > 0
+                     ? Math.max(...sortedBucketEntries.map(([idx]) => idx))
+                     : 0;
+
+                 if (sortedBucketEntries.length === 1 && list.length > EPISODES_CHUNK_SIZE) {
+                   const totalSubChunks = Math.ceil(list.length / EPISODES_CHUNK_SIZE);
+                   const tabs = Array.from({ length: totalSubChunks }).map((_, idx) => {
+                     const start = idx * EPISODES_CHUNK_SIZE;
+                     const sliceItems = list.slice(start, start + EPISODES_CHUNK_SIZE);
+                     const firstNum = normalizeEpisodeNum(
+                       sliceItems[0]?.ep?.num,
+                       sliceItems[0]?.origFallback || start + 1,
+                       sliceItems[0]?.ep?.title,
+                     );
+                     const lastItem = sliceItems[sliceItems.length - 1];
+                     const lastNum = normalizeEpisodeNum(
+                       lastItem?.ep?.num,
+                       lastItem?.origFallback || start + sliceItems.length,
+                       lastItem?.ep?.title,
+                     );
+                     return {
+                       key: `sub-${idx}`,
+                       label: `${firstNum} - ${lastNum}`,
+                       items: sliceItems,
+                     };
+                   });
+                   const safeIdx = Math.min(episodePageIdx, Math.max(0, tabs.length - 1));
+                   return { visibleList: tabs[safeIdx]?.items || list, chunkTabs: tabs };
+                 }
+
+                 if (sortedBucketEntries.length <= 1) {
+                   return { visibleList: list, chunkTabs: [] as { key: string; label: string; items: typeof list }[] };
+                 }
+
+                 const tabs = sortedBucketEntries.map(([bucketIdx, bucket]) => {
+                   const rangeStart = bucketIdx * EPISODES_CHUNK_SIZE + 1;
+                   const rangeEnd =
+                     bucketIdx === highestBucketIdx
+                       ? Math.max(rangeStart, bucket.maxInt)
+                       : (bucketIdx + 1) * EPISODES_CHUNK_SIZE;
+                   return {
+                     key: `bucket-${bucketIdx}`,
+                     label: `${rangeStart} - ${rangeEnd}`,
+                     items: bucket.items,
+                   };
+                 });
+                 const safeIdx = Math.min(episodePageIdx, Math.max(0, tabs.length - 1));
+                 return { visibleList: tabs[safeIdx]?.items || list, chunkTabs: tabs };
+               })();
+               const safePageIdx = Math.min(episodePageIdx, Math.max(0, chunkTabs.length - 1));
 
                return (
                  <>
-                   {useChunks && (
+                   {chunkTabs.length > 1 && (
                      <div className="flex items-center gap-2 overflow-x-auto pb-1.5 no-scrollbar">
-                       {Array.from({ length: totalChunks }).map((_, chunkIdx) => {
-                         const startSlice = chunkIdx * EPISODES_CHUNK_SIZE;
-                         const endSlice = Math.min(list.length - 1, startSlice + EPISODES_CHUNK_SIZE - 1);
-                         const firstNum = normalizeEpisodeNum(
-                           list[startSlice]?.ep?.num,
-                           list[startSlice]?.origFallback || startSlice + 1,
-                           list[startSlice]?.ep?.title,
-                         );
-                         const lastNum = normalizeEpisodeNum(
-                           list[endSlice]?.ep?.num,
-                           list[endSlice]?.origFallback || endSlice + 1,
-                           list[endSlice]?.ep?.title,
-                         );
+                       {chunkTabs.map((tab, chunkIdx) => {
                          const isActiveChunk = chunkIdx === safePageIdx;
                          return (
                            <button
-                             key={chunkIdx}
+                             key={tab.key}
                              type="button"
                              onClick={() => setEpisodePageIdx(chunkIdx)}
-                             className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-black shrink-0 transition cursor-pointer whitespace-nowrap ${
+                             className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-black shrink-0 transition cursor-pointer whitespace-nowrap tabular-nums ${
                                isActiveChunk
                                  ? 'bg-[#FF1744] border-[#FF1744] text-white shadow-md shadow-red-600/20'
                                  : 'bg-[#1E1E1E] border-neutral-800 text-neutral-300 hover:border-neutral-600 hover:text-white'
                              }`}
                            >
-                             {firstNum} - {lastNum}
+                             <span dir="ltr">{tab.label}</span>
                            </button>
                          );
                        })}
@@ -2511,7 +2626,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             >
               <div className="w-full flex items-center justify-between gap-3 px-1">
                 <span className="text-xs sm:text-sm font-bold text-neutral-200 truncate">
-                  {anime.title}
+                  {animeDisplayTitle || anime.title}
                 </span>
                 <button 
                   type="button"
@@ -3097,7 +3212,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         <BatchDownloadModal
           isOpen={showBatchDownloadModal}
           onClose={() => setShowBatchDownloadModal(false)}
-          anime={anime}
+          anime={{
+            ...anime,
+            title: animeDisplayTitle || anime.title,
+            ...(resolvedRecentTitle ? { recentMatchedTitle: resolvedRecentTitle } : {}),
+          }}
           episodes={activeSeasonEpisodes}
           seasonNumber={selectedSeasonNum}
           isEpisodeWatched={isEpisodeWatched}

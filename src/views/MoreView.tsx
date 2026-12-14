@@ -5,7 +5,9 @@ import {
   Star,
   Coins,
   LayoutGrid,
+  Share2,
 } from 'lucide-react';
+import { shareContent, buildAppSharePayload } from '../utils/shareHelper';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
 import { moderationService, isStaffEmail } from '../services/moderationService';
@@ -185,7 +187,18 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
       <CutoutHeaderBar
         className="sticky top-0 z-20 bg-black/95 backdrop-blur-md border-b border-white/5 -mx-3.5 md:-mx-6"
         innerMaxWidthClass="max-w-6xl mx-auto"
-        cutoutOptions={{ minLeftZonePx: 36, minRightZonePx: 88, compactMinLeftPx: 30, compactMinRightPx: 74 }}
+        cutoutOptions={{ minLeftZonePx: 52, minRightZonePx: 88, compactMinLeftPx: 44, compactMinRightPx: 74 }}
+        leftContent={
+          <button
+            type="button"
+            onClick={() => void shareContent(buildAppSharePayload())}
+            aria-label="مشاركة التطبيق"
+            title="مشاركة التطبيق مع الأصدقاء"
+            className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-200 hover:text-emerald-400 flex items-center justify-center transition cursor-pointer shrink-0"
+          >
+            <Share2 size={17} />
+          </button>
+        }
         rightContent={
           <div className="flex items-center gap-2 min-w-0">
             <LayoutGrid className="text-[#FF1744] shrink-0" size={20} />

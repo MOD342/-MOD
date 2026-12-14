@@ -956,6 +956,7 @@ export default function HomeView({
                     okanimeSlug: rawSlugHint,
                     title: cleanTitle,
                     anilistId: rawAnimeObj?.anilistId || ep.anilistId,
+                    fromRecent: true,
                   });
                   onAnimeClick?.(animeTargetId);
                 }}
@@ -964,6 +965,7 @@ export default function HomeView({
                     okanimeSlug: rawSlugHint,
                     title: cleanTitle,
                     anilistId: rawAnimeObj?.anilistId || ep.anilistId,
+                    fromRecent: true,
                   });
                   prefetchDetails(animeTargetId);
                 }}

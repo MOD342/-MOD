@@ -111,7 +111,7 @@ async function fetchJikanFullEnrichment(idOrQuery: string): Promise<{
         return {
           id: c.character?.mal_id,
           name: c.character?.name || "Character",
-          role: c.role === "Main" ? "رئيسي (Main)" : "مساند (Supporting)",
+          role: c.role === "Main" ? "بطل رئيسي" : "شخصية محورية",
           imageUrl: c.character?.images?.jpg?.image_url || "",
           voiceActor: jpVa
             ? { name: jpVa.person?.name || "", imageUrl: jpVa.person?.images?.jpg?.image_url || "" }
@@ -1517,9 +1517,14 @@ router.get(
   "/anime/characters",
   handleAsync(async (req: Request, res: Response) => {
     const page = Math.max(1, Number(req.query.page) || 1);
-    const searchQuery = ((req.query.q as string) || "").trim();
+    const rawSearch = ((req.query.q as string) || "").trim();
+    const filter = ((req.query.filter as string) || "all").trim().toLowerCase();
     const bypass = req.query.bypass === "true";
-    const cacheKey = `top_characters_v2_p${page}_q${searchQuery || "all"}`;
+    const searchQuery =
+      rawSearch && /[\u0600-\u06FF]/.test(rawSearch)
+        ? await raceTimeout(smartQueryTranslator(rawSearch), 2200, rawSearch).catch(() => rawSearch)
+        : rawSearch;
+    const cacheKey = `top_characters_v3_${filter}_p${page}_q${searchQuery || "all"}`;
 
     try {
       if (!bypass) {
@@ -1532,9 +1537,10 @@ router.get(
       let flight = inFlightCharacters.get(cacheKey);
       if (!flight) {
         flight = (async (): Promise<any[]> => {
+          const perPage = filter === "all" ? 30 : 40;
           const gqlQuery = `
-            query ($page: Int, $search: String) {
-              Page(page: $page, perPage: 24) {
+            query ($page: Int, $perPage: Int, $search: String) {
+              Page(page: $page, perPage: $perPage) {
                 pageInfo {
                   hasNextPage
                 }
@@ -1552,7 +1558,7 @@ router.get(
                   age
                   bloodType
                   description(asHtml: false)
-                  media(sort: [POPULARITY_DESC], perPage: 6) {
+                  media(sort: [POPULARITY_DESC], perPage: 8) {
                     edges {
                       characterRole
                       voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC]) {
@@ -1591,7 +1597,7 @@ router.get(
             }
           `;
 
-          const variables: Record<string, any> = { page };
+          const variables: Record<string, any> = { page, perPage };
           if (searchQuery) {
             variables.search = searchQuery;
           }
@@ -1605,7 +1611,7 @@ router.get(
                   Accept: "application/json",
                 },
                 body: JSON.stringify({ query: gqlQuery, variables }),
-                signal: AbortSignal.timeout(4500),
+                signal: AbortSignal.timeout(4800),
               }),
               searchQuery ? getGlobalCharacterRankMap().catch(() => ({} as Record<string, number>)) : Promise.resolve({} as Record<string, number>),
             ]);
@@ -1616,12 +1622,25 @@ router.get(
               const chars = pageData?.characters || [];
               const hasNextPage = Boolean(pageData?.pageInfo?.hasNextPage);
               if (chars.length > 0) {
-                const mapped = chars.map((ch: any, idx: number) => {
+                let mapped = chars.map((ch: any, idx: number) => {
                   const trueRank = searchQuery
                     ? (rankMap[String(ch.id)] ?? null)
-                    : (page - 1) * 24 + idx + 1;
+                    : filter === "all"
+                    ? (page - 1) * 30 + idx + 1
+                    : (rankMap[String(ch.id)] ?? (page - 1) * 40 + idx + 1);
                   return mapAniListCharacterRich(ch, trueRank, 650);
                 });
+
+                if (filter === "manga") {
+                  const mangaOnly = mapped.filter((c: any) =>
+                    Array.isArray(c.appearances) &&
+                    c.appearances.some((a: any) => a.mediaType === "MANGA"),
+                  );
+                  if (mangaOnly.length > 0) mapped = mangaOnly;
+                } else if (filter === "main") {
+                  const mainOnly = mapped.filter((c: any) => c.role === "بطل رئيسي");
+                  if (mainOnly.length > 0) mapped = mainOnly;
+                }
 
                 await serverCache.set(cacheKey, { items: mapped, hasNextPage }, 12 * 60 * 60 * 1000);
                 (mapped as any).__hasNextPage = hasNextPage;
@@ -1632,14 +1651,14 @@ router.get(
 
           // Jikan fallback
           const jikanUrl = searchQuery
-            ? `https://api.jikan.moe/v4/characters?q=${encodeURIComponent(searchQuery)}&order_by=favorites&sort=desc&limit=24&page=${page}`
-            : `https://api.jikan.moe/v4/top/characters?page=${page}&limit=24`;
+            ? `https://api.jikan.moe/v4/characters?q=${encodeURIComponent(searchQuery)}&order_by=favorites&sort=desc&limit=25&page=${page}`
+            : `https://api.jikan.moe/v4/top/characters?page=${page}&limit=25`;
           const jikanData = await fetchJikan(jikanUrl);
           const fallbackHasNext = Boolean(jikanData?.pagination?.has_next_page);
           const fallbackChars = (jikanData?.data || []).map((ch: any, idx: number) => ({
             id: String(ch.mal_id),
-            rank: searchQuery ? null : (page - 1) * 24 + idx + 1,
-            globalRank: searchQuery ? null : (page - 1) * 24 + idx + 1,
+            rank: searchQuery ? null : (page - 1) * 25 + idx + 1,
+            globalRank: searchQuery ? null : (page - 1) * 25 + idx + 1,
             name: ch.name || "Unknown",
             nativeName: ch.name_kanji || "",
             imageUrl: ch.images?.jpg?.image_url || "",
@@ -1690,7 +1709,7 @@ router.get(
       return res.status(400).json({ success: false, message: "Character id or name is required." });
     }
 
-    const cacheKey = `single_character_v2_${numericId || rawName.toLowerCase()}`;
+    const cacheKey = `single_character_v3_${numericId || rawName.toLowerCase()}`;
     try {
       const cached = await serverCache.get<any>(cacheKey);
       if (cached) {
@@ -1706,7 +1725,7 @@ router.get(
         age
         bloodType
         description(asHtml: false)
-        media(sort: [POPULARITY_DESC], perPage: 12) {
+        media(sort: [POPULARITY_DESC], perPage: 16) {
           edges {
             characterRole
             voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC]) {
@@ -1769,6 +1788,13 @@ router.get(
       if (aniChar) {
         const globalRank = rankMap[String(aniChar.id)] ?? null;
         const enriched = mapAniListCharacterRich(aniChar, globalRank, 1600);
+        if (enriched.about && needsArabicTranslation(enriched.about)) {
+          enriched.about = await raceTimeout(
+            translateToArabic(enriched.about),
+            2800,
+            enriched.about,
+          ).catch(() => enriched.about);
+        }
         await serverCache.set(cacheKey, enriched, 12 * 60 * 60 * 1000);
         return res.json({ success: true, data: enriched });
       }
@@ -1778,7 +1804,7 @@ router.get(
         const ch = jikanData?.data;
         if (ch) {
           const animeApps = Array.isArray(ch.anime)
-            ? ch.anime.slice(0, 6).map((a: any) => ({
+            ? ch.anime.slice(0, 10).map((a: any) => ({
                 id: String(a?.anime?.mal_id || ""),
                 anilistId: null,
                 malId: String(a?.anime?.mal_id || ""),
@@ -1802,6 +1828,10 @@ router.get(
                   imageUrl: v?.person?.images?.jpg?.image_url || "",
                 }))
             : [];
+          let aboutText = CHARACTER_DESC_CLEAN(ch.about).slice(0, 1600);
+          if (aboutText && needsArabicTranslation(aboutText)) {
+            aboutText = await raceTimeout(translateToArabic(aboutText), 2800, aboutText).catch(() => aboutText);
+          }
           const mapped = {
             id: String(ch.mal_id),
             rank: null,
@@ -1814,7 +1844,7 @@ router.get(
             age: "",
             bloodType: "",
             role: animeApps[0]?.role || "شخصية محورية",
-            about: CHARACTER_DESC_CLEAN(ch.about).slice(0, 1600),
+            about: aboutText,
             voiceActor: voiceActors[0] || null,
             voiceActors,
             anime: animeApps[0]
@@ -1839,6 +1869,67 @@ router.get(
       console.warn("Single Character API warning:", error);
       return res.status(500).json({ success: false, message: "Failed to fetch character details" });
     }
+  }),
+);
+
+router.get(
+  "/anime/character-pictures/:id",
+  handleAsync(async (req: Request, res: Response) => {
+    const rawId = String(req.params.id || "").trim();
+    const charId = /^\d+$/.test(rawId) ? Number(rawId) : null;
+    if (!charId) {
+      return res.json({ success: true, pictures: [] });
+    }
+    const cacheKey = `char_pictures_v1_${charId}`;
+    const cached = await serverCache.get<string[]>(cacheKey);
+    if (Array.isArray(cached) && cached.length > 0) {
+      return res.json({ success: true, pictures: cached });
+    }
+
+    const picSet = new Set<string>();
+    try {
+      const gql = `
+        query ($id: Int) {
+          Character(id: $id) {
+            image { large }
+            media(perPage: 6, sort: [POPULARITY_DESC]) {
+              nodes {
+                coverImage { extraLarge large }
+              }
+            }
+          }
+        }
+      `;
+      const aniRes = await fetch("https://graphql.anilist.co", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ query: gql, variables: { id: charId } }),
+        signal: AbortSignal.timeout(4000),
+      });
+      if (aniRes.ok) {
+        const j = await aniRes.json();
+        const mainImg = j?.data?.Character?.image?.large;
+        if (mainImg) picSet.add(mainImg);
+        for (const n of j?.data?.Character?.media?.nodes || []) {
+          const u = n?.coverImage?.extraLarge || n?.coverImage?.large;
+          if (u) picSet.add(u);
+        }
+      }
+    } catch {}
+
+    try {
+      const jikanPics = await fetchJikan(`https://api.jikan.moe/v4/characters/${charId}/pictures`).catch(() => null);
+      for (const p of jikanPics?.data || []) {
+        const u = p?.jpg?.image_url || p?.webp?.image_url;
+        if (u) picSet.add(u);
+      }
+    } catch {}
+
+    const pictures = Array.from(picSet).slice(0, 12);
+    if (pictures.length > 0) {
+      await serverCache.set(cacheKey, pictures, 24 * 60 * 60 * 1000);
+    }
+    return res.json({ success: true, pictures });
   }),
 );
 

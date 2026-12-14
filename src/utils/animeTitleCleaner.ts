@@ -122,6 +122,7 @@ export function cleanAnimeTitle(rawTitle: string | null | undefined): string {
 export function getUnifiedWorkTitle(
   work:
     | {
+        recentMatchedTitle?: string | null;
         title?: string | null;
         englishTitle?: string | null;
         romajiTitle?: string | null;
@@ -138,6 +139,8 @@ export function getUnifiedWorkTitle(
     const cleaned = cleanAnimeTitle(work);
     return cleaned && cleaned !== 'Anime' ? cleaned : work.trim() || fallback;
   }
+  const recentRaw = work.recentMatchedTitle ? String(work.recentMatchedTitle).trim() : '';
+  if (recentRaw) return recentRaw;
   const candidates = [
     work.englishTitle,
     work.title,

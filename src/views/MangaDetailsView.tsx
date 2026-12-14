@@ -19,7 +19,9 @@ import {
   X,
   ArrowUpDown,
   Search,
+  Share2,
 } from 'lucide-react';
+import { shareContent, buildMangaSharePayload } from '../utils/shareHelper';
 import { useAuth } from '../contexts/AuthContext';
 import { mangaListService, type MangaEntry } from '../services/mangaListService';
 import { listService, type CustomList, type MainListStatus, isActiveLibraryEntry, getCustomListColorOption } from '../services/listService';
@@ -108,6 +110,7 @@ export default function MangaDetailsView({
   const [loadError, setLoadError] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'info' | 'chapters' | 'comments'>('info');
+  const mangaTabsRef = React.useRef<HTMLDivElement>(null);
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
 
   const [chapterQuery, setChapterQuery] = useState('');
@@ -665,11 +668,11 @@ export default function MangaDetailsView({
         {/* Top Floating Controls */}
         {(() => {
           const barGeo = computeCutoutBarGeometry(display, {
-            minLeftZonePx: 48,
+            minLeftZonePx: 88,
             minRightZonePx: 48,
-            compactMinLeftPx: 38,
-            compactMinRightPx: 38,
-            minTotalRowWidth: 120,
+            compactMinLeftPx: 78,
+            compactMinRightPx: 42,
+            minTotalRowWidth: 140,
             rowHeight: 40,
           });
           const isFlankCenter =
@@ -700,19 +703,38 @@ export default function MangaDetailsView({
             >
               <div
                 style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
-                className="flex items-center justify-start min-w-0"
+                className="flex items-center justify-start gap-1.5 min-w-0"
               >
                 <button
                   type="button"
                   onClick={handleToggleFavorite}
                   aria-label="المفضلة"
-                  className={`${btnCls} rounded-xl bg-black/65 backdrop-blur-md border border-white/15 flex items-center justify-center pointer-events-auto cursor-pointer hover:bg-black/85 transition`}
+                  className={`${btnCls} rounded-xl bg-black/65 backdrop-blur-md border border-white/15 flex items-center justify-center pointer-events-auto cursor-pointer hover:bg-black/85 transition shrink-0`}
                 >
                   <Heart
                     size={barGeo.isCompact ? 18 : 20}
                     fill={userEntry?.isFavorite ? '#FF1744' : 'none'}
                     className={userEntry?.isFavorite ? 'text-[#FF1744]' : 'text-white'}
                   />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void shareContent(
+                      buildMangaSharePayload({
+                        _id: manga._id,
+                        title: getUnifiedWorkTitle(manga, 'Manga'),
+                        originLabel: manga.originLabel,
+                        rating: manga.rating,
+                        chaptersCount: manga.chaptersCount || chapters.length,
+                      }),
+                    )
+                  }
+                  aria-label="مشاركة العمل"
+                  title="مشاركة العمل"
+                  className={`${btnCls} rounded-xl bg-black/65 backdrop-blur-md border border-white/15 text-white flex items-center justify-center pointer-events-auto cursor-pointer hover:bg-black/85 hover:text-amber-300 transition shrink-0`}
+                >
+                  <Share2 size={barGeo.isCompact ? 16 : 18} />
                 </button>
               </div>
 
@@ -742,105 +764,76 @@ export default function MangaDetailsView({
           );
         })()}
 
-        {/* Full-bleed Hero */}
+        {/* Poster Hero (no duplicate cover card or stretched banner) */}
         {(() => {
           const unifiedMangaTitle = getUnifiedWorkTitle(manga, 'Manga');
-          const hasDistinctHero = Boolean(manga.bannerUrl && manga.bannerUrl !== manga.posterUrl);
-          const heroBgSrc = hasDistinctHero ? manga.bannerUrl : manga.posterUrl;
-          const showCoverCardInHero = display.isWideOrUnfolded ? Boolean(manga.posterUrl) : (hasDistinctHero && Boolean(manga.posterUrl));
+          const heroPosterSrc = manga.posterUrl || manga.bannerUrl;
           return (
         <div
           onClick={() => {
-            const cover = heroBgSrc || manga.posterUrl;
-            if (cover) setLightboxImage({ src: cover, caption: unifiedMangaTitle });
+            if (heroPosterSrc) setLightboxImage({ src: heroPosterSrc, caption: unifiedMangaTitle });
           }}
           className={`theme-keep-dark relative w-full bg-[#0c0c10] overflow-hidden cursor-zoom-in ${
-            display.isCoverScreen ? 'h-[42vh] min-h-[280px]' : 'h-[48vh] min-h-[340px] max-h-[460px]'
+            display.isCoverScreen
+              ? 'h-[38vh] min-h-[250px] max-h-[360px]'
+              : display.isWideOrUnfolded
+              ? 'h-[42vh] md:h-[46vh] max-h-[460px]'
+              : 'h-[44vh] min-h-[290px] max-h-[420px]'
           }`}
         >
-          {heroBgSrc && (
+          {heroPosterSrc && (
             <ContainedArtwork
-              src={heroBgSrc}
+              src={heroPosterSrc}
               alt={unifiedMangaTitle}
               loading="eager"
               fetchPriority="high"
-              fit={hasDistinctHero ? 'fill' : 'cover'}
+              fit="cover"
+              imgClassName="object-[center_20%]"
               className="w-full h-full"
             />
           )}
 
-          <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/70 via-black/25 to-transparent pointer-events-none z-10" />
-          <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none z-10" />
+          <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/70 via-black/25 to-transparent pointer-events-none z-10" />
+          <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none z-10" />
 
           <div
-            className="absolute bottom-5 inset-x-4 max-w-6xl mx-auto z-20 flex items-end gap-4 md:gap-6 pointer-events-none"
+            className="absolute bottom-3.5 inset-x-3.5 max-w-6xl mx-auto z-20 pointer-events-none"
             style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
           >
-            {showCoverCardInHero && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (manga.posterUrl) {
-                    setLightboxImage({ src: manga.posterUrl, caption: unifiedMangaTitle });
-                  }
-                }}
-                aria-label="تكبير غلاف العمل"
-                className="relative w-24 sm:w-28 md:w-32 aspect-[3/4] rounded-2xl overflow-hidden border border-white/20 hover:border-amber-400/70 bg-neutral-900 shadow-2xl shrink-0 pointer-events-auto cursor-zoom-in transition"
-              >
-                {manga.posterUrl ? (
-                  <ContainedArtwork
-                    src={manga.posterUrl}
-                    alt={unifiedMangaTitle}
-                    loading="eager"
-                    fetchPriority="high"
-                    className="w-full h-full"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-neutral-600">
-                    <BookOpen size={28} />
-                  </div>
-                )}
-              </button>
-            )}
+            <h1
+              onClick={(e) => e.stopPropagation()}
+              className="pointer-events-auto text-lg sm:text-2xl md:text-3xl font-black text-white leading-tight line-clamp-2 text-center md:text-right"
+            >
+              <LongPressCopy text={unifiedMangaTitle}>{unifiedMangaTitle}</LongPressCopy>
+            </h1>
 
-            <div className="flex-1 min-w-0 space-y-1.5 text-right">
-              <div className="flex items-center flex-wrap gap-1.5 text-xs font-bold text-neutral-300 tabular-nums">
-                <span className="text-amber-400 font-black">{manga.originLabel || 'مانجا'}</span>
-                {manga.rating > 0 && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="text-yellow-400 inline-flex items-center gap-1">
-                      <Star size={12} fill="currentColor" />
-                      {Number(manga.rating).toFixed(1)}
-                    </span>
-                  </>
-                )}
-                {manga.status && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>{manga.status}</span>
-                  </>
-                )}
-                {(manga.chaptersCount || chapters.length > 0) && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>{manga.chaptersCount || chapters.length} فصل</span>
-                  </>
-                )}
-              </div>
-
-              <h1
-                onClick={(e) => e.stopPropagation()}
-                className="pointer-events-auto text-xl sm:text-2xl md:text-3xl font-black text-white leading-tight line-clamp-2"
-              >
-                <LongPressCopy text={unifiedMangaTitle}>{unifiedMangaTitle}</LongPressCopy>
-              </h1>
-
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="pointer-events-auto mt-1.5 flex items-center flex-nowrap justify-center md:justify-start gap-1 overflow-x-auto no-scrollbar text-[10px] sm:text-xs font-black tabular-nums"
+            >
+              <span className="shrink-0 bg-amber-400/90 text-black px-2 py-0.5 rounded-md whitespace-nowrap">
+                {manga.originLabel || 'مانجا'}
+              </span>
+              {manga.rating > 0 && (
+                <span className="shrink-0 bg-black/70 border border-yellow-400/30 text-yellow-300 px-2 py-0.5 rounded-md inline-flex items-center gap-1 whitespace-nowrap">
+                  <Star size={11} fill="currentColor" />
+                  {Number(manga.rating).toFixed(1)}
+                </span>
+              )}
+              {(manga.chaptersCount || chapters.length > 0) && (
+                <span className="shrink-0 bg-sky-500/20 border border-sky-400/30 text-sky-200 px-2 py-0.5 rounded-md whitespace-nowrap">
+                  {manga.chaptersCount || chapters.length} فصل
+                </span>
+              )}
+              {manga.status && (
+                <span className="shrink-0 bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 px-2 py-0.5 rounded-md whitespace-nowrap">
+                  {manga.status}
+                </span>
+              )}
               {manga.releaseYear && (
-                <p className="text-xs text-neutral-300 tabular-nums">
-                  الإصدار: {manga.releaseYear}
-                </p>
+                <span className="shrink-0 bg-black/70 border border-white/15 text-neutral-100 px-2 py-0.5 rounded-md whitespace-nowrap">
+                  {manga.releaseYear}
+                </span>
               )}
             </div>
           </div>
@@ -849,9 +842,10 @@ export default function MangaDetailsView({
         })()}
 
         {/* Main Content Area */}
-        <div className="max-w-6xl mx-auto px-4 md:px-6 pt-5 space-y-5">
+        <div className="max-w-6xl mx-auto px-4 md:px-6 pt-3.5 space-y-4">
+
           {/* Primary Action Bar */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-col md:flex-row md:items-center gap-2.5">
             <button
               type="button"
               disabled={!resumeChapter}
@@ -868,9 +862,9 @@ export default function MangaDetailsView({
                   offlineItemId: offlineMap.get(resumeChapter.id),
                 })
               }
-              className="flex-1 min-w-[180px] min-h-[48px] px-5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 disabled:opacity-40 text-black font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition cursor-pointer"
+              className="w-full md:w-auto md:min-w-[210px] min-h-[46px] px-4 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 disabled:opacity-40 text-black font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition cursor-pointer"
             >
-              <BookOpen size={18} />
+              <BookOpen size={17} />
               <span>
                 {resumeChapter
                   ? effectiveLastReadChapter !== undefined
@@ -882,40 +876,59 @@ export default function MangaDetailsView({
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => (user ? setShowListModal(true) : signIn())}
-              className={`min-h-[48px] px-4 rounded-xl border text-xs font-black flex items-center gap-2 transition cursor-pointer whitespace-nowrap ${
-                isSaved
-                  ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-300'
-                  : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-white'
-              }`}
-            >
-              {isSaved ? <Check size={16} className="text-emerald-400" /> : <Plus size={16} />}
-              <span>{currentStatusLabel}</span>
-            </button>
+            <div className="flex items-center flex-nowrap gap-2 md:flex-1">
+              <button
+                type="button"
+                onClick={() => (user ? setShowListModal(true) : signIn())}
+                className={`flex-1 min-w-0 min-h-[46px] px-2.5 sm:px-4 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                  isSaved
+                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-300'
+                    : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-white'
+                }`}
+              >
+                {isSaved ? <Check size={16} className="text-emerald-400 shrink-0" /> : <Plus size={16} className="shrink-0" />}
+                <span className="truncate">{currentStatusLabel}</span>
+              </button>
 
-            {manga.adaptedAnime?.id && (
               <button
                 type="button"
                 onClick={() => {
-                  const targetAnimeId = String(manga.adaptedAnime.id);
-                  rememberAnimeSlugHint(targetAnimeId, {
-                    title: manga.adaptedAnime.title,
-                    anilistId: manga.adaptedAnime.anilistId,
-                  });
-                  onAnimeClick(targetAnimeId);
+                  setActiveTab('comments');
+                  setTimeout(() => {
+                    mangaTabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }, 60);
                 }}
-                className="min-h-[48px] px-4 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-purple-300 text-xs font-black flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
+                className="w-[46px] min-h-[46px] p-0 rounded-xl bg-[#1E1E1E] hover:bg-neutral-800 border border-neutral-800 hover:border-amber-400/40 text-amber-300 flex items-center justify-center transition cursor-pointer shrink-0"
+                title="التعليقات والنقاشات"
+                aria-label="التعليقات والنقاشات"
               >
-                <Tv size={16} />
-                <span>شاهد الأنمي</span>
+                <MessageCircle size={18} />
               </button>
-            )}
+
+              {manga.adaptedAnime?.id && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetAnimeId = String(manga.adaptedAnime.id);
+                    rememberAnimeSlugHint(targetAnimeId, {
+                      title: manga.adaptedAnime.title,
+                      anilistId: manga.adaptedAnime.anilistId,
+                    });
+                    onAnimeClick(targetAnimeId);
+                  }}
+                  className="min-h-[46px] px-2.5 sm:px-3.5 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-purple-300 text-[11px] sm:text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+                  title="شاهد الأنمي"
+                >
+                  <Tv size={16} className="shrink-0" />
+                  <span className="sm:hidden">الأنمي</span>
+                  <span className="hidden sm:inline">شاهد الأنمي</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Tabs */}
-          <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#0f0f13] border border-neutral-800 rounded-xl">
+          <div ref={mangaTabsRef} className="grid grid-cols-3 gap-1.5 p-1 bg-[#0f0f13] border border-neutral-800 rounded-xl">
             {[
               { id: 'info', label: 'البيانات' },
               { id: 'chapters', label: `الفصول (${chapters.length})` },
@@ -1301,29 +1314,85 @@ export default function MangaDetailsView({
                     </div>
                   )}
                   {(() => {
-                    const useChunks = !chapterQuery.trim() && displayedChapters.length > CHAPTERS_CHUNK_SIZE;
-                    const totalChunks = useChunks ? Math.ceil(displayedChapters.length / CHAPTERS_CHUNK_SIZE) : 1;
-                    const safePageIdx = Math.min(chapterPageIdx, Math.max(0, totalChunks - 1));
-                    const visibleChapters = useChunks
-                      ? displayedChapters.slice(
-                          safePageIdx * CHAPTERS_CHUNK_SIZE,
-                          (safePageIdx + 1) * CHAPTERS_CHUNK_SIZE,
-                        )
-                      : displayedChapters;
+                    const { visibleChapters, chunkTabs } = (() => {
+                      if (chapterQuery.trim()) {
+                        return {
+                          visibleChapters: displayedChapters,
+                          chunkTabs: [] as { key: string; label: string; items: typeof displayedChapters }[],
+                        };
+                      }
+                      const bucketsMap = new Map<number, { items: typeof displayedChapters; maxInt: number }>();
+                      for (let i = 0; i < displayedChapters.length; i += 1) {
+                        const ch = displayedChapters[i];
+                        const rawNum = Number(ch?.chapterNumber ?? ch?.num);
+                        const intNum = Number.isFinite(rawNum) && rawNum > 0 ? Math.max(1, Math.floor(rawNum)) : 1;
+                        const bucketIdx = Math.floor((intNum - 1) / CHAPTERS_CHUNK_SIZE);
+                        let bucket = bucketsMap.get(bucketIdx);
+                        if (!bucket) {
+                          bucket = { items: [], maxInt: intNum };
+                          bucketsMap.set(bucketIdx, bucket);
+                        }
+                        bucket.items.push(ch);
+                        if (intNum > bucket.maxInt) bucket.maxInt = intNum;
+                      }
+                      const sortedBucketEntries = Array.from(bucketsMap.entries()).sort((a, b) =>
+                        sortDesc ? b[0] - a[0] : a[0] - b[0],
+                      );
+                      const highestBucketIdx =
+                        sortedBucketEntries.length > 0
+                          ? Math.max(...sortedBucketEntries.map(([idx]) => idx))
+                          : 0;
+
+                      if (sortedBucketEntries.length === 1 && displayedChapters.length > CHAPTERS_CHUNK_SIZE) {
+                        const totalSubChunks = Math.ceil(displayedChapters.length / CHAPTERS_CHUNK_SIZE);
+                        const tabs = Array.from({ length: totalSubChunks }).map((_, idx) => {
+                          const start = idx * CHAPTERS_CHUNK_SIZE;
+                          const sliceItems = displayedChapters.slice(start, start + CHAPTERS_CHUNK_SIZE);
+                          const firstNum = sliceItems[0]?.num || start + 1;
+                          const lastNum = sliceItems[sliceItems.length - 1]?.num || start + sliceItems.length;
+                          return {
+                            key: `ch-sub-${idx}`,
+                            label: `${firstNum} - ${lastNum}`,
+                            items: sliceItems,
+                          };
+                        });
+                        const safeIdx = Math.min(chapterPageIdx, Math.max(0, tabs.length - 1));
+                        return { visibleChapters: tabs[safeIdx]?.items || displayedChapters, chunkTabs: tabs };
+                      }
+
+                      if (sortedBucketEntries.length <= 1) {
+                        return {
+                          visibleChapters: displayedChapters,
+                          chunkTabs: [] as { key: string; label: string; items: typeof displayedChapters }[],
+                        };
+                      }
+
+                      const tabs = sortedBucketEntries.map(([bucketIdx, bucket]) => {
+                        const rangeStart = bucketIdx * CHAPTERS_CHUNK_SIZE + 1;
+                        const rangeEnd =
+                          bucketIdx === highestBucketIdx
+                            ? Math.max(rangeStart, bucket.maxInt)
+                            : (bucketIdx + 1) * CHAPTERS_CHUNK_SIZE;
+                        return {
+                          key: `ch-bucket-${bucketIdx}`,
+                          label: `${rangeStart} - ${rangeEnd}`,
+                          items: bucket.items,
+                        };
+                      });
+                      const safeIdx = Math.min(chapterPageIdx, Math.max(0, tabs.length - 1));
+                      return { visibleChapters: tabs[safeIdx]?.items || displayedChapters, chunkTabs: tabs };
+                    })();
+                    const safePageIdx = Math.min(chapterPageIdx, Math.max(0, chunkTabs.length - 1));
 
                     return (
                       <>
-                        {useChunks && (
+                        {chunkTabs.length > 1 && (
                           <div className="flex items-center gap-2 overflow-x-auto pb-1.5 hide-scrollbar">
-                            {Array.from({ length: totalChunks }).map((_, chunkIdx) => {
-                              const startSlice = chunkIdx * CHAPTERS_CHUNK_SIZE;
-                              const endSlice = Math.min(displayedChapters.length - 1, startSlice + CHAPTERS_CHUNK_SIZE - 1);
-                              const firstNum = displayedChapters[startSlice]?.num || startSlice + 1;
-                              const lastNum = displayedChapters[endSlice]?.num || endSlice + 1;
+                            {chunkTabs.map((tab, chunkIdx) => {
                               const isActiveChunk = chunkIdx === safePageIdx;
                               return (
                                 <button
-                                  key={`ch-chunk-${chunkIdx}`}
+                                  key={tab.key}
                                   type="button"
                                   onClick={() => setChapterPageIdx(chunkIdx)}
                                   className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border text-xs font-black shrink-0 transition cursor-pointer whitespace-nowrap tabular-nums ${
@@ -1332,7 +1401,7 @@ export default function MangaDetailsView({
                                       : 'bg-[#0f0f13] border-neutral-800 text-neutral-300 hover:border-neutral-600 hover:text-white'
                                   }`}
                                 >
-                                  {firstNum} - {lastNum}
+                                  <span dir="ltr">{tab.label}</span>
                                 </button>
                               );
                             })}

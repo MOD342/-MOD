@@ -294,6 +294,26 @@ async function translateTextToArabicClient(text: string): Promise<string> {
   return cleaned;
 }
 
+async function translateArabicSearchToEnglishClient(q: string): Promise<string> {
+  const trimmed = String(q || '').trim();
+  if (!trimmed || !/[\u0600-\u06FF]/.test(trimmed)) return trimmed;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=ar&tl=en&dt=t&q=${encodeURIComponent(trimmed)}`;
+    const res = await nativeFetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (res.ok) {
+      const json = await safeResponseJson(res);
+      if (Array.isArray(json) && Array.isArray(json[0])) {
+        const translated = json[0].map((part: any) => part[0]).join('').trim();
+        if (translated) return translated;
+      }
+    }
+  } catch {}
+  return trimmed;
+}
+
 // استعلام مباشر من AniList GraphQL عبر إنترنت الهاتف في الـ APK
 async function queryAniListDirect(query: string, variables: Record<string, any> = {}): Promise<any> {
   const controller = new AbortController();
@@ -3107,12 +3127,17 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
     };
 
     if (cleanPath === '/api/anime/characters') {
-      const searchQ = (urlObj.searchParams.get('q') || '').trim();
+      const rawSearchQ = (urlObj.searchParams.get('q') || '').trim();
+      const filter = (urlObj.searchParams.get('filter') || 'all').trim().toLowerCase();
+      const searchQ = rawSearchQ && /[\u0600-\u06FF]/.test(rawSearchQ)
+        ? await translateArabicSearchToEnglishClient(rawSearchQ)
+        : rawSearchQ;
       const page = Math.max(1, Number(urlObj.searchParams.get('page')) || 1);
+      const perPage = filter === 'all' ? 30 : 40;
       try {
         const gql = `
-          query ($page: Int, $search: String) {
-            Page(page: $page, perPage: 24) {
+          query ($page: Int, $perPage: Int, $search: String) {
+            Page(page: $page, perPage: $perPage) {
               pageInfo {
                 hasNextPage
               }
@@ -3125,7 +3150,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 age
                 bloodType
                 description(asHtml: false)
-                media(sort: [POPULARITY_DESC], perPage: 6) {
+                media(sort: [POPULARITY_DESC], perPage: 8) {
                   edges {
                     characterRole
                     voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC]) {
@@ -3150,7 +3175,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             }
           }
         `;
-        const vars: Record<string, any> = { page };
+        const vars: Record<string, any> = { page, perPage };
         if (searchQ) vars.search = searchQ;
         const [data, rankMap] = await Promise.all([
           queryAniListDirect(gql, vars),
@@ -3158,29 +3183,45 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         ]);
         const chars = data?.Page?.characters || [];
         if (chars.length > 0) {
+          let mapped = chars.map((ch: any, idx: number) => {
+            const globalRank = searchQ
+              ? (rankMap[String(ch.id)] ?? null)
+              : filter === 'all'
+              ? (page - 1) * 30 + idx + 1
+              : (rankMap[String(ch.id)] ?? (page - 1) * 40 + idx + 1);
+            return mapFallbackCharacterRich(ch, globalRank, 650);
+          });
+          if (filter === 'manga') {
+            const mangaOnly = mapped.filter(
+              (c: any) =>
+                Array.isArray(c.appearances) &&
+                c.appearances.some((a: any) => a.mediaType === 'MANGA'),
+            );
+            if (mangaOnly.length > 0) mapped = mangaOnly;
+          } else if (filter === 'main') {
+            const mainOnly = mapped.filter((c: any) => c.role === 'بطل رئيسي');
+            if (mainOnly.length > 0) mapped = mainOnly;
+          }
           return createSimulatedResponse({
             success: true,
             hasNextPage: Boolean(data?.Page?.pageInfo?.hasNextPage),
-            data: chars.map((ch: any, idx: number) => {
-              const globalRank = searchQ ? (rankMap[String(ch.id)] ?? null) : (page - 1) * 24 + idx + 1;
-              return mapFallbackCharacterRich(ch, globalRank, 650);
-            }),
+            data: mapped,
           });
         }
       } catch {}
 
       try {
         const jUrl = searchQ
-          ? `https://api.jikan.moe/v4/characters?q=${encodeURIComponent(searchQ)}&order_by=favorites&sort=desc&limit=24&page=${page}`
-          : `https://api.jikan.moe/v4/top/characters?page=${page}&limit=24`;
+          ? `https://api.jikan.moe/v4/characters?q=${encodeURIComponent(searchQ)}&order_by=favorites&sort=desc&limit=25&page=${page}`
+          : `https://api.jikan.moe/v4/top/characters?page=${page}&limit=25`;
         const jRes = await fetchWithTimeout(jUrl, {}, 5000);
         if (jRes.ok) {
           const jJson = await jRes.json();
           const jChars = (jJson?.data || []).map((ch: any, idx: number) => ({
             id: String(ch.mal_id),
             mal_id: ch.mal_id,
-            rank: searchQ ? null : (page - 1) * 24 + idx + 1,
-            globalRank: searchQ ? null : (page - 1) * 24 + idx + 1,
+            rank: searchQ ? null : (page - 1) * 25 + idx + 1,
+            globalRank: searchQ ? null : (page - 1) * 25 + idx + 1,
             name: ch.name || 'Unknown',
             nativeName: ch.name_kanji || '',
             imageUrl: ch.images?.jpg?.image_url || ch.images?.webp?.image_url || '',
@@ -3267,7 +3308,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           age
           bloodType
           description(asHtml: false)
-          media(sort: [POPULARITY_DESC], perPage: 12) {
+          media(sort: [POPULARITY_DESC], perPage: 16) {
             edges {
               characterRole
               voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC]) {
@@ -3301,9 +3342,13 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         }
         if (ch) {
           const globalRank = rankMap[String(ch.id)] ?? null;
+          const mapped = mapFallbackCharacterRich(ch, globalRank, 1600);
+          if (mapped.about) {
+            mapped.about = await translateTextToArabicClient(mapped.about);
+          }
           return createSimulatedResponse({
             success: true,
-            data: mapFallbackCharacterRich(ch, globalRank, 1600),
+            data: mapped,
           });
         }
       } catch {}

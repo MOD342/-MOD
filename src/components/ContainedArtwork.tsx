@@ -10,7 +10,7 @@ interface ContainedArtworkProps {
   fetchPriority?: 'high' | 'low' | 'auto';
   className?: string;
   imgClassName?: string;
-  fit?: 'cover' | 'contain' | 'fill';
+  fit?: 'cover' | 'contain';
   withAmbient?: boolean;
   onErrorFallback?: (currentSrc: string) => string | null;
 }
@@ -46,12 +46,7 @@ export default function ContainedArtwork({
     }
   };
 
-  const fitClass =
-    fit === 'fill'
-      ? 'object-fill'
-      : fit === 'contain'
-      ? 'object-contain'
-      : 'object-cover';
+  const fitClass = fit === 'contain' ? 'object-contain' : 'object-cover';
 
   return (
     <div className={`relative overflow-hidden bg-neutral-950 ${className}`}>

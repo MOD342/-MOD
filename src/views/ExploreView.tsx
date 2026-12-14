@@ -24,6 +24,7 @@ import {
 } from '../utils/useViewLayoutMode';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
 import ContainedArtwork from '../components/ContainedArtwork';
+import { MediaKindSwitch } from '../components/MediaKindSwitch';
 
 interface ExploreViewProps {
   onAnimeClick: (id: string) => void;
@@ -611,28 +612,11 @@ export default function ExploreView({
                 style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
                 className="flex items-center justify-start gap-1.5 shrink-0 min-w-0"
               >
-                <div className="flex items-center bg-neutral-900 border border-neutral-800 rounded-xl p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => switchMediaKind('anime')}
-                    className={`min-h-[40px] px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                      mediaKind === 'anime' ? 'bg-purple-600 text-white shadow' : 'text-neutral-400 hover:text-white'
-                    }`}
-                  >
-                    <Tv size={13} />
-                    <span>الأنمي</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => switchMediaKind('manga')}
-                    className={`min-h-[40px] px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                      mediaKind === 'manga' ? 'bg-amber-400 text-black shadow' : 'text-neutral-400 hover:text-white'
-                    }`}
-                  >
-                    <BookOpen size={13} />
-                    <span>{display.isCoverScreen || isFlankCenter ? 'مانجا' : 'مانجا ومانهوا'}</span>
-                  </button>
-                </div>
+                <MediaKindSwitch
+                  value={mediaKind}
+                  onChange={switchMediaKind}
+                  iconOnly={display.isCoverScreen || isFlankCenter}
+                />
                 {!isFlankCenter && <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />}
               </div>
 

@@ -42,6 +42,7 @@ import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import ViewportPortal from '../components/ViewportPortal';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
 import ContainedArtwork from '../components/ContainedArtwork';
+import { TriMediaFilterSwitch } from '../components/MediaKindSwitch';
 
 interface DownloadsViewProps {
   onBack: () => void;
@@ -560,27 +561,16 @@ export default function DownloadsView({
           </div>
 
           {counts.animeCount > 0 && counts.mangaCount > 0 && (
-            <div className="grid grid-cols-3 bg-neutral-900/90 border border-neutral-800/80 rounded-xl p-1 gap-1 sm:w-56">
-              {(
-                [
-                  { id: 'all', label: 'الكل' },
-                  { id: 'anime', label: 'أنمي' },
-                  { id: 'manga', label: 'مانجا' },
-                ] as { id: MediaScope; label: string }[]
-              ).map((scope) => (
-                <button
-                  key={scope.id}
-                  type="button"
-                  onClick={() => setMediaScope(scope.id)}
-                  className={`min-h-[38px] px-2 rounded-lg text-[11px] font-black transition cursor-pointer whitespace-nowrap ${
-                    mediaScope === scope.id
-                      ? 'bg-[#FF1744] text-white'
-                      : 'text-neutral-400 hover:text-white'
-                  }`}
-                >
-                  {scope.label}
-                </button>
-              ))}
+            <div className="flex justify-center sm:justify-end">
+              <TriMediaFilterSwitch
+                value={mediaScope}
+                onChange={setMediaScope}
+                counts={{
+                  all: counts.animeCount + counts.mangaCount,
+                  anime: counts.animeCount,
+                  manga: counts.mangaCount,
+                }}
+              />
             </div>
           )}
         </div>

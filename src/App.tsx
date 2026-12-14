@@ -144,8 +144,6 @@ export default function App() {
   const [askPermissions, setAskPermissions] = useState(false);
   const [onboardingDone, setOnboardingDone] = useState<boolean>(isOnboardingCompleted);
   const [homeMode, setHomeMode] = useState<HomeMode>(getDefaultHomeMode);
-  const [hasVisitedAnimeHome, setHasVisitedAnimeHome] = useState<boolean>(() => getDefaultHomeMode() === 'anime');
-  const [hasVisitedMangaHome, setHasVisitedMangaHome] = useState<boolean>(() => getDefaultHomeMode() === 'manga');
   const [dualHomeConfig, setDualHomeConfig] = useState<DualHomeConfig>(DEFAULT_DUAL_HOME_CONFIG);
   const [viewStack, setViewStack] = useState<StackEntry[]>(() => {
     if (typeof window !== 'undefined') {
@@ -628,8 +626,12 @@ export default function App() {
       () => {},
     );
 
-    const runRestRefresh = () => {
+    let lastRestRefreshAt = 0;
+    const runRestRefresh = (force = false) => {
       if (disposed) return;
+      const now = Date.now();
+      if (!force && now - lastRestRefreshAt < 90_000) return;
+      lastRestRefreshAt = now;
       import('./utils/apiUrl')
         .then(({ fetchGlobalApiConfigViaRest }) => fetchGlobalApiConfigViaRest())
         .catch(() => {});
@@ -639,14 +641,14 @@ export default function App() {
     };
 
     // Run REST config refresh shortly after initial frame so first paint and primary feed get network priority
-    const initialRestTimer = setTimeout(runRestRefresh, 1200);
+    const initialRestTimer = setTimeout(() => runRestRefresh(true), 1200);
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        runRestRefresh();
+        runRestRefresh(false);
       }
     };
-    const handleOnline = () => runRestRefresh();
+    const handleOnline = () => runRestRefresh(false);
 
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('online', handleOnline);
@@ -734,7 +736,18 @@ export default function App() {
         triggerToast(detail);
       }
     };
+    const handleEphemeralToast = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail;
+      if (detail && (detail.title || detail.body)) {
+        triggerToast({
+          id: detail.id || `ephemeral_${Date.now()}`,
+          isEphemeral: true,
+          ...detail,
+        });
+      }
+    };
     window.addEventListener('otaku:local-episode-toast', handleLocalEpisodeToast);
+    window.addEventListener('otaku:ephemeral-toast', handleEphemeralToast);
 
     const swWarmTimer = setTimeout(() => {
       if (disposed) return;
@@ -823,6 +836,7 @@ export default function App() {
       clearTimeout(swWarmTimer);
       clearTimeout(timer);
       window.removeEventListener('otaku:local-episode-toast', handleLocalEpisodeToast);
+      window.removeEventListener('otaku:ephemeral-toast', handleEphemeralToast);
       cleanupDiscovery?.();
       cleanupNativeTap?.();
       cleanupFcm?.();
@@ -845,7 +859,13 @@ export default function App() {
     const existing = visitedBaseTabsRef.current.find((e) => e.name === tab);
     if (existing) return existing;
     const created = createStackEntry(tab);
-    const nextTabs = [...visitedBaseTabsRef.current, created];
+    let nextTabs: StackEntry[];
+    if (tab === 'home') {
+      nextTabs = [created, ...visitedBaseTabsRef.current.filter((e) => e.name !== 'home').slice(-1)];
+    } else {
+      const homeEntry = visitedBaseTabsRef.current.find((e) => e.name === 'home');
+      nextTabs = homeEntry ? [homeEntry, created] : [created];
+    }
     visitedBaseTabsRef.current = nextTabs;
     setVisitedBaseTabs(nextTabs);
     return created;
@@ -856,6 +876,10 @@ export default function App() {
     const activeTop = viewStackRef.current[viewStackRef.current.length - 1];
     if (activeTop && !options?.replaceTop && typeof window !== 'undefined') {
       scrollPositionsRef.current.set(activeTop.uid, window.scrollY || 0);
+      if (scrollPositionsRef.current.size > 30) {
+        const firstKey = scrollPositionsRef.current.keys().next().value;
+        if (firstKey) scrollPositionsRef.current.delete(firstKey);
+      }
     }
     setViewStack(prev => {
       if (options?.replaceTop && prev.length > 0 && prev[prev.length - 1].name === viewName) {
@@ -1018,14 +1042,6 @@ export default function App() {
     ? 'manga'
     : homeMode;
 
-  useEffect(() => {
-    if (effectiveHomeMode === 'manga') {
-      setHasVisitedMangaHome(true);
-    } else {
-      setHasVisitedAnimeHome(true);
-    }
-  }, [effectiveHomeMode]);
-
   if (showSplash) {
     return (
       <MascotLoadingScreen 
@@ -1105,40 +1121,35 @@ export default function App() {
       case 'home':
         return (
           <div className="w-full">
-            {(effectiveHomeMode === 'manga' || hasVisitedMangaHome) && (
-              <div className={effectiveHomeMode === 'manga' ? 'block' : 'hidden'}>
-                <Suspense fallback={<ViewFallback />}>
-                  <MangaHubView
-                    isHomeMode
-                    onMangaClick={(id) => navigateTo('manga_details', { id })}
-                    onReadMangaChapter={(params) => navigateTo('manga_reader', params)}
-                    onOpenSearch={(params) => {
-                      setActiveTab('watch');
-                      navigateTo('watch', { initialMediaKind: 'manga', ...params });
-                    }}
-                  />
-                </Suspense>
-              </div>
-            )}
-            {(effectiveHomeMode === 'anime' || hasVisitedAnimeHome) && (
-              <div className={effectiveHomeMode === 'anime' ? 'block' : 'hidden'}>
-                <HomeView
-                  onAnimeClick={(id, epNum) => navigateTo('anime_details', { id, autoplayEpisode: epNum })}
+            {effectiveHomeMode === 'manga' ? (
+              <Suspense fallback={<ViewFallback />}>
+                <MangaHubView
+                  isHomeMode
                   onMangaClick={(id) => navigateTo('manga_details', { id })}
-                  onNavigateToMangaHub={() => setHomeMode('manga')}
                   onReadMangaChapter={(params) => navigateTo('manga_reader', params)}
-                  onSearchCategory={(cat) => {
+                  onOpenSearch={(params) => {
                     setActiveTab('watch');
-                    navigateTo('watch', { initialGenre: cat, initialMediaKind: 'anime' });
+                    navigateTo('watch', { initialMediaKind: 'manga', ...params });
                   }}
-                  onNavigateToSchedule={(day) => navigateTo('schedule', { initialDay: day })}
-                  onNavigateToRecent={() => navigateTo('recent_episodes')}
-                  onNavigateToSeason={() => navigateTo('current_season')}
-                  onNavigateToMovies={() => navigateTo('anime_movies')}
-                  onNavigateToTopAnime={() => navigateTo('top_anime')}
-                  onNavigateToDubbed={() => navigateTo('dubbed_anime')}
                 />
-              </div>
+              </Suspense>
+            ) : (
+              <HomeView
+                onAnimeClick={(id, epNum) => navigateTo('anime_details', { id, autoplayEpisode: epNum })}
+                onMangaClick={(id) => navigateTo('manga_details', { id })}
+                onNavigateToMangaHub={() => setHomeMode('manga')}
+                onReadMangaChapter={(params) => navigateTo('manga_reader', params)}
+                onSearchCategory={(cat) => {
+                  setActiveTab('watch');
+                  navigateTo('watch', { initialGenre: cat, initialMediaKind: 'anime' });
+                }}
+                onNavigateToSchedule={(day) => navigateTo('schedule', { initialDay: day })}
+                onNavigateToRecent={() => navigateTo('recent_episodes')}
+                onNavigateToSeason={() => navigateTo('current_season')}
+                onNavigateToMovies={() => navigateTo('anime_movies')}
+                onNavigateToTopAnime={() => navigateTo('top_anime')}
+                onNavigateToDubbed={() => navigateTo('dubbed_anime')}
+              />
             )}
           </div>
         );
@@ -1537,7 +1548,7 @@ export default function App() {
     const isMediaView = e.name === 'watch_episode' || e.name === 'manga_reader';
     if (isMediaView) {
       if (isTop) keptFullScreenUids.add(e.uid);
-    } else if (nonMediaKept < 3 || isTop) {
+    } else if (nonMediaKept < 1 || isTop) {
       keptFullScreenUids.add(e.uid);
       nonMediaKept += 1;
     }

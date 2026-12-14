@@ -987,7 +987,7 @@ export default function StoreView({ onBack, initialTab, initialSearch }: StoreVi
             alt={item.name}
             loading="lazy"
             decoding="async"
-            className={`w-full h-full object-fill transition-transform duration-300 ${!large ? 'group-hover:scale-[1.04]' : ''} ${item.imageStyle || ''}`}
+            className={`w-full h-full object-cover object-center transition-transform duration-300 ${!large ? 'group-hover:scale-[1.04]' : ''} ${item.imageStyle || ''}`}
             referrerPolicy="no-referrer"
           />
         </div>
@@ -1188,7 +1188,7 @@ export default function StoreView({ onBack, initialTab, initialSearch }: StoreVi
                 src={previewData.bannerUrl}
                 alt="معاينة الغلاف"
                 referrerPolicy="no-referrer"
-                className={`absolute inset-0 w-full h-full object-fill transition-all duration-300 ${previewData.bannerObj?.imageStyle || ''}`}
+                className={`absolute inset-0 w-full h-full object-cover object-center transition-all duration-300 ${previewData.bannerObj?.imageStyle || ''}`}
               />
             ) : (
               <div className="absolute inset-0 bg-gradient-to-l from-neutral-900 via-[#151520] to-neutral-950" />

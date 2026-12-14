@@ -3,7 +3,9 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   Award,
   BookOpen,
+  ChevronDown,
   Heart,
+  Image as ImageIcon,
   Loader2,
   Mic,
   Play,
@@ -109,6 +111,52 @@ function extractSearchTokens(raw?: string | null): string[] {
     .filter((w) => w.length >= 4 && !STOP_WORDS.has(w));
 }
 
+function needsBioArabicTranslation(text?: string | null): boolean {
+  if (!text || typeof text !== 'string') return false;
+  const trimmed = text.trim();
+  if (trimmed.length < 18) return false;
+  const arabicChars = (trimmed.match(/[\u0600-\u06FF]/g) || []).length;
+  const latinWords = trimmed.match(/[A-Za-z]{3,}/g) || [];
+  if (latinWords.length < 4) return false;
+  const latinChars = (trimmed.match(/[A-Za-z]/g) || []).length;
+  return (arabicChars < 20 || latinWords.length >= 12) && arabicChars < latinChars * 0.45;
+}
+
+function localizeRoleAr(role?: string | null): string {
+  const r = String(role || '').trim();
+  if (!r) return '';
+  const low = r.toLowerCase();
+  if (low === 'main' || low.includes('main')) return 'بطل رئيسي';
+  if (low === 'supporting' || low.includes('supporting')) return 'شخصية محورية';
+  if (low === 'background' || low.includes('background')) return 'شخصية ثانوية';
+  return r;
+}
+
+function localizeGenderAr(gender?: string | null): string {
+  const g = String(gender || '').trim();
+  if (!g) return '';
+  const low = g.toLowerCase();
+  if (low === 'male') return 'ذكر';
+  if (low === 'female') return 'أنثى';
+  if (low === 'non-binary') return 'غير ثنائي';
+  return g;
+}
+
+function localizeFormatAr(format?: string | null, isManga = false): string {
+  if (isManga) {
+    const f = String(format || '').toUpperCase();
+    if (f === 'ONE_SHOT') return 'ون شوت';
+    if (f === 'NOVEL') return 'رواية';
+    return 'مانجا';
+  }
+  const f = String(format || '').toUpperCase();
+  if (f === 'MOVIE') return 'فيلم';
+  if (f === 'OVA') return 'أوفا';
+  if (f === 'ONA') return 'أونا';
+  if (f === 'SPECIAL') return 'حلقة خاصة';
+  return 'أنمي';
+}
+
 export function matchCharacterStoreItems(
   character: CharacterPreviewInput | null | undefined,
   catalog: StoreItem[],
@@ -185,53 +233,134 @@ export default function CharacterDetailsModal({
   const { customItems } = useStoreCatalog();
   const [enriched, setEnriched] = useState<CharacterPreviewInput | null>(character);
   const [loadingDetails, setLoadingDetails] = useState(false);
+  const [translatedAbout, setTranslatedAbout] = useState<string>('');
+  const [translatingBio, setTranslatingBio] = useState(false);
+  const [galleryPictures, setGalleryPictures] = useState<string[]>([]);
+  const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
+  const [showAllAppearances, setShowAllAppearances] = useState(false);
 
   useEffect(() => {
     if (!character) {
       setEnriched(null);
       setLoadingDetails(false);
+      setTranslatedAbout('');
+      setTranslatingBio(false);
+      setGalleryPictures([]);
+      setZoomPhoto(null);
+      setShowAllAppearances(false);
       return;
     }
 
     setEnriched(character);
+    setTranslatedAbout('');
+    setGalleryPictures([]);
+    setZoomPhoto(null);
+    setShowAllAppearances(false);
+
     const charId = character.id ? String(character.id).trim() : '';
     const charName = character.name ? String(character.name).trim() : '';
     if (!charId && !charName) return;
 
-    const cacheKey = `char_detail_v2_${charId || charName.toLowerCase()}`;
+    const cacheKey = `char_detail_v3_${charId || charName.toLowerCase()}`;
     const cached = clientCache.get<CharacterPreviewInput>(cacheKey);
     if (cached) {
       setEnriched({ ...character, ...cached });
       setLoadingDetails(false);
+    } else {
+      let cancelled = false;
+      setLoadingDetails(true);
+      const qs = new URLSearchParams();
+      if (charId) qs.set('id', charId);
+      if (charName) qs.set('name', charName);
+
+      fetch(`/api/anime/character?${qs.toString()}`)
+        .then((r) => r.json())
+        .then((json) => {
+          if (cancelled) return;
+          if (json?.success && json.data) {
+            clientCache.set(cacheKey, json.data, 6 * 60 * 60 * 1000);
+            setEnriched((prev) => ({ ...(prev || {}), ...json.data }));
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setLoadingDetails(false);
+        });
+
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [character]);
+
+  const activeChar = enriched || character;
+
+  // Lazy load character gallery pictures when numeric ID exists
+  useEffect(() => {
+    const rawId = activeChar?.id ? String(activeChar.id).trim() : '';
+    if (!/^\d+$/.test(rawId)) return;
+    const picCacheKey = `char_pics_v1_${rawId}`;
+    const cachedPics = clientCache.get<string[]>(picCacheKey);
+    if (Array.isArray(cachedPics) && cachedPics.length > 0) {
+      setGalleryPictures(cachedPics);
       return;
     }
-
     let cancelled = false;
-    setLoadingDetails(true);
-    const qs = new URLSearchParams();
-    if (charId) qs.set('id', charId);
-    if (charName) qs.set('name', charName);
-
-    fetch(`/api/anime/character?${qs.toString()}`)
-      .then((r) => r.json())
+    fetch(`/api/anime/character-pictures/${rawId}`)
+      .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (cancelled) return;
-        if (json?.success && json.data) {
-          clientCache.set(cacheKey, json.data, 6 * 60 * 60 * 1000);
-          setEnriched((prev) => ({ ...(prev || {}), ...json.data }));
+        const pics = Array.isArray(json?.pictures) ? json.pictures.filter(Boolean) : [];
+        if (pics.length > 0) {
+          clientCache.set(picCacheKey, pics, 12 * 60 * 60 * 1000);
+          setGalleryPictures(pics);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeChar?.id]);
+
+  // Automatic Arabic translation fallback if character bio arrives in English
+  useEffect(() => {
+    const rawBio = String(activeChar?.about || '').trim();
+    if (!rawBio || !needsBioArabicTranslation(rawBio)) {
+      setTranslatedAbout('');
+      setTranslatingBio(false);
+      return;
+    }
+    const key = `char_bio_ar_v1_${activeChar?.id || activeChar?.name || rawBio.slice(0, 32)}`;
+    const cachedBio = clientCache.get<string>(key);
+    if (cachedBio) {
+      setTranslatedAbout(cachedBio);
+      setTranslatingBio(false);
+      return;
+    }
+    let cancelled = false;
+    setTranslatingBio(true);
+    fetch('/api/anime/translate-synopsis', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: rawBio.slice(0, 1500) }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (cancelled) return;
+        const ar = String(json?.translated || '').trim();
+        if (ar && ar !== rawBio && /[\u0600-\u06FF]/.test(ar)) {
+          clientCache.set(key, ar, 24 * 60 * 60 * 1000);
+          setTranslatedAbout(ar);
         }
       })
       .catch(() => {})
       .finally(() => {
-        if (!cancelled) setLoadingDetails(false);
+        if (!cancelled) setTranslatingBio(false);
       });
-
     return () => {
       cancelled = true;
     };
-  }, [character]);
-
-  const activeChar = enriched || character;
+  }, [activeChar?.id, activeChar?.name, activeChar?.about]);
 
   const storeMatches = useMemo(() => {
     const allItems = getAllKnownStoreItems();
@@ -275,6 +404,11 @@ export default function CharacterDetailsModal({
       ? activeChar.rank
       : null;
 
+  const localizedRole = localizeRoleAr(activeChar?.role);
+  const localizedGender = localizeGenderAr(activeChar?.gender);
+  const displayedBio = translatedAbout || activeChar?.about || '';
+  const visibleAppearances = showAllAppearances ? appearancesList : appearancesList.slice(0, 6);
+
   return (
     <ViewportPortal>
       <AnimatePresence>
@@ -310,7 +444,12 @@ export default function CharacterDetailsModal({
 
               {/* Header Card */}
               <div className="flex items-stretch gap-3.5 p-4 bg-gradient-to-b from-purple-950/35 via-[#141624] to-transparent border-b border-white/5 shrink-0">
-                <div className="w-26 sm:w-30 aspect-[2/3] rounded-2xl overflow-hidden shrink-0 border border-white/15 shadow-xl bg-neutral-900">
+                <button
+                  type="button"
+                  onClick={() => activeChar.imageUrl && setZoomPhoto(activeChar.imageUrl)}
+                  aria-label="تكبير صورة الشخصية"
+                  className="w-26 sm:w-30 aspect-[2/3] rounded-2xl overflow-hidden shrink-0 border border-white/15 shadow-xl bg-neutral-900 cursor-zoom-in"
+                >
                   <img
                     src={activeChar.imageUrl || FALLBACK_POSTER_DATA_URL}
                     alt={activeChar.name || 'شخصية'}
@@ -322,7 +461,7 @@ export default function CharacterDetailsModal({
                       }
                     }}
                   />
-                </div>
+                </button>
 
                 <div className="flex-1 min-w-0 flex flex-col justify-between text-right py-0.5 pl-8">
                   <div>
@@ -360,9 +499,9 @@ export default function CharacterDetailsModal({
                         {activeChar.favorites.toLocaleString()} معجب
                       </span>
                     )}
-                    {activeChar.role && (
+                    {localizedRole && (
                       <span className="bg-purple-500/15 text-purple-300 border border-purple-500/30 text-[10px] font-bold px-2 py-0.5 rounded-lg">
-                        {activeChar.role}
+                        {localizedRole}
                       </span>
                     )}
                     {activeChar.age && (
@@ -370,18 +509,14 @@ export default function CharacterDetailsModal({
                         العمر: {activeChar.age}
                       </span>
                     )}
-                    {activeChar.gender && (
+                    {localizedGender && (
                       <span className="bg-white/5 text-neutral-300 border border-white/10 text-[10px] font-bold px-2 py-0.5 rounded-lg">
-                        {activeChar.gender === 'Male'
-                          ? 'ذكر'
-                          : activeChar.gender === 'Female'
-                          ? 'أنثى'
-                          : activeChar.gender}
+                        {localizedGender}
                       </span>
                     )}
                     {activeChar.bloodType && (
                       <span className="bg-white/5 text-neutral-300 border border-white/10 text-[10px] font-bold px-2 py-0.5 rounded-lg">
-                        الفصيلة: {activeChar.bloodType}
+                        فصيلة الدم: {activeChar.bloodType}
                       </span>
                     )}
                   </div>
@@ -391,15 +526,51 @@ export default function CharacterDetailsModal({
               {/* Scrollable Body */}
               <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3.5">
                 {/* Bio */}
-                {activeChar.about && (
+                {displayedBio && (
                   <div className="bg-black/35 border border-white/5 rounded-2xl p-3 space-y-1.5">
-                    <h3 className="text-[11px] font-black text-purple-300">نبذة عن الشخصية</h3>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-[11px] font-black text-purple-300">نبذة عن الشخصية</h3>
+                      {translatingBio && (
+                        <span className="text-[10px] text-purple-300/90 font-bold inline-flex items-center gap-1">
+                          <Loader2 size={10} className="animate-spin" />
+                          جاري الترجمة للعربية...
+                        </span>
+                      )}
+                    </div>
                     <p
-                      className="text-xs text-neutral-300 leading-relaxed font-medium whitespace-pre-line max-h-36 overflow-y-auto pr-1"
+                      className="text-xs text-neutral-300 leading-relaxed font-medium whitespace-pre-line max-h-40 overflow-y-auto pr-1"
                       dir="auto"
                     >
-                      {activeChar.about}
+                      {displayedBio}
                     </p>
+                  </div>
+                )}
+
+                {/* Character Gallery Pictures */}
+                {galleryPictures.length > 1 && (
+                  <div className="space-y-1.5">
+                    <h3 className="text-[11px] font-black text-pink-300 flex items-center gap-1.5">
+                      <ImageIcon size={12} />
+                      <span>صور إضافية ({galleryPictures.length})</span>
+                    </h3>
+                    <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+                      {galleryPictures.map((pic, i) => (
+                        <button
+                          key={`${pic}-${i}`}
+                          type="button"
+                          onClick={() => setZoomPhoto(pic)}
+                          className="w-16 h-22 rounded-xl overflow-hidden border border-white/10 hover:border-purple-400/60 shrink-0 bg-neutral-900 cursor-zoom-in transition"
+                        >
+                          <img
+                            src={pic}
+                            alt={`${activeChar.name || 'شخصية'} ${i + 1}`}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
 
@@ -411,7 +582,7 @@ export default function CharacterDetailsModal({
                       <span>مؤدو الصوت (Seiyuu)</span>
                     </h3>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {voiceActorsList.slice(0, 4).map((va, idx) => (
+                      {voiceActorsList.slice(0, 6).map((va, idx) => (
                         <div
                           key={`${va.id || va.name}-${idx}`}
                           className="flex items-center gap-2.5 bg-black/40 border border-white/5 rounded-2xl p-2"
@@ -446,9 +617,10 @@ export default function CharacterDetailsModal({
                       <span>الأعمال التي ظهرت بها ({appearancesList.length})</span>
                     </h3>
                     <div className="space-y-2">
-                      {appearancesList.slice(0, 6).map((work, idx) => {
+                      {visibleAppearances.map((work, idx) => {
                         const isManga = work.mediaType === 'MANGA';
                         const clickable = isManga ? Boolean(onMangaClick) : Boolean(onAnimeClick);
+                        const formatAr = localizeFormatAr(work.format, isManga);
                         return (
                           <button
                             key={`${work.mediaType}-${work.id}-${idx}`}
@@ -483,7 +655,7 @@ export default function CharacterDetailsModal({
                                       isManga ? 'text-cyan-300' : 'text-purple-300'
                                     }
                                   >
-                                    {isManga ? 'مانجا' : work.format || 'أنمي'}
+                                    {formatAr}
                                   </span>
                                   {work.year && (
                                     <span className="text-neutral-500">· {work.year}</span>
@@ -512,6 +684,23 @@ export default function CharacterDetailsModal({
                           </button>
                         );
                       })}
+                      {appearancesList.length > 6 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllAppearances((prev) => !prev)}
+                          className="w-full min-h-[38px] rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-[11px] font-black text-purple-300 flex items-center justify-center gap-1 transition cursor-pointer"
+                        >
+                          <ChevronDown
+                            size={14}
+                            className={`transition-transform ${showAllAppearances ? 'rotate-180' : ''}`}
+                          />
+                          <span>
+                            {showAllAppearances
+                              ? 'عرض أعمال أقل'
+                              : `عرض جميع الأعمال (${appearancesList.length})`}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -567,6 +756,29 @@ export default function CharacterDetailsModal({
                   </div>
                 )}
               </div>
+
+              {/* Lightbox inside modal */}
+              {zoomPhoto && (
+                <div
+                  onClick={() => setZoomPhoto(null)}
+                  className="fixed inset-0 z-[140] bg-black/92 backdrop-blur-md flex items-center justify-center p-4"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setZoomPhoto(null)}
+                    aria-label="إغلاق الصورة"
+                    className="absolute top-4 left-4 w-10 h-10 rounded-full bg-neutral-900 border border-white/15 text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <X size={18} />
+                  </button>
+                  <img
+                    src={zoomPhoto}
+                    alt={activeChar.name || 'صورة الشخصية'}
+                    referrerPolicy="no-referrer"
+                    className="max-h-[82dvh] max-w-full rounded-2xl object-contain shadow-2xl"
+                  />
+                </div>
+              )}
             </motion.div>
           </motion.div>
         )}

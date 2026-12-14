@@ -277,6 +277,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                         okanimeSlug: rawSlugHint,
                         title: cleanTitle,
                         anilistId: rawAnimeObj?.anilistId || ep.anilistId,
+                        fromRecent: true,
                       });
                       onAnimeClick(animeTargetId);
                     }}
@@ -285,6 +286,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                         okanimeSlug: rawSlugHint,
                         title: cleanTitle,
                         anilistId: rawAnimeObj?.anilistId || ep.anilistId,
+                        fromRecent: true,
                       });
                       clientCache.prefetchDetails(animeTargetId);
                     }}
@@ -362,6 +364,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                       okanimeSlug: rawSlugHint,
                       title: cleanTitle,
                       anilistId: rawAnimeObj?.anilistId || ep.anilistId,
+                      fromRecent: true,
                     });
                     onAnimeClick(animeTargetId);
                   }}
@@ -370,6 +373,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                       okanimeSlug: rawSlugHint,
                       title: cleanTitle,
                       anilistId: rawAnimeObj?.anilistId || ep.anilistId,
+                      fromRecent: true,
                     });
                     clientCache.prefetchDetails(animeTargetId);
                   }}

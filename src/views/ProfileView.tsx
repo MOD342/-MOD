@@ -4,8 +4,9 @@ import {
   Settings, ChevronLeft, ChevronRight, Lock, ChevronDown,
   ListVideo, Flame, Trophy, PlayCircle, BarChart3,
   Shield, User, ThumbsUp, ThumbsDown, MessageSquare, CheckSquare, Paintbrush,
-  AlertCircle, UserPlus, LogIn, Swords, CheckCircle2, Loader2, Award, BookOpen
+  AlertCircle, UserPlus, LogIn, Swords, CheckCircle2, Loader2, Award, BookOpen, Share2
 } from 'lucide-react';
+import { shareContent, buildAppSharePayload } from '../utils/shareHelper';
 import { useAuth } from '../contexts/AuthContext';
 import { listService, AnimeEntry, computeLibraryStats } from '../services/listService';
 import { mangaListService, MangaEntry, computeMangaStats } from '../services/mangaListService';
@@ -376,20 +377,30 @@ export default function ProfileView({
                 </div>
               )}
 
-              {isCurrentUser && onOpenAccountSettings && (
-                <div
-                  className="theme-keep-dark absolute z-40"
-                  style={{ top: `${barGeo.headerTopPx}px`, left: `${barGeo.paddingLeftPx}px` }}
+              <div
+                className="theme-keep-dark absolute z-40 flex items-center gap-1.5"
+                style={{ top: `${barGeo.headerTopPx}px`, left: `${barGeo.paddingLeftPx}px` }}
+              >
+                <button
+                  type="button"
+                  onClick={() => void shareContent(buildAppSharePayload())}
+                  title="مشاركة التطبيق"
+                  aria-label="مشاركة التطبيق"
+                  className={`${btnCls} bg-[#0a0a0c]/85 backdrop-blur-md rounded-xl hover:bg-[#141418] border border-white/10 active:scale-95 transition text-white hover:text-emerald-400 flex items-center justify-center cursor-pointer`}
                 >
+                  <Share2 size={16} />
+                </button>
+                {isCurrentUser && onOpenAccountSettings && (
                   <button
                     onClick={onOpenAccountSettings}
                     title="إعدادات الحساب"
+                    aria-label="إعدادات الحساب"
                     className={`${btnCls} bg-[#0a0a0c]/85 backdrop-blur-md rounded-xl hover:bg-[#141418] border border-white/10 active:scale-95 transition text-white flex items-center justify-center cursor-pointer`}
                   >
                     <Settings size={17} />
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </>
           );
         })()}
@@ -413,7 +424,7 @@ export default function ProfileView({
               src={bannerImg}
               alt={equipped.banner?.name || 'غلاف الملف الشخصي'}
               referrerPolicy="no-referrer"
-              className={`absolute inset-0 w-full h-full object-fill ${equipped.banner?.imageStyle || ''}`}
+              className={`absolute inset-0 w-full h-full object-cover object-center ${equipped.banner?.imageStyle || ''}`}
             />
           ) : (
             <div className="absolute inset-0 w-full h-full bg-gradient-to-tr from-[#06060b] via-[#130d20] to-[#06060b]" />

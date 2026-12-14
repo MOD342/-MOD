@@ -132,7 +132,7 @@ function UniformCinemaArtwork({
         fallbackTitle={unifiedTitle}
         loading={loading}
         fetchPriority={fetchPriority}
-        className={`hidden sm:block absolute inset-0 w-full h-full ${wide ? 'object-fill' : 'object-cover'} pointer-events-none select-none`}
+        className={`hidden sm:block absolute inset-0 w-full h-full object-cover ${wide ? 'object-center' : 'object-[center_22%]'} pointer-events-none select-none`}
       />
     </>
   );
@@ -754,7 +754,7 @@ export default function CinematicHeroBanner({
                       alt=""
                       loading={slideLoading}
                       fetchPriority={slideFetchPriority === 'high' ? 'auto' : 'low'}
-                      className={`w-full h-full ${hasGenuineWideBanner(item) ? 'object-fill' : 'object-cover'} opacity-55`}
+                      className="w-full h-full object-cover object-center opacity-55"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/55 to-black/35" />
                   </div>
@@ -862,7 +862,7 @@ export default function CinematicHeroBanner({
               alt=""
               decoding="async"
               referrerPolicy="no-referrer"
-              className={`w-full h-full ${hasGenuineWideBanner(visibleItems[displayIdx] || visibleItems[0]) ? 'object-fill' : 'object-cover'} opacity-35 transition-opacity duration-500`}
+              className="w-full h-full object-cover object-center opacity-35 transition-opacity duration-500"
             />
             <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/35 to-black/95" />
           </div>
@@ -1000,7 +1000,7 @@ export default function CinematicHeroBanner({
             alt=""
             decoding="async"
             referrerPolicy="no-referrer"
-            className={`w-full h-full ${hasGenuineWideBanner(activeSpotlightItem) ? 'object-fill' : 'object-cover'} opacity-35 transition-opacity duration-500`}
+            className="w-full h-full object-cover object-center opacity-35 transition-opacity duration-500"
           />
           <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-[#09090d]/55 to-[#060608]/95" />
           <div
@@ -1067,7 +1067,7 @@ export default function CinematicHeroBanner({
                         fallbackTitle={getUnifiedWorkTitle(item, 'Anime')}
                         loading={slideLoading}
                         fetchPriority={slideFetchPriority}
-                        className={`w-full h-full ${wide ? 'object-fill' : 'object-cover'} pointer-events-none select-none`}
+                        className={`w-full h-full object-cover ${wide ? 'object-center' : 'object-[center_22%]'} pointer-events-none select-none`}
                       />
                       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-14 bg-gradient-to-t from-black/45 to-transparent" />
                     </div>

@@ -1778,7 +1778,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                 src={watchStageBackdrop}
                 alt={unifiedAnimeTitle}
                 referrerPolicy="no-referrer"
-                className={`w-full h-full ${anime?.bannerImage && anime.bannerImage !== anime?.posterUrl ? 'object-fill' : 'object-cover'} opacity-40`}
+                className="w-full h-full object-cover object-center opacity-40"
               />
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-black via-black/70 to-black/55" />

@@ -1,7 +1,7 @@
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import { handleFirestoreError, OperationType } from '../firebaseUtils';
-import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
+import { cleanAnimeTitle, getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import { isDeadLegacyHostUrl } from '../utils/arabicSourcesEdge';
 import { resolveApiUrl } from '../utils/apiUrl';
 
@@ -868,20 +868,96 @@ async function fetchLiveAndSyncBundle<T>(
 const ANIME_CATALOG_SCHEMA_VERSION = 11;
 const ANIME_LOCAL_KEY_PREFIX = 'anime_v11:';
 const SLUG_HINTS_STORAGE_KEY = 'otaku_anime_slug_hints_v1';
-const animeSlugHintsMap = new Map<string, { okanimeSlug?: string; title?: string; anilistId?: number | string }>();
+const RECENT_TITLES_IDX_KEY = 'otaku_recent_titles_idx_v1';
+const animeSlugHintsMap = new Map<
+  string,
+  { okanimeSlug?: string; title?: string; recentTitle?: string; anilistId?: number | string }
+>();
+const recentTitlesByIdMap = new Map<string, string>();
+let recentTitlesIdxLoaded = false;
+
+function ensureRecentTitlesIdxLoaded(): void {
+  if (recentTitlesIdxLoaded) return;
+  recentTitlesIdxLoaded = true;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(RECENT_TITLES_IDX_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          for (const [k, v] of Object.entries(parsed)) {
+            if (typeof v === 'string' && v.trim()) recentTitlesByIdMap.set(k, v.trim());
+          }
+        }
+      }
+    }
+  } catch {}
+}
+
+function indexRecentEpisodeItems(items: any[]): void {
+  if (!Array.isArray(items) || items.length === 0) return;
+  ensureRecentTitlesIdxLoaded();
+  let changed = false;
+  for (const ep of items) {
+    if (!ep) continue;
+    const rawAnimeObj = typeof ep.animeId === 'object' && ep.animeId !== null ? ep.animeId : null;
+    const displayTitle = getUnifiedWorkTitle(rawAnimeObj || ep, '').trim();
+    if (!displayTitle || displayTitle === 'Anime') continue;
+    const rawKeys = [
+      rawAnimeObj?._id,
+      rawAnimeObj?.id,
+      rawAnimeObj?.mal_id,
+      ep?.mal_id,
+      rawAnimeObj?.okanimeSlug,
+      ep?.okanimeSlug,
+      rawAnimeObj?.anilistId ? `al-${rawAnimeObj.anilistId}` : null,
+      typeof ep?.animeId === 'string' ? ep.animeId : null,
+    ];
+    for (const rk of rawKeys) {
+      const k = String(rk || '').trim();
+      if (!k || k === 'unknown' || k === 'undefined' || k === 'null') continue;
+      if (recentTitlesByIdMap.get(k) !== displayTitle) {
+        recentTitlesByIdMap.set(k, displayTitle);
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const entries = Array.from(recentTitlesByIdMap.entries()).slice(-180);
+        localStorage.setItem(RECENT_TITLES_IDX_KEY, JSON.stringify(Object.fromEntries(entries)));
+      }
+    } catch {}
+  }
+}
 
 export function rememberAnimeSlugHint(
   id: string | number,
-  hint: { okanimeSlug?: string; title?: string; anilistId?: number | string },
+  hint: { okanimeSlug?: string; title?: string; anilistId?: number | string; fromRecent?: boolean },
 ): void {
   const key = String(id || '').trim();
   if (!key || (!hint?.okanimeSlug && !hint?.title && !hint?.anilistId)) return;
+  const prev = animeSlugHintsMap.get(key);
+  const cleanHintTitle = hint.title?.trim();
   const merged = {
-    okanimeSlug: hint.okanimeSlug?.trim() || animeSlugHintsMap.get(key)?.okanimeSlug,
-    title: hint.title?.trim() || animeSlugHintsMap.get(key)?.title,
-    anilistId: hint.anilistId || animeSlugHintsMap.get(key)?.anilistId,
+    okanimeSlug: hint.okanimeSlug?.trim() || prev?.okanimeSlug,
+    title: cleanHintTitle || prev?.title,
+    recentTitle: hint.fromRecent && cleanHintTitle ? cleanHintTitle : prev?.recentTitle,
+    anilistId: hint.anilistId || prev?.anilistId,
   };
   animeSlugHintsMap.set(key, merged);
+  if (hint.fromRecent && cleanHintTitle) {
+    ensureRecentTitlesIdxLoaded();
+    recentTitlesByIdMap.set(key, cleanHintTitle);
+    if (merged.okanimeSlug) recentTitlesByIdMap.set(merged.okanimeSlug, cleanHintTitle);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const entries = Array.from(recentTitlesByIdMap.entries()).slice(-180);
+        localStorage.setItem(RECENT_TITLES_IDX_KEY, JSON.stringify(Object.fromEntries(entries)));
+      }
+    } catch {}
+  }
   try {
     if (typeof localStorage !== 'undefined') {
       const raw = localStorage.getItem(SLUG_HINTS_STORAGE_KEY);
@@ -893,7 +969,9 @@ export function rememberAnimeSlugHint(
   } catch {}
 }
 
-export function getAnimeSlugHint(id: string | number): { okanimeSlug?: string; title?: string; anilistId?: number | string } | null {
+export function getAnimeSlugHint(
+  id: string | number,
+): { okanimeSlug?: string; title?: string; recentTitle?: string; anilistId?: number | string } | null {
   const key = String(id || '').trim();
   if (!key) return null;
   const mem = animeSlugHintsMap.get(key);
@@ -909,6 +987,43 @@ export function getAnimeSlugHint(id: string | number): { okanimeSlug?: string; t
     }
   } catch {}
   return null;
+}
+
+export function getRecentEpisodeTitleForAnime(anime?: any, fallbackId?: string | number): string | null {
+  ensureRecentTitlesIdxLoaded();
+  const candidateIds = [
+    fallbackId,
+    anime?._id,
+    anime?.id,
+    anime?.malId,
+    anime?.mal_id,
+    anime?.okanimeSlug,
+    anime?.slug,
+    anime?.anilistId ? `al-${anime.anilistId}` : null,
+  ]
+    .map((v) => String(v || '').trim())
+    .filter((v) => v && v !== 'unknown' && v !== 'random' && v !== 'undefined' && v !== 'null');
+
+  for (const cid of candidateIds) {
+    const hint = getAnimeSlugHint(cid);
+    if (hint?.recentTitle && (!anime || animeMatchesTitleHint(anime, hint.recentTitle))) {
+      return hint.recentTitle;
+    }
+    const indexed = recentTitlesByIdMap.get(cid);
+    if (indexed && (!anime || animeMatchesTitleHint(anime, indexed))) {
+      return indexed;
+    }
+  }
+  return null;
+}
+
+function withRecentTitleAttached(data: any, rawId?: string | number): any {
+  if (!data) return data;
+  const matched = getRecentEpisodeTitleForAnime(data, rawId);
+  if (matched && data.recentMatchedTitle !== matched) {
+    return { ...data, recentMatchedTitle: matched };
+  }
+  return data;
 }
 
 export interface MangaHintInfo {
@@ -1071,22 +1186,24 @@ export async function getAnimeDetailsWithCloud(
   if (!force) {
     const ramHit = ramGet<any>(localKey);
     if (ramHit?.data && canShowAnimeImmediately(ramHit.data) && animeMatchesTitleHint(ramHit.data, slugHintForValidation?.title)) {
-      options?.onData?.(ramHit.data, 'ram');
+      const enrichedRam = withRecentTitleAttached(ramHit.data, id);
+      options?.onData?.(enrichedRam, 'ram');
       if (Date.now() < ramHit.freshUntil && !isAnimeDetailsIncomplete(ramHit.data)) {
-        return ramHit.data;
+        return enrichedRam;
       }
       void syncAnimeBackground(id, docId, localKey, options?.onData);
-      return ramHit.data;
+      return enrichedRam;
     }
 
     const idbHit = await idbGet<any>(localKey);
     if (idbHit?.data && canShowAnimeImmediately(idbHit.data) && animeMatchesTitleHint(idbHit.data, slugHintForValidation?.title)) {
-      options?.onData?.(idbHit.data, 'idb');
+      const enrichedIdb = withRecentTitleAttached(idbHit.data, id);
+      options?.onData?.(enrichedIdb, 'idb');
       if (Date.now() < idbHit.freshUntil && !isAnimeDetailsIncomplete(idbHit.data)) {
-        return idbHit.data;
+        return enrichedIdb;
       }
       void syncAnimeBackground(id, docId, localKey, options?.onData);
-      return idbHit.data;
+      return enrichedIdb;
     }
   }
 
@@ -1112,6 +1229,7 @@ export async function getAnimeDetailsWithCloud(
           const isValidComplete = !isAnimeDetailsIncomplete(assembled) && matchesTitle;
           const canShow = canShowAnimeImmediately(assembled) && matchesTitle;
           if (canShow) {
+            const enrichedCloud = withRecentTitleAttached(assembled, id);
             if (isValidComplete) {
               await idbSet({
                 key: localKey,
@@ -1122,12 +1240,12 @@ export async function getAnimeDetailsWithCloud(
                 updatedAt: now,
               });
             }
-            options?.onData?.(assembled, 'cloud');
+            options?.onData?.(enrichedCloud, 'cloud');
             if (isValidComplete && now < freshUntil && Number(cloudDoc.failReports || 0) === 0) {
-              return assembled;
+              return enrichedCloud;
             }
             void fetchLiveAnimeAndSync(id, docId, localKey, cloudDoc, !isValidComplete, options?.onData);
-            return assembled;
+            return enrichedCloud;
           }
           // Missing episodes or mismatched title -> fetch fresh live immediately
           const liveFresh = await fetchLiveAnimeAndSync(id, docId, localKey, cloudDoc, true, options?.onData);
@@ -1257,7 +1375,8 @@ async function fetchLiveAnimeAndSync(
       contentHash: computeContentHash(data),
       updatedAt: now,
     });
-    onData?.(data, 'live');
+    const enrichedLive = withRecentTitleAttached(data, rawId);
+    onData?.(enrichedLive, 'live');
 
     // Also store under resolved _id / malId alias locally if different
     if (data._id && String(data._id) !== String(rawId)) {
@@ -1273,7 +1392,7 @@ async function fetchLiveAnimeAndSync(
     }
 
     void syncCompactAnimeToCloud(docId, data, isOngoing, freshUntil, staleUntil, existingCloudDoc);
-    return data;
+    return withRecentTitleAttached(data, rawId);
   } catch (err) {
     onError?.(err);
     return null;
@@ -2473,6 +2592,7 @@ export const recentEpisodesLocal = {
         localStorage.removeItem(`${RECENT_LOCAL_KEY}_p${page}`);
         return null;
       }
+      indexRecentEpisodeItems(parsed.items);
       return parsed;
     } catch {
       return null;
@@ -2485,6 +2605,7 @@ export const recentEpisodesLocal = {
       hasNext,
       fetchedAt: Date.now(),
     };
+    indexRecentEpisodeItems(items);
     try {
       if (
         typeof localStorage !== 'undefined' &&
@@ -2570,6 +2691,7 @@ export const cloudCatalogService = {
   resolveCanonicalId,
   rememberAnimeSlugHint,
   getAnimeSlugHint,
+  getRecentEpisodeTitleForAnime,
   rememberMangaHint,
   rememberMangaHintsBatch,
   getMangaHint,

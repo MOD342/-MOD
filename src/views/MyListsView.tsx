@@ -23,7 +23,6 @@ import {
   LayoutGrid,
   Grid3x3,
   LayoutList,
-  ChevronDown,
   SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -58,6 +57,7 @@ import {
   getArabicSeasonLabel,
 } from '../utils/useViewLayoutMode';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
+import { MediaKindSwitch } from '../components/MediaKindSwitch';
 import ContainedArtwork from '../components/ContainedArtwork';
 
 interface MyListsViewProps {
@@ -467,10 +467,10 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
           {(() => {
             const barGeo = computeCutoutBarGeometry(display, {
               minLeftZonePx: 146,
-              minRightZonePx: 72,
-              compactMinLeftPx: 120,
-              compactMinRightPx: 58,
-              minTotalRowWidth: 220,
+              minRightZonePx: 112,
+              compactMinLeftPx: 86,
+              compactMinRightPx: 96,
+              minTotalRowWidth: 210,
               rowHeight: 38,
             });
             const isFlankCenter =
@@ -481,7 +481,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
           <div
             ref={listsHeaderRef}
             style={{ paddingTop: `${barGeo.headerTopPx}px` }}
-            className={`sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 pb-2.5 space-y-2 tv-overscan-px ${
+            className={`sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/5 pb-2 space-y-2 tv-overscan-px ${
               autoHideListsHeader
                 ? `transition-[transform,opacity] duration-200 will-change-transform ${
                     showListsHeader
@@ -503,28 +503,11 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                 style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
                 className="flex items-center justify-start gap-1.5 shrink-0 min-w-0"
               >
-                <div className="flex items-center bg-neutral-900 border border-neutral-800 rounded-xl p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setLibraryTab('anime')}
-                    className={`min-h-[40px] px-3 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                      libraryTab === 'anime' ? 'bg-purple-600 text-white shadow' : 'text-neutral-400 hover:text-white'
-                    }`}
-                  >
-                    <Tv size={13} />
-                    <span>{isFlankCenter ? 'الأنمي' : 'مكتبة الأنمي'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLibraryTab('manga')}
-                    className={`min-h-[40px] px-3 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                      libraryTab === 'manga' ? 'bg-amber-400 text-black shadow' : 'text-neutral-400 hover:text-white'
-                    }`}
-                  >
-                    <BookOpen size={13} />
-                    <span>{isFlankCenter ? 'القراءة' : 'مكتبة القراءة'}</span>
-                  </button>
-                </div>
+                <MediaKindSwitch
+                  value={libraryTab}
+                  onChange={setLibraryTab}
+                  iconOnly={isFlankCenter}
+                />
               </div>
 
               {isFlankCenter && (
@@ -540,38 +523,26 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                 style={isFlankCenter ? { width: `${barGeo.rightZoneWidth}px` } : undefined}
                 className={`${isFlankCenter ? '' : 'flex-1'} flex items-center justify-between gap-1.5 min-w-0`}
               >
-                <h1 className="font-black text-sm sm:text-base md:text-lg text-white whitespace-normal leading-tight">مكتبتي</h1>
-              </div>
-            </div>
-
-            <div className="px-3.5 md:px-5 space-y-2">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2 flex-wrap min-w-0">
-                  {!loading && (
-                    <span className="text-[11px] font-bold text-neutral-400 tabular-nums">
+                <div className="min-w-0 flex items-center gap-2">
+                  <h1 className="font-black text-sm sm:text-base md:text-lg text-white whitespace-nowrap leading-tight">مكتبتي</h1>
+                  {!loading && !isFlankCenter && (
+                    <span className="hidden sm:inline text-[11px] font-bold text-neutral-400 tabular-nums truncate">
                       {libraryTab === 'manga'
-                        ? `${mangaStats.totalListCount} عمل · ${mangaStats.completedMangaCount} مكتمل · ${mangaStats.totalChaptersRead} فصل`
-                        : `${libraryStats.totalInLibrary} عمل · ${libraryStats.completedAnimeCount} مكتمل · ${libraryStats.totalEpisodesWatched} حلقة`}
+                        ? `· ${mangaStats.totalListCount} عمل`
+                        : `· ${libraryStats.totalInLibrary} عمل`}
                     </span>
-                  )}
-                  {!isCloudAccount && (
-                    <button
-                      onClick={signIn}
-                      className="px-2.5 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 border bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20 transition cursor-pointer"
-                    >
-                      <CloudOff size={11} />
-                      <span>اربط حسابك للحفظ السحابي</span>
-                    </button>
                   )}
                 </div>
 
-                {/* قائمة موحدة قابلة للفتح والإغلاق تجمع التخطيط والفرز المتعدد وزر الاتجاه المتغير */}
+                {/* أيقونة العرض والفرز المدمجة في البار العلوي */}
                 <div className="relative shrink-0" ref={viewSortMenuRef}>
                   <button
                     type="button"
                     onClick={() => setShowViewSortMenu((prev) => !prev)}
                     aria-expanded={showViewSortMenu}
-                    className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-[11px] font-black flex items-center gap-2 transition cursor-pointer ${
+                    aria-label="تخطيط العرض وفرز الأعمال"
+                    title="تخطيط العرض والفرز"
+                    className={`w-9 h-9 min-w-[36px] min-h-[36px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-xl border flex items-center justify-center transition cursor-pointer ${
                       showViewSortMenu
                         ? libraryTab === 'manga'
                           ? 'bg-amber-400 text-black border-amber-300 shadow-lg shadow-amber-500/20'
@@ -579,22 +550,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                         : 'bg-neutral-900 border-neutral-800 text-neutral-200 hover:text-white hover:border-neutral-700'
                     }`}
                   >
-                    {layoutMode === 'grid3' && <Grid3x3 size={14} />}
-                    {layoutMode === 'grid2' && <LayoutGrid size={14} />}
-                    {layoutMode === 'list' && <LayoutList size={14} />}
-                    <span>
-                      {sortBy === 'date'
-                        ? 'التحديث'
-                        : sortBy === 'alpha'
-                        ? 'الاسم'
-                        : sortBy === 'score'
-                        ? 'التقييم'
-                        : sortBy === 'progress'
-                        ? 'التقدم'
-                        : 'السنة'}
-                    </span>
-                    {sortOrder === 'desc' ? <ArrowDown size={13} /> : <ArrowUp size={13} />}
-                    <ChevronDown size={13} className={`transition-transform duration-200 ${showViewSortMenu ? 'rotate-180' : ''}`} />
+                    <SlidersHorizontal size={16} />
                   </button>
 
                   <AnimatePresence>
@@ -604,7 +560,10 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: -6, scale: 0.97 }}
                         transition={{ duration: 0.14 }}
-                        className="absolute left-0 top-full mt-2 w-[280px] sm:w-[300px] bg-[#101016] border border-white/15 rounded-2xl shadow-2xl shadow-black/95 p-3 z-50 space-y-3"
+                        dir="rtl"
+                        className={`absolute top-full mt-2 w-[272px] sm:w-[300px] max-w-[calc(100vw-24px)] bg-[#101016] border border-white/15 rounded-2xl shadow-2xl shadow-black/95 p-3 z-50 space-y-3 ${
+                          isFlankCenter ? 'right-0' : 'left-0'
+                        }`}
                       >
                         {/* قسم تخطيط العرض */}
                         <div className="space-y-1.5">
@@ -647,7 +606,6 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                         <div className="border-t border-white/10 pt-2.5 space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[11px] font-black text-neutral-400">فرز الأعمال حسب</span>
-                            {/* زر متغير يجمع وضعي الترتيب التنازلي والتصاعدي */}
                             <button
                               type="button"
                               onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
@@ -705,6 +663,9 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                   </AnimatePresence>
                 </div>
               </div>
+            </div>
+
+            <div className="px-3.5 md:px-5 space-y-2">
 
             <div className="flex gap-1.5 overflow-x-auto hide-scrollbar pb-0.5 pt-0.5 items-center">
               {activeLists.map((list) => {
@@ -922,6 +883,17 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
           })()}
 
           <div className={`${isListMode ? 'p-2 md:p-4' : 'p-0 md:p-4'} tv-overscan-px`}>
+            {!isCloudAccount && (
+              <div className={isListMode ? 'mb-2.5' : 'px-3 pt-2.5 pb-1 md:px-0 md:pt-0 md:pb-2.5'}>
+                <button
+                  onClick={signIn}
+                  className="w-full sm:w-auto px-3 py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 border bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20 transition cursor-pointer"
+                >
+                  <CloudOff size={13} />
+                  <span>اربط حسابك لحفظ قوائمك سحابياً ومزامنتها</span>
+                </button>
+              </div>
+            )}
             {loading ? (
               <div className={getLayoutGridClasses(layoutMode, display.isCoverScreen, display.isShortLandscape)}>
                 {[...Array(14)].map((_, i) => (

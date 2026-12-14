@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Crown,
@@ -181,11 +181,13 @@ export default function CommunityView({
   const [loadingMoreChars, setLoadingMoreChars] = useState<boolean>(false);
   const [charPage, setCharPage] = useState<number>(1);
   const [hasMoreChars, setHasMoreChars] = useState<boolean>(false);
+  const [charFilter, setCharFilter] = useState<'all' | 'manga' | 'main'>('all');
   const [characterSearch, setCharacterSearch] = useState<string>('');
   const [debouncedCharSearch, setDebouncedCharSearch] = useState<string>('');
   const [selectedCharacter, setSelectedCharacter] = useState<CharacterPreviewInput | null>(null);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [tabError, setTabError] = useState<boolean>(false);
+  const charsLoadMoreRef = useRef<HTMLDivElement>(null);
 
   // Debounce character search
   useEffect(() => {
@@ -304,7 +306,7 @@ export default function CommunityView({
   }, [activeTab, fameFilter]);
 
   const loadCharactersTab = async (forceBypass = false, targetPage = 1, append = false) => {
-    const cacheKey = `client_elite_chars_v3_${debouncedCharSearch || 'all'}_p${targetPage}`;
+    const cacheKey = `client_elite_chars_v4_${charFilter}_${debouncedCharSearch || 'all'}_p${targetPage}`;
     setTabError(false);
 
     if (!forceBypass && !append && targetPage === 1) {
@@ -322,10 +324,15 @@ export default function CommunityView({
     else if (forceBypass) setRefreshing(true);
     else setLoadingCharacters(true);
 
-    let url = debouncedCharSearch
-      ? `/api/anime/characters?q=${encodeURIComponent(debouncedCharSearch)}&page=${targetPage}`
-      : `/api/anime/characters?page=${targetPage}`;
-    if (forceBypass) url += `&bypass=true&_t=${Date.now()}`;
+    const qs = new URLSearchParams();
+    qs.set('page', String(targetPage));
+    qs.set('filter', charFilter);
+    if (debouncedCharSearch) qs.set('q', debouncedCharSearch);
+    if (forceBypass) {
+      qs.set('bypass', 'true');
+      qs.set('_t', String(Date.now()));
+    }
+    const url = `/api/anime/characters?${qs.toString()}`;
 
     try {
       const res = await fetch(url, forceBypass ? { cache: 'no-store' } : undefined).then((r) => r.json());
@@ -337,7 +344,11 @@ export default function CommunityView({
         }
         setCharPage(targetPage);
         setHasMoreChars(hasNext);
-        setCharactersList((prev) => (append ? [...prev, ...nextItems] : nextItems));
+        setCharactersList((prev) => {
+          if (!append) return nextItems;
+          const seen = new Set(prev.map((c) => String(c.id)));
+          return [...prev, ...nextItems.filter((c: any) => !seen.has(String(c.id)))];
+        });
         if (!append && nextItems.length === 0 && !debouncedCharSearch) {
           setTabError(true);
         }
@@ -359,7 +370,24 @@ export default function CommunityView({
     if (activeTab !== 'characters') return;
     setCharPage(1);
     void loadCharactersTab(false, 1, false);
-  }, [activeTab, debouncedCharSearch]);
+  }, [activeTab, debouncedCharSearch, charFilter]);
+
+  // Auto-load next characters page smoothly on scroll
+  useEffect(() => {
+    if (activeTab !== 'characters' || !hasMoreChars || loadingCharacters || loadingMoreChars) return;
+    const el = charsLoadMoreRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          void loadCharactersTab(false, charPage + 1, true);
+        }
+      },
+      { rootMargin: '360px 0px' },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [activeTab, hasMoreChars, loadingCharacters, loadingMoreChars, charPage, debouncedCharSearch, charFilter]);
 
   const handleRefreshActiveTab = async () => {
     if (activeTab === 'discover') await loadMoodTab(true);
@@ -687,7 +715,7 @@ export default function CommunityView({
                     <img
                       src={spotlightAnime.bannerUrl || spotlightAnime.posterUrl}
                       alt=""
-                      className={`w-full h-full ${spotlightAnime.bannerUrl && spotlightAnime.bannerUrl !== spotlightAnime.posterUrl ? 'object-fill' : 'object-cover'}`}
+                      className="w-full h-full object-cover object-center"
                       referrerPolicy="no-referrer"
                     />
                     <div className="absolute inset-0 bg-gradient-to-l from-[#12141c] via-[#12141c]/90 to-transparent" />
@@ -917,14 +945,14 @@ export default function CommunityView({
         {/* ================= التبويب الثالث: نجوم وشخصيات الأنمي ================= */}
         {activeTab === 'characters' && (
           <div className="space-y-3">
-            {/* شريط البحث عن شخصية */}
-            <div className="px-3 pt-3 md:px-4">
+            {/* شريط البحث وفلاتر الشخصيات */}
+            <div className="px-3 pt-3 md:px-4 space-y-2.5">
               <div className="relative">
                 <input
                   type="text"
                   value={characterSearch}
                   onChange={(e) => setCharacterSearch(e.target.value)}
-                  placeholder="ابحث عن شخصيتك المفضلة بالإنجليزية (مثال: Levi, Luffy, Gojo, Killua)..."
+                  placeholder="ابحث عن شخصيتك بالعربية أو الإنجليزية (مثال: لوفي، غوجو، Levi)..."
                   className="w-full bg-[#12141c] border border-white/10 focus:border-purple-500/50 rounded-xl py-2.5 pr-10 pl-9 text-xs sm:text-sm text-white placeholder:text-neutral-500 focus:outline-none transition"
                 />
                 <Search
@@ -939,6 +967,47 @@ export default function CommunityView({
                     <X size={15} />
                   </button>
                 )}
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {(
+                  [
+                    { id: 'all', label: 'الأكثر شعبية' },
+                    { id: 'manga', label: 'شخصيات المانجا' },
+                    { id: 'main', label: 'أبطال رئيسيون' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setCharFilter(f.id)}
+                    className={`min-h-[36px] px-3 rounded-xl border text-[11px] font-black whitespace-nowrap transition cursor-pointer shrink-0 ${
+                      charFilter === f.id
+                        ? 'bg-purple-600 text-white border-purple-400 shadow'
+                        : 'bg-[#12141c] border-white/10 text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+                {!characterSearch &&
+                  [
+                    { label: 'لوفي', query: 'Monkey D. Luffy' },
+                    { label: 'غوجو', query: 'Satoru Gojo' },
+                    { label: 'ليفي', query: 'Levi' },
+                    { label: 'جين وو', query: 'Sung Jin-Woo' },
+                    { label: 'كيلوا', query: 'Killua' },
+                    { label: 'غوتس', query: 'Guts' },
+                  ].map((pick) => (
+                    <button
+                      key={pick.query}
+                      type="button"
+                      onClick={() => setCharacterSearch(pick.query)}
+                      className="min-h-[36px] px-2.5 rounded-xl bg-white/[0.04] hover:bg-purple-500/15 border border-white/10 hover:border-purple-500/35 text-[11px] font-bold text-neutral-300 hover:text-purple-200 whitespace-nowrap transition cursor-pointer shrink-0"
+                    >
+                      {pick.label}
+                    </button>
+                  ))}
               </div>
             </div>
 
@@ -1120,7 +1189,7 @@ export default function CommunityView({
                   </div>
 
                   {hasMoreChars && (
-                    <div className="flex justify-center pt-1 pb-3 px-3">
+                    <div ref={charsLoadMoreRef} className="flex justify-center pt-1 pb-3 px-3">
                       <button
                         type="button"
                         disabled={loadingMoreChars}
