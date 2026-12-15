@@ -648,7 +648,7 @@ export default function DownloadsView({
                 >
                   {/* Series / Work Group Header */}
                   <div className="p-3.5 sm:p-4 space-y-2.5">
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -659,7 +659,7 @@ export default function DownloadsView({
                           }
                         }}
                         aria-label={`فتح صفحة ${group.title}`}
-                        className="relative w-12 h-16 rounded-xl bg-neutral-900 border border-white/10 overflow-hidden shrink-0 cursor-pointer flex items-center justify-center mt-0.5"
+                        className="relative w-20 h-28 sm:w-24 sm:h-32 md:w-28 md:h-36 rounded-xl bg-neutral-900 border border-white/10 overflow-hidden shrink-0 cursor-pointer flex items-center justify-center mt-0.5 shadow-lg shadow-black/40"
                       >
                         {group.posterUrl ? (
                           <ContainedArtwork
@@ -668,9 +668,9 @@ export default function DownloadsView({
                             className="w-full h-full"
                           />
                         ) : isChapterGroup ? (
-                          <BookOpen size={18} className="text-neutral-500" />
+                          <BookOpen size={24} className="text-neutral-500" />
                         ) : (
-                          <Tv size={18} className="text-neutral-500" />
+                          <Tv size={24} className="text-neutral-500" />
                         )}
                       </button>
 

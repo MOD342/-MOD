@@ -65,7 +65,7 @@ export function resolveNotificationAppIconUrl(): string {
 
 export function resolveNotificationBadgeUrl(): string {
   if (typeof window === 'undefined') {
-    return `${getEffectivePermanentApiUrl()}/notif_badge.png`;
+    return `${getEffectivePermanentApiUrl()}/notif_badge.png?v=2`;
   }
   const protocol = window.location.protocol;
   const host = window.location.hostname;
@@ -75,12 +75,12 @@ export function resolveNotificationBadgeUrl(): string {
     (protocol !== 'http:' && protocol !== 'https:') ||
     (host === 'localhost' && !window.location.port)
   ) {
-    return `${getEffectivePermanentApiUrl()}/notif_badge.png`;
+    return `${getEffectivePermanentApiUrl()}/notif_badge.png?v=2`;
   }
   try {
-    return new URL('notif_badge.png', `${window.location.origin}/`).toString();
+    return new URL('notif_badge.png?v=2', `${window.location.origin}/`).toString();
   } catch {
-    return `${getEffectivePermanentApiUrl()}/notif_badge.png`;
+    return `${getEffectivePermanentApiUrl()}/notif_badge.png?v=2`;
   }
 }
 
@@ -334,14 +334,17 @@ export async function ensureNotificationChannel(): Promise<void> {
       vibration: false,
     },
     {
-      id: 'animemod_downloads_progress',
+      id: 'animemod_downloads_progress_v2',
       name: 'تقدم التنزيلات المباشر',
       description: 'شريط التقدم الحي للتنزيلات الجارية بدون إزعاج صوتي',
-      importance: 2 as const,
+      importance: 3 as const,
       visibility: 1 as const,
       vibration: false,
     },
   ];
+  try {
+    await LocalNotifications.deleteChannel({ id: 'animemod_downloads_progress' });
+  } catch {}
   for (const ch of channels) {
     try {
       await LocalNotifications.createChannel(ch);
@@ -353,26 +356,43 @@ export async function requestSystemNotificationsPermission(): Promise<UnifiedPer
   if (typeof window === 'undefined') return 'unsupported';
 
   if (Capacitor.isNativePlatform()) {
-    try {
-      const bridge = getNativeBridge();
-      if (bridge?.requestNotificationPermission) {
-        bridge.requestNotificationPermission();
-      }
-    } catch {}
-
+    let mapped: UnifiedPermissionStatus = 'default';
     try {
       const res = await LocalNotifications.requestPermissions();
-      const mapped = mapCapacitorState(res?.display);
-      if (mapped === 'granted') {
-        await ensureNotificationChannel();
-        void import('../services/fcmPushService')
-          .then(({ requestFcmPushRegistration }) => requestFcmPushRegistration())
-          .catch(() => {});
-      }
-      return mapped;
+      mapped = mapCapacitorState(res?.display);
     } catch (err) {
       console.warn('[Permissions] LocalNotifications.requestPermissions error:', err);
     }
+
+    if (mapped !== 'granted') {
+      try {
+        const bridge = getNativeBridge();
+        if (bridge?.requestNotificationPermission) {
+          bridge.requestNotificationPermission();
+        }
+        // Poll native permission snapshot briefly while OS prompt completes
+        const deadline = Date.now() + 2500;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 280));
+          const snapRaw = bridge?.getPermissionsSnapshot?.();
+          if (snapRaw) {
+            const snap = JSON.parse(String(snapRaw));
+            if (snap?.notifications === 'granted') {
+              mapped = 'granted';
+              break;
+            }
+          }
+        }
+      } catch {}
+    }
+
+    if (mapped === 'granted') {
+      await ensureNotificationChannel();
+      void import('../services/fcmPushService')
+        .then(({ requestFcmPushRegistration }) => requestFcmPushRegistration())
+        .catch(() => {});
+    }
+    return mapped;
   }
 
   if ('Notification' in window) {
@@ -645,6 +665,8 @@ export async function dispatchNativeSystemNotification(params: {
               title: params.title || 'اوتاكو MOD',
               body: params.body || '',
               channelId,
+              group: `otaku_local_${safeId}`,
+              groupSummary: false,
               smallIcon: ANDROID_SMALL_ICON_RES,
               largeIcon: ANDROID_LARGE_ICON_RES,
               iconColor: ANDROID_ICON_COLOR,
@@ -884,12 +906,14 @@ export async function dispatchLiveDownloadNotification(params: {
   if (Capacitor.isNativePlatform()) {
     try {
       const bridge = getNativeBridge();
+      const useProgressChannel = isOngoing || params.stage === 'paused';
       if (bridge?.showDownloadProgressNotification) {
         return Boolean(
           bridge.showDownloadProgressNotification(
             JSON.stringify({
               id: safeId,
               tag,
+              channelId: useProgressChannel ? 'animemod_downloads_progress_v2' : 'animemod_downloads',
               title: params.title,
               body: params.body,
               stage: params.stage,
@@ -917,8 +941,18 @@ export async function dispatchLiveDownloadNotification(params: {
   }
 
   if ('Notification' in window && Notification.permission === 'granted') {
+    const pct = Math.max(0, Math.min(100, Math.round(params.progress ?? 0)));
+    const filled = Math.max(0, Math.min(10, Math.round(pct / 10)));
+    const barLine =
+      params.stage === 'resolving'
+        ? '⏳ [▒▒▒▒▒▒▒▒▒▒] جاري التحضير...'
+        : params.stage === 'downloading' || params.stage === 'paused'
+        ? `[${'█'.repeat(filled)}${'░'.repeat(10 - filled)}] ${pct}%`
+        : '';
+    const webBody = barLine ? `${params.body}\n${barLine}` : params.body;
+
     const webOptions: NotificationOptions & Record<string, any> = {
-      body: params.body,
+      body: webBody,
       icon: resolvedIconUrl,
       badge: resolvedBadgeUrl,
       dir: 'rtl',
@@ -938,6 +972,21 @@ export async function dispatchLiveDownloadNotification(params: {
         await swReg.showNotification(params.title, webOptions);
         return true;
       }
+    } catch {}
+
+    try {
+      const notif = new Notification(params.title, webOptions);
+      notif.onclick = () => {
+        try {
+          window.focus();
+          window.dispatchEvent(
+            new CustomEvent('otaku-native-notification-tap', {
+              detail: { linkTo: 'downloads', id: tag },
+            }),
+          );
+        } catch {}
+      };
+      return true;
     } catch {}
   }
 

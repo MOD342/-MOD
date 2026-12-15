@@ -15,7 +15,10 @@ import {
   type DownloadFolderContext,
 } from '../utils/deviceDownloadStorage';
 import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
-import { requestSystemStoragePermission } from '../utils/systemPermissions';
+import {
+  requestSystemStoragePermission,
+  requestSystemNotificationsPermission,
+} from '../utils/systemPermissions';
 
 export type DownloadQualityPref = 'auto' | 'FHD' | 'HD' | 'SD';
 export type MangaChapterQuality = 'high' | 'saver';
@@ -1571,17 +1574,21 @@ class DownloadManagerService {
       !force &&
       prev &&
       prev.stage === stage &&
-      now - prev.at < 1800 &&
-      Math.abs(progress - prev.progress) < 5
+      now - prev.at < 900 &&
+      Math.abs(progress - prev.progress) < 2
     ) {
       return;
     }
     this.liveNotifMeta.set(item.id, { at: now, progress, stage });
 
     const isChapter = item.itemType === 'chapter';
+    const rawUnit = String(isChapter ? (item.chapterNum || item.episodeNum || '') : (item.episodeNum || '')).trim();
+    const cleanedUnit = rawUnit
+      .replace(/^(?:الفصل|فصل|الحلقة|حلقة|chapter|ch\.?|episode|ep\.?)\s*[:\-–—]?\s*/i, '')
+      .trim();
     const unitLabel = isChapter
-      ? `الفصل ${item.chapterNum || item.episodeNum || ''}`
-      : `الحلقة ${item.episodeNum || ''}`;
+      ? (cleanedUnit ? `الفصل ${cleanedUnit}` : 'الفصل')
+      : (cleanedUnit ? `الحلقة ${cleanedUnit}` : 'الحلقة');
 
     let title = '';
     let body = '';
@@ -1612,6 +1619,7 @@ class DownloadManagerService {
           stage,
           progress,
           indeterminate: stage === 'resolving' || (stage === 'downloading' && progress === 0),
+          imageUrl: item.posterUrl,
         }),
       )
       .catch(() => {});
@@ -1624,9 +1632,13 @@ class DownloadManagerService {
     if (!prefs.downloads) return;
 
     const isChapter = item.itemType === 'chapter';
+    const rawUnit = String(isChapter ? (item.chapterNum || item.episodeNum || '') : (item.episodeNum || '')).trim();
+    const cleanedUnit = rawUnit
+      .replace(/^(?:الفصل|فصل|الحلقة|حلقة|chapter|ch\.?|episode|ep\.?)\s*[:\-–—]?\s*/i, '')
+      .trim();
     const numLabel = isChapter
-      ? `الفصل ${item.chapterNum || item.episodeNum || ''}`
-      : `الحلقة ${item.episodeNum || ''}`;
+      ? (cleanedUnit ? `الفصل ${cleanedUnit}` : 'الفصل')
+      : (cleanedUnit ? `الحلقة ${cleanedUnit}` : 'الحلقة');
     const title = isChapter
       ? `📖 اكتمل تنزيل · ${item.animeTitle}`
       : `📥 اكتمل تنزيل · ${item.animeTitle}`;
@@ -1675,9 +1687,13 @@ class DownloadManagerService {
     if (!prefs.downloads || !prefs.systemEnabled) return;
 
     const isChapter = item.itemType === 'chapter';
+    const rawUnit = String(isChapter ? (item.chapterNum || item.episodeNum || '') : (item.episodeNum || '')).trim();
+    const cleanedUnit = rawUnit
+      .replace(/^(?:الفصل|فصل|الحلقة|حلقة|chapter|ch\.?|episode|ep\.?)\s*[:\-–—]?\s*/i, '')
+      .trim();
     const numLabel = isChapter
-      ? `الفصل ${item.chapterNum || item.episodeNum || ''}`
-      : `الحلقة ${item.episodeNum || ''}`;
+      ? (cleanedUnit ? `الفصل ${cleanedUnit}` : 'الفصل')
+      : (cleanedUnit ? `الحلقة ${cleanedUnit}` : 'الحلقة');
     void import('../utils/systemPermissions')
       .then(({ dispatchLiveDownloadNotification }) =>
         dispatchLiveDownloadNotification({
@@ -1707,6 +1723,11 @@ class DownloadManagerService {
         if (storagePerm === 'denied') {
           throw new Error('يلزم السماح بإذن التخزين لحفظ التنزيلات داخل مجلد الهاتف.');
         }
+      }
+
+      const notifPrefs = getNotificationPreferences();
+      if (notifPrefs.downloads && notifPrefs.systemEnabled) {
+        void requestSystemNotificationsPermission().catch(() => {});
       }
 
       if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;

@@ -417,7 +417,6 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       if (
         (isAiChatEndpoint ||
           isNonFallbackResolveEndpoint ||
-          rawPathname === '/api/manga/pages' ||
           rawPathname === '/api/anime/translate-synopsis' ||
           rawPathname.startsWith('/api/anime/pictures') ||
           rawPathname === '/api/anime/genres' ||
@@ -425,6 +424,15 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
         contentType.includes('application/json')
       ) {
         return res;
+      }
+
+      if (rawPathname === '/api/manga/pages' && res.ok && contentType.includes('application/json')) {
+        try {
+          const parsedPages = await res.clone().json();
+          if (parsedPages?.success && Array.isArray(parsedPages?.data?.pages) && parsedPages.data.pages.length > 0) {
+            return res;
+          }
+        } catch {}
       }
 
       if (contentType.includes('application/json') && res.status >= 200 && res.status < 300) {

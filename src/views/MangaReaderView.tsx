@@ -30,6 +30,7 @@ import AnimeCommentItem from '../components/AnimeCommentItem';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import { getDataSaverEnabled } from '../utils/appPreferences';
+import { resolveApiUrl } from '../utils/apiUrl';
 import { REMOTE_ACTION_EVENT, type RemoteActionDetail } from '../utils/tvRemoteNavigation';
 
 type ReaderMode = 'webtoon' | 'paged-rtl' | 'paged-ltr';
@@ -67,9 +68,24 @@ function MangaPageImage({
   onError: () => void;
 }) {
   const [loaded, setLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
 
   useEffect(() => {
     setLoaded(false);
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoaded(true);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const curr = imgRef.current;
+      if (!curr || !curr.complete || curr.naturalWidth === 0) {
+        onErrorRef.current();
+      }
+    }, 15000);
+    return () => window.clearTimeout(timer);
   }, [src]);
 
   return (
@@ -86,6 +102,7 @@ function MangaPageImage({
         </div>
       )}
       <img
+        ref={imgRef}
         src={src}
         alt={alt}
         loading={loading}
@@ -174,6 +191,7 @@ export default function MangaReaderView({
   const [snapAnimating, setSnapAnimating] = useState(false);
 
   const [usedFallbackSet, setUsedFallbackSet] = useState<Record<number, boolean>>({});
+  const [usedAltRecoverySet, setUsedAltRecoverySet] = useState<Record<number, boolean>>({});
   const [brokenPageSet, setBrokenPageSet] = useState<Record<number, boolean>>({});
   const [retrySeedMap, setRetrySeedMap] = useState<Record<number, number>>({});
 
@@ -335,6 +353,7 @@ export default function MangaReaderView({
     setLoading(true);
     setErrorMsg(null);
     setUsedFallbackSet({});
+    setUsedAltRecoverySet({});
     setBrokenPageSet({});
     setRetrySeedMap({});
     if (!forceRefresh) {
@@ -722,6 +741,25 @@ export default function MangaReaderView({
       }
     }
   }, [loading, pages.length, display.isTv, showComments, showSettings, showChapterPicker]);
+
+  // Auto-hide reader top/bottom HUD after 4s of inactivity while reading
+  useEffect(() => {
+    if (!hudVisible || showSettings || showComments || showChapterPicker || loading || errorMsg) return;
+    let timerId: number | null = null;
+    const armIdleHide = () => {
+      if (timerId) window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        setHudVisible(false);
+      }, 4000);
+    };
+    armIdleHide();
+    const events: Array<keyof WindowEventMap> = ['pointerdown', 'touchstart', 'scroll', 'keydown'];
+    events.forEach((ev) => window.addEventListener(ev, armIdleHide, { passive: true, capture: true }));
+    return () => {
+      if (timerId) window.clearTimeout(timerId);
+      events.forEach((ev) => window.removeEventListener(ev, armIdleHide, { capture: true } as any));
+    };
+  }, [hudVisible, showSettings, showComments, showChapterPicker, loading, errorMsg]);
 
   const handleViewportDoubleTap = useCallback(
     (clientX: number, clientY: number) => {
@@ -1116,22 +1154,56 @@ export default function MangaReaderView({
         ? 'bg-[#141418] text-white'
         : 'theme-keep-dark bg-black text-white';
 
+  const resolveReaderImgUrl = (raw?: string) => {
+    const val = String(raw || '').trim();
+    if (!val) return '';
+    return val.startsWith('/api/') ? resolveApiUrl(val) : val;
+  };
+
+  const synthesizeAltRecoveryUrl = (primaryUrl: string): string | null => {
+    if (!primaryUrl || primaryUrl.startsWith('blob:') || primaryUrl.startsWith('data:')) return null;
+    try {
+      if (primaryUrl.includes('/api/manga/image-proxy')) {
+        const parsed = new URL(primaryUrl, window.location.origin);
+        const inner = parsed.searchParams.get('url');
+        if (inner && /^https?:\/\//i.test(inner)) return inner;
+      } else if (/^https?:\/\//i.test(primaryUrl)) {
+        return resolveApiUrl(`/api/manga/image-proxy?url=${encodeURIComponent(primaryUrl)}`);
+      }
+    } catch {}
+    return null;
+  };
+
   const getPageSrc = (p: { index: number; url: string; fallbackUrl?: string }) => {
-    const base = usedFallbackSet[p.index] && p.fallbackUrl ? p.fallbackUrl : p.url;
+    const primary = resolveReaderImgUrl(p.url);
+    const fallback = resolveReaderImgUrl(p.fallbackUrl);
+    let base = primary;
+    if (usedAltRecoverySet[p.index]) {
+      base = synthesizeAltRecoveryUrl(usedFallbackSet[p.index] && fallback ? fallback : primary) || fallback || primary;
+    } else if (usedFallbackSet[p.index] && fallback && fallback !== primary) {
+      base = fallback;
+    }
     const seed = retrySeedMap[p.index];
-    if (!seed || base.startsWith('blob:')) return base;
+    if (!seed || base.startsWith('blob:') || base.startsWith('data:')) return base;
     return `${base}${base.includes('?') ? '&' : '?'}r=${seed}`;
   };
 
-  const handlePageError = (p: { index: number; fallbackUrl?: string }) => {
-    if (!usedFallbackSet[p.index] && p.fallbackUrl) {
+  const handlePageError = (p: { index: number; url: string; fallbackUrl?: string }) => {
+    const primary = resolveReaderImgUrl(p.url);
+    const fallback = resolveReaderImgUrl(p.fallbackUrl);
+    if (!usedFallbackSet[p.index] && fallback && fallback !== primary) {
       setUsedFallbackSet((prev) => ({ ...prev, [p.index]: true }));
+      return;
+    }
+    const altUrl = synthesizeAltRecoveryUrl(usedFallbackSet[p.index] && fallback ? fallback : primary);
+    if (!usedAltRecoverySet[p.index] && altUrl && altUrl !== primary && altUrl !== fallback) {
+      setUsedAltRecoverySet((prev) => ({ ...prev, [p.index]: true }));
       return;
     }
     setBrokenPageSet((prev) => {
       const next = { ...prev, [p.index]: true };
       const brokenCount = Object.values(next).filter(Boolean).length;
-      if (brokenCount >= 2 && chapter?.id && selfHealedRef.current !== String(chapter.id)) {
+      if (brokenCount >= 1 && chapter?.id && selfHealedRef.current !== String(chapter.id)) {
         selfHealedRef.current = String(chapter.id);
         void cloudCatalogService
           .reportBrokenChapterPages(String(chapter.id), prefs.quality)
@@ -1143,6 +1215,8 @@ export default function MangaReaderView({
 
   const handleRetryPage = (pageIdx: number) => {
     setBrokenPageSet((prev) => ({ ...prev, [pageIdx]: false }));
+    setUsedFallbackSet((prev) => ({ ...prev, [pageIdx]: false }));
+    setUsedAltRecoverySet((prev) => ({ ...prev, [pageIdx]: false }));
     setRetrySeedMap((prev) => ({ ...prev, [pageIdx]: Date.now() }));
   };
 

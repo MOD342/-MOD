@@ -20,6 +20,10 @@ import {
   RefreshCw,
   X,
   ChevronRight,
+  Maximize2,
+  Minimize2,
+  ShieldCheck,
+  ShieldAlert,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { isStaffEmail } from '../services/moderationService';
@@ -111,6 +115,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const autoBackupEpRef = React.useRef<string>('');
   const backupInFlightEpRef = React.useRef<string>('');
   const warmTimerRef = React.useRef<number | null>(null);
+  const playerStageRef = React.useRef<HTMLDivElement | null>(null);
+  const videoRef = React.useRef<HTMLVideoElement | null>(null);
+  const [playerAdShield, setPlayerAdShield] = useState(true);
+  const [preferDirectPlayer, setPreferDirectPlayer] = useState(true);
+  const [isStageFullscreen, setIsStageFullscreen] = useState(false);
+  const [playerHudVisible, setPlayerHudVisible] = useState(true);
+  const [iframeReloadSeed, setIframeReloadSeed] = useState(0);
   const { user, userData, userRole } = useAuth();
   const display = useDeviceDisplay();
   const unifiedAnimeTitle = getUnifiedWorkTitle(anime, 'أنمي');
@@ -522,6 +533,62 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         activeBlobUrlRef.current = null;
       }
     };
+  }, []);
+
+  // Follow device sensor orientation naturally during fullscreen (no forced upside-down landscape lock)
+  useEffect(() => {
+    const syncFsState = () => {
+      const fsEl = document.fullscreenElement || (document as any).webkitFullscreenElement;
+      setIsStageFullscreen(Boolean(fsEl));
+      try {
+        (screen?.orientation as any)?.unlock?.();
+      } catch (_) {}
+    };
+    document.addEventListener('fullscreenchange', syncFsState);
+    document.addEventListener('webkitfullscreenchange', syncFsState);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFsState);
+      document.removeEventListener('webkitfullscreenchange', syncFsState);
+    };
+  }, []);
+
+  // Auto-hide floating player overlay strip after 3.5s of idle
+  useEffect(() => {
+    if (!playerHudVisible) return;
+    const stage = playerStageRef.current;
+    let timerId: number | null = window.setTimeout(() => setPlayerHudVisible(false), 3500);
+    const wakeOverlay = () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+      setPlayerHudVisible(true);
+      timerId = window.setTimeout(() => setPlayerHudVisible(false), 3500);
+    };
+    stage?.addEventListener('pointerdown', wakeOverlay, { passive: true });
+    stage?.addEventListener('pointermove', wakeOverlay, { passive: true });
+    stage?.addEventListener('touchstart', wakeOverlay, { passive: true });
+    return () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+      stage?.removeEventListener('pointerdown', wakeOverlay);
+      stage?.removeEventListener('pointermove', wakeOverlay);
+      stage?.removeEventListener('touchstart', wakeOverlay);
+    };
+  }, [playerHudVisible, activeServerUrl, resolvedIframeUrl, extractedStream?.url]);
+
+  const toggleStageFullscreen = React.useCallback(async () => {
+    const stage = playerStageRef.current;
+    if (!stage) return;
+    try {
+      const fsEl = document.fullscreenElement || (document as any).webkitFullscreenElement;
+      if (fsEl) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if ((document as any).webkitExitFullscreen) (document as any).webkitExitFullscreen();
+      } else {
+        if (stage.requestFullscreen) await stage.requestFullscreen();
+        else if ((stage as any).webkitRequestFullscreen) (stage as any).webkitRequestFullscreen();
+      }
+    } catch (_) {}
+    try {
+      (screen?.orientation as any)?.unlock?.();
+    } catch (_) {}
   }, []);
 
   const handleSafeBack = React.useCallback(() => {
@@ -1769,117 +1836,211 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               )
           )}
 
-          {/* External Player Launch Stage (no internal HTML5/HLS/iframe player) */}
-          <div className={`theme-keep-dark w-full bg-neutral-950 relative overflow-hidden ${
-            display.isTabletopPosture ? 'h-full' : 'aspect-video max-h-[300px] sm:max-h-[360px]'
-          }`}>
-            {watchStageBackdrop && (
-              <img
-                src={watchStageBackdrop}
-                alt={unifiedAnimeTitle}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover object-center opacity-40"
-              />
-            )}
-            <div className="absolute inset-0 bg-gradient-to-t from-black via-black/70 to-black/55" />
+          {/* Embedded Server Player + Direct Stream + Ad/Redirect Shield + Natural Fullscreen */}
+          {(() => {
+            const embedUrl = resolvedIframeUrl || activeServerUrl || '';
+            const canDirectHls =
+              extractedStream?.type === 'hls' &&
+              typeof document !== 'undefined' &&
+              Boolean(document.createElement('video').canPlayType('application/vnd.apple.mpegurl'));
+            const canPlayDirectVideo =
+              Boolean(extractedStream?.url) &&
+              (extractedStream?.type === 'direct' || canDirectHls) &&
+              (preferDirectPlayer || !embedUrl);
+            const hasPlayableSource = Boolean(canPlayDirectVideo || embedUrl);
 
-            <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
-              {loadingServers ? (
-                <div className="flex flex-col items-center gap-3">
-                  <div className="w-10 h-10 rounded-full border-2 border-purple-500 border-t-transparent animate-spin" />
-                  <span className="text-xs sm:text-sm font-bold text-neutral-300">
-                    جاري تجهيز روابط التشغيل الخارجي...
-                  </span>
-                </div>
-              ) : deadServerError && servers.filter((s) => s.category !== 'download').length === 0 ? (
-                <div className="max-w-sm space-y-2.5">
-                  <div className="w-12 h-12 mx-auto rounded-full bg-red-500/15 border border-red-500/35 flex items-center justify-center">
-                    <AlertCircle size={22} className="text-red-400" />
+            return (
+              <div
+                ref={playerStageRef}
+                onPointerDown={() => setPlayerHudVisible(true)}
+                className={`theme-keep-dark w-full bg-black relative overflow-hidden ${
+                  isStageFullscreen
+                    ? 'h-full w-full'
+                    : display.isTabletopPosture
+                      ? 'h-full'
+                      : 'aspect-video max-h-[300px] sm:max-h-[420px] lg:max-h-[520px]'
+                }`}
+              >
+                {loadingServers && !hasPlayableSource ? (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-neutral-950 p-4 text-center">
+                    {watchStageBackdrop && (
+                      <img
+                        src={watchStageBackdrop}
+                        alt={unifiedAnimeTitle}
+                        referrerPolicy="no-referrer"
+                        className="absolute inset-0 w-full h-full object-cover object-center opacity-25"
+                      />
+                    )}
+                    <div className="relative z-10 w-10 h-10 rounded-full border-2 border-purple-500 border-t-transparent animate-spin" />
+                    <span className="relative z-10 text-xs sm:text-sm font-bold text-neutral-300">
+                      جاري تجهيز سيرفر المشاهدة...
+                    </span>
                   </div>
-                  <p className="text-neutral-200 font-black text-xs sm:text-sm">
-                    تعذر الوصول لروابط المشاهدة لهذه الحلقة حالياً
-                  </p>
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleRefreshServers}
-                      disabled={loadingServers}
-                      className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-black transition cursor-pointer"
+                ) : deadServerError && servers.filter((s) => s.category !== 'download').length === 0 ? (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-neutral-950">
+                    <div className="max-w-sm space-y-2.5">
+                      <div className="w-12 h-12 mx-auto rounded-full bg-red-500/15 border border-red-500/35 flex items-center justify-center">
+                        <AlertCircle size={22} className="text-red-400" />
+                      </div>
+                      <p className="text-neutral-200 font-black text-xs sm:text-sm">
+                        تعذر الوصول لروابط المشاهدة لهذه الحلقة حالياً
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleRefreshServers}
+                          disabled={loadingServers}
+                          className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-black transition cursor-pointer"
+                        >
+                          تحديث السيرفرات
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleFetchBackupServers}
+                          disabled={loadingBackupServers}
+                          className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+                        >
+                          {loadingBackupServers && <Loader2 size={13} className="animate-spin" />}
+                          <span>مصدر احتياطي</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : hasPlayableSource ? (
+                  <>
+                    {canPlayDirectVideo ? (
+                      <video
+                        ref={videoRef}
+                        key={`vid_${extractedStream?.url}_${iframeReloadSeed}`}
+                        src={extractedStream!.url}
+                        poster={watchStageBackdrop || undefined}
+                        controls
+                        playsInline
+                        autoPlay
+                        preload="metadata"
+                        className="w-full h-full bg-black object-contain"
+                        onError={() => {
+                          if (embedUrl) {
+                            setPreferDirectPlayer(false);
+                          }
+                        }}
+                      >
+                        {(extractedStream?.subtitles || []).map((sub, idx) => (
+                          <track
+                            key={`${sub.file}_${idx}`}
+                            kind="subtitles"
+                            src={sub.file}
+                            label={sub.label || 'العربية'}
+                            srcLang={sub.lang || 'ar'}
+                            default={idx === 0}
+                          />
+                        ))}
+                      </video>
+                    ) : (
+                      <iframe
+                        key={`iframe_${embedUrl}_${playerAdShield ? 'shield' : 'raw'}_${iframeReloadSeed}`}
+                        src={embedUrl}
+                        title={`${unifiedAnimeTitle} - ${activeServerLabel || 'المشغل'}`}
+                        className="w-full h-full border-0 bg-black"
+                        referrerPolicy="no-referrer"
+                        allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                        allowFullScreen
+                        sandbox={
+                          playerAdShield
+                            ? 'allow-scripts allow-same-origin allow-forms allow-presentation allow-fullscreen'
+                            : undefined
+                        }
+                      />
+                    )}
+
+                    {/* Auto-hiding Floating Overlay Controls */}
+                    <div
+                      className={`pointer-events-none absolute top-2 inset-x-2 z-20 flex items-center justify-between gap-2 transition-opacity duration-300 ${
+                        playerHudVisible ? 'opacity-100' : 'opacity-0'
+                      }`}
                     >
-                      تحديث السيرفرات
-                    </button>
+                      <div className="pointer-events-auto flex items-center gap-1.5 min-w-0">
+                        {activeServerLabel && (
+                          <span className="px-2 py-1 rounded-lg bg-black/75 border border-white/15 text-[10px] font-black text-white/95 truncate max-w-[130px] shadow">
+                            {activeServerLabel}
+                          </span>
+                        )}
+                        {!canPlayDirectVideo && (
+                          <button
+                            type="button"
+                            onClick={() => setPlayerAdShield((v) => !v)}
+                            title={playerAdShield ? 'حماية الإعلانات والمنبثقات مفعّلة' : 'الحماية مخففة لهذا السيرفر'}
+                            className={`h-8 px-2 rounded-lg border text-[10px] font-black flex items-center gap-1 cursor-pointer transition shadow ${
+                              playerAdShield
+                                ? 'bg-emerald-950/85 border-emerald-400/40 text-emerald-300'
+                                : 'bg-amber-950/85 border-amber-400/40 text-amber-300'
+                            }`}
+                          >
+                            {playerAdShield ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
+                            <span className="hidden sm:inline">{playerAdShield ? 'حجب الإعلانات' : 'وضع السيرفر'}</span>
+                          </button>
+                        )}
+                        {extractedStream?.url && embedUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setPreferDirectPlayer((v) => !v)}
+                            className="h-8 px-2 rounded-lg bg-black/75 hover:bg-black/90 border border-white/15 text-[10px] font-black text-purple-200 cursor-pointer transition shadow"
+                          >
+                            {canPlayDirectVideo ? 'مشغل السيرفر' : 'مشغل مباشر'}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="pointer-events-auto flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setIframeReloadSeed((n) => n + 1)}
+                          aria-label="إعادة تحميل المشغل"
+                          title="إعادة تحميل المشغل"
+                          className="w-8 h-8 rounded-lg bg-black/75 hover:bg-black/90 border border-white/15 text-white flex items-center justify-center cursor-pointer transition shadow"
+                        >
+                          <RefreshCw size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={toggleStageFullscreen}
+                          aria-label={isStageFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}
+                          title={isStageFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}
+                          className="w-8 h-8 rounded-lg bg-black/75 hover:bg-purple-600/90 border border-white/15 text-white flex items-center justify-center cursor-pointer transition shadow"
+                        >
+                          {isStageFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-neutral-950 space-y-2.5">
+                    {watchStageBackdrop && (
+                      <img
+                        src={watchStageBackdrop}
+                        alt={unifiedAnimeTitle}
+                        referrerPolicy="no-referrer"
+                        className="absolute inset-0 w-full h-full object-cover object-center opacity-25"
+                      />
+                    )}
+                    <div className="relative z-10 w-12 h-12 mx-auto rounded-full bg-neutral-900/90 border border-neutral-800 flex items-center justify-center">
+                      <Tv size={20} className="text-neutral-400" />
+                    </div>
+                    <p className="relative z-10 text-neutral-300 font-bold text-xs sm:text-sm">لا تتوفر روابط تشغيل حالياً</p>
                     <button
                       type="button"
                       onClick={handleFetchBackupServers}
                       disabled={loadingBackupServers}
-                      className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+                      className="relative z-10 min-h-[40px] px-4 py-1.5 rounded-xl bg-amber-600/85 hover:bg-amber-500 text-white text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
                     >
                       {loadingBackupServers && <Loader2 size={13} className="animate-spin" />}
-                      <span>مصدر احتياطي</span>
+                      <span>البحث في المصدر الاحتياطي</span>
                     </button>
                   </div>
-                </div>
-              ) : servers.length > 0 || activeServerUrl || extractedStream?.url ? (
-                <div className="max-w-md w-full flex flex-col items-center gap-3">
-                  <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-black">
-                    <span className="px-2.5 py-1 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-200">
-                      {episode?.title || `الحلقة ${episode?.num || 1}`}
-                    </span>
-                    {activeServerLabel && (
-                      <span className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-neutral-200">
-                        {activeServerLabel}
-                      </span>
-                    )}
-                    {extractingStream && (
-                      <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-200 inline-flex items-center gap-1">
-                        <Loader2 size={11} className="animate-spin" />
-                        تجهيز رابط مباشر...
-                      </span>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={launchingExternalPlayer}
-                    onClick={() => openQualityPicker('play')}
-                    className="min-h-[48px] px-6 py-3 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-black text-sm shadow-xl shadow-purple-600/30 border border-white/20 flex items-center justify-center gap-2.5 transition active:scale-[0.98] cursor-pointer disabled:opacity-60"
-                  >
-                    {launchingExternalPlayer ? (
-                      <>
-                        <Loader2 size={18} className="animate-spin" />
-                        <span>جاري التوجيه للمشغل الخارجي...</span>
-                      </>
-                    ) : (
-                      <>
-                        <ExternalLink size={18} />
-                        <span>تشغيل في المشغل الخارجي</span>
-                      </>
-                    )}
-                  </button>
-
-                  <p className="text-[11px] font-bold text-neutral-300/90 max-w-xs leading-relaxed">
-                    يتم فتح الحلقة مباشرة عبر مشغل الفيديو الخارجي على جهازك (مثل VLC أو MX Player).
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  <div className="w-12 h-12 mx-auto rounded-full bg-neutral-900/90 border border-neutral-800 flex items-center justify-center">
-                    <ExternalLink size={20} className="text-neutral-400" />
-                  </div>
-                  <p className="text-neutral-300 font-bold text-xs sm:text-sm">لا تتوفر روابط تشغيل حالياً</p>
-                  <button
-                    type="button"
-                    onClick={handleFetchBackupServers}
-                    disabled={loadingBackupServers}
-                    className="min-h-[40px] px-4 py-1.5 rounded-xl bg-amber-600/85 hover:bg-amber-500 text-white text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
-                  >
-                    {loadingBackupServers && <Loader2 size={13} className="animate-spin" />}
-                    <span>البحث في المصدر الاحتياطي</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
         );
         })()}

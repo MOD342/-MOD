@@ -5,6 +5,60 @@ import { cleanAnimeTitle, getUnifiedWorkTitle } from '../utils/animeTitleCleaner
 import { isDeadLegacyHostUrl } from '../utils/arabicSourcesEdge';
 import { resolveApiUrl } from '../utils/apiUrl';
 
+const EPHEMERAL_CHAPTER_FRESH_MS = 10 * 60 * 1000;
+const EPHEMERAL_CHAPTER_STALE_MS = 20 * 60 * 1000;
+
+function isEphemeralChapterPages(chapterId: string, pages: ChapterPageEntry[]): boolean {
+  const id = String(chapterId || '').trim();
+  if (id && !id.includes('::')) {
+    return true;
+  }
+  return pages.some((p) => {
+    const u = `${p?.url || ''} ${p?.fallbackUrl || ''}`;
+    return /mangadex\.network|\/data\/[0-9a-f]{16,}\/|\/data-saver\/[0-9a-f]{16,}\/|[?&](?:token|expires|Signature|X-Amz-Signature)=/i.test(u);
+  });
+}
+
+function normalizeChapterPageEntries(pages: ChapterPageEntry[]): ChapterPageEntry[] {
+  return pages
+    .filter((p) => p && typeof p.url === 'string' && p.url.trim().length > 0)
+    .map((p, idx) => {
+      const rawUrl = String(p.url || '').trim();
+      const rawFallback = typeof p.fallbackUrl === 'string' ? p.fallbackUrl.trim() : '';
+      return {
+        index: Number(p.index || idx + 1),
+        url: rawUrl.startsWith('/api/') ? resolveApiUrl(rawUrl) : rawUrl,
+        ...(rawFallback
+          ? { fallbackUrl: rawFallback.startsWith('/api/') ? resolveApiUrl(rawFallback) : rawFallback }
+          : {}),
+      };
+    });
+}
+
+function isCloudChapterDocFresh(chapterId: string, cloudDoc: any): boolean {
+  if (!cloudDoc || !Array.isArray(cloudDoc.pages) || cloudDoc.pages.length === 0) return false;
+  if (Number(cloudDoc.failReports || 0) > 0) return false;
+  const now = Date.now();
+  const normalized = normalizeChapterPageEntries(cloudDoc.pages);
+  if (normalized.length === 0) return false;
+  const ephemeral = isEphemeralChapterPages(chapterId, normalized);
+  if (ephemeral) {
+    const updatedMs = Number(
+      typeof cloudDoc.updatedAt === 'number'
+        ? cloudDoc.updatedAt
+        : cloudDoc.updatedAt?.toMillis?.() || 0,
+    );
+    const freshUntil = Number(cloudDoc.freshUntil || 0);
+    // Reject old 7d-cached MangaDex @Home documents or entries older than 12 minutes
+    if (freshUntil > now + EPHEMERAL_CHAPTER_FRESH_MS * 3) {
+      return updatedMs > 0 && now - updatedMs < EPHEMERAL_CHAPTER_FRESH_MS;
+    }
+    return freshUntil > now;
+  }
+  const freshUntil = Number(cloudDoc.freshUntil || 0);
+  return freshUntil === 0 || freshUntil > now;
+}
+
 // ============================================================================
 // Constants & Quotas
 // ============================================================================
@@ -2072,7 +2126,13 @@ export async function getChapterPagesWithCloud(
   if (!forceRefresh) {
     const localHit = ramGet<ChapterPageEntry[]>(localKey) || (await idbGet<ChapterPageEntry[]>(localKey));
     if (localHit?.data?.length && Date.now() < localHit.freshUntil) {
-      return localHit.data;
+      const normalizedLocal = normalizeChapterPageEntries(localHit.data);
+      const expiredEphemeral =
+        isEphemeralChapterPages(chapterId, normalizedLocal) &&
+        Date.now() - Number(localHit.updatedAt || 0) > EPHEMERAL_CHAPTER_FRESH_MS;
+      if (normalizedLocal.length > 0 && !expiredEphemeral) {
+        return normalizedLocal;
+      }
     }
 
     const cloudPromise = safeCloudGetFast('catalog_chapter_pages', chapterKey, 500).catch(() => null);
@@ -2091,40 +2151,36 @@ export async function getChapterPagesWithCloud(
 
     if (winner.kind === 'cloud') {
       const cloudDoc = winner.doc;
-      if (
-        cloudDoc &&
-        Array.isArray(cloudDoc.pages) &&
-        cloudDoc.pages.length > 0 &&
-        Number(cloudDoc.failReports || 0) === 0
-      ) {
+      if (isCloudChapterDocFresh(chapterId, cloudDoc)) {
+        const normalizedPages = normalizeChapterPageEntries(cloudDoc!.pages);
+        const ephemeral = isEphemeralChapterPages(chapterId, normalizedPages);
         const now = Date.now();
-        const freshUntil = Number(cloudDoc.freshUntil) || now + 7 * 24 * 3600 * 1000;
-        const staleUntil = Number(cloudDoc.staleUntil) || now + 30 * 24 * 3600 * 1000;
+        const freshUntil = ephemeral
+          ? now + EPHEMERAL_CHAPTER_FRESH_MS
+          : Number(cloudDoc!.freshUntil) || now + 7 * 24 * 3600 * 1000;
+        const staleUntil = ephemeral
+          ? now + EPHEMERAL_CHAPTER_STALE_MS
+          : Number(cloudDoc!.staleUntil) || now + 30 * 24 * 3600 * 1000;
         await idbSet({
           key: localKey,
-          data: cloudDoc.pages,
+          data: normalizedPages,
           freshUntil,
           staleUntil,
-          contentHash: String(cloudDoc.contentHash || ''),
+          contentHash: String(cloudDoc!.contentHash || ''),
           updatedAt: now,
         });
-        return cloudDoc.pages;
+        return normalizedPages;
       }
-      const pages = await livePagesPromise;
+      const pages = normalizeChapterPageEntries(await livePagesPromise);
       if (pages.length > 0) {
-        const sanitizedPages = sanitizeFirestoreData(
-          pages.slice(0, 500).map((p, idx) => ({
-            index: Number(p.index || idx + 1),
-            url: String(p.url || ''),
-            ...(p.fallbackUrl ? { fallbackUrl: String(p.fallbackUrl) } : {}),
-          })),
-        );
+        const sanitizedPages = sanitizeFirestoreData(pages.slice(0, 500));
+        const ephemeral = isEphemeralChapterPages(chapterId, sanitizedPages);
         const now = Date.now();
-        const freshUntil = now + 7 * 24 * 3600 * 1000;
-        const staleUntil = now + 30 * 24 * 3600 * 1000;
+        const freshUntil = now + (ephemeral ? EPHEMERAL_CHAPTER_FRESH_MS : 7 * 24 * 3600 * 1000);
+        const staleUntil = now + (ephemeral ? EPHEMERAL_CHAPTER_STALE_MS : 30 * 24 * 3600 * 1000);
         const hash = computeContentHash(sanitizedPages);
         await idbSet({ key: localKey, data: sanitizedPages, freshUntil, staleUntil, contentHash: hash, updatedAt: now });
-        if (canAttemptCloudWrite()) {
+        if (canAttemptCloudWrite() && !ephemeral) {
           void safeCloudSet('catalog_chapter_pages', chapterKey, {
             chapterId: String(chapterId),
             mangaKey,
@@ -2141,37 +2197,35 @@ export async function getChapterPagesWithCloud(
       }
       return [];
     } else if (winner.pages.length > 0) {
-      const pages = winner.pages;
-      const sanitizedPages = sanitizeFirestoreData(
-        pages.slice(0, 500).map((p, idx) => ({
-          index: Number(p.index || idx + 1),
-          url: String(p.url || ''),
-          ...(p.fallbackUrl ? { fallbackUrl: String(p.fallbackUrl) } : {}),
-        })),
-      );
-      const now = Date.now();
-      const freshUntil = now + 7 * 24 * 3600 * 1000;
-      const staleUntil = now + 30 * 24 * 3600 * 1000;
-      const hash = computeContentHash(sanitizedPages);
-      await idbSet({ key: localKey, data: sanitizedPages, freshUntil, staleUntil, contentHash: hash, updatedAt: now });
-      if (canAttemptCloudWrite()) {
-        void safeCloudSet('catalog_chapter_pages', chapterKey, {
-          chapterId: String(chapterId),
-          mangaKey,
-          quality,
-          pages: sanitizedPages,
-          pagesCount: sanitizedPages.length,
-          contentHash: hash,
-          freshUntil,
-          staleUntil,
-          failReports: 0,
-        });
+      const pages = normalizeChapterPageEntries(winner.pages);
+      if (pages.length > 0) {
+        const sanitizedPages = sanitizeFirestoreData(pages.slice(0, 500));
+        const ephemeral = isEphemeralChapterPages(chapterId, sanitizedPages);
+        const now = Date.now();
+        const freshUntil = now + (ephemeral ? EPHEMERAL_CHAPTER_FRESH_MS : 7 * 24 * 3600 * 1000);
+        const staleUntil = now + (ephemeral ? EPHEMERAL_CHAPTER_STALE_MS : 30 * 24 * 3600 * 1000);
+        const hash = computeContentHash(sanitizedPages);
+        await idbSet({ key: localKey, data: sanitizedPages, freshUntil, staleUntil, contentHash: hash, updatedAt: now });
+        if (canAttemptCloudWrite() && !ephemeral) {
+          void safeCloudSet('catalog_chapter_pages', chapterKey, {
+            chapterId: String(chapterId),
+            mangaKey,
+            quality,
+            pages: sanitizedPages,
+            pagesCount: sanitizedPages.length,
+            contentHash: hash,
+            freshUntil,
+            staleUntil,
+            failReports: 0,
+          });
+        }
+        return sanitizedPages;
       }
-      return sanitizedPages;
+      return [];
     } else {
       const fallbackCloud = await cloudPromise;
-      if (fallbackCloud && Array.isArray(fallbackCloud.pages) && fallbackCloud.pages.length > 0) {
-        return fallbackCloud.pages;
+      if (isCloudChapterDocFresh(chapterId, fallbackCloud)) {
+        return normalizeChapterPageEntries(fallbackCloud!.pages);
       }
       return [];
     }
@@ -2182,20 +2236,15 @@ export async function getChapterPagesWithCloud(
     { cache: forceRefresh ? 'no-store' : 'default' },
   );
   const json = await safeParseJsonResponse(res);
-  const pages: ChapterPageEntry[] = json?.success && Array.isArray(json.data?.pages) ? json.data.pages : [];
+  const rawPages: ChapterPageEntry[] = json?.success && Array.isArray(json.data?.pages) ? json.data.pages : [];
+  const pages = normalizeChapterPageEntries(rawPages);
   if (pages.length === 0) return [];
 
-  const sanitizedPages = sanitizeFirestoreData(
-    pages.slice(0, 500).map((p, idx) => ({
-      index: Number(p.index || idx + 1),
-      url: String(p.url || ''),
-      ...(p.fallbackUrl ? { fallbackUrl: String(p.fallbackUrl) } : {}),
-    })),
-  );
-
+  const sanitizedPages = sanitizeFirestoreData(pages.slice(0, 500));
+  const ephemeral = isEphemeralChapterPages(chapterId, sanitizedPages);
   const now = Date.now();
-  const freshUntil = now + 7 * 24 * 3600 * 1000;
-  const staleUntil = now + 30 * 24 * 3600 * 1000;
+  const freshUntil = now + (ephemeral ? EPHEMERAL_CHAPTER_FRESH_MS : 7 * 24 * 3600 * 1000);
+  const staleUntil = now + (ephemeral ? EPHEMERAL_CHAPTER_STALE_MS : 30 * 24 * 3600 * 1000);
   const hash = computeContentHash(sanitizedPages);
 
   await idbSet({
@@ -2207,7 +2256,7 @@ export async function getChapterPagesWithCloud(
     updatedAt: now,
   });
 
-  if (canAttemptCloudWrite()) {
+  if (canAttemptCloudWrite() && !ephemeral) {
     void safeCloudSet('catalog_chapter_pages', chapterKey, {
       chapterKey,
       mangaKey,
@@ -2234,28 +2283,35 @@ export async function tryReadChapterPagesCacheOrCloud(
 
   const localHit = ramGet<ChapterPageEntry[]>(localKey) || (await idbGet<ChapterPageEntry[]>(localKey));
   if (localHit?.data?.length && Date.now() < localHit.freshUntil) {
-    return localHit.data;
+    const normalizedLocal = normalizeChapterPageEntries(localHit.data);
+    const expiredEphemeral =
+      isEphemeralChapterPages(chapterId, normalizedLocal) &&
+      Date.now() - Number(localHit.updatedAt || 0) > EPHEMERAL_CHAPTER_FRESH_MS;
+    if (normalizedLocal.length > 0 && !expiredEphemeral) {
+      return normalizedLocal;
+    }
   }
 
   const cloudDoc = await safeCloudGetFast('catalog_chapter_pages', chapterKey, 300);
-  if (
-    cloudDoc &&
-    Array.isArray(cloudDoc.pages) &&
-    cloudDoc.pages.length > 0 &&
-    Number(cloudDoc.failReports || 0) === 0
-  ) {
+  if (isCloudChapterDocFresh(chapterId, cloudDoc)) {
+    const normalizedPages = normalizeChapterPageEntries(cloudDoc!.pages);
+    const ephemeral = isEphemeralChapterPages(chapterId, normalizedPages);
     const now = Date.now();
-    const freshUntil = Number(cloudDoc.freshUntil) || now + 7 * 24 * 3600 * 1000;
-    const staleUntil = Number(cloudDoc.staleUntil) || now + 30 * 24 * 3600 * 1000;
+    const freshUntil = ephemeral
+      ? now + EPHEMERAL_CHAPTER_FRESH_MS
+      : Number(cloudDoc!.freshUntil) || now + 7 * 24 * 3600 * 1000;
+    const staleUntil = ephemeral
+      ? now + EPHEMERAL_CHAPTER_STALE_MS
+      : Number(cloudDoc!.staleUntil) || now + 30 * 24 * 3600 * 1000;
     await idbSet({
       key: localKey,
-      data: cloudDoc.pages,
+      data: normalizedPages,
       freshUntil,
       staleUntil,
-      contentHash: String(cloudDoc.contentHash || ''),
+      contentHash: String(cloudDoc!.contentHash || ''),
       updatedAt: now,
     });
-    return cloudDoc.pages;
+    return normalizedPages;
   }
 
   return null;
@@ -2273,17 +2329,14 @@ export async function cacheResolvedChapterPages(
   const mangaKey = toCanonicalKey('mangav2', mangaId || 'unknown');
   const localKey = `chpages_v2:${chapterKey}`;
 
-  const sanitizedPages = sanitizeFirestoreData(
-    pages.slice(0, 500).map((p, idx) => ({
-      index: Number(p.index || idx + 1),
-      url: String(p.url || ''),
-      ...(p.fallbackUrl ? { fallbackUrl: String(p.fallbackUrl) } : {}),
-    })),
-  );
+  const normalized = normalizeChapterPageEntries(pages);
+  if (normalized.length === 0) return;
+  const sanitizedPages = sanitizeFirestoreData(normalized.slice(0, 500));
+  const ephemeral = isEphemeralChapterPages(chapterId, sanitizedPages);
 
   const now = Date.now();
-  const freshUntil = now + 7 * 24 * 3600 * 1000;
-  const staleUntil = now + 30 * 24 * 3600 * 1000;
+  const freshUntil = now + (ephemeral ? EPHEMERAL_CHAPTER_FRESH_MS : 7 * 24 * 3600 * 1000);
+  const staleUntil = now + (ephemeral ? EPHEMERAL_CHAPTER_STALE_MS : 30 * 24 * 3600 * 1000);
   const hash = computeContentHash(sanitizedPages);
 
   await idbSet({
@@ -2295,7 +2348,7 @@ export async function cacheResolvedChapterPages(
     updatedAt: now,
   });
 
-  if (canAttemptCloudWrite()) {
+  if (canAttemptCloudWrite() && !ephemeral) {
     void safeCloudSet('catalog_chapter_pages', chapterKey, {
       chapterKey,
       mangaKey,

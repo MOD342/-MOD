@@ -475,10 +475,10 @@ function findMainActivityJava(dir) {
 function generateBackgroundSyncJobServiceJava(packageName, targetDir) {
   const jobServicePath = path.join(targetDir, 'OtakuBackgroundSyncJobService.java');
   const existingJob = fs.existsSync(jobServicePath) ? fs.readFileSync(jobServicePath, 'utf8') : '';
-  if (!existingJob.includes('OTAKU_BG_JOB_V5')) {
+  if (!existingJob.includes('OTAKU_BG_JOB_V6')) {
     const jobServiceJava = `package ${packageName};
 
-// OTAKU_BG_JOB_V5
+// OTAKU_BG_JOB_V6
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -1265,9 +1265,20 @@ public class OtakuBackgroundSyncJobService extends JobService {
                     }
                 } catch (Throwable ignored) {}
             }
+            String cleanTag = (tag != null && !tag.trim().isEmpty())
+                ? (tag.trim().startsWith("otaku_") ? tag.trim() : ("otaku_" + tag.trim()))
+                : null;
+            if (cleanTag != null && cleanTag.length() > 96) {
+                cleanTag = cleanTag.substring(0, 96);
+            }
+            String groupKey = cleanTag != null ? cleanTag : ("otaku_bg_" + Math.max(1, notifId));
+
             NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, channelId)
                 .setSmallIcon(smallIconRes)
                 .setColor(0xFFFF1744)
+                .setGroup(groupKey)
+                .setGroupSummary(false)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
                 .setSubText("اوتاكو MOD")
                 .setContentTitle(title)
                 .setContentText(body)
@@ -1307,11 +1318,7 @@ public class OtakuBackgroundSyncJobService extends JobService {
             PendingIntent contentIntent = PendingIntent.getActivity(ctx, Math.max(1, notifId), tapIntent, piFlags);
             builder.setContentIntent(contentIntent);
 
-            String cleanTag = (tag != null && !tag.trim().isEmpty())
-                ? (tag.trim().startsWith("otaku_") ? tag.trim() : ("otaku_" + tag.trim()))
-                : null;
             if (cleanTag != null) {
-                if (cleanTag.length() > 96) cleanTag = cleanTag.substring(0, 96);
                 NotificationManagerCompat.from(ctx).notify(cleanTag, Math.max(1, notifId), builder.build());
             } else {
                 NotificationManagerCompat.from(ctx).notify(Math.max(1, notifId), builder.build());
@@ -1322,7 +1329,7 @@ public class OtakuBackgroundSyncJobService extends JobService {
 `;
 
     fs.writeFileSync(jobServicePath, jobServiceJava, 'utf8');
-    console.log('✅ OtakuBackgroundSyncJobService.java تم تحديثه إلى OTAKU_BG_JOB_V5.');
+    console.log('✅ OtakuBackgroundSyncJobService.java تم تحديثه إلى OTAKU_BG_JOB_V6.');
   }
 
   const alarmReceiverPath = path.join(targetDir, 'OtakuBackgroundAlarmReceiver.java');
@@ -1632,14 +1639,14 @@ function patchMainActivityJava() {
 
   generateBackgroundSyncJobServiceJava(packageName, path.dirname(mainActivityPath));
 
-  if (current.includes('MOD_NATIVE_BRIDGE_V12')) {
-    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V12.');
+  if (current.includes('MOD_NATIVE_BRIDGE_V14')) {
+    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V14.');
     return;
   }
 
   const upgradedJava = `package ${packageName};
 
-// MOD_NATIVE_BRIDGE_V12
+// MOD_NATIVE_BRIDGE_V14
 import android.app.DownloadManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -1649,10 +1656,12 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.graphics.Rect;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
@@ -1664,12 +1673,18 @@ import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.FrameLayout;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -1679,8 +1694,12 @@ import androidx.core.view.DisplayCutoutCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebChromeClient;
+import com.getcapacitor.BridgeWebViewClient;
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -1688,6 +1707,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -1707,6 +1727,44 @@ public class MainActivity extends BridgeActivity {
     private final ExecutorService notifExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService downloadExecutor = Executors.newFixedThreadPool(2);
     private volatile String pendingNotificationExtraJson = null;
+    private View customVideoView = null;
+    private FrameLayout customVideoContainer = null;
+    private WebChromeClient.CustomViewCallback customVideoCallback = null;
+    private OnBackPressedCallback customVideoBackCallback = null;
+
+    private static final String[] AD_BLOCKED_HOSTS = new String[] {
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.",
+        "popads.net", "popcash.net", "exoclick.com", "exosrv.com", "realsrv.com",
+        "adsterra.com", "highperformanceformat.com", "effectivegatecpm.com", "profitablecpmrate.com",
+        "propellerads.com", "monetag.com", "acscdn.com", "alwingulla.com", "in-page-push.com",
+        "hilltopads.net", "juicyads.com", "tsyndicate.com", "adtng.com", "trafficjunky.",
+        "onclickalgo.com", "onclickads.net", "onclkds.com", "pushwhy.com", "bet365", "1xbet"
+    };
+
+    private static boolean isBlockedAdUrlNative(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
+        String lower = rawUrl.trim().toLowerCase(Locale.ROOT);
+        if (lower.startsWith("intent:") || lower.startsWith("market:")) return true;
+        for (String h : AD_BLOCKED_HOSTS) {
+            if (lower.contains(h)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isAppLocalOriginNative(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return true;
+        String lower = rawUrl.trim().toLowerCase(Locale.ROOT);
+        return lower.startsWith("https://localhost")
+            || lower.startsWith("http://localhost")
+            || lower.startsWith("http://127.0.0.1")
+            || lower.startsWith("capacitor://")
+            || lower.startsWith("file://")
+            || lower.startsWith("about:blank")
+            || lower.startsWith("data:")
+            || lower.startsWith("blob:")
+            || lower.startsWith("https://accounts.google.com/")
+            || lower.contains(".firebaseapp.com/");
+    }
 
     private static class PublicDownloadSession {
         OutputStream out;
@@ -1740,6 +1798,13 @@ public class MainActivity extends BridgeActivity {
                 getWindow().setAttributes(lp);
             }
         } catch (Throwable ignored) {}
+        customVideoBackCallback = new OnBackPressedCallback(false) {
+            @Override
+            public void handleOnBackPressed() {
+                exitCustomVideoFullscreen();
+            }
+        };
+        getOnBackPressedDispatcher().addCallback(this, customVideoBackCallback);
         attachNativeBridgeAndCutoutListener();
         captureNotificationTapIntent(getIntent());
         OtakuBackgroundSyncJobService.syncScheduleFromPrefs(this);
@@ -1776,6 +1841,32 @@ public class MainActivity extends BridgeActivity {
         super.onDestroy();
     }
 
+    private void exitCustomVideoFullscreen() {
+        runOnUiThread(() -> {
+            try {
+                if (customVideoContainer != null) {
+                    ViewGroup decorView = (ViewGroup) getWindow().getDecorView();
+                    decorView.removeView(customVideoContainer);
+                    customVideoContainer = null;
+                }
+                customVideoView = null;
+                if (customVideoCallback != null) {
+                    try { customVideoCallback.onCustomViewHidden(); } catch (Throwable ignored) {}
+                    customVideoCallback = null;
+                }
+                if (customVideoBackCallback != null) {
+                    customVideoBackCallback.setEnabled(false);
+                }
+                WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+                if (controller != null) {
+                    controller.show(WindowInsetsCompat.Type.systemBars());
+                }
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                ViewCompat.requestApplyInsets(getWindow().getDecorView());
+            } catch (Throwable ignored) {}
+        });
+    }
+
     private void attachNativeBridgeAndCutoutListener() {
         try {
             if (getBridge() != null && getBridge().getWebView() != null) {
@@ -1788,8 +1879,97 @@ public class MainActivity extends BridgeActivity {
                         settings.setJavaScriptEnabled(true);
                         settings.setDomStorageEnabled(true);
                         settings.setDatabaseEnabled(true);
+                        settings.setSupportMultipleWindows(false);
+                        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+                        settings.setMediaPlaybackRequiresUserGesture(false);
                     }
                 } catch (Throwable ignored) {}
+
+                webView.setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
+                    @Override
+                    public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
+                        return false;
+                    }
+
+                    @Override
+                    public void onShowCustomView(View view, CustomViewCallback callback) {
+                        if (view == null) {
+                            if (callback != null) callback.onCustomViewHidden();
+                            return;
+                        }
+                        if (customVideoView != null) {
+                            if (callback != null) callback.onCustomViewHidden();
+                            return;
+                        }
+                        runOnUiThread(() -> {
+                            try {
+                                customVideoView = view;
+                                customVideoCallback = callback;
+                                FrameLayout container = new FrameLayout(MainActivity.this);
+                                container.setBackgroundColor(Color.BLACK);
+                                container.addView(view, new FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                ));
+                                ViewGroup decorView = (ViewGroup) getWindow().getDecorView();
+                                decorView.addView(container, new ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                ));
+                                customVideoContainer = container;
+                                if (customVideoBackCallback != null) {
+                                    customVideoBackCallback.setEnabled(true);
+                                }
+                                WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), decorView);
+                                if (controller != null) {
+                                    controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                                    controller.hide(WindowInsetsCompat.Type.systemBars());
+                                }
+                                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
+                            } catch (Throwable ignored) {}
+                        });
+                    }
+
+                    @Override
+                    public void onHideCustomView() {
+                        exitCustomVideoFullscreen();
+                    }
+                });
+
+                webView.setWebViewClient(new BridgeWebViewClient(getBridge()) {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                        try {
+                            String urlStr = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
+                            if (isBlockedAdUrlNative(urlStr)) {
+                                return true;
+                            }
+                            if (request != null && request.isForMainFrame() && !isAppLocalOriginNative(urlStr)) {
+                                return true;
+                            }
+                        } catch (Throwable ignored) {}
+                        return super.shouldOverrideUrlLoading(view, request);
+                    }
+
+                    @Override
+                    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                        try {
+                            String urlStr = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
+                            if (isBlockedAdUrlNative(urlStr)) {
+                                return new WebResourceResponse(
+                                    "text/plain",
+                                    "utf-8",
+                                    204,
+                                    "No Content",
+                                    null,
+                                    new ByteArrayInputStream("".getBytes(StandardCharsets.UTF_8))
+                                );
+                            }
+                        } catch (Throwable ignored) {}
+                        return super.shouldInterceptRequest(view, request);
+                    }
+                });
+
                 webView.addJavascriptInterface(new AndroidNativeBridge(), "AndroidNativeBridge");
                 webView.setDownloadListener(new DownloadListener() {
                     @Override
@@ -2914,18 +3094,19 @@ public class MainActivity extends BridgeActivity {
                 final int progress = Math.max(0, Math.min(100, obj.optInt("progress", 0)));
                 final boolean indeterminate = obj.optBoolean("indeterminate", false);
                 final boolean ongoing = obj.optBoolean("ongoing", false);
+                final String stage = obj.optString("stage", ongoing ? "downloading" : "completed");
                 final boolean silent = obj.optBoolean("silent", true);
                 final boolean autoCancel = obj.optBoolean("autoCancel", !ongoing);
                 final String channelId = obj.optString(
                     "channelId",
-                    ongoing ? "animemod_downloads_progress" : "animemod_downloads"
+                    (ongoing || "paused".equals(stage)) ? "animemod_downloads_progress_v2" : "animemod_downloads"
                 );
                 final String extraJson = (obj.has("extra") && !obj.isNull("extra"))
                     ? String.valueOf(obj.get("extra"))
                     : "";
 
                 notifExecutor.execute(() -> showDownloadProgressNotificationInternal(
-                    notifId, title, body, progress, indeterminate, ongoing, silent, autoCancel, channelId, extraJson
+                    notifId, stage, title, body, progress, indeterminate, ongoing, silent, autoCancel, channelId, extraJson
                 ));
                 return true;
             } catch (Throwable ignored) {
@@ -2936,7 +3117,9 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public boolean cancelDownloadNotification(int notifId) {
             try {
-                NotificationManagerCompat.from(MainActivity.this).cancel(notifId);
+                NotificationManagerCompat nm = NotificationManagerCompat.from(MainActivity.this);
+                nm.cancel(notifId);
+                nm.cancel("otaku_dl_" + notifId, notifId);
                 return true;
             } catch (Throwable ignored) {
                 return false;
@@ -3027,6 +3210,9 @@ public class MainActivity extends BridgeActivity {
         try {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
+            if ("animemod_downloads_progress_v2".equals(channelId)) {
+                try { nm.deleteNotificationChannel("animemod_downloads_progress"); } catch (Throwable ignored) {}
+            }
             if (nm.getNotificationChannel(channelId) != null) return;
             String label = "تنبيهات اوتاكو MOD";
             int importance = NotificationManager.IMPORTANCE_HIGH;
@@ -3034,15 +3220,15 @@ public class MainActivity extends BridgeActivity {
             else if ("animemod_social".equals(channelId)) label = "الردود والتفاعلات";
             else if ("animemod_system".equals(channelId)) label = "إعلانات النظام والبطولات";
             else if ("animemod_downloads".equals(channelId)) label = "حالة التنزيلات";
-            else if ("animemod_downloads_progress".equals(channelId)) {
+            else if ("animemod_downloads_progress_v2".equals(channelId) || "animemod_downloads_progress".equals(channelId)) {
                 label = "شريط تقدم التنزيلات الحية";
-                importance = NotificationManager.IMPORTANCE_LOW;
+                importance = NotificationManager.IMPORTANCE_DEFAULT;
             } else if ("animemod_bg_monitor".equals(channelId)) {
                 label = "المزامنة الخفيفة بالخلفية";
                 importance = NotificationManager.IMPORTANCE_MIN;
             }
             NotificationChannel ch = new NotificationChannel(channelId, label, importance);
-            if ("animemod_downloads_progress".equals(channelId) || "animemod_bg_monitor".equals(channelId)) {
+            if ("animemod_downloads_progress_v2".equals(channelId) || "animemod_downloads_progress".equals(channelId) || "animemod_bg_monitor".equals(channelId)) {
                 ch.enableVibration(false);
                 ch.setSound(null, null);
                 ch.setShowBadge(false);
@@ -3128,6 +3314,7 @@ public class MainActivity extends BridgeActivity {
 
     private void showDownloadProgressNotificationInternal(
         int notifId,
+        String stage,
         String title,
         String body,
         int progress,
@@ -3143,18 +3330,23 @@ public class MainActivity extends BridgeActivity {
             int smallIconRes = getResources().getIdentifier("ic_stat_otakumod", "drawable", getPackageName());
             if (smallIconRes == 0) smallIconRes = getApplicationInfo().icon;
 
+            String subProgressText = (!indeterminate && ongoing)
+                ? ("اوتاكو MOD • " + progress + "%")
+                : "اوتاكو MOD • التنزيلات";
             NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, channelId)
                 .setSmallIcon(smallIconRes)
                 .setColor(0xFFFF1744)
                 .setGroup("otaku_dl_" + notifId)
-                .setSubText("اوتاكو MOD • التنزيلات")
+                .setGroupSummary(false)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
+                .setSubText(subProgressText)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setOngoing(ongoing)
                 .setAutoCancel(autoCancel)
                 .setOnlyAlertOnce(true)
                 .setSilent(silent)
-                .setPriority(ongoing ? NotificationCompat.PRIORITY_LOW : NotificationCompat.PRIORITY_HIGH)
+                .setPriority(ongoing ? NotificationCompat.PRIORITY_DEFAULT : NotificationCompat.PRIORITY_HIGH)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
 
             try {
@@ -3167,7 +3359,8 @@ public class MainActivity extends BridgeActivity {
                 }
             } catch (Throwable ignored) {}
 
-            if (ongoing || (!indeterminate && progress > 0 && progress < 100)) {
+            boolean showBar = ongoing || "paused".equals(stage);
+            if (showBar) {
                 builder.setProgress(100, progress, indeterminate);
             } else {
                 builder.setProgress(0, 0, false);
@@ -3191,7 +3384,7 @@ public class MainActivity extends BridgeActivity {
             PendingIntent contentIntent = PendingIntent.getActivity(MainActivity.this, notifId, tapIntent, piFlags);
             builder.setContentIntent(contentIntent);
 
-            NotificationManagerCompat.from(MainActivity.this).notify(notifId, builder.build());
+            NotificationManagerCompat.from(MainActivity.this).notify("otaku_dl_" + notifId, notifId, builder.build());
         } catch (Throwable ignored) {}
     }
 
@@ -3222,9 +3415,20 @@ public class MainActivity extends BridgeActivity {
                 } catch (Throwable ignored) {}
             }
 
+            String cleanTag = (tag != null && !tag.trim().isEmpty())
+                ? (tag.trim().startsWith("otaku_") ? tag.trim() : ("otaku_" + tag.trim()))
+                : null;
+            if (cleanTag != null && cleanTag.length() > 96) {
+                cleanTag = cleanTag.substring(0, 96);
+            }
+            String groupKey = cleanTag != null ? cleanTag : ("otaku_rich_" + notifId);
+
             NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, channelId)
                 .setSmallIcon(smallIconRes)
                 .setColor(0xFFFF1744)
+                .setGroup(groupKey)
+                .setGroupSummary(false)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
                 .setSubText("اوتاكو MOD")
                 .setContentTitle(title)
                 .setContentText(body)
@@ -3264,11 +3468,7 @@ public class MainActivity extends BridgeActivity {
             PendingIntent contentIntent = PendingIntent.getActivity(MainActivity.this, notifId, tapIntent, piFlags);
             builder.setContentIntent(contentIntent);
 
-            String cleanTag = (tag != null && !tag.trim().isEmpty())
-                ? (tag.trim().startsWith("otaku_") ? tag.trim() : ("otaku_" + tag.trim()))
-                : null;
             if (cleanTag != null) {
-                if (cleanTag.length() > 96) cleanTag = cleanTag.substring(0, 96);
                 NotificationManagerCompat.from(MainActivity.this).notify(cleanTag, notifId, builder.build());
             } else {
                 NotificationManagerCompat.from(MainActivity.this).notify(notifId, builder.build());
@@ -3279,7 +3479,7 @@ public class MainActivity extends BridgeActivity {
 `;
 
   fs.writeFileSync(mainActivityPath, upgradedJava, 'utf8');
-  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V12 (تنزيل مباشر سريع + إدارة أنظف للخيوط والإشعارات).');
+  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V14 (حماية الإشعارات والتشغيل المدمج بدون تجميع قسري).');
 }
 
 function findMatchingBraceEnd(source, openBraceIndex) {

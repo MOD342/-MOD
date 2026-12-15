@@ -1455,7 +1455,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 : ''
             }`}
           >
-            {/* Physical Left: Favorite + Random + Share */}
+            {/* Physical Left: Bare Colored Icon-Only Buttons (Favorite + Random + Share) */}
             <div
               style={isFlankCenter ? { width: `${barGeo.leftZoneWidth}px` } : undefined}
               className={`flex items-center justify-start ${isCompact ? 'gap-1' : 'gap-1.5'} min-w-0`}
@@ -1479,12 +1479,13 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 }}
                 title="المفضلة"
                 aria-label="المفضلة"
-                className={`${btnCls} bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] hover:text-[#FF1744] hover:scale-105 active:scale-95 transition-all duration-300 pointer-events-auto cursor-pointer shrink-0`}
+                className={`${btnCls} bg-transparent border-0 rounded-none flex items-center justify-center hover:scale-110 active:scale-95 transition-transform duration-200 pointer-events-auto cursor-pointer shrink-0 [filter:drop-shadow(0_2px_4px_rgba(0,0,0,0.95))_drop-shadow(0_0_8px_rgba(0,0,0,0.75))]`}
               >
                 <Heart
-                  size={isCompact ? 18 : 20}
+                  size={isCompact ? 20 : 22}
+                  strokeWidth={2.4}
                   fill={userEntry?.isFavorite ? '#FF1744' : 'transparent'}
-                  className={userEntry?.isFavorite ? 'text-[#FF1744]' : 'text-white'}
+                  className={userEntry?.isFavorite ? 'text-[#FF1744]' : 'text-rose-300'}
                 />
               </button>
               <button
@@ -1500,18 +1501,18 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 }}
                 title="أنمي عشوائي"
                 aria-label="أنمي عشوائي"
-                className={`${btnCls} bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] hover:text-purple-400 hover:scale-105 active:scale-95 disabled:opacity-50 transition-all duration-300 pointer-events-auto cursor-pointer shrink-0`}
+                className={`${btnCls} bg-transparent border-0 rounded-none flex items-center justify-center text-violet-300 hover:text-violet-200 hover:scale-110 active:scale-95 disabled:opacity-50 transition-transform duration-200 pointer-events-auto cursor-pointer shrink-0 [filter:drop-shadow(0_2px_4px_rgba(0,0,0,0.95))_drop-shadow(0_0_8px_rgba(0,0,0,0.75))]`}
               >
                 {randomLoading ? (
-                  <Loader2 size={isCompact ? 17 : 19} className="animate-spin text-purple-400" />
+                  <Loader2 size={isCompact ? 19 : 21} className="animate-spin text-violet-300" />
                 ) : (
                   <svg
-                    width={isCompact ? '17' : '19'}
-                    height={isCompact ? '17' : '19'}
+                    width={isCompact ? '19' : '21'}
+                    height={isCompact ? '19' : '21'}
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
-                    strokeWidth="2.2"
+                    strokeWidth="2.5"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   >
@@ -1537,9 +1538,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 }
                 title="مشاركة الأنمي"
                 aria-label="مشاركة الأنمي"
-                className={`${btnCls} bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] hover:text-emerald-400 hover:scale-105 active:scale-95 transition-all duration-300 pointer-events-auto cursor-pointer shrink-0`}
+                className={`${btnCls} bg-transparent border-0 rounded-none flex items-center justify-center text-emerald-300 hover:text-emerald-200 hover:scale-110 active:scale-95 transition-transform duration-200 pointer-events-auto cursor-pointer shrink-0 [filter:drop-shadow(0_2px_4px_rgba(0,0,0,0.95))_drop-shadow(0_0_8px_rgba(0,0,0,0.75))]`}
               >
-                <Share2 size={isCompact ? 16 : 18} />
+                <Share2 size={isCompact ? 18 : 20} strokeWidth={2.4} />
               </button>
             </div>
 
@@ -1551,7 +1552,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               />
             )}
 
-            {/* Physical Right (RTL Start): Back + Home */}
+            {/* Physical Right (RTL Start): Back + Home (Bare Colored Icons) */}
             <div
               dir="rtl"
               style={isFlankCenter ? { width: `${barGeo.rightZoneWidth}px` } : undefined}
@@ -1561,9 +1562,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 onClick={onBack}
                 title="رجوع"
                 aria-label="رجوع"
-                className={`${btnCls} bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] hover:text-[#FF1744] hover:scale-105 active:scale-95 transition-all duration-300 pointer-events-auto cursor-pointer shrink-0`}
+                className={`${btnCls} bg-transparent border-0 rounded-none flex items-center justify-center text-amber-300 hover:text-amber-200 hover:scale-110 active:scale-95 transition-transform duration-200 pointer-events-auto cursor-pointer shrink-0 [filter:drop-shadow(0_2px_4px_rgba(0,0,0,0.95))_drop-shadow(0_0_8px_rgba(0,0,0,0.75))]`}
               >
-                <ChevronRight size={isCompact ? 20 : 22} />
+                <ChevronRight size={isCompact ? 23 : 25} strokeWidth={2.7} />
               </button>
               <button
                 onClick={() => {
@@ -1573,9 +1574,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 }}
                 title="الصفحة الرئيسية"
                 aria-label="الصفحة الرئيسية"
-                className={`${btnCls} bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] hover:text-[#FF1744] hover:scale-105 active:scale-95 transition-all duration-300 pointer-events-auto cursor-pointer shrink-0`}
+                className={`${btnCls} bg-transparent border-0 rounded-none flex items-center justify-center text-sky-300 hover:text-sky-200 hover:scale-110 active:scale-95 transition-transform duration-200 pointer-events-auto cursor-pointer shrink-0 [filter:drop-shadow(0_2px_4px_rgba(0,0,0,0.95))_drop-shadow(0_0_8px_rgba(0,0,0,0.75))]`}
               >
-                <Home size={isCompact ? 18 : 20} />
+                <Home size={isCompact ? 19 : 21} strokeWidth={2.4} />
               </button>
             </div>
           </div>
@@ -1589,7 +1590,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       className="bg-black min-h-[100dvh] pb-24"
     >
 
-      {/* Header Image */}
       {(() => {
         const distinctHeroBanner =
           [
@@ -1606,172 +1606,102 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             distinctHeroBanner ||
             'https://images.unsplash.com/photo-1614583225154-5fc2d153c391?q=80&w=1000&auto=format&fit=crop';
         const hasDistinctHero = display.isWideOrUnfolded && Boolean(distinctHeroBanner);
-        return (
-      <div
-        onClick={() => {
-          if (heroBgSrc) setSelectedPhoto(heroBgSrc);
-        }}
-        className={`theme-keep-dark relative w-full bg-[#121212] flex-shrink-0 overflow-hidden cursor-zoom-in ${
-          display.isCoverScreen
-            ? 'h-[42vh] min-h-[270px] max-h-[380px]'
-            : display.isWideOrUnfolded
-            ? 'h-[42vh] md:h-[46vh] max-h-[480px]'
-            : 'h-[50vh] min-h-[340px] max-h-[480px]'
-        }`}
-      >
-        <ContainedArtwork
-          src={heroBgSrc}
-          alt={animeDisplayTitle}
-          loading="eager"
-          fetchPriority="high"
-          fit="cover"
-          imgClassName={hasDistinctHero ? 'object-center' : 'object-[center_20%]'}
-          className="w-full h-full"
-          onErrorFallback={(cur) => {
-            if (cur.includes('-poster.')) return cur.replace('-poster.', '-thumbnail.');
-            if (anime.posterUrl && cur !== anime.posterUrl) return anime.posterUrl;
-            return null;
-          }}
-        />
+        const showSeasonBadge = !['MOVIE', 'OVA', 'SPECIAL', 'MUSIC'].includes(String(anime.type || 'TV').toUpperCase());
+        const seasonYearLabel = (() => {
+          const s = String(anime.season || '').toLowerCase().trim();
+          const yr = anime.releaseYear && String(anime.releaseYear) !== 'غير معروف' ? String(anime.releaseYear) : '';
+          if (s === 'winter') return yr ? `شتاء ${yr}` : 'شتاء';
+          if (s === 'spring') return yr ? `ربيع ${yr}` : 'ربيع';
+          if (s === 'summer') return yr ? `صيف ${yr}` : 'صيف';
+          if (s === 'fall' || s === 'autumn') return yr ? `خريف ${yr}` : 'خريف';
+          return anime.season || (yr ? `${yr}` : '');
+        })();
+        const statusLabel = (() => {
+          const st = String(anime.status || '').toLowerCase().trim();
+          if (st.includes('now') || st.includes('airing') || st.includes('releasing') || st.includes('ongoing') || st.includes('مستمر') || st.includes('يعرض')) return 'مستمر';
+          if (st.includes('finished') || st.includes('complete') || st.includes('مكتمل') || st.includes('منتهي')) return 'مكتمل';
+          if (st.includes('not yet') || st.includes('upcoming') || st.includes('قادم')) return 'قادم';
+          return anime.status || 'مستمر';
+        })();
+        const rankValue = Number(anime.rank || anime.popularity || 0);
 
-        {/* Compact text-only bottom backdrop */}
-        <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/60 via-black/20 to-transparent pointer-events-none z-10" />
-        <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none z-20" />
-
-        {/* Clean Title + Single-Row Badges Overlay Over Poster/Banner */}
-        <div
-          className="absolute bottom-3.5 right-3.5 left-3.5 max-w-6xl mx-auto z-30 flex items-end gap-3 md:gap-5 pointer-events-none"
-          style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
-        >
-          {showCoverCardInHero && anime.posterUrl && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (anime.posterUrl) setSelectedPhoto(anime.posterUrl);
-              }}
-              aria-label="تكبير صورة الأنمي"
-              className={`relative ${display.isWideOrUnfolded ? 'hidden md:block w-28 lg:w-32' : 'w-20 sm:w-24'} aspect-[3/4] rounded-2xl overflow-hidden border border-white/20 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/40 transition`}
-            >
-              <ContainedArtwork
-                src={anime.posterUrl}
-                alt={animeDisplayTitle}
-                loading="eager"
-                fetchPriority="high"
-                fit="cover"
-                imgClassName="object-[center_20%]"
-                className="w-full h-full"
-              />
-            </button>
-          )}
+        const badgesRow = (
           <div
-            onClick={(e) => e.stopPropagation()}
-            className={`pointer-events-auto flex-1 min-w-0 ${showCoverCardInHero ? 'text-right' : 'text-center md:text-right'}`}
+            className={`mt-1.5 flex items-center flex-nowrap gap-1 overflow-x-auto no-scrollbar text-[10px] sm:text-xs font-black tabular-nums ${
+              showCoverCardInHero ? 'justify-start' : 'justify-center md:justify-start'
+            }`}
           >
-            <h1 className="text-lg sm:text-2xl md:text-3xl lg:text-4xl font-black text-white leading-tight drop-shadow-2xl line-clamp-2">
-              <LongPressCopy text={animeDisplayTitle}>
-                {animeDisplayTitle}
-              </LongPressCopy>
-            </h1>
-
-            {(() => {
-              const showSeasonBadge = !['MOVIE', 'OVA', 'SPECIAL', 'MUSIC'].includes(String(anime.type || 'TV').toUpperCase());
-              const seasonYearLabel = (() => {
-                const s = String(anime.season || '').toLowerCase().trim();
-                const yr = anime.releaseYear && String(anime.releaseYear) !== 'غير معروف' ? String(anime.releaseYear) : '';
-                if (s === 'winter') return yr ? `شتاء ${yr}` : 'شتاء';
-                if (s === 'spring') return yr ? `ربيع ${yr}` : 'ربيع';
-                if (s === 'summer') return yr ? `صيف ${yr}` : 'صيف';
-                if (s === 'fall' || s === 'autumn') return yr ? `خريف ${yr}` : 'خريف';
-                return anime.season || (yr ? `${yr}` : '');
-              })();
-              const statusLabel = (() => {
-                const st = String(anime.status || '').toLowerCase().trim();
-                if (st.includes('now') || st.includes('airing') || st.includes('releasing') || st.includes('ongoing') || st.includes('مستمر') || st.includes('يعرض')) return 'مستمر';
-                if (st.includes('finished') || st.includes('complete') || st.includes('مكتمل') || st.includes('منتهي')) return 'مكتمل';
-                if (st.includes('not yet') || st.includes('upcoming') || st.includes('قادم')) return 'قادم';
-                return anime.status || 'مستمر';
-              })();
-              const rankValue = Number(anime.rank || anime.popularity || 0);
-              return (
-                <div
-                  className={`mt-1.5 flex items-center flex-nowrap gap-1 overflow-x-auto no-scrollbar text-[10px] sm:text-xs font-black tabular-nums ${
-                    showCoverCardInHero ? 'justify-start' : 'justify-center md:justify-start'
-                  }`}
-                >
-                  <span className="shrink-0 bg-black/70 border border-yellow-400/30 text-yellow-300 px-2 py-0.5 rounded-md inline-flex items-center gap-1 whitespace-nowrap">
-                    <Star size={11} fill="currentColor" />
-                    {anime.rating || anime.score || '?'}
-                  </span>
-                  {rankValue > 0 && (
-                    <span className="shrink-0 bg-black/70 border border-amber-400/30 text-amber-300 px-2 py-0.5 rounded-md whitespace-nowrap">
-                      #{rankValue}
-                    </span>
-                  )}
-                  {showSeasonBadge && (
-                    <span className="shrink-0 bg-purple-600/80 border border-purple-400/30 text-white px-2 py-0.5 rounded-md whitespace-nowrap">
-                      {currentSeasonLabelAr}
-                    </span>
-                  )}
-                  {seasonYearLabel && (
-                    <span className="shrink-0 bg-black/70 border border-white/15 text-neutral-100 px-2 py-0.5 rounded-md whitespace-nowrap">
-                      {seasonYearLabel}
-                    </span>
-                  )}
-                  <span className="shrink-0 bg-sky-500/20 border border-sky-400/30 text-sky-200 px-2 py-0.5 rounded-md whitespace-nowrap">
-                    {anime.episodes?.length || anime.episodesCount || '?'} حلقة
-                  </span>
-                  <span
-                    className={`shrink-0 px-2 py-0.5 rounded-md border whitespace-nowrap ${
-                      statusLabel === 'مستمر'
-                        ? 'bg-emerald-500/20 border-emerald-400/35 text-emerald-300'
-                        : statusLabel === 'مكتمل'
-                        ? 'bg-blue-500/20 border-blue-400/35 text-blue-200'
-                        : 'bg-amber-500/20 border-amber-400/35 text-amber-200'
-                    }`}
-                  >
-                    {statusLabel}
-                  </span>
-                </div>
-              );
-            })()}
+            <span className="shrink-0 bg-black/70 border border-yellow-400/30 text-yellow-300 px-2 py-0.5 rounded-md inline-flex items-center gap-1 whitespace-nowrap">
+              <Star size={11} fill="currentColor" />
+              {anime.rating || anime.score || '?'}
+            </span>
+            {rankValue > 0 && (
+              <span className="shrink-0 bg-black/70 border border-amber-400/30 text-amber-300 px-2 py-0.5 rounded-md whitespace-nowrap">
+                #{rankValue}
+              </span>
+            )}
+            {showSeasonBadge && (
+              <span className="shrink-0 bg-purple-600/80 border border-purple-400/30 text-white px-2 py-0.5 rounded-md whitespace-nowrap">
+                {currentSeasonLabelAr}
+              </span>
+            )}
+            {seasonYearLabel && (
+              <span className="shrink-0 bg-black/70 border border-white/15 text-neutral-100 px-2 py-0.5 rounded-md whitespace-nowrap">
+                {seasonYearLabel}
+              </span>
+            )}
+            <span className="shrink-0 bg-sky-500/20 border border-sky-400/30 text-sky-200 px-2 py-0.5 rounded-md whitespace-nowrap">
+              {anime.episodes?.length || anime.episodesCount || '?'} حلقة
+            </span>
+            <span
+              className={`shrink-0 px-2 py-0.5 rounded-md border whitespace-nowrap ${
+                statusLabel === 'مستمر'
+                  ? 'bg-emerald-500/20 border-emerald-400/35 text-emerald-300'
+                  : statusLabel === 'مكتمل'
+                  ? 'bg-blue-500/20 border-blue-400/35 text-blue-200'
+                  : 'bg-amber-500/20 border-amber-400/35 text-amber-200'
+              }`}
+            >
+              {statusLabel}
+            </span>
           </div>
-        </div>
-      </div>
         );
-      })()}
 
-      <div className="max-w-6xl mx-auto px-4 md:px-6 mt-3.5 relative z-10 space-y-3.5">
-        <div>
-          <div className="flex items-center flex-nowrap gap-2 mb-3">
-            <button 
+        const actionRow = (
+          <div className="flex items-center flex-nowrap gap-2">
+            <button
               onClick={() => {
                 if (!user) signIn();
                 else setShowListModal(true);
               }}
               className={`flex-1 min-w-0 min-h-[46px] px-2.5 sm:px-4 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 transition text-white shadow-lg cursor-pointer ${
-                isSaved 
-                  ? (userEntry.status === 'watching' ? 'bg-green-600 hover:bg-green-500' :
-                     userEntry.status === 'completed' ? 'bg-blue-600 hover:bg-blue-500' :
-                     userEntry.status === 'plan_to_watch' ? 'bg-purple-600 hover:bg-purple-500' :
-                     userEntry.status === 'on_hold' ? 'bg-yellow-600 hover:bg-yellow-500 text-yellow-900 border-none' :
-                     userEntry.status === 'dropped' ? 'bg-neutral-600 hover:bg-neutral-500' :
-                     'bg-[#FF1744] hover:bg-red-600')
+                isSaved
+                  ? userEntry.status === 'watching'
+                    ? 'bg-green-600 hover:bg-green-500'
+                    : userEntry.status === 'completed'
+                      ? 'bg-blue-600 hover:bg-blue-500'
+                      : userEntry.status === 'plan_to_watch'
+                        ? 'bg-purple-600 hover:bg-purple-500'
+                        : userEntry.status === 'on_hold'
+                          ? 'bg-yellow-600 hover:bg-yellow-500 text-yellow-900 border-none'
+                          : userEntry.status === 'dropped'
+                            ? 'bg-neutral-600 hover:bg-neutral-500'
+                            : 'bg-[#FF1744] hover:bg-red-600'
                   : 'bg-[#FF1744] hover:bg-red-600 shadow-[0_0_20px_rgba(255,23,68,0.35)]'
               }`}
             >
               {(() => {
-                 if (!isSaved) return <><Plus size={18} className="shrink-0" /><span className="truncate">أضف للقائمة</span></>;
-                 const activeList = MAIN_LISTS.find(l => l.id === userEntry.status);
-                 if (activeList) {
-                   const Icon = activeList.icon;
-                   return <><Icon size={18} className="shrink-0" /><span className="truncate">{activeList.label}</span></>;
-                 }
-                 return <><List size={18} className="shrink-0" /><span className="truncate">في قائمتك</span></>;
+                if (!isSaved) return <><Plus size={18} className="shrink-0" /><span className="truncate">أضف للقائمة</span></>;
+                const activeList = MAIN_LISTS.find(l => l.id === userEntry.status);
+                if (activeList) {
+                  const Icon = activeList.icon;
+                  return <><Icon size={18} className="shrink-0" /><span className="truncate">{activeList.label}</span></>;
+                }
+                return <><List size={18} className="shrink-0" /><span className="truncate">في قائمتك</span></>;
               })()}
             </button>
-            
-            <button 
+
+            <button
               onPointerDown={() => preloadViewChunk('anime_comments')}
               onMouseEnter={() => preloadViewChunk('anime_comments')}
               onClick={() => {
@@ -1786,7 +1716,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   });
                 }
               }}
-              className="w-[46px] min-h-[46px] p-0 bg-[#1E1E1E] rounded-xl flex items-center justify-center text-[#FF1744] hover:bg-neutral-800 hover:border-[#FF1744]/40 transition border border-neutral-800 shrink-0 cursor-pointer select-none"
+              className="w-[46px] min-h-[46px] p-0 bg-black/70 backdrop-blur-md rounded-xl flex items-center justify-center text-[#FF1744] hover:bg-neutral-800 hover:border-[#FF1744]/40 transition border border-white/15 shrink-0 cursor-pointer select-none"
               title="النقاشات والتعليقات"
               aria-label="النقاشات والتعليقات"
             >
@@ -1806,7 +1736,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   if (onMangaClick) onMangaClick(targetMangaId);
                   else onNavigate?.('manga_details', { id: targetMangaId });
                 }}
-                className="min-h-[46px] px-2.5 sm:px-3.5 rounded-xl bg-amber-500/12 hover:bg-amber-500/20 border border-amber-500/35 text-amber-300 font-black text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+                className="min-h-[46px] px-2.5 sm:px-3.5 rounded-xl bg-black/70 backdrop-blur-md hover:bg-amber-500/20 border border-amber-400/45 text-amber-300 font-black text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
                 title={`اقرأ ${anime.sourceManga.originLabel || 'المانجا'}`}
               >
                 <BookOpen size={16} className="shrink-0" />
@@ -1815,31 +1745,165 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               </button>
             )}
           </div>
-          
-          {/* Tabs */}
-          <div className="flex gap-2 overflow-x-auto hide-scrollbar border-b border-neutral-800 pb-2 mt-3">
+        );
+
+        const tabsRow = (onPoster: boolean) => (
+          <div className={`flex gap-2 overflow-x-auto hide-scrollbar ${onPoster ? 'pt-1 pb-1' : 'border-b border-neutral-800 pb-2 mt-3'}`}>
             {[
               { id: 'story', label: 'البيانات' },
               { id: 'episodes', label: `الحلقات (${activeSeasonEpisodes?.length || anime.episodes?.length || 0})` },
               { id: 'characters', label: `الشخصيات (${anime.characters?.length || 0})` },
               { id: 'photos', label: 'صور الأنمي' }
             ].map(tab => (
-              <motion.button 
+              <motion.button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as any)}
                 whileHover={{ scale: 1.04, y: -1 }}
                 whileTap={{ scale: 0.96 }}
                 className={`px-3 py-1.5 rounded-full whitespace-nowrap text-xs font-bold transition-all cursor-pointer gpu-accelerated ${
-                  activeTab === tab.id 
+                  activeTab === tab.id
                     ? 'bg-[#FF1744] text-white shadow-[0_2px_8px_rgba(255,23,68,0.4)] border border-[#FF1744]'
-                    : 'bg-[#1E1E1E] text-neutral-400 hover:text-white border border-neutral-800'
+                    : onPoster
+                      ? 'bg-black/65 backdrop-blur-md text-neutral-100 hover:text-white border border-white/20'
+                      : 'bg-[#1E1E1E] text-neutral-400 hover:text-white border border-neutral-800'
                 }`}
               >
                 {tab.label}
               </motion.button>
             ))}
           </div>
-        </div>
+        );
+
+        if (!display.isWideOrUnfolded) {
+          return (
+            <div
+              onClick={() => {
+                if (heroBgSrc) setSelectedPhoto(heroBgSrc);
+              }}
+              className="theme-keep-dark relative w-full bg-[#09090d] overflow-hidden cursor-zoom-in border-b border-white/10"
+            >
+              <div className="absolute inset-0">
+                <ContainedArtwork
+                  src={heroBgSrc}
+                  alt={animeDisplayTitle}
+                  loading="eager"
+                  fetchPriority="high"
+                  fit="cover"
+                  imgClassName="object-[center_18%]"
+                  className="w-full h-full"
+                  onErrorFallback={(cur) => {
+                    if (cur.includes('-poster.')) return cur.replace('-poster.', '-thumbnail.');
+                    if (anime.posterUrl && cur !== anime.posterUrl) return anime.posterUrl;
+                    return null;
+                  }}
+                />
+                <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/55 via-black/15 to-transparent pointer-events-none" />
+                <div className="absolute inset-x-0 bottom-0 h-[66%] bg-gradient-to-t from-black via-black/82 to-transparent pointer-events-none" />
+              </div>
+
+              <div
+                className={`relative z-20 flex flex-col justify-end px-4 pb-3 space-y-2.5 ${
+                  display.isCoverScreen
+                    ? 'min-h-[430px] pt-[185px]'
+                    : 'min-h-[540px] pt-[250px]'
+                }`}
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="text-center"
+                  style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
+                >
+                  <h1 className="text-lg sm:text-2xl font-black text-white leading-tight drop-shadow-2xl line-clamp-2">
+                    <LongPressCopy text={animeDisplayTitle}>
+                      {animeDisplayTitle}
+                    </LongPressCopy>
+                  </h1>
+                  {badgesRow}
+                </div>
+
+                <div onClick={(e) => e.stopPropagation()} className="space-y-2.5">
+                  {actionRow}
+                  {tabsRow(true)}
+                </div>
+              </div>
+            </div>
+          );
+        }
+
+        return (
+          <>
+            <div
+              onClick={() => {
+                if (heroBgSrc) setSelectedPhoto(heroBgSrc);
+              }}
+              className="theme-keep-dark relative w-full bg-[#121212] flex-shrink-0 overflow-hidden cursor-zoom-in h-[42vh] md:h-[46vh] max-h-[480px]"
+            >
+              <ContainedArtwork
+                src={heroBgSrc}
+                alt={animeDisplayTitle}
+                loading="eager"
+                fetchPriority="high"
+                fit="cover"
+                imgClassName={hasDistinctHero ? 'object-center' : 'object-[center_20%]'}
+                className="w-full h-full"
+                onErrorFallback={(cur) => {
+                  if (cur.includes('-poster.')) return cur.replace('-poster.', '-thumbnail.');
+                  if (anime.posterUrl && cur !== anime.posterUrl) return anime.posterUrl;
+                  return null;
+                }}
+              />
+
+              <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/60 via-black/20 to-transparent pointer-events-none z-10" />
+              <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none z-20" />
+
+              <div
+                className="absolute bottom-3.5 right-3.5 left-3.5 max-w-6xl mx-auto z-30 flex items-end gap-3 md:gap-5 pointer-events-none"
+                style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
+              >
+                {showCoverCardInHero && anime.posterUrl && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (anime.posterUrl) setSelectedPhoto(anime.posterUrl);
+                    }}
+                    aria-label="تكبير صورة الأنمي"
+                    className="relative hidden md:block w-28 lg:w-32 aspect-[3/4] rounded-2xl overflow-hidden border border-white/20 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/40 transition"
+                  >
+                    <ContainedArtwork
+                      src={anime.posterUrl}
+                      alt={animeDisplayTitle}
+                      loading="eager"
+                      fetchPriority="high"
+                      fit="cover"
+                      imgClassName="object-[center_20%]"
+                      className="w-full h-full"
+                    />
+                  </button>
+                )}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className={`pointer-events-auto flex-1 min-w-0 ${showCoverCardInHero ? 'text-right' : 'text-center md:text-right'}`}
+                >
+                  <h1 className="text-lg sm:text-2xl md:text-3xl lg:text-4xl font-black text-white leading-tight drop-shadow-2xl line-clamp-2">
+                    <LongPressCopy text={animeDisplayTitle}>
+                      {animeDisplayTitle}
+                    </LongPressCopy>
+                  </h1>
+                  {badgesRow}
+                </div>
+              </div>
+            </div>
+
+            <div className="max-w-6xl mx-auto px-4 md:px-6 mt-3.5 relative z-10">
+              {actionRow}
+              {tabsRow(false)}
+            </div>
+          </>
+        );
+      })()}
+
+      <div className="max-w-6xl mx-auto px-4 md:px-6 mt-3.5 relative z-10 space-y-3.5">
 
         {/* Tab Content */}
         {activeTab === 'story' && (

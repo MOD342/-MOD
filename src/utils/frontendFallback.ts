@@ -41,7 +41,7 @@ import {
   parseSafeEdgePublicUrl,
   type EdgeSourceFetcher,
 } from './arabicSourcesEdge';
-import { getEffectivePermanentApiUrl, rewriteRelativeApiUrlsInPayload } from './apiUrl';
+import { getEffectivePermanentApiUrl, resolveApiUrl, rewriteRelativeApiUrlsInPayload } from './apiUrl';
 import {
   getPrimarySourceOrigin,
   getSourceConfig,
@@ -6203,31 +6203,53 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       if (cleanPath === '/api/manga/pages') {
         const chapterId = urlObj.searchParams.get('chapterId') || '';
         const qMode = urlObj.searchParams.get('quality') === 'saver' ? 'dataSaver' : 'data';
+        const buildPages = (rawUrls: string[], preferProxy: boolean) => {
+          const unique = Array.from(new Set(rawUrls.map((u) => String(u || '').trim()).filter((u) => /^https?:\/\//i.test(u))));
+          return unique.map((direct, idx) => {
+            const proxied = resolveApiUrl(`/api/manga/image-proxy?url=${encodeURIComponent(direct)}`);
+            return preferProxy
+              ? { index: idx + 1, url: proxied, fallbackUrl: direct }
+              : { index: idx + 1, url: direct, fallbackUrl: proxied };
+          });
+        };
+
         try {
           if (chapterId.startsWith('olympus::')) {
             const [, slug, chNum] = chapterId.split('::');
             let html = '';
             if (slug && chNum) {
               for (const hostOrigin of getClientOlympusOrigins()) {
-                html = await fetchTextDirectInClient(`${hostOrigin}/series/${slug}/${chNum}`, 500, { Referer: `${hostOrigin}/` });
-                if (html) break;
+                const candidateHtml = await fetchTextDirectInClient(`${hostOrigin}/series/${slug}/${chNum}`, 500, { Referer: `${hostOrigin}/` });
+                if (candidateHtml && !candidateHtml.includes('/vip')) {
+                  html = candidateHtml;
+                  break;
+                }
               }
             }
-            if (html && typeof DOMParser !== 'undefined') {
-              const doc = new DOMParser().parseFromString(html, 'text/html');
+            if (html) {
               const imgs: string[] = [];
-              doc.querySelectorAll('.image_list img, .reading-content img').forEach((el) => {
-                const s = (el.getAttribute('src') || el.getAttribute('data-src') || '').trim();
-                if (s && /^https?:\/\//i.test(s) && !/TeamX\.|\/images\/logo/i.test(s) && !imgs.includes(s)) imgs.push(s);
-              });
+              if (typeof DOMParser !== 'undefined') {
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+                doc.querySelectorAll('.image_list img, .reading-content img').forEach((el) => {
+                  const s = (el.getAttribute('data-src') || el.getAttribute('data-lazy-src') || el.getAttribute('src') || '').trim();
+                  if (s && /^https?:\/\//i.test(s) && !/TeamX\.|\/images\/logo|\/images\/vip/i.test(s) && !imgs.includes(s)) imgs.push(s);
+                });
+              }
+              if (imgs.length === 0) {
+                const imgRe = /<img[^>]+(?:data-src|data-lazy-src|src)=["']([^"']+)["'][^>]*>/gi;
+                let m: RegExpExecArray | null;
+                while ((m = imgRe.exec(html)) !== null) {
+                  const s = String(m[1] || '').trim();
+                  if (/\/uploads\/|teamx|olympus|fareeqx/i.test(s) && !/logo|avatar|vip|cover/i.test(s) && !imgs.includes(s)) {
+                    imgs.push(s);
+                  }
+                }
+              }
               if (imgs.length > 0) {
+                const pages = buildPages(imgs, true);
                 return createSimulatedResponse({
                   success: true,
-                  data: {
-                    chapterId,
-                    totalPages: imgs.length,
-                    pages: imgs.map((direct, idx) => ({ index: idx + 1, url: direct, fallbackUrl: direct })),
-                  },
+                  data: { chapterId, totalPages: pages.length, pages },
                 });
               }
             }
@@ -6245,13 +6267,10 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 if (s && /^https?:\/\//i.test(s) && !/logo|avatar|discord|banner|favicon|spinner|loading|cover\./i.test(s) && !imgs.includes(s)) imgs.push(s);
               });
               if (imgs.length > 0) {
+                const pages = buildPages(imgs, true);
                 return createSimulatedResponse({
                   success: true,
-                  data: {
-                    chapterId,
-                    totalPages: imgs.length,
-                    pages: imgs.map((direct, idx) => ({ index: idx + 1, url: direct, fallbackUrl: direct })),
-                  },
+                  data: { chapterId, totalPages: pages.length, pages },
                 });
               }
             }
@@ -6272,13 +6291,10 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                   if (s && /^https?:\/\//i.test(s) && !/logo|avatar|discord|banner|favicon|spinner|loading/i.test(s) && !imgs.includes(s)) imgs.push(s);
                 });
                 if (imgs.length > 0) {
+                  const pages = buildPages(imgs, true);
                   return createSimulatedResponse({
                     success: true,
-                    data: {
-                      chapterId,
-                      totalPages: imgs.length,
-                      pages: imgs.map((direct, idx) => ({ index: idx + 1, url: direct, fallbackUrl: direct })),
-                    },
+                    data: { chapterId, totalPages: pages.length, pages },
                   });
                 }
               }
@@ -6292,21 +6308,52 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 if (html) break;
               }
             }
-            if (html && typeof DOMParser !== 'undefined') {
-              const doc = new DOMParser().parseFromString(html, 'text/html');
+            if (html) {
               const imgs: string[] = [];
-              doc.querySelectorAll('.image-container img, figure.image-container img, .reading-content img').forEach((el) => {
-                const s = (el.getAttribute('src') || el.getAttribute('data-src') || '').trim();
-                if (s && /^https?:\/\//i.test(s) && !/\/upload\/(?:chapter|series)\/featured\//i.test(s) && !imgs.includes(s)) imgs.push(s);
-              });
+              if (typeof DOMParser !== 'undefined') {
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+                doc.querySelectorAll('.image-container img, figure.image-container img, .reading-content img').forEach((el) => {
+                  const s = (el.getAttribute('data-src') || el.getAttribute('data-lazy-src') || el.getAttribute('src') || '').trim();
+                  if (s && /^https?:\/\//i.test(s) && !/\/upload\/(?:chapter|series)\/featured\//i.test(s) && !imgs.includes(s)) imgs.push(s);
+                });
+              }
+              // Next.js hydration / WP-manga JSON & preload regex fallbacks (mirrors backend parser)
+              if (imgs.length === 0) {
+                const decodedHtml = html.replace(/\\\//g, '/').replace(/\\"/g, '"');
+                const azRegex = /https?:\/\/[^\s"'<>\\]+\/WP-manga\/data\/[^\s"'<>\\]+\.(?:jpe?g|png|webp|avif)/gi;
+                let m: RegExpExecArray | null;
+                while ((m = azRegex.exec(decodedHtml)) !== null) {
+                  const u = m[0];
+                  if (!/\/upload\/(?:chapter|series)\/featured\//i.test(u) && !imgs.includes(u)) {
+                    imgs.push(u);
+                  }
+                }
+              }
+              if (imgs.length === 0) {
+                const preloadRe = /<link[^>]+rel=["']preload["'][^>]+as=["']image["'][^>]+href=["']([^"']+)["']/gi;
+                let m: RegExpExecArray | null;
+                while ((m = preloadRe.exec(html)) !== null) {
+                  const u = String(m[1] || '').trim();
+                  if (/^https?:\/\//i.test(u) && !/\/upload\/(?:chapter|series)\/featured\//i.test(u) && !imgs.includes(u)) {
+                    imgs.push(u);
+                  }
+                }
+              }
+              if (imgs.length === 0) {
+                const storageRe = /https?:\/\/storage\.azorafly\.com\/upload\/series\/[^\s"'<>\\]+\.(?:jpe?g|png|webp|avif)/gi;
+                let m: RegExpExecArray | null;
+                while ((m = storageRe.exec(html.replace(/\\\//g, '/'))) !== null) {
+                  const u = m[0];
+                  if (!/\/upload\/(?:chapter|series)\/featured\//i.test(u) && !imgs.includes(u)) {
+                    imgs.push(u);
+                  }
+                }
+              }
               if (imgs.length > 0) {
+                const pages = buildPages(imgs, true);
                 return createSimulatedResponse({
                   success: true,
-                  data: {
-                    chapterId,
-                    totalPages: imgs.length,
-                    pages: imgs.map((direct, idx) => ({ index: idx + 1, url: direct, fallbackUrl: direct })),
-                  },
+                  data: { chapterId, totalPages: pages.length, pages },
                 });
               }
             }
@@ -6326,13 +6373,10 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 if (s && /^https?:\/\//i.test(s) && !/brand|logo|avatar|favicon/i.test(s) && !imgs.includes(s)) imgs.push(s);
               });
               if (imgs.length > 0) {
+                const pages = buildPages(imgs, true);
                 return createSimulatedResponse({
                   success: true,
-                  data: {
-                    chapterId,
-                    totalPages: imgs.length,
-                    pages: imgs.map((direct, idx) => ({ index: idx + 1, url: direct, fallbackUrl: direct })),
-                  },
+                  data: { chapterId, totalPages: pages.length, pages },
                 });
               }
             }
@@ -6349,13 +6393,10 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 if (s && /^https?:\/\//i.test(s) && /readdetectiveconan|mangapill|cdn/i.test(s) && !imgs.includes(s)) imgs.push(s);
               });
               if (imgs.length > 0) {
+                const pages = buildPages(imgs, true);
                 return createSimulatedResponse({
                   success: true,
-                  data: {
-                    chapterId,
-                    totalPages: imgs.length,
-                    pages: imgs.map((direct, idx) => ({ index: idx + 1, url: direct, fallbackUrl: direct })),
-                  },
+                  data: { chapterId, totalPages: pages.length, pages },
                 });
               }
             }
@@ -6366,17 +6407,10 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             (u, init) => clientEdgeFetcher(u, init),
           ).catch(() => null);
           if (dynamicPages && dynamicPages.images.length > 0) {
+            const pages = buildPages(dynamicPages.images, true);
             return createSimulatedResponse({
               success: true,
-              data: {
-                chapterId,
-                totalPages: dynamicPages.images.length,
-                pages: dynamicPages.images.map((direct, idx) => ({
-                  index: idx + 1,
-                  url: direct,
-                  fallbackUrl: direct,
-                })),
-              },
+              data: { chapterId, totalPages: pages.length, pages },
             });
           }
 
@@ -6389,10 +6423,10 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             return createSimulatedResponse({ success: false, message: 'تعذر تحميل صفحات الفصل حالياً.', data: { chapterId, totalPages: 0, pages: [] } });
           }
           const folder = qMode === 'dataSaver' ? 'data-saver' : 'data';
-          const pages = files.map((f, idx) => {
-            const direct = `${base}/${folder}/${hash}/${f}`;
-            return { index: idx + 1, url: direct, fallbackUrl: direct };
-          });
+          const pages = buildPages(
+            files.map((f) => `${base}/${folder}/${hash}/${f}`),
+            false,
+          );
           return createSimulatedResponse({ success: true, data: { chapterId, totalPages: pages.length, pages } });
         } catch {
           return createSimulatedResponse({ success: false, message: 'تعذر تحميل صفحات الفصل حالياً.', data: { chapterId, totalPages: 0, pages: [] } });
