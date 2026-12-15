@@ -692,6 +692,7 @@ export const listService = {
       }
 
       animeEntriesCache.delete(id);
+      clientCache.delete(`client_mylists_entries_${id}`);
       if (data.score !== undefined) {
         appRatingCache.delete(animeId);
       }
@@ -719,8 +720,8 @@ export const listService = {
         } catch (_) {}
       }
 
-      // Refresh & reconcile cache in background
-      listService.getAnimeEntries(id).then((fresh) => {
+      // Refresh & reconcile cache in background (forceRefresh=true bypasses cleared local cache)
+      listService.getAnimeEntries(id, true).then((fresh) => {
         clientCache.set(`client_mylists_entries_${id}`, fresh, 60 * 60 * 1000);
         void listService.reconcileUserStats(id, fresh, undefined, true);
       }).catch(() => {});
@@ -746,11 +747,12 @@ export const listService = {
     try {
       await deleteDoc(doc(db, 'users', id, 'animeEntries', animeId));
       animeEntriesCache.delete(id);
+      clientCache.delete(`client_mylists_entries_${id}`);
       appRatingCache.delete(animeId);
 
       // Recalculate exact stats cleanly from remaining entries
       try {
-        const remaining = await listService.getAnimeEntries(id);
+        const remaining = await listService.getAnimeEntries(id, true);
         clientCache.set(`client_mylists_entries_${id}`, remaining, 60 * 60 * 1000);
         await listService.reconcileUserStats(id, remaining, undefined, true);
       } catch (_) {}

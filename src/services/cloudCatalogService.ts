@@ -1301,6 +1301,18 @@ function isAnimeDetailsIncomplete(data: any): boolean {
   if (Number(data.catalogSchemaVersion || 0) < ANIME_CATALOG_SCHEMA_VERSION) return true;
   const st = String(data.status || '');
   if (/قادم|upcoming|not_yet_released/i.test(st)) return false;
+  const rawDesc = String(data.description || '').trim();
+  const hasArabicDesc = /[\u0600-\u06FF]/.test(rawDesc);
+  const latinWordsInDesc = rawDesc.match(/[A-Za-z]{3,}/g) || [];
+  if (
+    !rawDesc ||
+    rawDesc === 'جاري تحديث قصة وتفاصيل هذا الأنمي قريباً.' ||
+    rawDesc === 'قصة هذا الأنمي متوفرة ومحدثة.' ||
+    /<br|<i|<p/i.test(rawDesc) ||
+    (!hasArabicDesc && latinWordsInDesc.length >= 6)
+  ) {
+    return true;
+  }
   if (!data.isDubbed) {
     const noChars = !Array.isArray(data.characters) || data.characters.length === 0;
     const noRel = !Array.isArray(data.related) || data.related.length === 0;
@@ -1368,8 +1380,14 @@ export async function getAnimeDetailsWithCloud(
     if (ramHit?.data && canShowAnimeImmediately(ramHit.data) && animeMatchesTitleHint(ramHit.data, slugHintForValidation?.title)) {
       const enrichedRam = withRecentTitleAttached(ramHit.data, id);
       options?.onData?.(enrichedRam, 'ram');
-      if (Date.now() < ramHit.freshUntil && !isAnimeDetailsIncomplete(ramHit.data)) {
+      const ramIncomplete = isAnimeDetailsIncomplete(ramHit.data);
+      if (Date.now() < ramHit.freshUntil && !ramIncomplete) {
         return enrichedRam;
+      }
+      if (ramIncomplete) {
+        await syncAnimeBackground(id, docId, localKey, options?.onData);
+        const refreshed = ramGet<any>(localKey)?.data;
+        return refreshed ? withRecentTitleAttached(refreshed, id) : enrichedRam;
       }
       void syncAnimeBackground(id, docId, localKey, options?.onData);
       return enrichedRam;
@@ -1379,8 +1397,14 @@ export async function getAnimeDetailsWithCloud(
     if (idbHit?.data && canShowAnimeImmediately(idbHit.data) && animeMatchesTitleHint(idbHit.data, slugHintForValidation?.title)) {
       const enrichedIdb = withRecentTitleAttached(idbHit.data, id);
       options?.onData?.(enrichedIdb, 'idb');
-      if (Date.now() < idbHit.freshUntil && !isAnimeDetailsIncomplete(idbHit.data)) {
+      const idbIncomplete = isAnimeDetailsIncomplete(idbHit.data);
+      if (Date.now() < idbHit.freshUntil && !idbIncomplete) {
         return enrichedIdb;
+      }
+      if (idbIncomplete) {
+        await syncAnimeBackground(id, docId, localKey, options?.onData);
+        const refreshed = ramGet<any>(localKey)?.data;
+        return refreshed ? withRecentTitleAttached(refreshed, id) : enrichedIdb;
       }
       void syncAnimeBackground(id, docId, localKey, options?.onData);
       return enrichedIdb;
@@ -1467,8 +1491,9 @@ export async function getAnimeDetailsWithCloud(
       if (cloudInfo.isValidComplete && now < freshUntil && Number(cloudDoc.failReports || 0) === 0) {
         return enrichedCloud;
       }
-      // Incomplete or stale cloud -> keep waiting or let livePromise finish updating UI in background
-      return enrichedCloud;
+      // Incomplete or stale cloud -> keep preview on screen while awaiting live enrichment
+      const liveFresh = await livePromise.catch(() => null);
+      return liveFresh || enrichedCloud;
     }
 
     return await livePromise;

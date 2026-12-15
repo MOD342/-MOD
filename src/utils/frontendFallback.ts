@@ -268,9 +268,16 @@ export function setFallbackActive(active: boolean) {
 async function translateTextToArabicClient(text: string): Promise<string> {
   if (!text || !text.trim()) return '';
   const cleaned = text
-    .replace(/<[^>]*>/g, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>/gi, '\n')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&amp;/gi, '&')
     .replace(/\(Source:.*?\)/gi, '')
     .replace(/\[Written by.*?\]/gi, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 
   if (/[\u0600-\u06FF]/.test(cleaned)) return cleaned;
@@ -2240,7 +2247,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                     id: `${slugPrefix}__ep__${i}`,
                     num: String(i),
                     title: `الحلقة ${i}`,
-                    seasonNumber: 1,
+                    seasonNumber: targetSeasonNum || 1,
                     link: `/anime/${slugPrefix}/episode/${i}`,
                   },
                 );
@@ -2259,7 +2266,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               id: `${slugPrefix}__ep__${i + 1}`,
               num: String(i + 1),
               title: `الحلقة ${i + 1}`,
-              seasonNumber: 1,
+              seasonNumber: targetSeasonNum || 1,
               link: `/anime/${slugPrefix}/episode/${i + 1}`,
             }));
           } else {
@@ -2268,7 +2275,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               id: `${slugPrefix}__ep__${i + 1}`,
               num: String(i + 1),
               title: `الحلقة ${i + 1}`,
-              seasonNumber: 1,
+              seasonNumber: targetSeasonNum || 1,
               link: `/anime/${slugPrefix}/episode/${i + 1}`,
             }));
           }
@@ -2755,7 +2762,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                   name: entry.name,
                   mal_id: entry.mal_id,
                   type: 'TV',
-                  posterUrl: jPoster,
+                  posterUrl: '',
                 });
               }
             }
@@ -2775,7 +2782,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                   id: `${jMalId}__ep__${idx + 1}`,
                   num: String(idx + 1),
                   title: `الحلقة ${idx + 1}`,
-                  seasonNumber: 1,
+                  seasonNumber: extractTargetSeasonNumberClient(jData.title_english || jData.title || '') || 1,
                   link: `/anime/${jMalId}/episode/${idx + 1}`,
                 }));
             const arabicDesc = await translateTextToArabicClient(jData.synopsis || '');
@@ -2791,7 +2798,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 romajiTitle: jData.title || undefined,
                 posterUrl: jPoster,
                 bannerUrl: '',
-                description: arabicDesc || jData.synopsis || 'قصة هذا الأنمي متوفرة ومحدثة.',
+                description: arabicDesc || 'قصة هذا الأنمي متوفرة ومحدثة.',
                 episodes: jEps,
                 seasonsList: jEps.length > 0 ? [{ seasonNumber: 1, title: 'الموسم 1', malId: Number(jMalId), posterUrl: jPoster, episodesCount: jEps.length, episodes: jEps }] : [],
                 activeSeason: 1,
@@ -2838,11 +2845,42 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
     }
 
     if (cleanPath.startsWith('/api/anime/poster/')) {
-      const animeId = cleanPath.replace('/api/anime/poster/', '');
+      const animeId = decodeURIComponent(cleanPath.replace('/api/anime/poster/', '')).trim();
+      const alMatch = animeId.match(/^al-(\d+)$/i);
+      const isNum = /^\d+$/.test(animeId);
+      try {
+        if (alMatch || isNum) {
+          const gql = alMatch
+            ? `query ($id: Int) { Media(id: $id, type: ANIME) { coverImage { extraLarge large } } }`
+            : `query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { coverImage { extraLarge large } } }`;
+          const ani = await queryAniListDirect(
+            gql,
+            alMatch ? { id: Number(alMatch[1]) } : { idMal: Number(animeId) },
+          ).catch(() => null);
+          const poster = ani?.Media?.coverImage?.extraLarge || ani?.Media?.coverImage?.large || '';
+          if (poster) {
+            return createSimulatedResponse({ success: true, posterUrl: poster });
+          }
+        }
+        if (isNum) {
+          const jr = await fetchWithTimeout(`https://api.jikan.moe/v4/anime/${animeId}`, {}, 3500).catch(() => null);
+          if (jr?.ok) {
+            const jj = await safeResponseJson(jr);
+            const poster =
+              jj?.data?.images?.webp?.large_image_url ||
+              jj?.data?.images?.jpg?.large_image_url ||
+              jj?.data?.images?.jpg?.image_url ||
+              '';
+            if (poster) {
+              return createSimulatedResponse({ success: true, posterUrl: poster });
+            }
+          }
+        }
+      } catch {}
       const details = getCuratedAnimeById(animeId);
       return createSimulatedResponse({
-        success: true,
-        posterUrl: details.posterUrl
+        success: Boolean(details?.posterUrl),
+        posterUrl: details?.posterUrl || ''
       });
     }
 
@@ -3604,12 +3642,17 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
 
       let okSeriesExistsMissingEp = false;
 
-      const tryOkAnimeBySlug = async (slugVal: string): Promise<{ ok: boolean; seriesExistsMissingEp: boolean }> => {
+      const tryOkAnimeBySlug = async (slugVal: string, altEps: string[] = []): Promise<{ ok: boolean; seriesExistsMissingEp: boolean }> => {
         if (!slugVal || isSourceCircuitOpen('okanime')) return { ok: false, seriesExistsMissingEp: false };
         const okOrigin = getClientPrimaryOkanimeOrigin();
-        const paths = [`/episode/${slugVal}-episode-${epNum}`];
-        if (paddedEp !== epNum) paths.push(`/episode/${slugVal}-episode-${paddedEp}`);
-        for (const p of paths) {
+        const targetNums = Array.from(new Set([epNum, ...altEps].filter(Boolean)));
+        const paths: string[] = [];
+        for (const n of targetNums) {
+          const pn = n.padStart(2, '0');
+          paths.push(`/episode/${slugVal}-episode-${n}`);
+          if (pn !== n) paths.push(`/episode/${slugVal}-episode-${pn}`);
+        }
+        for (const p of paths.slice(0, 6)) {
           try {
             const okHtml = await fetchHtmlDirectInClient(`${okOrigin}${p}`);
             parseOkanimeEpisodeHtml(okHtml);
@@ -3622,14 +3665,17 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             const aDoc = new DOMParser().parseFromString(animeHtml, 'text/html');
             const mainCol = aDoc.querySelector('.animepage-main-col') || aDoc;
             const epLinks = Array.from(mainCol.querySelectorAll('a[href*="/episode/"]')).filter((a) => !a.closest('aside'));
-            const epMatchRe = new RegExp(`-episode-0*${epNum}(?:$|\\?|#|/)`, 'i');
             let matchedHref = '';
-            for (const aEl of epLinks) {
-              const h = (aEl.getAttribute('href') || '').trim();
-              if (epMatchRe.test(h)) {
-                matchedHref = h;
-                break;
+            for (const n of targetNums) {
+              const epMatchRe = new RegExp(`-episode-0*${n}(?:$|\\?|#|/)`, 'i');
+              for (const aEl of epLinks) {
+                const h = (aEl.getAttribute('href') || '').trim();
+                if (epMatchRe.test(h)) {
+                  matchedHref = h;
+                  break;
+                }
               }
+              if (matchedHref) break;
             }
             if (matchedHref) {
               const target = matchedHref.startsWith('http') ? matchedHref : `${okOrigin}${matchedHref}`;
@@ -3658,13 +3704,14 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       let clientAlternateEpNums: string[] = [];
 
       const runServerDiscovery = async () => {
+        let matchedMissingSlug = '';
         // 1. المحاولة المباشرة على OkAnime
         for (const sCandidate of slugCandidates.slice(0, 3)) {
           const res = await tryOkAnimeBySlug(sCandidate);
           if (res.ok || scrapedServers.length > 0) break;
-          if (res.seriesExistsMissingEp) {
+          if (res.seriesExistsMissingEp && !matchedMissingSlug) {
+            matchedMissingSlug = sCandidate;
             okSeriesExistsMissingEp = true;
-            break;
           }
         }
 
@@ -3704,16 +3751,16 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               }).slice(1);
             }
 
-            if (!okSeriesExistsMissingEp) {
+            if (scrapedServers.length === 0 && matchedMissingSlug && clientAlternateEpNums.length > 0) {
+              await tryOkAnimeBySlug(matchedMissingSlug, clientAlternateEpNums);
+            }
+
+            if (scrapedServers.length === 0) {
               for (const extraSlugSource of [mTitle?.romaji, mTitle?.english, ...syns]) {
                 if (!extraSlugSource || scrapedServers.length > 0) break;
                 const norm = normalizeSlug(String(extraSlugSource));
-                if (norm) {
-                  const res = await tryOkAnimeBySlug(norm);
-                  if (res.seriesExistsMissingEp) {
-                    okSeriesExistsMissingEp = true;
-                    break;
-                  }
+                if (norm && norm !== matchedMissingSlug) {
+                  await tryOkAnimeBySlug(norm, clientAlternateEpNums);
                 }
               }
             }
@@ -3723,7 +3770,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         const targetSeasonNum = extractTargetSeasonNumberClient(romajiTitleInput || englishTitle || animeTitle);
 
         // 3. البحث بالاسم (بما فيها Romaji والجزء الأساسي) داخل OkAnime مع حارس التطابق الدقيق
-        if (scrapedServers.length === 0 && !okSeriesExistsMissingEp && !isSourceCircuitOpen('okanime') && candidateTitles.length > 0 && typeof DOMParser !== 'undefined') {
+        if (scrapedServers.length === 0 && !isSourceCircuitOpen('okanime') && candidateTitles.length > 0 && typeof DOMParser !== 'undefined') {
           const okOrigin = getClientPrimaryOkanimeOrigin();
           for (const searchCand of candidateTitles.slice(0, 3)) {
             try {
@@ -3745,11 +3792,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               const best = scoreSearchCandidatesClient(cands, candidateTitles, targetSeasonNum);
               if (best?.slug) {
                 if (!slugCandidates.includes(best.slug)) slugCandidates.unshift(best.slug);
-                const res = await tryOkAnimeBySlug(best.slug);
-                if (res.seriesExistsMissingEp) {
-                  okSeriesExistsMissingEp = true;
-                  break;
-                }
+                await tryOkAnimeBySlug(best.slug, clientAlternateEpNums);
                 if (scrapedServers.length > 0) break;
               }
             } catch {}

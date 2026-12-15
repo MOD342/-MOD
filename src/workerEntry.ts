@@ -9,6 +9,8 @@ import {
 import {
   EDGE_CORS_HEADERS,
   handleEdgeAnimeDetails,
+  handleEdgeTranslateSynopsis,
+  handleEdgeAnimePoster,
   handleEdgeAnimeServers,
   handleEdgeResolveDownload,
   handleEdgeResolvePlay,
@@ -944,6 +946,14 @@ async function handleEdgeAnimeRoutes(
   if (pathname.startsWith('/api/anime/details/') && method === 'GET') {
     const rawId = pathname.slice('/api/anime/details/'.length);
     return handleEdgeAnimeDetails(rawId, url);
+  }
+  if (pathname === '/api/anime/translate-synopsis' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    return handleEdgeTranslateSynopsis(String((body as any)?.text || ''));
+  }
+  if (pathname.startsWith('/api/anime/poster/') && method === 'GET') {
+    const rawPosterId = pathname.slice('/api/anime/poster/'.length);
+    return handleEdgeAnimePoster(rawPosterId);
   }
   if (pathname === '/api/manga/genres' && method === 'GET') {
     return handleEdgeMangaGenres();

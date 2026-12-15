@@ -414,10 +414,18 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
         return fbRes || res;
       }
 
+      if (rawPathname === '/api/anime/translate-synopsis' && res.ok && contentType.includes('application/json')) {
+        try {
+          const parsedSyn = await res.clone().json();
+          if (parsedSyn?.success && typeof parsedSyn?.translated === 'string' && /[\u0600-\u06FF]/.test(parsedSyn.translated)) {
+            return res;
+          }
+        } catch {}
+      }
+
       if (
         (isAiChatEndpoint ||
           isNonFallbackResolveEndpoint ||
-          rawPathname === '/api/anime/translate-synopsis' ||
           rawPathname.startsWith('/api/anime/pictures') ||
           rawPathname === '/api/anime/genres' ||
           rawPathname === '/api/manga/genres') &&
@@ -458,9 +466,6 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
             } else {
               return res;
             }
-          } else if (isServersEndpoint && !isNativeApk) {
-            // Same-origin full-stack backend already ran OkAnime + Anime4up and found 0 servers -> return cleanly instead of hanging 30s on double fallbacks
-            return res;
           }
         } catch {
           return res;

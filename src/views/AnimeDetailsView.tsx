@@ -233,6 +233,25 @@ function recordRandomAnimeSeen(animeId?: string | number, malId?: string | numbe
   }
 }
 
+function cleanSynopsisText(raw: unknown): string {
+  const txt = String(raw || '');
+  if (!txt.trim()) return '';
+  return txt
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>/gi, '\n')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/\[Written by.*?\]/gi, '')
+    .replace(/\(Source:.*?\)/gi, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export default function AnimeDetailsView({ id, showComments = false, focusCommentId, autoplayEpisode, onBack, onHome, onWatch, onAnimeClick, onMangaClick, onNavigate }: AnimeDetailsProps) {
   const { user, signIn, userRole, userData } = useAuth();
   const [anime, setAnime] = useState<any>(() => {
@@ -274,12 +293,19 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       const targetEp = anime.episodes?.find((e: any) => e.num === autoplayEpisode || e.title?.includes(autoplayEpisode) || e.num === parseInt(autoplayEpisode).toString());
       if (targetEp) {
         consumedAutoplayRef.current = key;
+        const resolvedSeason =
+          targetEp.seasonNumber && Number(targetEp.seasonNumber) > 1
+            ? Number(targetEp.seasonNumber)
+            : Number(anime.activeSeason || 1);
         console.log(`[Autoplay] Launching watch player for episode ${autoplayEpisode}`);
-        onWatch(targetEp, {
-          ...anime,
-          title: animeDisplayTitle || anime.title,
-          ...(resolvedRecentTitle ? { recentMatchedTitle: resolvedRecentTitle } : {}),
-        });
+        onWatch(
+          { ...targetEp, seasonNumber: resolvedSeason },
+          {
+            ...anime,
+            title: animeDisplayTitle || anime.title,
+            ...(resolvedRecentTitle ? { recentMatchedTitle: resolvedRecentTitle } : {}),
+          },
+        );
       }
     }
   }, [id, anime, animeDisplayTitle, resolvedRecentTitle, autoplayEpisode, onWatch]);
@@ -391,8 +417,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   const translatingSynopsisRef = React.useRef<string | null>(null);
 
   const translateSynopsisIfNeeded = useCallback((dataObj: any, generation: number) => {
-    if (!dataObj || !needsSynopsisArabicTranslation(dataObj.description)) return;
-    const rawDesc = String(dataObj.description || '').trim();
+    if (!dataObj) return;
+    const rawDesc = cleanSynopsisText(dataObj.description);
+    if (!rawDesc || !needsSynopsisArabicTranslation(rawDesc)) return;
     const targetKey = `${id}:${rawDesc.slice(0, 60)}`;
     if (translatingSynopsisRef.current === targetKey) return;
     translatingSynopsisRef.current = targetKey;
@@ -403,7 +430,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ animeId: targetId || undefined, text: rawDesc }),
     })
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : null))
       .then((res) => {
         if (
           generation === fetchGenerationRef.current &&
@@ -411,7 +438,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           res.translated &&
           /[\u0600-\u06FF]/.test(res.translated)
         ) {
-          const translatedText = String(res.translated).trim();
+          const translatedText = cleanSynopsisText(res.translated);
           setAnime((prev: any) => {
             if (!prev) return prev;
             const next = { ...prev, description: translatedText };
@@ -792,10 +819,13 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         listService.getAnimeEntries(user.id)
       ]);
       setCustomLists(allCustom);
-      const entry = allEntries.find(e =>
-        e.id === anime._id ||
-        e.animeId === anime._id ||
-        (anime.malId && (e.id === String(anime.malId) || e.animeId === String(anime.malId)))
+      const candidateIds = new Set(
+        [anime._id, anime.malId, id !== 'random' ? id : '']
+          .map((v) => String(v || '').trim())
+          .filter(Boolean),
+      );
+      const entry = allEntries.find(
+        (e) => candidateIds.has(String(e.id || '').trim()) || candidateIds.has(String(e.animeId || '').trim()),
       );
       setUserEntry(entry || null);
     } catch (e) {
@@ -803,7 +833,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     } finally {
       setIsLoadingLists(false);
     }
-  }, [user, anime]);
+  }, [user, anime, id]);
 
   useEffect(() => {
     if (user && anime) {
@@ -967,13 +997,14 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     
     // Optimistic local update!
     setUserEntry({
-      id: anime._id,
+      id: anime._id || id,
       title: animeDisplayTitle || anime.title,
       posterUrl: anime.posterUrl,
       releaseYear: anime.releaseYear || '',
       status: targetStatus,
       customLists: userEntry?.customLists || {},
       score: userEntry?.score,
+      isFavorite: userEntry?.isFavorite,
       watchedEpisodes: finalWatched,
       episodesCount: animeTotalEpisodes,
       progress: progressToSave,
@@ -984,7 +1015,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     setShowListModal(false);
 
     try {
-      await listService.saveAnimeEntry(user.id, anime._id, {
+      await listService.saveAnimeEntry(user.id, anime._id || id, {
         title: animeDisplayTitle || anime.title,
         posterUrl: anime.posterUrl,
         releaseYear: anime.releaseYear,
@@ -1096,8 +1127,12 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         }).catch(console.error);
       }
     }
+    const resolvedSeason =
+      ep?.seasonNumber && Number(ep.seasonNumber) > 1
+        ? Number(ep.seasonNumber)
+        : currentSeasonNumber;
     onWatch(
-      { ...ep, num: epNum },
+      { ...ep, num: epNum, seasonNumber: resolvedSeason },
       {
         ...anime,
         title: animeDisplayTitle || anime.title,
@@ -1461,21 +1496,50 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               className={`flex items-center justify-start ${isCompact ? 'gap-1' : 'gap-1.5'} min-w-0`}
             >
               <button
+                type="button"
                 onClick={() => {
-                  if (!user) signIn();
-                  else {
-                    const newStatus = !userEntry?.isFavorite;
-                    import('../services/listService').then(({ listService }) => {
-                      listService
-                        .saveAnimeEntry(user.id, anime._id, {
-                          title: anime.title,
-                          posterUrl: anime.posterUrl,
-                          releaseYear: anime.season || '',
-                          isFavorite: newStatus,
-                        })
-                        .then(loadUserData);
+                  if (!user) return signIn();
+                  const targetAnimeId = String(anime._id || id || anime.malId || '').trim();
+                  if (!targetAnimeId) return;
+                  const newStatus = !userEntry?.isFavorite;
+                  const previousEntry = userEntry;
+                  const animeTotalEpisodes = anime.episodesCount || anime.episodes?.length || 0;
+                  setUserEntry(prev => ({
+                    id: prev?.id || targetAnimeId,
+                    animeId: prev?.animeId || targetAnimeId,
+                    title: prev?.title || animeDisplayTitle || anime.title,
+                    posterUrl: prev?.posterUrl || anime.posterUrl || '',
+                    releaseYear: prev?.releaseYear || anime.releaseYear || '',
+                    status: prev?.status || 'none',
+                    customLists: prev?.customLists || {},
+                    score: prev?.score,
+                    watchedEpisodes: prev?.watchedEpisodes || [],
+                    episodesCount: prev?.episodesCount || animeTotalEpisodes,
+                    progress: prev?.progress || (prev?.watchedEpisodes?.length || 0),
+                    addedAt: prev?.addedAt || new Date().toISOString(),
+                    updatedAt: new Date().toISOString(),
+                    isFavorite: newStatus,
+                  }));
+                  setRecFeedback({
+                    type: 'success',
+                    message: newStatus ? 'تمت إضافة الأنمي إلى المفضلة ❤️' : 'تمت إزالة الأنمي من المفضلة',
+                  });
+                  listService
+                    .saveAnimeEntry(user.id, targetAnimeId, {
+                      title: animeDisplayTitle || anime.title,
+                      posterUrl: anime.posterUrl,
+                      releaseYear: anime.releaseYear || '',
+                      isFavorite: newStatus,
+                    })
+                    .then(() => loadUserData())
+                    .catch((err) => {
+                      console.error('Failed to toggle favorite:', err);
+                      setUserEntry(previousEntry);
+                      setRecFeedback({
+                        type: 'error',
+                        message: 'تعذر تحديث المفضلة، يرجى المحاولة مرة أخرى.',
+                      });
                     });
-                  }
                 }}
                 title="المفضلة"
                 aria-label="المفضلة"
@@ -1914,7 +1978,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   <h3 className="text-white font-bold flex items-center gap-2 text-sm"><Info size={16} className="text-[#FF1744]"/> قصة الأنمي</h3>
                 </div>
                 {(() => {
-                  const rawDesc = String(anime.description || '').trim();
+                  const rawDesc = cleanSynopsisText(anime.description);
                   if (!rawDesc) {
                     if (refreshingDetails || anime.__isPreview) {
                       return (
@@ -2282,7 +2346,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   <Lightbulb size={16} className="text-[#FF1744]" /> أعمال مقترحة
                 </h3>
                 <button
-                  onClick={() => setShowAddRecModal(true)}
+                  type="button"
+                  onClick={() => {
+                    if (!user) return signIn();
+                    setShowAddRecModal(true);
+                  }}
                   className="text-[10px] bg-[#121212] border border-neutral-700 hover:border-[#FF1744] text-white font-bold px-2.5 py-1.5 rounded-lg transition flex items-center gap-1 cursor-pointer"
                 >
                   <Plus size={12} className="text-[#FF1744]" /> أضف توصية
@@ -2298,12 +2366,20 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                         title: isSource ? r.targetAnimeTitle : (r.animeTitle || 'أنمي'),
                         reason: r.reason,
                         id: isSource ? r.targetAnimeId : r.animeId,
+                        anilistId: undefined as number | undefined,
                         trueId: r.id,
                         isUser: true,
                         posterUrl: isSource ? (r.targetAnimePosterUrl || null) : (r.animePosterUrl || null)
                       };
                     }),
-                    ...(anime.jikanRecommendations || []).map((jr: any) => ({ title: jr.title, posterUrl: jr.posterUrl, id: jr.id, trueId: null, isUser: false }))
+                    ...(anime.jikanRecommendations || []).map((jr: any) => ({
+                      title: jr.title,
+                      posterUrl: jr.posterUrl,
+                      id: jr.id || (jr.anilistId ? `al-${jr.anilistId}` : ''),
+                      anilistId: jr.anilistId,
+                      trueId: null,
+                      isUser: false,
+                    }))
                   ];
                   const seenIds = new Set<string>();
                   const seenTitles = new Set<string>();
@@ -2321,9 +2397,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   <div 
                     key={i} 
                     onClick={() => {
-                      if (onAnimeClick && rec.id) {
-                        const targetRecId = String(rec.id);
-                        rememberAnimeSlugHint(targetRecId, { title: rec.title });
+                      const targetRecId = String(rec.id || (rec.anilistId ? `al-${rec.anilistId}` : '') || '').trim();
+                      if (onAnimeClick && targetRecId) {
+                        rememberAnimeSlugHint(targetRecId, { title: rec.title, anilistId: rec.anilistId });
                         onAnimeClick(targetRecId);
                       }
                     }}

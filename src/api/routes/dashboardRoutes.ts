@@ -552,16 +552,18 @@ router.get(
         return res.json({ success: true, posterUrl: url });
       }
 
-      const jikanRes = await fetchJikan(`https://api.jikan.moe/v4/anime/${id}`);
-      if (jikanRes && jikanRes.data) {
-        const url =
-          jikanRes.data.images?.jpg?.large_image_url ||
-          jikanRes.data.images?.jpg?.image_url;
-        if (url) await serverCache.set(cacheKey, url, 24 * 60 * 60 * 1000);
-        return res.json({
-          success: true,
-          posterUrl: url,
-        });
+      if (/^\d+$/.test(String(id).trim())) {
+        const jikanRes = await fetchJikan(`https://api.jikan.moe/v4/anime/${id}`);
+        if (jikanRes && jikanRes.data) {
+          const url =
+            jikanRes.data.images?.jpg?.large_image_url ||
+            jikanRes.data.images?.jpg?.image_url;
+          if (url) await serverCache.set(cacheKey, url, 24 * 60 * 60 * 1000);
+          return res.json({
+            success: true,
+            posterUrl: url,
+          });
+        }
       }
       return res.json({ success: false });
     } catch (e) {

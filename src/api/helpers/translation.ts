@@ -103,7 +103,17 @@ export function needsArabicTranslation(text: string): boolean {
 export async function translateToArabic(text: string): Promise<string> {
   if (!text || !text.trim()) return text;
 
-  const cleanInput = text.replace(/\[Written by MAL Rewrite\]/gi, "").replace(/\(Source:.*?\)/gi, "").trim();
+  const cleanInput = text
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/p>/gi, "\n")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&amp;/gi, "&")
+    .replace(/\[Written by MAL Rewrite\]/gi, "")
+    .replace(/\(Source:.*?\)/gi, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
   const cacheKey = `ar_trans_${crypto.createHash("md5").update(cleanInput).digest("hex")}`;
 
   try {
@@ -355,7 +365,7 @@ export function translateDescriptionInBackground(id: string, description: string
   translateToArabic(description)
     .then(async (translated) => {
       if (translated && translated !== description) {
-        const cacheKey = `anime-details-v13-${id}`;
+        const cacheKey = `anime-details-v15-${id}`;
         const cached = await serverCache.get<any>(cacheKey);
         if (cached) {
           cached.description = translated;
