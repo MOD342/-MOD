@@ -1,7 +1,7 @@
 import { Router, Request, Response } from "express";
 import { serverCache } from "../../services/cacheService";
 import { anilistService } from "../../services/anilistService";
-import { cleanAnimeTitle } from "../../utils/animeTitleCleaner";
+import { cleanAnimeTitle, isGarbageAnimeBadgeTitle } from "../../utils/animeTitleCleaner";
 import {
   getCuratedTop5,
   getCuratedRecentEpisodes,
@@ -72,6 +72,7 @@ router.get(
         if (!excludeRecent) {
           await serverCache.delete("recent_episodes");
           await serverCache.delete("recent_episodes_okanime_primary_v1_page_1");
+          await serverCache.delete("recent_episodes_okanime_primary_v2_page_1");
         }
       }
 
@@ -221,21 +222,34 @@ router.get(
       }
 
       // Map recent scraped episodes, preserving season info in search target while displaying clean title
-      const resolvedRecentList = (recentList || []).map((item) => {
-        const rawWithSeason = (item.title || "")
-          .replace(/(?:الحلقة|حلقة)\s*\d+.*$/i, "")
-          .replace(/مترجم.*$/i, "")
-          .replace(/اون\s*لاين.*$/i, "")
-          .replace(/^انمي\s+/i, "")
-          .trim();
-        const cleanTitle = cleanAnimeTitle(item.title);
-        const seasonMatch = (item.title || "").match(/(?:الموسم|موسم|Season)\s*(\d+)/i);
-        const displayTitle = seasonMatch && !cleanTitle.includes("الموسم") && !cleanTitle.toLowerCase().includes("season")
-          ? `${cleanTitle} S${seasonMatch[1]}`
-          : cleanTitle;
-        const lowerTitle = `${displayTitle.toLowerCase().trim()}-ep-${item.episode}`;
-        return { item, cleanTitle: displayTitle, rawWithSeason: rawWithSeason || cleanTitle, lowerTitle };
-      });
+      const resolvedRecentList = (recentList || [])
+        .map((item) => {
+          const slugFromId = item.id && item.id.includes("__ep__") ? item.id.split("__ep__")[0] : "";
+          const rawWithSeason = (item.title || "")
+            .replace(/(?:الحلقة|حلقة)\s*\d+.*$/i, "")
+            .replace(/مترجم.*$/i, "")
+            .replace(/اون\s*لاين.*$/i, "")
+            .replace(/^انمي\s+/i, "")
+            .trim();
+          let cleanTitle = cleanAnimeTitle(item.title);
+          if (!cleanTitle || cleanTitle === "Anime" || isGarbageAnimeBadgeTitle(cleanTitle)) {
+            const slugTitle = slugFromId ? cleanAnimeTitle(slugFromId.replace(/-/g, " ")) : "";
+            cleanTitle = slugTitle && !isGarbageAnimeBadgeTitle(slugTitle) ? slugTitle : "";
+          }
+          if (!cleanTitle || isGarbageAnimeBadgeTitle(cleanTitle)) return null;
+          const seasonMatch = (item.title || "").match(/(?:الموسم|موسم|Season)\s*(\d+)/i);
+          const displayTitle = seasonMatch && !cleanTitle.includes("الموسم") && !cleanTitle.toLowerCase().includes("season")
+            ? `${cleanTitle} S${seasonMatch[1]}`
+            : cleanTitle;
+          const lowerTitle = `${displayTitle.toLowerCase().trim()}-ep-${item.episode}`;
+          return {
+            item,
+            cleanTitle: displayTitle,
+            rawWithSeason: !isGarbageAnimeBadgeTitle(rawWithSeason) ? rawWithSeason : displayTitle,
+            lowerTitle,
+          };
+        })
+        .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
       const seenRecentTitles = new Set<string>();
       const recentEpisodes: any[] = [];

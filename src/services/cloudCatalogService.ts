@@ -1,7 +1,7 @@
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import { handleFirestoreError, OperationType } from '../firebaseUtils';
-import { cleanAnimeTitle, getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
+import { cleanAnimeTitle, getUnifiedWorkTitle, isGarbageAnimeBadgeTitle } from '../utils/animeTitleCleaner';
 import { isDeadLegacyHostUrl } from '../utils/arabicSourcesEdge';
 import { resolveApiUrl } from '../utils/apiUrl';
 
@@ -930,8 +930,8 @@ async function fetchLiveAndSyncBundle<T>(
 // ============================================================================
 // Domain 2: Unified Anime Details + Episodes Segmentation (`catalog_anime`)
 // ============================================================================
-const ANIME_CATALOG_SCHEMA_VERSION = 11;
-const ANIME_LOCAL_KEY_PREFIX = 'anime_v11:';
+const ANIME_CATALOG_SCHEMA_VERSION = 12;
+const ANIME_LOCAL_KEY_PREFIX = 'anime_v12:';
 const SLUG_HINTS_STORAGE_KEY = 'otaku_anime_slug_hints_v1';
 const RECENT_TITLES_IDX_KEY = 'otaku_recent_titles_idx_v1';
 const animeSlugHintsMap = new Map<
@@ -1296,7 +1296,7 @@ function animeMatchesTitleHint(data: any, hintTitle?: string): boolean {
 }
 
 function isAnimeDetailsIncomplete(data: any): boolean {
-  if (!data || !String(data.title || '').trim()) return true;
+  if (!data || !String(data.title || '').trim() || isGarbageAnimeBadgeTitle(data.title)) return true;
   if (Number(data.relatedGraphVersion || 0) < 3) return true;
   if (Number(data.catalogSchemaVersion || 0) < ANIME_CATALOG_SCHEMA_VERSION) return true;
   const st = String(data.status || '');
@@ -1348,11 +1348,28 @@ function compactAnimeForCloud(anime: any): Record<string, any> {
       isFiller: ep?.isFiller ? true : undefined,
     }));
   }
+  if (Array.isArray(sanitized.characters)) {
+    sanitized.characters = sanitized.characters.slice(0, 100).map((ch: any) => ({
+      id: ch?.id ?? undefined,
+      name: ch?.name ? String(ch.name).slice(0, 120) : 'شخصية',
+      nativeName: ch?.nativeName ? String(ch.nativeName).slice(0, 120) : undefined,
+      role: ch?.role ? String(ch.role).slice(0, 48) : undefined,
+      imageUrl: ch?.imageUrl ? String(ch.imageUrl) : undefined,
+      favorites: ch?.favorites !== undefined ? Number(ch.favorites) : undefined,
+      voiceActor: ch?.voiceActor
+        ? {
+            id: ch.voiceActor.id ?? undefined,
+            name: ch.voiceActor.name ? String(ch.voiceActor.name).slice(0, 120) : '',
+            imageUrl: ch.voiceActor.imageUrl ? String(ch.voiceActor.imageUrl) : '',
+          }
+        : null,
+    }));
+  }
   return sanitizeFirestoreData(sanitized);
 }
 
 function canShowAnimeImmediately(data: any): boolean {
-  if (!data || !String(data.title || '').trim()) return false;
+  if (!data || !String(data.title || '').trim() || isGarbageAnimeBadgeTitle(data.title)) return false;
   const st = String(data.status || '');
   if (/قادم|upcoming|not_yet_released/i.test(st)) return true;
   const eps: any[] = Array.isArray(data.episodes) ? data.episodes : [];
@@ -1425,9 +1442,10 @@ export async function getAnimeDetailsWithCloud(
     }
 
     let liveResolved = false;
+    let liveLastError: unknown = null;
     const safeCloudAnimePromise = (async (): Promise<{ doc: any; assembled: any; isValidComplete: boolean; canShow: boolean } | null> => {
       const cloudDoc = await safeCloudGetFast('catalog_anime', docId, 600).catch(() => null);
-      if (!cloudDoc || !cloudDoc.data || !String(cloudDoc.data.title || '').trim()) return null;
+      if (!cloudDoc || !cloudDoc.data || !String(cloudDoc.data.title || '').trim() || isGarbageAnimeBadgeTitle(cloudDoc.data.title)) return null;
       const assembled = await reassembleAnimeFromCloudDoc(docId, cloudDoc).catch(() => null);
       if (!assembled) return null;
       const matchesTitle = animeMatchesTitleHint(assembled, slugHintForValidation?.title);
@@ -1447,7 +1465,9 @@ export async function getAnimeDetailsWithCloud(
           liveResolved = true;
           options?.onData?.(d, src);
         },
-        options?.onError,
+        (err) => {
+          liveLastError = err;
+        },
       );
       return liveData;
     })();
@@ -1465,6 +1485,7 @@ export async function getAnimeDetailsWithCloud(
         options?.onData?.(enrichedCloud, 'cloud');
         return enrichedCloud;
       }
+      if (liveLastError) options?.onError?.(liveLastError);
       return null;
     }
 
@@ -1496,7 +1517,11 @@ export async function getAnimeDetailsWithCloud(
       return liveFresh || enrichedCloud;
     }
 
-    return await livePromise;
+    const finalLive = await livePromise;
+    if (!finalLive && liveLastError) {
+      options?.onError?.(liveLastError);
+    }
+    return finalLive;
   })();
 
   inFlightRequests.set(flightKey, run);
@@ -1594,11 +1619,14 @@ async function fetchLiveAnimeAndSync(
     const qs = qsStr ? `?${qsStr}` : '';
     const res = await fetch(`/api/anime/details/${encodeURIComponent(rawId)}${qs}`, {
       cache: forceRefresh ? 'no-store' : 'default',
+      signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(14000)
+        : undefined,
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await safeParseJsonResponse(res);
     const data = json?.data;
-    if (!json?.success || !data || !String(data.title || '').trim()) {
+    if (!json?.success || !data || !String(data.title || '').trim() || isGarbageAnimeBadgeTitle(data.title)) {
       throw new Error(json?.message || 'Empty anime details');
     }
 

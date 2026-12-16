@@ -1,4 +1,4 @@
-import { cleanAnimeTitle, normalizeConfusableLatin } from './animeTitleCleaner';
+import { cleanAnimeTitle, isGarbageAnimeBadgeTitle, normalizeConfusableLatin } from './animeTitleCleaner';
 import { GENRE_TAXONOMY, splitAniListGenresAndTags, translateGenreToArabic } from './genreTaxonomy';
 import {
   getPrimarySourceOrigin,
@@ -773,11 +773,38 @@ const EDGE_MEDIA_DETAILS_FRAGMENT = `
   studios(isMain: true) { nodes { name } }
   nextAiringEpisode { episode airingAt }
   streamingEpisodes { thumbnail }
-  characters(sort: [ROLE, RELEVANCE], page: 1, perPage: 20) {
+  charactersPage1: characters(sort: [ROLE, FAVOURITES_DESC], page: 1, perPage: 25) {
     edges {
       role
-      node { id name { full } image { large } }
-      voiceActors(language: JAPANESE, sort: [RELEVANCE]) {
+      node { id name { full native } image { large } favourites }
+      voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC, RELEVANCE]) {
+        id name { full } image { large }
+      }
+    }
+  }
+  charactersPage2: characters(sort: [ROLE, FAVOURITES_DESC], page: 2, perPage: 25) {
+    edges {
+      role
+      node { id name { full native } image { large } favourites }
+      voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC, RELEVANCE]) {
+        id name { full } image { large }
+      }
+    }
+  }
+  charactersPage3: characters(sort: [ROLE, FAVOURITES_DESC], page: 3, perPage: 25) {
+    edges {
+      role
+      node { id name { full native } image { large } favourites }
+      voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC, RELEVANCE]) {
+        id name { full } image { large }
+      }
+    }
+  }
+  charactersPage4: characters(sort: [ROLE, FAVOURITES_DESC], page: 4, perPage: 25) {
+    edges {
+      role
+      node { id name { full native } image { large } favourites }
+      voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC, RELEVANCE]) {
         id name { full } image { large }
       }
     }
@@ -943,7 +970,7 @@ async function fetchFallbackAnimeMetadataEdge(idOrQuery: string): Promise<any | 
       if (charsRes.status === 'fulfilled' && charsRes.value.ok) {
         const cj: any = await charsRes.value.json();
         mapped.characters = {
-          edges: (Array.isArray(cj?.data) ? cj.data.slice(0, 25) : []).map((c: any) => {
+          edges: (Array.isArray(cj?.data) ? cj.data.slice(0, 100) : []).map((c: any) => {
             const va = c.voice_actors?.find((v: any) => v.language === 'Japanese');
             return {
               role: c.role === 'Main' ? 'MAIN' : 'SUPPORTING',
@@ -952,7 +979,7 @@ async function fetchFallbackAnimeMetadataEdge(idOrQuery: string): Promise<any | 
                 name: { full: c.character?.name || 'Character' },
                 image: { large: c.character?.images?.jpg?.image_url || '' },
               },
-              voiceActors: va ? [{ name: { full: va.person?.name || '' }, image: { large: va.person?.images?.jpg?.image_url || '' } }] : [],
+              voiceActors: va ? [{ id: va.person?.mal_id, name: { full: va.person?.name || '' }, image: { large: va.person?.images?.jpg?.image_url || '' } }] : [],
             };
           }),
         };
@@ -1827,6 +1854,13 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
   } catch {}
 
   if (!media && !okanimeData && !directDubbedData && multiSourceEps.length === 0) {
+    const emergencyQuery = titleHint || cleanIdPart.replace(/^search-/i, '').replace(/-/g, ' ').trim();
+    if (emergencyQuery) {
+      media = await fetchFallbackAnimeMetadataEdge(emergencyQuery).catch(() => null);
+    }
+  }
+
+  if (!media && !okanimeData && !directDubbedData && multiSourceEps.length === 0) {
     return edgeJson({
       success: false,
       hybridFallback: true,
@@ -1836,9 +1870,13 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
 
   // Base-franchise AniList/Jikan enrichment when exact Season N / title lookup came back null or missing sections
   let franchiseMedia: any = null;
+  const mediaCharsCount =
+    (media?.charactersPage1?.edges?.length || 0) +
+    (media?.charactersPage2?.edges?.length || 0) +
+    (media?.characters?.edges?.length || 0);
   const needsFranchiseEnrichment =
     !media ||
-    !(media.characters?.edges?.length > 0) ||
+    mediaCharsCount === 0 ||
     !(media.relations?.edges?.length > 0) ||
     !(media.recommendations?.nodes?.length > 0);
   if (needsFranchiseEnrichment) {
@@ -1879,25 +1917,31 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
     : undefined;
   // Preserve explicit seasonal card title when media is only a base-franchise fallback (e.g. Season 2 vs Season 1)
   const isFranchiseOnlyMatch = !media && Boolean(franchiseMedia);
-  const cardProvidedTitle = cleanAnimeTitle(titleHint || okanimeData?.title || multiSourceMeta?.title || '');
-  const rawEdgeTitle = directDubbedData?.title
-    || (isFranchiseOnlyMatch && cardProvidedTitle ? cardProvidedTitle : '')
-    || media?.title?.english
-    || media?.title?.romaji
-    || okanimeData?.title
-    || multiSourceMeta?.title
-    || franchiseMedia?.title?.english
-    || franchiseMedia?.title?.romaji
-    || cleanIdPart;
-  const title = cleanAnimeTitle(rawEdgeTitle) || rawEdgeTitle;
+  const rawCardProvided = titleHint || okanimeData?.title || multiSourceMeta?.title || '';
+  const cardProvidedTitle = !isGarbageAnimeBadgeTitle(rawCardProvided) ? cleanAnimeTitle(rawCardProvided) : '';
+  const titleCandidates = [
+    directDubbedData?.title,
+    isFranchiseOnlyMatch && cardProvidedTitle ? cardProvidedTitle : '',
+    media?.title?.english,
+    media?.title?.romaji,
+    okanimeData?.title,
+    multiSourceMeta?.title,
+    franchiseMedia?.title?.english,
+    franchiseMedia?.title?.romaji,
+    cleanIdPart.replace(/^search-/i, '').replace(/-/g, ' '),
+  ].filter((cand): cand is string => Boolean(cand && !isGarbageAnimeBadgeTitle(String(cand))));
+  const rawEdgeTitle = titleCandidates[0] || cleanIdPart;
+  const cleanedTitle = cleanAnimeTitle(rawEdgeTitle);
+  const title = !isGarbageAnimeBadgeTitle(cleanedTitle) ? cleanedTitle : rawEdgeTitle;
   const rawEdgeEnglish =
     (isFranchiseOnlyMatch && cardProvidedTitle ? cardProvidedTitle : '') ||
     media?.title?.english ||
     media?.title?.romaji ||
-    okanimeData?.title ||
+    (!isGarbageAnimeBadgeTitle(okanimeData?.title) ? okanimeData?.title : '') ||
     franchiseMedia?.title?.english ||
     title;
-  const englishTitle = cleanAnimeTitle(rawEdgeEnglish) || rawEdgeEnglish;
+  const cleanedEnglish = cleanAnimeTitle(rawEdgeEnglish);
+  const englishTitle = !isGarbageAnimeBadgeTitle(cleanedEnglish) ? cleanedEnglish : title;
   const posterUrl =
     directDubbedData?.posterUrl ||
     media?.coverImage?.extraLarge ||
@@ -2018,19 +2062,35 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
     ) || 'قصة هذا الأنمي متوفرة ومحدثة.';
   const translatePromise = translateSynopsisEdge(rawDesc).catch(() => rawDesc);
 
-  const charSourceEdges =
-    media?.characters?.edges?.length > 0
-      ? media.characters.edges
-      : franchiseMedia?.characters?.edges || [];
-  let characters = charSourceEdges.map((c: any) => ({
-    id: c.node?.id,
-    name: c.node?.name?.full || 'شخصية',
-    role: c.role === 'MAIN' ? 'رئيسي (Main)' : 'مساند (Supporting)',
-    imageUrl: c.node?.image?.large || posterUrl,
-    voiceActor: c.voiceActors?.[0]
-      ? { name: c.voiceActors[0].name?.full || '', imageUrl: c.voiceActors[0].image?.large || '' }
-      : null,
-  }));
+  const collectMediaCharEdges = (mObj: any) => [
+    ...(mObj?.charactersPage1?.edges || []),
+    ...(mObj?.charactersPage2?.edges || []),
+    ...(mObj?.charactersPage3?.edges || []),
+    ...(mObj?.charactersPage4?.edges || []),
+    ...(mObj?.characters?.edges || []),
+  ];
+  const primaryCharEdges = collectMediaCharEdges(media);
+  const charSourceEdges = primaryCharEdges.length > 0 ? primaryCharEdges : collectMediaCharEdges(franchiseMedia);
+  const seenEdgeCharIds = new Set<string>();
+  let characters = charSourceEdges
+    .filter((c: any) => {
+      const cid = String(c?.node?.id || c?.node?.name?.full || '').trim();
+      if (!cid || seenEdgeCharIds.has(cid)) return false;
+      seenEdgeCharIds.add(cid);
+      return true;
+    })
+    .slice(0, 100)
+    .map((c: any) => ({
+      id: c.node?.id,
+      name: c.node?.name?.full || 'شخصية',
+      nativeName: c.node?.name?.native || '',
+      role: c.role === 'MAIN' ? 'رئيسي (Main)' : 'مساند (Supporting)',
+      imageUrl: c.node?.image?.large || posterUrl,
+      favorites: Number(c.node?.favourites || 0),
+      voiceActor: c.voiceActors?.[0]
+        ? { id: c.voiceActors[0].id, name: c.voiceActors[0].name?.full || '', imageUrl: c.voiceActors[0].image?.large || '' }
+        : null,
+    }));
 
   const recSourceNodes =
     media?.recommendations?.nodes?.length > 0
@@ -2106,14 +2166,15 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
           .then(async (r) => {
             if (!r.ok) return null;
             const cj: any = await r.json();
-            return (Array.isArray(cj?.data) ? cj.data.slice(0, 24) : []).map((c: any) => {
+            return (Array.isArray(cj?.data) ? cj.data.slice(0, 100) : []).map((c: any) => {
               const va = c.voice_actors?.find((v: any) => v.language === 'Japanese');
               return {
                 id: c.character?.mal_id,
                 name: c.character?.name || 'شخصية',
                 role: c.role === 'Main' ? 'رئيسي (Main)' : 'مساند (Supporting)',
                 imageUrl: c.character?.images?.jpg?.image_url || posterUrl,
-                voiceActor: va ? { name: va.person?.name || '', imageUrl: va.person?.images?.jpg?.image_url || '' } : null,
+                favorites: Number(c.favorites || 0),
+                voiceActor: va ? { id: va.person?.mal_id, name: va.person?.name || '', imageUrl: va.person?.images?.jpg?.image_url || '' } : null,
               };
             });
           })
@@ -2332,7 +2393,7 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
     characters,
     related,
     relatedGraphVersion: 3,
-    catalogSchemaVersion: 11,
+    catalogSchemaVersion: 12,
     ...(isDirectDubbed ? { isDubbed: true } : {}),
     ...(sourceManga?.id ? { sourceManga } : {}),
     jikanRecommendations,
@@ -4914,16 +4975,24 @@ function parseOkanimeRecentEpisodesHtml(html: string) {
     if (imageUrl.startsWith('/')) imageUrl = `${getOkanimeOrigin()}${imageUrl}`;
     if (!/^https?:\/\//i.test(imageUrl)) continue;
 
-    const titleMatch =
-      body.match(/<div[^>]*class=["'][^"']*anime-title[^"']*["'][^>]*>([\s\S]*?)<\/div>/i)?.[1] ||
-      body.match(/<img[^>]+alt=["']([^"']+)["']/i)?.[1] ||
-      animeSlug.replace(/-/g, ' ');
-    const rawTitle = stripTags(decodeHtmlEntities(titleMatch))
-      .replace(/^\d{1,2}:\d{2}\s+/, '')
-      .replace(/\s*الحلقة\s*\d+.*$/i, '')
-      .replace(/\s*مترجمة.*$/i, '')
-      .trim();
-    const cleaned = cleanAnimeTitle(rawTitle) || cleanAnimeTitle(animeSlug.replace(/-/g, ' ')) || animeSlug;
+    const stripRecentPrefixSuffix = (s: string) =>
+      stripTags(decodeHtmlEntities(s))
+        .replace(/^\d{1,2}:\d{2}\s+/, '')
+        .replace(/\s*الحلقة\s*\d+.*$/i, '')
+        .replace(/\s*مترجمة.*$/i, '')
+        .trim();
+    const h4Match = body.match(/<h4[^>]*>([\s\S]*?)<\/h4>/i)?.[1] || '';
+    const imgAltMatch = body.match(/<img[^>]+alt=["']([^"']+)["']/i)?.[1] || '';
+    const titleAttrMatch = body.match(/<a[^>]+title=["']([^"']+)["']/i)?.[1] || '';
+    const rawCandidates = [h4Match, imgAltMatch, titleAttrMatch, animeSlug.replace(/-/g, ' ')]
+      .map(stripRecentPrefixSuffix)
+      .filter((cand) => cand && !isGarbageAnimeBadgeTitle(cand));
+    const rawTitle = rawCandidates[0] || animeSlug.replace(/-/g, ' ');
+    const cleanedCandidate = cleanAnimeTitle(rawTitle);
+    const cleaned =
+      cleanedCandidate && !isGarbageAnimeBadgeTitle(cleanedCandidate)
+        ? cleanedCandidate
+        : cleanAnimeTitle(animeSlug.replace(/-/g, ' ')) || animeSlug.replace(/-/g, ' ');
     const canonicalId = malAttr || animeSlug;
 
     items.push({

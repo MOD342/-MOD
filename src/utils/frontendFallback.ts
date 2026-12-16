@@ -15,7 +15,7 @@ import {
   getCuratedSeasonAnime,
   getCuratedAnimeById
 } from '../data/curatedAnimeDatabase';
-import { cleanAnimeTitle, normalizeConfusableLatin } from './animeTitleCleaner';
+import { cleanAnimeTitle, isGarbageAnimeBadgeTitle, normalizeConfusableLatin } from './animeTitleCleaner';
 import { GENRE_TAXONOMY, splitAniListGenresAndTags } from './genreTaxonomy';
 import {
   fetchAnime4upRecentEpisodesEdge,
@@ -390,8 +390,8 @@ function mapMediaToCard(m: any) {
     ? Math.max(1, m.nextAiringEpisode.episode - 1)
     : isReleasing
     ? 1
-    : m.episodes || 12;
-  const cardEpisodes = isUpcoming ? 0 : isReleasing ? latestEp : (m.episodes || 12);
+    : m.episodes || 0;
+  const cardEpisodes = isUpcoming ? 0 : isReleasing ? latestEp : (m.episodes || undefined);
 
   return {
     _id: id,
@@ -890,17 +890,23 @@ async function fetchOkanimeRecentClient(page = 1): Promise<any[]> {
           if (!epMatch || !epMatch[1]) return;
 
           const epNum = epMatch[1];
-          const rawTitle = (
-            el.querySelector('.anime-title h4, .anime-title a, .anime-title')?.textContent ||
-            el.querySelector('img')?.getAttribute('alt') ||
-            slug.replace(/-/g, ' ')
-          )
-            .replace(/\s+/g, ' ')
-            .replace(/\s*الحلقة\s*\d+.*$/i, '')
-            .replace(/\s*مترجمة.*$/i, '')
-            .trim();
+          const stripRecentClient = (s: string) =>
+            s
+              .replace(/\s+/g, ' ')
+              .replace(/\s*الحلقة\s*\d+.*$/i, '')
+              .replace(/\s*مترجمة.*$/i, '')
+              .trim();
+          const h4Cand = stripRecentClient(el.querySelector('.anime-title h4 a, .anime-title h4, h4 a, h4')?.textContent || '');
+          const imgAltCand = stripRecentClient(el.querySelector('img')?.getAttribute('alt') || '');
+          const linkTitleCand = stripRecentClient(aEl?.getAttribute('title') || '');
+          const rawTitle = [h4Cand, imgAltCand, linkTitleCand, slug.replace(/-/g, ' ')].find(
+            (cand) => cand && !isGarbageAnimeBadgeTitle(cand),
+          ) || slug.replace(/-/g, ' ');
 
-          const cleaned = cleanSourceTitleClient(rawTitle) || rawTitle;
+          const cleanedCand = cleanSourceTitleClient(rawTitle);
+          const cleaned = !isGarbageAnimeBadgeTitle(cleanedCand)
+            ? cleanedCand
+            : (cleanSourceTitleClient(slug.replace(/-/g, ' ')) || slug.replace(/-/g, ' '));
           const imgEl = el.querySelector('.episode-image img, img');
           const img = imgEl?.getAttribute('src') || imgEl?.getAttribute('data-src') || '';
           const fullLink = href.startsWith('http')
@@ -1097,12 +1103,17 @@ async function fetchOkanimeCatalogClient(
         const slug = extractPrimarySlugClient(href);
         if (!slug || seen.has(slug)) return;
 
-        const rawTitle = (
-          el.querySelector('.anime-title h4 a, .anime-title h4, h4 a, h4')?.textContent ||
-          el.querySelector('img')?.getAttribute('alt') ||
-          slug.replace(/-/g, ' ')
-        ).replace(/\s+/g, ' ').trim();
+        const h4Cat = (el.querySelector('.anime-title h4 a, .anime-title h4, h4 a, h4')?.textContent || '').replace(/\s+/g, ' ').trim();
+        const imgAltCat = (el.querySelector('img')?.getAttribute('alt') || '').replace(/\s+/g, ' ').trim();
+        const linkTitleCat = (el.querySelector('a[href*="/anime/"]')?.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+        const rawTitle = [h4Cat, imgAltCat, linkTitleCat, slug.replace(/-/g, ' ')].find(
+          (cand) => cand && !isGarbageAnimeBadgeTitle(cand),
+        ) || '';
         if (!rawTitle) return;
+        const cleanedCat = cleanSourceTitleClient(rawTitle);
+        const safeCatTitle = !isGarbageAnimeBadgeTitle(cleanedCat)
+          ? cleanedCat
+          : (cleanSourceTitleClient(slug.replace(/-/g, ' ')) || slug.replace(/-/g, ' '));
 
         const imgEl = el.querySelector('img');
         const posterUrl = imgEl?.getAttribute('src') || imgEl?.getAttribute('data-src') || '';
@@ -1120,7 +1131,7 @@ async function fetchOkanimeCatalogClient(
           _id: slug,
           id: slug,
           slug,
-          title: cleanSourceTitleClient(rawTitle) || rawTitle,
+          title: safeCatTitle,
           posterUrl,
           imageUrl: posterUrl,
           type,
@@ -1703,7 +1714,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         posterUrl: a.posterUrl,
         rating: a.rating,
         genres: a.genres,
-        episodesCount: a.episodes || 12,
+        episodesCount: a.episodes || undefined,
         status: a.status
       }));
 
@@ -1815,7 +1826,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 characters: [],
                 related: [],
                 relatedGraphVersion: 3,
-                catalogSchemaVersion: 11,
+                catalogSchemaVersion: 12,
                 isDubbed: true,
                 pictures: [bannerUrl, posterUrl].filter(Boolean),
               },
@@ -1879,12 +1890,41 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
 
         const detailsFieldsClient = `
           ${ANILIST_CARD_FRAGMENT}
+          duration
+          studios(isMain: true) { nodes { name } }
           ${relationsSubFragment}
-          charactersPage1: characters(sort: [ROLE, RELEVANCE], page: 1, perPage: 25) {
+          charactersPage1: characters(sort: [ROLE, FAVOURITES_DESC], page: 1, perPage: 25) {
             edges {
               role
-              node { id name { full } image { large } }
-              voiceActors(language: JAPANESE, sort: [RELEVANCE]) {
+              node { id name { full native } image { large } favourites }
+              voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC, RELEVANCE]) {
+                id name { full } image { large }
+              }
+            }
+          }
+          charactersPage2: characters(sort: [ROLE, FAVOURITES_DESC], page: 2, perPage: 25) {
+            edges {
+              role
+              node { id name { full native } image { large } favourites }
+              voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC, RELEVANCE]) {
+                id name { full } image { large }
+              }
+            }
+          }
+          charactersPage3: characters(sort: [ROLE, FAVOURITES_DESC], page: 3, perPage: 25) {
+            edges {
+              role
+              node { id name { full native } image { large } favourites }
+              voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC, RELEVANCE]) {
+                id name { full } image { large }
+              }
+            }
+          }
+          charactersPage4: characters(sort: [ROLE, FAVOURITES_DESC], page: 4, perPage: 25) {
+            edges {
+              role
+              node { id name { full native } image { large } favourites }
+              voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC, RELEVANCE]) {
                 id name { full } image { large }
               }
             }
@@ -1903,7 +1943,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
 
         const mediaMatchesHint = (hint: string, m: any): boolean => {
           const cleanH = normalizeConfusableLatin(hint || '').toLowerCase().trim();
-          if (!cleanH || cleanH.length < 2 || !m) return true;
+          if (!cleanH || cleanH.length < 2 || isGarbageAnimeBadgeTitle(cleanH) || !m) return true;
           const stop = new Set(['the', 'and', 'of', 'in', 'to', 'a', 'an', 'no', 'wa', 'ga', 'season', 'part', 'movie', 'tv', 'ova', 'ona', 'special', 'anime']);
           const tok = (s: string) =>
             normalizeConfusableLatin(s || '')
@@ -2146,7 +2186,13 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                       const href = aEl?.getAttribute('href') || '';
                       const sl = extractPrimarySlugClient(href);
                       if (!sl) return;
-                      const tText = (card.querySelector('.anime-title h4, h4, .anime-title')?.textContent || aEl?.getAttribute('title') || '').trim();
+                      const rawCandText = (
+                        card.querySelector('.anime-title h4 a, .anime-title h4, h4 a, h4')?.textContent ||
+                        card.querySelector('img')?.getAttribute('alt') ||
+                        aEl?.getAttribute('title') ||
+                        ''
+                      ).trim();
+                      const tText = !isGarbageAnimeBadgeTitle(rawCandText) ? rawCandText : sl.replace(/-/g, ' ');
                       if (!cands.some((c) => c.slug === sl)) {
                         cands.push({ slug: sl, url: href, title: tText });
                       }
@@ -2326,7 +2372,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               anilistId: aniId || undefined,
               type: e.node.format || 'TV',
               format: e.node.format || 'TV',
-              episodes: e.node.episodes || 12,
+              episodes: e.node.episodes || undefined,
               year: e.node.seasonYear || '',
               posterUrl: e.node.coverImage?.extraLarge || e.node.coverImage?.large || posterUrl
             });
@@ -2439,7 +2485,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                       mal_id: malId,
                       type: 'TV',
                       format: 'TV',
-                      episodes: 12,
+                      episodes: undefined,
                       year: '',
                       posterUrl,
                     });
@@ -2466,14 +2512,19 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 anilistId: selfAniId || undefined,
                 type: media.format || 'TV',
                 format: media.format || 'TV',
-                episodes: media.episodes || 12,
+                episodes: media.episodes || undefined,
                 year: media.seasonYear || '',
                 posterUrl,
               });
             }
           }
 
-          const allCharEdges = [...(media.charactersPage1?.edges || [])];
+          const allCharEdges = [
+            ...(media.charactersPage1?.edges || []),
+            ...(media.charactersPage2?.edges || []),
+            ...(media.charactersPage3?.edges || []),
+            ...(media.charactersPage4?.edges || []),
+          ];
           const seenCharIds = new Set<any>();
           const characters = allCharEdges
             .filter((c: any) => {
@@ -2482,13 +2533,17 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               seenCharIds.add(cid);
               return true;
             })
+            .slice(0, 100)
             .map((c: any) => ({
               id: c.node?.id,
               name: c.node?.name?.full || 'شخصية',
+              nativeName: c.node?.name?.native || '',
               role: c.role === 'MAIN' ? 'رئيسي (Main)' : 'مساند (Supporting)',
               imageUrl: c.node?.image?.large || posterUrl,
+              favorites: Number(c.node?.favourites || 0),
               voiceActor: c.voiceActors?.[0]
                 ? {
+                    id: c.voiceActors[0].id,
                     name: c.voiceActors[0].name?.full || '',
                     imageUrl: c.voiceActors[0].image?.large || ''
                   }
@@ -2692,10 +2747,12 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               episodesCount: String(episodesList.length),
               releaseYear: String(media.seasonYear || 2025),
               season: `${media.season || 'WINTER'} ${media.seasonYear || 2025}`,
+              studio: media.studios?.nodes?.[0]?.name || undefined,
+              duration: media.duration ? `${media.duration} دقيقة` : undefined,
               characters,
               related,
               relatedGraphVersion: 3,
-              catalogSchemaVersion: 11,
+              catalogSchemaVersion: 12,
               jikanRecommendations,
               pictures: mediaPictures,
               sourceManga,
@@ -2728,14 +2785,15 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           if (jData) {
             const jPoster = jData.images?.jpg?.large_image_url || jData.images?.jpg?.image_url || '';
             const jChars = Array.isArray(charsRes?.data)
-              ? charsRes.data.slice(0, 25).map((c: any) => {
+              ? charsRes.data.slice(0, 100).map((c: any) => {
                   const jpVa = c.voice_actors?.find((v: any) => v.language === 'Japanese');
                   return {
                     id: c.character?.mal_id,
                     name: c.character?.name || 'شخصية',
                     role: c.role === 'Main' ? 'رئيسي (Main)' : 'مساند (Supporting)',
                     imageUrl: c.character?.images?.jpg?.image_url || jPoster,
-                    voiceActor: jpVa ? { name: jpVa.person?.name || '', imageUrl: jpVa.person?.images?.jpg?.image_url || '' } : null,
+                    favorites: Number(c.favorites || 0),
+                    voiceActor: jpVa ? { id: jpVa.person?.mal_id, name: jpVa.person?.name || '', imageUrl: jpVa.person?.images?.jpg?.image_url || '' } : null,
                   };
                 })
               : [];
@@ -2809,10 +2867,12 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 episodesCount: String(jEps.length),
                 releaseYear: String(jData.year || 2025),
                 season: `${jData.season || 'WINTER'} ${jData.year || 2025}`,
+                studio: Array.isArray(jData.studios) && jData.studios[0]?.name ? jData.studios[0].name : undefined,
+                duration: jData.duration || undefined,
                 characters: jChars,
                 related: jRel,
                 relatedGraphVersion: 3,
-                catalogSchemaVersion: 11,
+                catalogSchemaVersion: 12,
                 jikanRecommendations: jRecs,
                 pictures: jPoster ? [jPoster] : [],
                 sourceManga: jSourceManga,
@@ -3784,7 +3844,13 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 const href = aEl?.getAttribute('href') || '';
                 const sl = extractPrimarySlugClient(href);
                 if (!sl) return;
-                const cTitle = (card.querySelector('.anime-title h4, h4, .anime-title')?.textContent || aEl?.getAttribute('title') || '').trim();
+                const rawCandC = (
+                  card.querySelector('.anime-title h4 a, .anime-title h4, h4 a, h4')?.textContent ||
+                  card.querySelector('img')?.getAttribute('alt') ||
+                  aEl?.getAttribute('title') ||
+                  ''
+                ).trim();
+                const cTitle = !isGarbageAnimeBadgeTitle(rawCandC) ? rawCandC : sl.replace(/-/g, ' ');
                 if (!cands.some((c) => c.slug === sl)) {
                   cands.push({ slug: sl, url: href, title: cTitle });
                 }

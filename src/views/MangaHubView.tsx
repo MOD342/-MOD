@@ -923,7 +923,7 @@ export default function MangaHubView({
                             className="absolute bottom-1.5 inset-x-0 z-10 pt-6 pb-1.5 px-2.5 bg-gradient-to-t from-black/90 via-black/50 to-transparent flex items-center justify-between gap-2"
                             style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                           >
-                            <h3 className="font-bold text-xs md:text-sm text-white group-hover:text-amber-300 transition-colors truncate flex-1">
+                            <h3 className="font-bold text-xs md:text-sm text-white group-hover:text-amber-300 transition-colors line-clamp-2 leading-snug flex-1">
                               {(() => {
                                 const displayTitle = getUnifiedWorkTitle(item, 'Manga');
                                 return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;

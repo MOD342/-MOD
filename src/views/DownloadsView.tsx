@@ -24,11 +24,21 @@ import {
 import {
   downloadManagerService,
   useDownloadQueue,
+  useDownloadSettings,
   formatBytes,
   formatSpeed,
   formatQualityLabel,
   type DownloadQueueItem,
+  type SegmentConcurrencyPref,
 } from '../services/downloadManagerService';
+import { Capacitor } from '@capacitor/core';
+import {
+  checkSystemPermissionsStatus,
+  requestSystemStoragePermission,
+  requestNativeSafDownloadFolder,
+  getNativeSafDownloadFolderLabel,
+  type SystemPermissionsSummary,
+} from '../utils/systemPermissions';
 import {
   resolveDownloadFolderLocation,
   isBrowserDirectoryPickerSupported,
@@ -85,6 +95,7 @@ export default function DownloadsView({
   onOpenOfflineChapter,
 }: DownloadsViewProps) {
   const items = useDownloadQueue();
+  const [dlSettings, updateDlSettings] = useDownloadSettings();
   const [filter, setFilter] = useState<FilterKey>('all');
   const [mediaScope, setMediaScope] = useState<MediaScope>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -93,6 +104,11 @@ export default function DownloadsView({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [isNativePlatform] = useState(() => Capacitor.isNativePlatform());
+  const [permSnap, setPermSnap] = useState<SystemPermissionsSummary | null>(null);
+  const [nativeSafLabel, setNativeSafLabel] = useState<string>(() =>
+    getNativeSafDownloadFolderLabel(),
+  );
   const [browserDirSupported] = useState(() => isBrowserDirectoryPickerSupported());
   const [linkedFolderName, setLinkedFolderName] = useState<string | null>(null);
 
@@ -104,10 +120,12 @@ export default function DownloadsView({
   }, [showSearchBar]);
 
   useEffect(() => {
-    if (!browserDirSupported) return;
-    void getSavedBrowserDownloadsFolderName().then((name) => {
-      setLinkedFolderName(name);
-    });
+    void checkSystemPermissionsStatus().then(setPermSnap);
+    if (browserDirSupported) {
+      void getSavedBrowserDownloadsFolderName().then((name) => {
+        setLinkedFolderName(name);
+      });
+    }
   }, [browserDirSupported]);
 
   const counts = useMemo(() => {
@@ -202,7 +220,12 @@ export default function DownloadsView({
         group.pausedCount++;
       }
 
-      const itemSize = item.totalBytes > 0 ? item.totalBytes : item.downloadedBytes || 0;
+      const itemSize =
+        item.totalBytes > 0
+          ? item.totalBytes
+          : item.status === 'completed'
+            ? item.downloadedBytes || 0
+            : 0;
       group.totalBytes += itemSize;
       group.downloadedBytes += item.downloadedBytes || 0;
     }
@@ -334,6 +357,27 @@ export default function DownloadsView({
     }
   };
 
+  const handleRequestNativeStorage = async () => {
+    await requestSystemStoragePermission();
+    const updated = await checkSystemPermissionsStatus();
+    setPermSnap(updated);
+    if (updated.storage === 'granted') {
+      setFeedback('تم تفعيل إذن التخزين بنجاح.');
+      setTimeout(() => setFeedback(null), 3500);
+    }
+  };
+
+  const handleSelectNativeSafFolder = async () => {
+    const res = await requestNativeSafDownloadFolder();
+    const updated = await checkSystemPermissionsStatus();
+    setPermSnap(updated);
+    if (res.ok) {
+      setNativeSafLabel(res.label || 'مجلد مخصص');
+      setFeedback(`تم اختيار مجلد الحفظ: ${res.label || 'مجلد مخصص'}`);
+      setTimeout(() => setFeedback(null), 4000);
+    }
+  };
+
   const renderRowSubtitle = (item: DownloadQueueItem): string => {
     const isChapter = item.itemType === 'chapter';
     const qualityOrLang = isChapter
@@ -341,17 +385,23 @@ export default function DownloadsView({
         ? 'جودة موفرة'
         : item.resolvedQuality || 'عالية'
       : formatQualityLabel(item.resolvedQuality || item.requestedQuality);
-    const knownBytes = item.totalBytes > 0 ? item.totalBytes : item.downloadedBytes || 0;
-    const sizeText = knownBytes > 0 ? formatBytes(knownBytes) : '';
+    const hasExactOrEstTotal = item.totalBytes > 0;
+    const totalLabel = hasExactOrEstTotal
+      ? `${item.isEstimatedSize && item.status !== 'completed' ? '~' : ''}${formatBytes(item.totalBytes)}`
+      : '';
+    const completedSizeLabel =
+      item.status === 'completed'
+        ? formatBytes(item.totalBytes > 0 ? item.totalBytes : item.downloadedBytes || 0)
+        : '';
 
     switch (item.status) {
       case 'queued':
-        return [qualityOrLang, sizeText, 'في الانتظار'].filter(Boolean).join(' · ');
+        return [qualityOrLang, totalLabel, 'في الانتظار'].filter(Boolean).join(' · ');
       case 'resolving':
         return isChapter ? 'جاري تجهيز الصفحات...' : 'جاري تجهيز الرابط...';
       case 'downloading': {
         const parts: string[] = [
-          !isChapter && item.totalBytes <= 0 && item.progress > 0
+          !isChapter && (!hasExactOrEstTotal || item.isEstimatedSize) && item.progress > 0
             ? `~${item.progress}%`
             : `${item.progress}%`,
         ];
@@ -359,41 +409,54 @@ export default function DownloadsView({
           parts.push(`${item.downloadedPages || 0}/${item.totalPages || '?'} صفحة`);
           if (item.downloadedBytes > 0) {
             parts.push(
-              item.totalBytes > 0
-                ? `${formatBytes(item.downloadedBytes)} / ${formatBytes(item.totalBytes)}`
+              totalLabel
+                ? `${formatBytes(item.downloadedBytes)} / ${totalLabel}`
                 : formatBytes(item.downloadedBytes),
             );
           }
         } else if (item.downloadedBytes > 0) {
           parts.push(
-            item.totalBytes > 0
-              ? `${formatBytes(item.downloadedBytes)} / ${formatBytes(item.totalBytes)}`
-              : formatBytes(item.downloadedBytes),
+            totalLabel
+              ? `${formatBytes(item.downloadedBytes)} / ${totalLabel}`
+              : `تم تحميل ${formatBytes(item.downloadedBytes)}`,
           );
         }
         const spd = formatSpeed(item.speedBps);
         if (spd && !isChapter) parts.push(spd);
         return parts.join(' · ');
       }
-      case 'paused':
-        return [qualityOrLang, sizeText, 'متوقف مؤقتاً'].filter(Boolean).join(' · ');
+      case 'paused': {
+        const resumeParts: string[] = [qualityOrLang];
+        if (item.progress > 0) resumeParts.push(`${item.progress}%`);
+        if (item.downloadedBytes > 0) {
+          resumeParts.push(
+            totalLabel
+              ? `${formatBytes(item.downloadedBytes)} / ${totalLabel}`
+              : formatBytes(item.downloadedBytes),
+          );
+        } else if (totalLabel) {
+          resumeParts.push(totalLabel);
+        }
+        resumeParts.push('متوقف مؤقتاً');
+        return resumeParts.filter(Boolean).join(' · ');
+      }
       case 'completed':
         if (isChapter) {
           return [
             qualityOrLang,
             item.totalPages ? `${item.totalPages} صفحة` : 'مكتمل',
-            sizeText,
+            completedSizeLabel,
             item.hasOfflineFile ? 'اضغط للقراءة' : '',
           ]
             .filter(Boolean)
             .join(' · ');
         }
         if (item.targetMode === 'external') {
-          return [qualityOrLang, sizeText, 'عبر تنزيل خارجي'].filter(Boolean).join(' · ');
+          return [qualityOrLang, completedSizeLabel, 'عبر تنزيل خارجي'].filter(Boolean).join(' · ');
         }
         return [
           qualityOrLang,
-          sizeText || 'مكتمل',
+          completedSizeLabel || 'مكتمل',
           item.hasOfflineFile ? 'اضغط للمشاهدة' : '',
         ]
           .filter(Boolean)
@@ -492,6 +555,21 @@ export default function DownloadsView({
       />
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-3.5 space-y-3.5">
+        {isNativePlatform && permSnap && permSnap.storage !== 'granted' && (
+          <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <p className="text-[11px] sm:text-xs font-bold text-amber-200 leading-snug">
+              يلزم السماح بإذن التخزين لحفظ الحلقات والفصول في مجلد التنزيلات بالجهاز.
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleRequestNativeStorage()}
+              className="min-h-[38px] px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-black shrink-0 transition cursor-pointer"
+            >
+              منح الإذن
+            </button>
+          </div>
+        )}
+
         {feedback && (
           <div className="bg-neutral-900 border border-neutral-800 rounded-xl px-4 py-3 text-xs font-bold text-neutral-200 flex items-center justify-between gap-3">
             <span>{feedback}</span>
@@ -635,7 +713,10 @@ export default function DownloadsView({
               }
 
               const totalGroupBytes =
-                group.totalBytes > 0 ? group.totalBytes : group.downloadedBytes;
+                group.totalBytes > 0 ? group.totalBytes : 0;
+              const groupHasEstimated = group.items.some(
+                (it) => it.isEstimatedSize && it.status !== 'completed' && it.totalBytes > 0,
+              );
               const groupFolderLoc = resolveDownloadFolderLocation({
                 itemType: isChapterGroup ? 'chapter' : 'episode',
                 workTitle: group.title,
@@ -689,7 +770,7 @@ export default function DownloadsView({
                           </p>
                           {totalGroupBytes > 0 && (
                             <span className="text-[10px] sm:text-[11px] font-black text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-2 py-0.5 rounded-lg tabular-nums shrink-0">
-                              الإجمالي: {formatBytes(totalGroupBytes)}
+                              الإجمالي: {groupHasEstimated ? '~' : ''}{formatBytes(totalGroupBytes)}
                             </span>
                           )}
                         </div>
@@ -773,7 +854,13 @@ export default function DownloadsView({
                               ));
 
                         const itemBytes =
-                          item.totalBytes > 0 ? item.totalBytes : item.downloadedBytes || 0;
+                          item.totalBytes > 0
+                            ? item.totalBytes
+                            : isCompleted
+                              ? item.downloadedBytes || 0
+                              : 0;
+                        const itemIsEst =
+                          Boolean(item.isEstimatedSize) && !isCompleted && item.totalBytes > 0;
 
                         const rowTitle = isChapter
                           ? item.chapterTitle || `الفصل ${item.chapterNum || item.episodeNum}`
@@ -828,7 +915,7 @@ export default function DownloadsView({
                                   </span>
                                   {itemBytes > 0 && (
                                     <span className="text-[10px] font-bold text-neutral-300 bg-neutral-900 border border-neutral-800 px-1.5 py-0.5 rounded-md tabular-nums shrink-0 mt-0.5">
-                                      {formatBytes(itemBytes)}
+                                      {itemIsEst ? '~' : ''}{formatBytes(itemBytes)}
                                     </span>
                                   )}
                                 </div>
@@ -956,7 +1043,7 @@ export default function DownloadsView({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md bg-[#111116] border-t sm:border border-white/10 rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl"
+              className="w-full sm:max-w-md bg-[#111116] border-t sm:border border-white/10 rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl max-h-[86dvh] overflow-y-auto"
               style={{ paddingBottom: 'calc(var(--safe-bottom, 0px) + 1.25rem)' }}
             >
               <div className="w-10 h-1 bg-white/15 rounded-full mx-auto sm:hidden" />
@@ -968,7 +1055,7 @@ export default function DownloadsView({
                   </div>
                   <div>
                     <h3 className="text-sm sm:text-base font-black text-white">إعدادات التنزيل</h3>
-                    <p className="text-[11px] text-neutral-400">تنظيم المجلدات والتحكم في قائمة التنزيل</p>
+                    <p className="text-[11px] text-neutral-400">التسريع المجزأ، الطابور الذكي، ومسار الحفظ</p>
                   </div>
                 </div>
                 <button
@@ -981,17 +1068,138 @@ export default function DownloadsView({
                 </button>
               </div>
 
+              {/* Smart Queue & Multi-Segment Speed Controls */}
+              <div className="bg-black/40 border border-white/10 rounded-2xl p-3.5 space-y-3.5">
+                <div className="space-y-1.5">
+                  <span className="text-xs font-black text-white block">نظام طابور التنزيل</span>
+                  <div className="grid grid-cols-2 gap-1.5 bg-neutral-950 p-1 rounded-xl border border-white/5">
+                    <button
+                      type="button"
+                      onClick={() => updateDlSettings({ queueMode: 'sequential' })}
+                      className={`min-h-[38px] rounded-lg text-[11px] font-black transition cursor-pointer ${
+                        dlSettings.queueMode === 'sequential'
+                          ? 'bg-[#FF1744] text-white'
+                          : 'text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      تتابعي ذكي (الأسرع)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateDlSettings({ queueMode: 'parallel' })}
+                      className={`min-h-[38px] rounded-lg text-[11px] font-black transition cursor-pointer ${
+                        dlSettings.queueMode === 'parallel'
+                          ? 'bg-[#FF1744] text-white'
+                          : 'text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      متوازي (ملفان معاً)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-white">تسريع التجزئة المتعدد</span>
+                    <span className="text-[10px] text-neutral-400">اتصالات متزامنة</span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { id: 'auto', label: 'تلقائي' },
+                        { id: 2, label: '2×' },
+                        { id: 4, label: '4×' },
+                        { id: 6, label: '6×' },
+                      ] as { id: SegmentConcurrencyPref; label: string }[]
+                    ).map((opt) => (
+                      <button
+                        key={String(opt.id)}
+                        type="button"
+                        onClick={() => updateDlSettings({ segmentConcurrency: opt.id })}
+                        className={`min-h-[36px] rounded-xl text-[11px] font-black border transition cursor-pointer ${
+                          dlSettings.segmentConcurrency === opt.id
+                            ? 'bg-white text-black border-white'
+                            : 'bg-neutral-900 border-white/10 text-neutral-300 hover:border-white/25'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-1 border-t border-white/5">
+                  <div className="min-w-0">
+                    <span className="text-xs font-black text-white block">تجهيز الحلقة التالية مسبقاً</span>
+                    <span className="text-[10px] text-neutral-400 block">
+                      يحضّر رابط الحلقة القادمة أثناء تنزيل الحالية
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={dlSettings.autoPreResolveNext}
+                    onClick={() =>
+                      updateDlSettings({ autoPreResolveNext: !dlSettings.autoPreResolveNext })
+                    }
+                    className={`w-11 h-6 rounded-full transition-colors relative shrink-0 cursor-pointer ${
+                      dlSettings.autoPreResolveNext ? 'bg-emerald-500' : 'bg-neutral-700'
+                    }`}
+                  >
+                    <span
+                      className={`block w-5 h-5 rounded-full bg-white transition-transform absolute top-0.5 ${
+                        dlSettings.autoPreResolveNext ? 'right-0.5' : 'right-[22px]'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+
               <div className="bg-black/40 border border-white/10 rounded-2xl p-3.5 space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-black text-white">
-                  <FolderOpen size={15} className="text-emerald-400 shrink-0" />
-                  <span>مسار الحفظ التلقائي المنظّم</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-black text-white">
+                    <FolderOpen size={15} className="text-emerald-400 shrink-0" />
+                    <span>مسار الحفظ وصلاحية التخزين</span>
+                  </div>
+                  {isNativePlatform && permSnap && (
+                    <span
+                      className={`text-[10px] font-black px-2 py-0.5 rounded-md ${
+                        permSnap.storage === 'granted'
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : 'bg-amber-500/15 text-amber-300'
+                      }`}
+                    >
+                      {permSnap.storage === 'granted' ? 'الإذن مفعّل' : 'بحاجة لإذن'}
+                    </span>
+                  )}
                 </div>
                 <p className="text-[11px] text-neutral-300 leading-relaxed">
                   تُحفظ الملفات تلقائياً داخل مجلد التنزيلات في جهازك وفق الترتيب:
                   <span className="block mt-1 text-emerald-300 font-bold" dir="rtl">
-                    التنزيلات / اوتاكو MOD / القسم / اسم العمل
+                    {nativeSafLabel || 'التنزيلات'} / اوتاكو MOD / القسم / اسم العمل
                   </span>
                 </p>
+
+                {isNativePlatform && (
+                  <div className="pt-1 flex items-center justify-between gap-2 border-t border-white/5 flex-wrap">
+                    {permSnap?.storage !== 'granted' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRequestNativeStorage()}
+                        className="min-h-[38px] px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-black transition cursor-pointer"
+                      >
+                        منح إذن التخزين
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleSelectNativeSafFolder()}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-black text-white transition cursor-pointer mr-auto"
+                    >
+                      {nativeSafLabel ? 'تغيير مجلد الحفظ' : 'اختيار مجلد حفظ مخصص'}
+                    </button>
+                  </div>
+                )}
 
                 {browserDirSupported && (
                   <div className="pt-1 flex items-center justify-between gap-2 border-t border-white/5">

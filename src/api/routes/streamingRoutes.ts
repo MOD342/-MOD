@@ -202,9 +202,12 @@ router.post(
   }),
 );
 
-router.get(
+router.all(
   "/anime/stream-proxy",
   handleAsync(async (req: Request, res: Response) => {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      return res.status(405).send("Method Not Allowed");
+    }
     const rawUrl = (req.query.url as string) || "";
     const referer = (req.query.referer as string) || "";
     const safeInitialUrl = await validateSafePublicHttpUrl(rawUrl);
@@ -279,11 +282,24 @@ router.get(
             hopHeaders["Cookie"] = cookieJar;
           }
 
-          const resp = await fetch(hopSafe.toString(), {
+          let resp = await fetch(hopSafe.toString(), {
+            method: req.method === "HEAD" ? "HEAD" : "GET",
             headers: hopHeaders,
             redirect: "manual",
             signal: AbortSignal.timeout(25_000),
           });
+          if (req.method === "HEAD" && (resp.status === 405 || resp.status === 501)) {
+            try { await resp.body?.cancel(); } catch {}
+            resp = await fetch(hopSafe.toString(), {
+              method: "GET",
+              headers: {
+                ...hopHeaders,
+                Range: hopHeaders["Range"] || "bytes=0-0",
+              },
+              redirect: "manual",
+              signal: AbortSignal.timeout(25_000),
+            });
+          }
           appendSetCookies(resp);
 
           if (
@@ -388,8 +404,13 @@ router.get(
         if (val) res.setHeader(h, val);
       });
       res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader(
+        "Access-Control-Expose-Headers",
+        "Content-Length, Content-Range, Content-Disposition, Accept-Ranges, X-Estimated-Total-Bytes"
+      );
 
-      if (!upstream.body) {
+      if (req.method === "HEAD" || !upstream.body) {
+        try { await upstream.body?.cancel(); } catch {}
         return res.end();
       }
 

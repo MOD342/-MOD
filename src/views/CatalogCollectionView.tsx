@@ -257,7 +257,7 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
 
                       <div className="flex-1 min-w-0 flex flex-col justify-center items-start text-right gap-1.5 p-2.5 sm:p-3">
                         <h5
-                          className="w-full font-black text-sm sm:text-base text-white group-hover:text-amber-400 transition-colors line-clamp-1 leading-snug text-right"
+                          className="w-full font-black text-sm sm:text-base text-white group-hover:text-amber-400 transition-colors line-clamp-2 leading-snug text-right"
                           dir="auto"
                         >
                           <LongPressCopy text={anime.title}>{anime.title}</LongPressCopy>

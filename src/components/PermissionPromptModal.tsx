@@ -17,6 +17,8 @@ import {
   UnifiedPermissionStatus,
   checkSystemPermissionsStatus,
   openSystemAppSettings,
+  requestNativeSafDownloadFolder,
+  getNativeSafDownloadFolderLabel,
   requestSystemNotificationsPermission,
   requestSystemStoragePermission,
 } from '../utils/systemPermissions';
@@ -109,12 +111,33 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
     setIsRequesting(true);
     setRedirectNotice('');
     try {
-      const storageStatus = await requestSystemStoragePermission();
+      const storageStatus = await requestSystemStoragePermission({
+        interactiveWebFolderPrompt: true,
+      });
       setStorageState(storageStatus);
       if (storageStatus === 'denied') {
-        setRedirectNotice('يحتاج النظام لتأكيد إذن التخزين في الأجهزة الأقدم من إعدادات التطبيق.');
+        setRedirectNotice('يحتاج النظام لتأكيد إذن التخزين من إعدادات التطبيق لحفظ الحلقات في مجلد الهاتف.');
       }
       return storageStatus;
+    } finally {
+      setIsRequesting(false);
+    }
+  };
+
+  const handleChooseCustomFolder = async () => {
+    setIsRequesting(true);
+    setRedirectNotice('');
+    try {
+      if (Capacitor.isNativePlatform()) {
+        const res = await requestNativeSafDownloadFolder();
+        if (res.ok) {
+          setStorageState('granted');
+          setRedirectNotice(`تم ربط مجلد الحفظ: ${res.label || 'مجلد الجهاز'}`);
+        }
+      } else {
+        const st = await requestSystemStoragePermission({ interactiveWebFolderPrompt: true });
+        setStorageState(st);
+      }
     } finally {
       setIsRequesting(false);
     }
@@ -315,16 +338,28 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
                       </p>
                     </div>
                   </div>
-                  {isNative && storageState !== 'granted' && (
-                    <button
-                      type="button"
-                      onClick={() => handleOpenSettings('storage')}
-                      className="shrink-0 bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 border border-blue-500/30 text-[10px] font-black px-2.5 py-1.5 rounded-xl flex items-center gap-1 cursor-pointer"
-                    >
-                      <ExternalLink size={12} />
-                      <span>إدارة التخزين</span>
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isNative && (
+                      <button
+                        type="button"
+                        onClick={() => void handleChooseCustomFolder()}
+                        disabled={isRequesting}
+                        className="shrink-0 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[10px] font-black px-2.5 py-1.5 rounded-xl cursor-pointer"
+                      >
+                        {getNativeSafDownloadFolderLabel() ? 'تغيير المجلد' : 'تحديد مجلد'}
+                      </button>
+                    )}
+                    {isNative && storageState !== 'granted' && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenSettings('storage')}
+                        className="shrink-0 bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 border border-blue-500/30 text-[10px] font-black px-2.5 py-1.5 rounded-xl flex items-center gap-1 cursor-pointer"
+                      >
+                        <ExternalLink size={12} />
+                        <span>إدارة التخزين</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </motion.div>
             )}

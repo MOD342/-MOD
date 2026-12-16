@@ -129,7 +129,7 @@ export function LongPressCopy({ text, className = '', children }: LongPressCopyP
           void triggerCopy();
         }}
         title="اضغط مطولاً لنسخ الاسم"
-        className={`inline-block touch-manipulation select-none [-webkit-touch-callout:none] ${className}`}
+        className={`inline touch-manipulation select-none [-webkit-touch-callout:none] ${className}`}
       >
         {children}
       </span>

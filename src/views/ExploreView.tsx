@@ -850,7 +850,7 @@ export default function ExploreView({
                                     className="w-9 h-12 rounded-lg shrink-0 border border-white/10"
                                   />
                                   <div className="flex-1 min-w-0">
-                                    <p className="text-xs font-black text-white truncate" dir="auto">
+                                    <p className="text-xs font-black text-white line-clamp-2 leading-snug" dir="auto">
                                       {itemTitle}
                                     </p>
                                     <div className="flex items-center gap-1.5 text-[10px] font-bold text-neutral-400 mt-0.5 tabular-nums">

@@ -2,7 +2,7 @@ import { Router, Request, Response } from "express";
 import { serverCache } from "../../services/cacheService";
 import { getPrimarySourceOrigin } from "../../sources/registry";
 import { anilistService } from "../../services/anilistService";
-import { cleanAnimeTitle, normalizeConfusableLatin } from "../../utils/animeTitleCleaner";
+import { cleanAnimeTitle, normalizeConfusableLatin, isGarbageAnimeBadgeTitle } from "../../utils/animeTitleCleaner";
 import { splitAniListGenresAndTags } from "../../utils/genreTaxonomy";
 import {
   CURATED_ANIME_LIST,
@@ -106,7 +106,7 @@ async function fetchJikanFullEnrichment(idOrQuery: string): Promise<{
   ]);
 
   const characters = Array.isArray(charsRes?.data)
-    ? charsRes.data.slice(0, 30).map((c: any) => {
+    ? charsRes.data.slice(0, 100).map((c: any) => {
         const jpVa = c.voice_actors?.find((va: any) => va.language === "Japanese");
         return {
           id: c.character?.mal_id,
@@ -283,6 +283,8 @@ router.get(
       if (
         cached !== null &&
         !isCachedIncomplete &&
+        !isGarbageAnimeBadgeTitle(cached.title) &&
+        Number(cached.catalogSchemaVersion || 0) >= 12 &&
         (!slugHint || cached.okanimeSlug === slugHint || (Array.isArray(cached.episodes) && cached.episodes.length > 0)) &&
         cached.description &&
         cached.description !== "جاري تحديث قصة وتفاصيل هذا الأنمي قريباً."
@@ -377,7 +379,7 @@ router.get(
         }
         const effectiveMalLookup = !isAlPrefixed ? id : (catalogData?.mal_id && /^\d+$/.test(String(catalogData.mal_id)) ? String(catalogData.mal_id) : "");
         if (effectiveMalLookup && (!catalogData || jikanRecommendations.length === 0 || (characters.length === 0 && related.length === 0))) {
-          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(effectiveMalLookup).catch(() => null), 2800, null);
+          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(effectiveMalLookup).catch(() => null), 4800, null);
           if (jEnrich) {
             if (!catalogData && jEnrich.anime && (!titleHint || hintsShareRoot(titleHint, jEnrich.anime))) {
               catalogData = jEnrich.anime;
@@ -617,7 +619,7 @@ router.get(
                 anilistId: fAniId || undefined,
                 type: catalogData.type || "TV",
                 format: catalogData.type || "TV",
-                episodes: catalogData.episodes || 12,
+                episodes: catalogData.episodes || undefined,
                 posterUrl: catalogData.images?.jpg?.large_image_url || catalogData.images?.jpg?.image_url || "",
                 year: catalogData.year || "",
               });
@@ -625,7 +627,7 @@ router.get(
           }
         }
         if (!catalogData || jikanRecommendations.length === 0 || (characters.length === 0 && related.length === 0)) {
-          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(String(catalogData?.mal_id || cleanQueryTitle)).catch(() => null), 2800, null);
+          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(String(catalogData?.mal_id || cleanQueryTitle)).catch(() => null), 4800, null);
           if (jEnrich) {
             if (!catalogData && jEnrich.anime) catalogData = jEnrich.anime;
             if (characters.length === 0 && jEnrich.characters.length > 0) characters = jEnrich.characters;
@@ -756,15 +758,20 @@ router.get(
             : undefined;
         data.romajiTitle = catalogData.title || data.romajiTitle || undefined;
         const rawResolvedCatTitle = catalogData.title_english || catalogData.title || data.title || "Anime";
-        if (isFranchiseOnlyMatch && requestedSeasonNum && requestedSeasonNum > 1 && explicitCardTitle) {
-          data.title = explicitCardTitle;
-          data.englishTitle = explicitCardTitle;
-        } else if (/^\d+$/.test(id) || isAlPrefixed || !data.title || data.title === "Anime") {
-          data.title = cleanAnimeTitle(rawResolvedCatTitle) || rawResolvedCatTitle;
+        const safeCatalogTitle = !isGarbageAnimeBadgeTitle(rawResolvedCatTitle)
+          ? cleanAnimeTitle(rawResolvedCatTitle) || rawResolvedCatTitle
+          : "";
+        const safeExplicitTitle = explicitCardTitle && !isGarbageAnimeBadgeTitle(explicitCardTitle) ? explicitCardTitle : "";
+        const safeDataTitle = !isGarbageAnimeBadgeTitle(data.title) ? cleanAnimeTitle(data.title) || data.title : "";
+        if (isFranchiseOnlyMatch && requestedSeasonNum && requestedSeasonNum > 1 && safeExplicitTitle) {
+          data.title = safeExplicitTitle;
+          data.englishTitle = safeExplicitTitle;
+        } else if (/^\d+$/.test(id) || isAlPrefixed || !safeDataTitle || safeDataTitle === "Anime") {
+          data.title = safeCatalogTitle || safeDataTitle || safeExplicitTitle || "Anime";
           data.englishTitle = data.title;
         } else {
-          data.title = cleanAnimeTitle(data.title) || data.title;
-          data.englishTitle = cleanAnimeTitle(rawResolvedCatTitle) || rawResolvedCatTitle;
+          data.title = safeDataTitle || safeCatalogTitle;
+          data.englishTitle = safeCatalogTitle || safeDataTitle;
         }
         data.posterUrl =
           catalogData.images?.jpg?.large_image_url ||
@@ -902,12 +909,19 @@ router.get(
       }
 
       if (data?.title) {
-        data.title = cleanAnimeTitle(data.title) || data.title;
+        const cleanedFinalTitle = cleanAnimeTitle(data.title);
+        if (cleanedFinalTitle && cleanedFinalTitle !== "Anime" && !isGarbageAnimeBadgeTitle(cleanedFinalTitle)) {
+          data.title = cleanedFinalTitle;
+        } else if (data.englishTitle && !isGarbageAnimeBadgeTitle(data.englishTitle)) {
+          data.title = cleanAnimeTitle(data.englishTitle) || data.englishTitle;
+        } else if (data.okanimeSlug) {
+          data.title = cleanAnimeTitle(data.okanimeSlug.replace(/-/g, " ")) || data.okanimeSlug.replace(/-/g, " ");
+        }
       }
-      data.characters = characters;
+      data.characters = characters.slice(0, 100);
       data.related = related.sort((a, b) => (Number(a.mal_id) || 0) - (Number(b.mal_id) || 0));
       data.relatedGraphVersion = 3;
-      data.catalogSchemaVersion = 11;
+      data.catalogSchemaVersion = 12;
       if (isDirectDubbedSource) {
         data.isDubbed = true;
       }

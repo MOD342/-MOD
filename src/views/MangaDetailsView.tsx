@@ -79,6 +79,25 @@ function needsMangaArabicTranslation(text?: string | null): boolean {
   return (arabicChars < 20 || latinWords.length >= 12) && arabicChars < latinChars * 0.45;
 }
 
+function cleanMangaDescription(raw: unknown): string {
+  const txt = String(raw || '');
+  if (!txt.trim()) return '';
+  return txt
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>/gi, '\n')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/\[Written by.*?\]/gi, '')
+    .replace(/\(Source:.*?\)/gi, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export default function MangaDetailsView({
   mangaId,
   onBack,
@@ -786,18 +805,25 @@ export default function MangaDetailsView({
         {/* Poster Hero (extended on phones down through action bar & tabs; adaptive cover/banner on wide screens) */}
         {(() => {
           const unifiedMangaTitle = getUnifiedWorkTitle(manga, 'Manga');
-          const heroPosterSrc = manga.posterUrl || manga.bannerUrl;
+          const distinctHeroBanner =
+            manga.bannerUrl && manga.bannerUrl !== manga.posterUrl ? manga.bannerUrl : '';
+          const showCoverCardInHero = display.isWideOrUnfolded && Boolean(manga.posterUrl);
+          const heroPosterSrc = display.isWideOrUnfolded
+            ? distinctHeroBanner || manga.posterUrl || ''
+            : manga.posterUrl || manga.bannerUrl || '';
+          const hasDistinctHero = display.isWideOrUnfolded && Boolean(distinctHeroBanner);
+          const displayedChaptersCount = chapters.length > 0 ? chapters.length : Number(manga.chaptersCount || 0);
 
           const titleAndBadges = (
             <div
               onClick={(e) => e.stopPropagation()}
               style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
             >
-              <h1 className="text-lg sm:text-2xl md:text-3xl font-black text-white leading-tight line-clamp-2 text-center md:text-right">
+              <h1 className={`text-lg sm:text-2xl md:text-3xl font-black text-white leading-tight line-clamp-2 ${showCoverCardInHero ? 'text-right' : 'text-center md:text-right'}`}>
                 <LongPressCopy text={unifiedMangaTitle}>{unifiedMangaTitle}</LongPressCopy>
               </h1>
 
-              <div className="mt-1.5 flex items-center flex-nowrap justify-center md:justify-start gap-1 overflow-x-auto no-scrollbar text-[10px] sm:text-xs font-black tabular-nums">
+              <div className={`mt-1.5 flex items-center flex-nowrap gap-1 overflow-x-auto no-scrollbar text-[10px] sm:text-xs font-black tabular-nums ${showCoverCardInHero ? 'justify-start' : 'justify-center md:justify-start'}`}>
                 <span className="shrink-0 bg-amber-400/90 text-black px-2 py-0.5 rounded-md whitespace-nowrap">
                   {manga.originLabel || 'مانجا'}
                 </span>
@@ -807,9 +833,9 @@ export default function MangaDetailsView({
                     {Number(manga.rating).toFixed(1)}
                   </span>
                 )}
-                {(manga.chaptersCount || chapters.length > 0) && (
+                {displayedChaptersCount > 0 && (
                   <span className="shrink-0 bg-sky-500/20 border border-sky-400/30 text-sky-200 px-2 py-0.5 rounded-md whitespace-nowrap">
-                    {manga.chaptersCount || chapters.length} فصل
+                    {displayedChaptersCount} فصل
                   </span>
                 )}
                 {manga.status && (
@@ -998,7 +1024,7 @@ export default function MangaDetailsView({
                     loading="eager"
                     fetchPriority="high"
                     fit="cover"
-                    imgClassName="object-[center_20%]"
+                    imgClassName={hasDistinctHero ? 'object-center' : 'object-[center_20%]'}
                     className="w-full h-full"
                   />
                 )}
@@ -1006,8 +1032,29 @@ export default function MangaDetailsView({
                 <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/70 via-black/25 to-transparent pointer-events-none z-10" />
                 <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none z-10" />
 
-                <div className="absolute bottom-3.5 inset-x-3.5 max-w-6xl mx-auto z-20 pointer-events-none">
-                  <div className="pointer-events-auto">{titleAndBadges}</div>
+                <div className="absolute bottom-3.5 inset-x-3.5 max-w-6xl mx-auto z-20 flex items-end gap-3 md:gap-5 pointer-events-none">
+                  {showCoverCardInHero && manga.posterUrl && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setLightboxImage({ src: manga.posterUrl, caption: unifiedMangaTitle });
+                      }}
+                      aria-label="تكبير صورة الغلاف"
+                      className="relative hidden md:block w-28 lg:w-32 aspect-[3/4] rounded-2xl overflow-hidden border border-white/20 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/40 transition"
+                    >
+                      <ContainedArtwork
+                        src={manga.posterUrl}
+                        alt={unifiedMangaTitle}
+                        loading="eager"
+                        fetchPriority="high"
+                        fit="cover"
+                        imgClassName="object-[center_20%]"
+                        className="w-full h-full"
+                      />
+                    </button>
+                  )}
+                  <div className="pointer-events-auto flex-1 min-w-0">{titleAndBadges}</div>
                 </div>
               </div>
 
@@ -1029,7 +1076,7 @@ export default function MangaDetailsView({
                 <div className="lg:col-span-8 bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-4 sm:p-5 space-y-3">
                   <h2 className="text-sm font-black text-white">القصة</h2>
                   {(() => {
-                    const rawDesc = String(manga.description || '').trim();
+                    const rawDesc = cleanMangaDescription(manga.description);
                     if (!rawDesc) {
                       if (manga.__isPreview || chaptersLoading) {
                         return (
@@ -1149,13 +1196,21 @@ export default function MangaDetailsView({
               {Array.isArray(manga.related) && manga.related.length > 0 && (
                 <section className="space-y-3">
                   <h3 className="text-sm font-black text-white">أعمال مرتبطة</h3>
-                  <div className="flex gap-3 overflow-x-auto pb-2 hide-scrollbar snap-x snap-mandatory">
+                  <div
+                    className={
+                      display.isWideOrUnfolded
+                        ? 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3.5'
+                        : 'flex gap-3 overflow-x-auto pb-2 hide-scrollbar snap-x snap-mandatory'
+                    }
+                  >
                     {manga.related.map((rel: any, idx: number) => (
                       <button
                         key={`rel-${rel.id}-${idx}`}
                         type="button"
                         onClick={() => onMangaClick(String(rel.id))}
-                        className="snap-start theme-keep-dark w-[126px] sm:w-[148px] shrink-0 text-right group cursor-pointer relative aspect-[3/4] rounded-xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-amber-400/60 transition-colors"
+                        className={`${
+                          display.isWideOrUnfolded ? 'w-full' : 'snap-start w-[126px] sm:w-[148px] shrink-0'
+                        } theme-keep-dark text-right group cursor-pointer relative aspect-[3/4] rounded-xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-amber-400/60 transition-colors`}
                       >
                         {rel.posterUrl ? (
                           <ContainedArtwork
@@ -1174,10 +1229,10 @@ export default function MangaDetailsView({
                           className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-center"
                           style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                         >
-                          <span className="text-[10px] text-neutral-200 font-bold block">
+                          <span className="text-[10px] text-neutral-200 font-bold block truncate">
                             {rel.relation} · {rel.originLabel}
                           </span>
-                          <span className="text-xs font-black text-white group-hover:text-amber-300 transition-colors line-clamp-2 block">
+                          <span className="text-xs font-black text-white group-hover:text-amber-300 transition-colors line-clamp-2 leading-snug block">
                             <LongPressCopy text={rel.title}>{rel.title}</LongPressCopy>
                           </span>
                         </div>
@@ -1191,13 +1246,21 @@ export default function MangaDetailsView({
               {Array.isArray(manga.recommendations) && manga.recommendations.length > 0 && (
                 <section className="space-y-3">
                   <h3 className="text-sm font-black text-white">أعمال مشابهة قد تعجبك</h3>
-                  <div className="flex gap-3 overflow-x-auto pb-2 hide-scrollbar snap-x snap-mandatory">
+                  <div
+                    className={
+                      display.isWideOrUnfolded
+                        ? 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3.5'
+                        : 'flex gap-3 overflow-x-auto pb-2 hide-scrollbar snap-x snap-mandatory'
+                    }
+                  >
                     {manga.recommendations.map((rec: any, idx: number) => (
                       <button
                         key={`rec-${rec._id}-${idx}`}
                         type="button"
                         onClick={() => onMangaClick(String(rec._id))}
-                        className="snap-start theme-keep-dark w-[126px] sm:w-[148px] shrink-0 text-right group cursor-pointer relative aspect-[3/4] rounded-xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-amber-400/60 transition-colors"
+                        className={`${
+                          display.isWideOrUnfolded ? 'w-full' : 'snap-start w-[126px] sm:w-[148px] shrink-0'
+                        } theme-keep-dark text-right group cursor-pointer relative aspect-[3/4] rounded-xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-amber-400/60 transition-colors`}
                       >
                         {rec.posterUrl ? (
                           <ContainedArtwork
@@ -1216,10 +1279,10 @@ export default function MangaDetailsView({
                           className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2 px-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-center"
                           style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                         >
-                          <span className="text-[10px] text-amber-300 font-bold tabular-nums block">
+                          <span className="text-[10px] text-amber-300 font-bold tabular-nums block truncate">
                             {rec.originLabel} · {rec.rating}
                           </span>
-                          <span className="text-xs font-black text-white group-hover:text-amber-300 transition-colors line-clamp-2 block">
+                          <span className="text-xs font-black text-white group-hover:text-amber-300 transition-colors line-clamp-2 leading-snug block">
                             <LongPressCopy text={rec.title}>{rec.title}</LongPressCopy>
                           </span>
                         </div>

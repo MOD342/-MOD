@@ -231,6 +231,7 @@ export async function checkSystemPermissionsStatus(): Promise<SystemPermissionsS
   // 1. Check native Android bridge snapshot if available
   let nativeSdkInt = 0;
   let hasNativeStorageSnap = false;
+  let hasSafFolder = false;
   try {
     const bridge = getNativeBridge();
     if (bridge?.getPermissionsSnapshot) {
@@ -241,6 +242,7 @@ export async function checkSystemPermissionsStatus(): Promise<SystemPermissionsS
         hasNativeStorageSnap = true;
       }
       if (typeof snap?.sdkInt === 'number') nativeSdkInt = snap.sdkInt;
+      if (typeof snap?.safTreeGranted === 'boolean') hasSafFolder = snap.safTreeGranted;
     }
   } catch {}
 
@@ -253,11 +255,15 @@ export async function checkSystemPermissionsStatus(): Promise<SystemPermissionsS
 
     // On Android 11+ (API >= 30), MediaStore.Downloads doesn't use WRITE_EXTERNAL_STORAGE,
     // and Filesystem.checkPermissions() can falsely return 'denied'. Respect native snapshot first.
-    if (result.storage !== 'granted' && (!hasNativeStorageSnap || nativeSdkInt <= 29)) {
+    if (nativeSdkInt > 0 && nativeSdkInt >= 30) {
+      if (result.storage !== 'granted') {
+        result.storage = hasSafFolder ? 'granted' : (hasNativeStorageSnap ? result.storage : 'granted');
+      }
+    } else if (result.storage !== 'granted' && (!hasNativeStorageSnap || nativeSdkInt <= 29)) {
       try {
         const fsCheck = await Filesystem.checkPermissions();
         const mapped = mapCapacitorState(fsCheck?.publicStorage);
-        if (mapped === 'granted' || (result.storage === 'default' && !hasNativeStorageSnap)) {
+        if (mapped === 'granted' || !hasNativeStorageSnap) {
           result.storage = mapped;
         }
       } catch {}
@@ -275,7 +281,16 @@ export async function checkSystemPermissionsStatus(): Promise<SystemPermissionsS
       result.notifications = 'unsupported';
     }
 
-    if ('storage' in navigator && 'persisted' in navigator.storage) {
+    let browserFolderLinked = false;
+    try {
+      const { getSavedBrowserDownloadsFolderName } = await import('./deviceDownloadStorage');
+      const linkedName = await getSavedBrowserDownloadsFolderName();
+      browserFolderLinked = Boolean(linkedName);
+    } catch {}
+
+    if (browserFolderLinked) {
+      result.storage = 'granted';
+    } else if ('storage' in navigator && 'persisted' in navigator.storage) {
       try {
         const persisted = await navigator.storage.persisted();
         result.storage = persisted ? 'granted' : 'default';
@@ -412,11 +427,17 @@ export async function requestSystemNotificationsPermission(): Promise<UnifiedPer
   return 'unsupported';
 }
 
-export async function requestSystemStoragePermission(): Promise<UnifiedPermissionStatus> {
+export async function requestSystemStoragePermission(
+  options?: { interactiveWebFolderPrompt?: boolean },
+): Promise<UnifiedPermissionStatus> {
   if (typeof window === 'undefined') return 'unsupported';
 
   if (Capacitor.isNativePlatform()) {
-    const readNativeSnap = (): { storage?: UnifiedPermissionStatus; sdkInt?: number } => {
+    const readNativeSnap = (): {
+      storage?: UnifiedPermissionStatus;
+      sdkInt?: number;
+      safTreeGranted?: boolean;
+    } => {
       try {
         const bridge = getNativeBridge();
         if (bridge?.getPermissionsSnapshot) {
@@ -424,6 +445,7 @@ export async function requestSystemStoragePermission(): Promise<UnifiedPermissio
           return {
             storage: snap?.storage ? mapCapacitorState(snap.storage) : undefined,
             sdkInt: typeof snap?.sdkInt === 'number' ? snap.sdkInt : undefined,
+            safTreeGranted: Boolean(snap?.safTreeGranted),
           };
         }
       } catch {}
@@ -431,13 +453,6 @@ export async function requestSystemStoragePermission(): Promise<UnifiedPermissio
     };
 
     const initialSnap = readNativeSnap();
-    // Android 11+ (SDK >= 30): MediaStore Scoped Storage is already ready without runtime WRITE_EXTERNAL_STORAGE.
-    if (initialSnap.sdkInt && initialSnap.sdkInt >= 30 && initialSnap.storage === 'granted') {
-      if (navigator.storage?.persist) {
-        navigator.storage.persist().catch(() => {});
-      }
-      return 'granted';
-    }
     if (initialSnap.storage === 'granted') {
       if (navigator.storage?.persist) {
         navigator.storage.persist().catch(() => {});
@@ -446,62 +461,69 @@ export async function requestSystemStoragePermission(): Promise<UnifiedPermissio
     }
 
     let status: UnifiedPermissionStatus = initialSnap.storage || 'default';
+    const bridge = getNativeBridge();
 
-    // 1. Trigger native Android runtime storage permission prompt (Android <= 10)
-    let triggeredNative = false;
-    try {
-      const bridge = getNativeBridge();
-      if (bridge?.requestStoragePermissions) {
-        bridge.requestStoragePermissions();
-        triggeredNative = true;
-      }
-    } catch {}
-
-    // 2. Also call Capacitor Filesystem runtime check/request so Android 9/10 WebView receives the result reliably
-    try {
-      const res = await Filesystem.requestPermissions();
-      const mapped = mapCapacitorState(res?.publicStorage);
-      if (mapped === 'granted' || !triggeredNative) {
-        status = mapped;
-      }
-    } catch (err) {
-      console.warn('[Permissions] Filesystem.requestPermissions error:', err);
-    }
-
-    // Wait briefly (polling native snapshot & listening for window focus return) for native bridge callback sync
-    const deadline = Date.now() + 2200;
-    while (Date.now() < deadline) {
-      const snap = readNativeSnap();
-      if (snap.storage === 'granted') {
-        status = 'granted';
-        break;
-      }
-      if (snap.sdkInt && snap.sdkInt >= 30 && snap.storage) {
-        status = snap.storage;
-        break;
-      }
-      let focusFired = false;
-      await new Promise<void>((resolve) => {
-        let done = false;
-        const finish = (fromFocus = false) => {
-          if (done) return;
-          done = true;
-          focusFired = fromFocus;
+    // Avoid racing two concurrent OS permission dialogs on Android <= 10 (API <= 29):
+    // Use native bridge + onRequestPermissionsResult event when available; otherwise fall back to Capacitor Filesystem.
+    if (bridge?.requestStoragePermissions && (!initialSnap.sdkInt || initialSnap.sdkInt <= 29)) {
+      status = await new Promise<UnifiedPermissionStatus>((resolve) => {
+        let settled = false;
+        const finish = (res: UnifiedPermissionStatus) => {
+          if (settled) return;
+          settled = true;
+          window.removeEventListener('otaku-native-permission-result', onNativeResult);
           window.removeEventListener('focus', onFocus);
-          resolve();
+          clearInterval(pollTimer);
+          clearTimeout(maxTimer);
+          resolve(res);
         };
-        const onFocus = () => finish(true);
-        window.addEventListener('focus', onFocus, { once: true });
-        setTimeout(() => finish(false), 320);
+
+        const onNativeResult = (ev: Event) => {
+          const detail = (ev as CustomEvent)?.detail;
+          if (detail?.type === 'storage') {
+            const snap = readNativeSnap();
+            if (snap.storage === 'granted' || detail.status === 'granted') {
+              finish('granted');
+            } else {
+              finish('denied');
+            }
+          }
+        };
+
+        const onFocus = () => {
+          setTimeout(() => {
+            const snap = readNativeSnap();
+            if (snap.storage === 'granted') finish('granted');
+          }, 220);
+        };
+
+        window.addEventListener('otaku-native-permission-result', onNativeResult);
+        window.addEventListener('focus', onFocus);
+
+        const pollTimer = setInterval(() => {
+          const snap = readNativeSnap();
+          if (snap.storage === 'granted') {
+            finish('granted');
+          }
+        }, 350);
+
+        const maxTimer = setTimeout(() => {
+          const snap = readNativeSnap();
+          finish(snap.storage || status);
+        }, 25_000);
+
+        try {
+          bridge.requestStoragePermissions();
+        } catch {
+          finish('denied');
+        }
       });
-      const afterSnap = readNativeSnap();
-      if (afterSnap.storage === 'granted') {
-        status = 'granted';
-        break;
-      }
-      if (focusFired && afterSnap.storage === 'denied') {
-        status = 'denied';
-        break;
+    } else {
+      try {
+        const res = await Filesystem.requestPermissions();
+        status = mapCapacitorState(res?.publicStorage);
+      } catch (err) {
+        console.warn('[Permissions] Filesystem.requestPermissions error:', err);
       }
     }
 
@@ -509,6 +531,22 @@ export async function requestSystemStoragePermission(): Promise<UnifiedPermissio
       navigator.storage.persist().catch(() => {});
     }
     return status;
+  }
+
+  if (options?.interactiveWebFolderPrompt) {
+    try {
+      const {
+        isBrowserDirectoryPickerSupported,
+        getSavedBrowserDownloadsFolderName,
+        pickBrowserDownloadsDirectory,
+      } = await import('./deviceDownloadStorage');
+      if (isBrowserDirectoryPickerSupported()) {
+        const existing = await getSavedBrowserDownloadsFolderName();
+        if (existing) return 'granted';
+        const picked = await pickBrowserDownloadsDirectory();
+        if (picked.ok) return 'granted';
+      }
+    } catch {}
   }
 
   if ('storage' in navigator && 'persist' in navigator.storage) {
@@ -521,6 +559,56 @@ export async function requestSystemStoragePermission(): Promise<UnifiedPermissio
   }
 
   return 'unsupported';
+}
+
+export async function requestNativeSafDownloadFolder(): Promise<{
+  ok: boolean;
+  label?: string;
+}> {
+  if (typeof window === 'undefined' || !Capacitor.isNativePlatform()) {
+    return { ok: false };
+  }
+  const bridge = getNativeBridge();
+  if (typeof bridge?.requestSafDownloadFolder !== 'function') {
+    return { ok: false };
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (res: { ok: boolean; label?: string }) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('otaku-native-saf-folder-result', onResult);
+      clearTimeout(timer);
+      resolve(res);
+    };
+    const onResult = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      finish({
+        ok: Boolean(detail?.ok),
+        label: detail?.label ? String(detail.label) : undefined,
+      });
+    };
+    window.addEventListener('otaku-native-saf-folder-result', onResult);
+    const timer = setTimeout(() => finish({ ok: false }), 45_000);
+    try {
+      const started = Boolean(bridge.requestSafDownloadFolder());
+      if (!started) finish({ ok: false });
+    } catch {
+      finish({ ok: false });
+    }
+  });
+}
+
+export function getNativeSafDownloadFolderLabel(): string | null {
+  if (typeof window === 'undefined' || !Capacitor.isNativePlatform()) return null;
+  try {
+    const bridge = getNativeBridge();
+    if (typeof bridge?.getSafDownloadFolderLabel === 'function') {
+      const val = String(bridge.getSafDownloadFolderLabel() || '').trim();
+      return val || null;
+    }
+  } catch {}
+  return null;
 }
 
 export async function requestSystemMediaPermission(): Promise<UnifiedPermissionStatus> {

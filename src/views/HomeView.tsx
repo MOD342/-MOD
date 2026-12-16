@@ -842,7 +842,7 @@ export default function HomeView({
                           {progressPct}%
                         </span>
                       </div>
-                      <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white truncate mb-1.5">
+                      <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white line-clamp-2 leading-snug mb-1.5">
                         {(() => {
                           const displayTitle = getUnifiedWorkTitle(item, 'Anime');
                           return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
@@ -1114,7 +1114,7 @@ export default function HomeView({
                   className="absolute inset-x-0 bottom-0 pt-5 pb-2.5 px-3 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
                   style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                 >
-                  <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white truncate text-right">
+                  <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white line-clamp-2 leading-snug text-right">
                     {(() => {
                       const displayTitle = getUnifiedWorkTitle(anime, 'Anime');
                       return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
@@ -1540,7 +1540,7 @@ export default function HomeView({
                       className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
                       style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
                     >
-                      <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white truncate text-center">
+                      <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white line-clamp-2 leading-snug text-center">
                         {(() => {
                           const displayTitle = getUnifiedWorkTitle(anime, 'Anime');
                           return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;

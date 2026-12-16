@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio';
 import { serverCache } from './cacheService';
 import { anilistService } from './anilistService';
-import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
+import { cleanAnimeTitle, isGarbageAnimeBadgeTitle } from '../utils/animeTitleCleaner';
 import {
   CURATED_ANIME_LIST,
   getCuratedAnimeById
@@ -213,11 +213,13 @@ export class ScraperService {
             if (!href || href.includes('${')) return;
             const slug = this.extractAnimeSlugFromUrl(href);
             if (!slug) return;
-            const title = (
+            const titleCand = (
               $(el).find('.anime-title h4 a, .anime-title h4, h4 a, h4').first().text() ||
               $(el).find('img').attr('alt') ||
-              slug.replace(/-/g, ' ')
+              $(el).find('a[href*="/anime/"]').first().attr('title') ||
+              ''
             ).replace(/\s+/g, ' ').trim();
+            const title = !isGarbageAnimeBadgeTitle(titleCand) ? titleCand : slug.replace(/-/g, ' ');
             const badge = $(el).text();
             const isUpcoming = badge.includes('قادم') || badge.toLowerCase().includes('upcoming');
             if (!results.some(r => r.slug === slug)) {
@@ -634,7 +636,8 @@ export class ScraperService {
       .replace(/\s*مترجم.*$/i, '')
       .trim();
 
-    const title = cleanAnimeTitle(rawTitle) || rawTitle;
+    const cleanedTitle = cleanAnimeTitle(rawTitle);
+    const title = !isGarbageAnimeBadgeTitle(cleanedTitle) ? cleanedTitle : (cleanAnimeTitle(rawSlug.replace(/-/g, ' ')) || rawSlug.replace(/-/g, ' '));
 
     const posterUrl =
       $('img.animepage-poster').first().attr('src') ||
@@ -729,16 +732,16 @@ export class ScraperService {
    * - ثانياً (مساعد): من أحدث الحلقات الحية على w1.anime4up.rest عند تعذر الأساسي
    */
   public async getPopularToday(forceBypass = false): Promise<AnimeItem[]> {
-    const cacheKey = 'popular_today_okanime_v2';
+    const cacheKey = 'popular_today_okanime_v3';
     if (!forceBypass) {
       const cached = await this.getCached<AnimeItem[]>(cacheKey);
-      if (cached && cached.length > 0) return cached;
+      if (cached && cached.length > 0 && !cached.some((it) => isGarbageAnimeBadgeTitle(it?.title))) return cached;
     }
 
     return this.coalesceScrape(cacheKey, async () => {
       if (!forceBypass) {
         const cached = await this.getCached<AnimeItem[]>(cacheKey);
-        if (cached && cached.length > 0) return cached;
+        if (cached && cached.length > 0 && !cached.some((it) => isGarbageAnimeBadgeTitle(it?.title))) return cached;
       }
 
     try {
@@ -753,8 +756,15 @@ export class ScraperService {
         const slug = this.extractAnimeSlugFromUrl(href);
         if (!slug || seen.has(slug)) return;
 
-        const rawTitle = $(el).find('h4 a span, h4 a, h4, .anime-title').first().text().replace(/\s+/g, ' ').trim();
+        const headingTitle = $(el).find('.anime-title h4 a, .anime-title h4, h4 a, h4').first().text().replace(/\s+/g, ' ').trim();
+        const imgAlt = ($(el).find('img').first().attr('alt') || '').replace(/\s+/g, ' ').trim();
+        const linkTitle = ($(el).find('a[href*="/anime/"]').first().attr('title') || '').replace(/\s+/g, ' ').trim();
+        const rawTitle = [headingTitle, imgAlt, linkTitle, slug.replace(/-/g, ' ')].find(
+          (cand) => cand && !isGarbageAnimeBadgeTitle(cand),
+        ) || '';
         if (!rawTitle) return;
+        const resolvedTitle = cleanAnimeTitle(rawTitle);
+        const safeTitle = !isGarbageAnimeBadgeTitle(resolvedTitle) ? resolvedTitle : (cleanAnimeTitle(slug.replace(/-/g, ' ')) || slug.replace(/-/g, ' '));
 
         const badgeText = $(el).find('.ep-number-badge, .badge').text().trim();
         const epMatch = badgeText.match(/(\d+)/);
@@ -764,7 +774,7 @@ export class ScraperService {
         seen.add(slug);
         items.push({
           id: slug,
-          title: cleanAnimeTitle(rawTitle) || rawTitle,
+          title: safeTitle,
           episode: epNum,
           link: `${this.primaryOrigin}/anime/${slug}`,
           imageUrl: img,
@@ -818,13 +828,11 @@ export class ScraperService {
       }));
     }
 
-    const cacheKey = `recent_episodes_okanime_primary_v1_page_${safePage}`;
+    const cacheKey = `recent_episodes_okanime_primary_v2_page_${safePage}`;
     const hasBadRecentTitle = (arr?: AnimeItem[] | null) =>
       !arr ||
       arr.length === 0 ||
-      arr.some((it) =>
-        /^(?:TV|OVA|ONA|OLA|Movie|Special)(?:[\s·\-:]*\d+(?:\.\d+)?)?$/i.test(String(it?.title || '').trim()),
-      );
+      arr.some((it) => isGarbageAnimeBadgeTitle(it?.title));
     if (!forceBypass) {
       const cached = await this.getCached<AnimeItem[]>(cacheKey);
       if (!hasBadRecentTitle(cached)) return cached!;
@@ -865,14 +873,22 @@ export class ScraperService {
           if (!epMatch || !epMatch[1]) return;
 
           const epNum = epMatch[1];
-          let rawTitle =
-            $ok(el).find('.anime-title h4, .anime-title a, .anime-title').first().text().replace(/\s+/g, ' ').trim() ||
-            $ok(el).find('img').first().attr('alt') ||
-            slug.replace(/-/g, ' ');
-          rawTitle = rawTitle
-            .replace(/\s*الحلقة\s*\d+.*$/i, '')
-            .replace(/\s*مترجمة.*$/i, '')
-            .trim();
+          const stripEpSuffix = (s: string) =>
+            s
+              .replace(/\s+/g, ' ')
+              .replace(/\s*الحلقة\s*\d+.*$/i, '')
+              .replace(/\s*مترجمة.*$/i, '')
+              .trim();
+          const headingCand = stripEpSuffix($ok(el).find('.anime-title h4 a, .anime-title h4, h4 a, h4').first().text());
+          const imgAltCand = stripEpSuffix($ok(el).find('img').first().attr('alt') || '');
+          const linkTitleCand = stripEpSuffix($ok(el).find('a').first().attr('title') || '');
+          const rawTitle = [headingCand, imgAltCand, linkTitleCand, slug.replace(/-/g, ' ')].find(
+            (cand) => cand && !isGarbageAnimeBadgeTitle(cand),
+          ) || slug.replace(/-/g, ' ');
+          const cleaned = cleanAnimeTitle(rawTitle);
+          const safeTitle = !isGarbageAnimeBadgeTitle(cleaned)
+            ? cleaned
+            : (cleanAnimeTitle(slug.replace(/-/g, ' ')) || slug.replace(/-/g, ' '));
 
           const img =
             $ok(el).find('.episode-image img, img').first().attr('src') ||
@@ -888,7 +904,7 @@ export class ScraperService {
           seenSlugs.add(slug);
           validItems.push({
             id: `${slug}__ep__${epNum}`,
-            title: cleanAnimeTitle(rawTitle) || rawTitle,
+            title: safeTitle,
             episode: epNum,
             link: fullLink,
             imageUrl: img,
@@ -1141,12 +1157,15 @@ export class ScraperService {
       const slug = this.extractAnimeSlugFromUrl(href);
       if (!slug || seen.has(slug)) return;
 
-      const rawTitle = (
-        $(el).find('.anime-title h4 a, .anime-title h4, h4 a, h4').first().text() ||
-        $(el).find('img').first().attr('alt') ||
-        slug.replace(/-/g, ' ')
-      ).replace(/\s+/g, ' ').trim();
+      const headingCand = $(el).find('.anime-title h4 a, .anime-title h4, h4 a, h4').first().text().replace(/\s+/g, ' ').trim();
+      const imgAltCand = ($(el).find('img').first().attr('alt') || '').replace(/\s+/g, ' ').trim();
+      const linkTitleCand = ($(el).find('a[href*="/anime/"]').first().attr('title') || '').replace(/\s+/g, ' ').trim();
+      const rawTitle = [headingCand, imgAltCand, linkTitleCand, slug.replace(/-/g, ' ')].find(
+        (cand) => cand && !isGarbageAnimeBadgeTitle(cand),
+      ) || '';
       if (!rawTitle) return;
+      const cleanedTitle = cleanAnimeTitle(rawTitle);
+      const safeTitle = !isGarbageAnimeBadgeTitle(cleanedTitle) ? cleanedTitle : (cleanAnimeTitle(slug.replace(/-/g, ' ')) || slug.replace(/-/g, ' '));
 
       const posterUrl =
         $(el).find('img').first().attr('src') ||
@@ -1168,7 +1187,7 @@ export class ScraperService {
         _id: slug,
         id: slug,
         slug,
-        title: cleanAnimeTitle(rawTitle) || rawTitle,
+        title: safeTitle,
         posterUrl,
         imageUrl: posterUrl,
         type,
@@ -1387,11 +1406,13 @@ export class ScraperService {
             const slug = this.extractAnimeSlugFromUrl(href);
             if (!slug) return;
 
-            const title = (
+            const rawTitleCand = (
               $ok(el).find('.anime-title h4 a, .anime-title h4, h4 a, h4').first().text() ||
               $ok(el).find('img').attr('alt') ||
+              $ok(el).find('a[href*="/anime/"]').first().attr('title') ||
               ''
             ).replace(/\s+/g, ' ').trim();
+            const title = !isGarbageAnimeBadgeTitle(rawTitleCand) ? rawTitleCand : slug.replace(/-/g, ' ');
 
             const badge = $ok(el).text();
             const isUpcoming = badge.includes('قادم') || badge.toLowerCase().includes('upcoming');

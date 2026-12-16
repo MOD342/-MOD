@@ -133,10 +133,39 @@ export function hasNativeDirectUrlDownloader(): boolean {
   if (!Capacitor.isNativePlatform()) return false;
   const bridge = getNativeBridge();
   return Boolean(
-    bridge?.startNativePublicUrlDownload &&
+    (bridge?.startNativePublicUrlDownloadV2 || bridge?.startNativePublicUrlDownload) &&
       bridge?.getNativePublicUrlDownloadStatus &&
       bridge?.cancelNativePublicUrlDownload,
   );
+}
+
+export function getNativePartFileProgress(jobKey: string): {
+  downloadedBytes: number;
+  totalBytes: number;
+} {
+  if (!Capacitor.isNativePlatform() || !jobKey) {
+    return { downloadedBytes: 0, totalBytes: 0 };
+  }
+  try {
+    const bridge = getNativeBridge();
+    if (typeof bridge?.getNativePartProgress === 'function') {
+      const raw = bridge.getNativePartProgress(jobKey);
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      return {
+        downloadedBytes: Number(parsed?.downloadedBytes || 0),
+        totalBytes: Number(parsed?.totalBytes || 0),
+      };
+    }
+  } catch {}
+  return { downloadedBytes: 0, totalBytes: 0 };
+}
+
+export function deleteNativePartFile(jobKey: string): void {
+  if (!Capacitor.isNativePlatform() || !jobKey) return;
+  try {
+    const bridge = getNativeBridge();
+    bridge?.deleteNativePart?.(jobKey);
+  } catch {}
 }
 
 export async function openWorkDownloadFolder(
@@ -162,7 +191,12 @@ export async function downloadUrlViaAndroidNativeBridge(
   mimeType: string,
   signal: AbortSignal,
   onProgress?: (p: NativeDirectDownloadProgress) => void,
-): Promise<SaveToDeviceResult & { downloadedBytes: number; totalBytes: number }> {
+  opts?: {
+    jobKey?: string;
+    referer?: string;
+    connections?: number;
+  },
+): Promise<SaveToDeviceResult & { downloadedBytes: number; totalBytes: number; paused?: boolean }> {
   const loc = resolveDownloadFolderLocation(ctx);
   const safeFile = sanitizeDownloadFilename(filename);
   const bridge = getNativeBridge();
@@ -179,13 +213,27 @@ export async function downloadUrlViaAndroidNativeBridge(
   }
 
   let jobId = '';
+  const jobKey = opts?.jobKey || `${loc.relativeDir}::${safeFile}`;
+  const connections = Math.max(1, Math.min(6, Number(opts?.connections || 4)));
+
   try {
-    const startRaw = bridge.startNativePublicUrlDownload(
-      url,
-      loc.relativeDir,
-      safeFile,
-      mimeType || 'video/mp4',
-    );
+    const startRaw =
+      typeof bridge.startNativePublicUrlDownloadV2 === 'function'
+        ? bridge.startNativePublicUrlDownloadV2(
+            jobKey,
+            url,
+            opts?.referer || '',
+            loc.relativeDir,
+            safeFile,
+            mimeType || 'video/mp4',
+            connections,
+          )
+        : bridge.startNativePublicUrlDownload(
+            url,
+            loc.relativeDir,
+            safeFile,
+            mimeType || 'video/mp4',
+          );
     const startJson = typeof startRaw === 'string' ? JSON.parse(startRaw) : startRaw;
     if (!startJson?.ok || !startJson?.jobId) {
       return {
@@ -202,7 +250,14 @@ export async function downloadUrlViaAndroidNativeBridge(
 
     const onAbort = () => {
       try {
-        bridge.cancelNativePublicUrlDownload(jobId);
+        const isPaused = signal.reason === 'paused';
+        if (isPaused && typeof bridge.pauseNativePublicUrlDownload === 'function') {
+          bridge.pauseNativePublicUrlDownload(jobId);
+        } else if (typeof bridge.cancelNativePublicUrlDownloadWithDelete === 'function') {
+          bridge.cancelNativePublicUrlDownloadWithDelete(jobId, !isPaused);
+        } else {
+          bridge.cancelNativePublicUrlDownload(jobId);
+        }
       } catch {}
     };
     if (signal.aborted) {
@@ -213,13 +268,14 @@ export async function downloadUrlViaAndroidNativeBridge(
 
     let prevBytes = 0;
     let prevAt = Date.now();
+    let initializedPrev = false;
 
     try {
       while (true) {
         if (signal.aborted) {
           throw new Error('ABORTED');
         }
-        await new Promise((r) => setTimeout(r, 420));
+        await new Promise((r) => setTimeout(r, 380));
         if (signal.aborted) {
           throw new Error('ABORTED');
         }
@@ -240,6 +296,11 @@ export async function downloadUrlViaAndroidNativeBridge(
         const downloadedBytes = Number(st.downloadedBytes || 0);
         const totalBytes = Number(st.totalBytes || 0);
         const now = Date.now();
+        if (!initializedPrev) {
+          prevBytes = downloadedBytes;
+          prevAt = now;
+          initializedPrev = true;
+        }
         const dt = Math.max(150, now - prevAt);
         const speedBps = Math.max(0, Math.round(((downloadedBytes - prevBytes) * 1000) / dt));
         prevBytes = downloadedBytes;
@@ -259,6 +320,18 @@ export async function downloadUrlViaAndroidNativeBridge(
             nativeUri: st.uri ? String(st.uri) : undefined,
             downloadedBytes,
             totalBytes: totalBytes || downloadedBytes,
+          };
+        }
+
+        if (st.status === 'paused') {
+          return {
+            savedToPublicDownloads: false,
+            usedBrowserFallback: false,
+            paused: true,
+            displayPath: `${loc.displayDir} / ${safeFile}`,
+            relativeDir: loc.relativeDir,
+            downloadedBytes,
+            totalBytes,
           };
         }
 
@@ -287,7 +360,14 @@ export async function downloadUrlViaAndroidNativeBridge(
   } catch (err: any) {
     if (jobId) {
       try {
-        bridge.cancelNativePublicUrlDownload(jobId);
+        const isPaused = signal.reason === 'paused';
+        if (isPaused && typeof bridge.pauseNativePublicUrlDownload === 'function') {
+          bridge.pauseNativePublicUrlDownload(jobId);
+        } else if (typeof bridge.cancelNativePublicUrlDownloadWithDelete === 'function') {
+          bridge.cancelNativePublicUrlDownloadWithDelete(jobId, !isPaused);
+        } else {
+          bridge.cancelNativePublicUrlDownload(jobId);
+        }
       } catch {}
     }
     throw err;
@@ -464,11 +544,12 @@ function uint8ArrayToBase64(bytes: Uint8Array): string {
   return btoa(parts.join(''));
 }
 
-async function writeBlobViaAndroidNativeBridge(
+async function writePartsViaAndroidNativeBridge(
   relativeDir: string,
   filename: string,
   mimeType: string,
-  blob: Blob,
+  readPart: (index: number) => Promise<Blob | null>,
+  partCount: number,
 ): Promise<{ ok: boolean; displayPath?: string; uri?: string }> {
   const bridge = getNativeBridge();
   if (!hasNativePublicDownloadWriter()) return { ok: false };
@@ -479,7 +560,7 @@ async function writeBlobViaAndroidNativeBridge(
     const startRaw = bridge.beginPublicDownloadFile(
       relativeDir,
       safeFile,
-      mimeType || blob.type || 'application/octet-stream',
+      mimeType || 'application/octet-stream',
     );
     const startJson = typeof startRaw === 'string' ? JSON.parse(startRaw) : startRaw;
     if (!startJson?.ok || !startJson?.sessionId) {
@@ -487,13 +568,19 @@ async function writeBlobViaAndroidNativeBridge(
     }
     sessionId = String(startJson.sessionId);
 
-    for (let offset = 0; offset < blob.size; offset += NATIVE_CHUNK_BYTES) {
-      const slice = blob.slice(offset, Math.min(blob.size, offset + NATIVE_CHUNK_BYTES));
-      const buf = await slice.arrayBuffer();
-      const b64 = uint8ArrayToBase64(new Uint8Array(buf));
-      const chunkOk = bridge.appendPublicDownloadChunk(sessionId, b64);
-      if (!chunkOk) {
-        throw new Error('NATIVE_CHUNK_WRITE_FAILED');
+    for (let p = 0; p < partCount; p++) {
+      const partBlob = await readPart(p);
+      if (!partBlob || partBlob.size <= 0) {
+        throw new Error('MISSING_PART');
+      }
+      for (let offset = 0; offset < partBlob.size; offset += NATIVE_CHUNK_BYTES) {
+        const slice = partBlob.slice(offset, Math.min(partBlob.size, offset + NATIVE_CHUNK_BYTES));
+        const buf = await slice.arrayBuffer();
+        const b64 = uint8ArrayToBase64(new Uint8Array(buf));
+        const chunkOk = bridge.appendPublicDownloadChunk(sessionId, b64);
+        if (!chunkOk) {
+          throw new Error('NATIVE_CHUNK_WRITE_FAILED');
+        }
       }
     }
 
@@ -516,6 +603,82 @@ async function writeBlobViaAndroidNativeBridge(
     }
     return { ok: false };
   }
+}
+
+async function writeBlobViaAndroidNativeBridge(
+  relativeDir: string,
+  filename: string,
+  mimeType: string,
+  blob: Blob,
+): Promise<{ ok: boolean; displayPath?: string; uri?: string }> {
+  return writePartsViaAndroidNativeBridge(
+    relativeDir,
+    filename,
+    mimeType || blob.type || 'application/octet-stream',
+    async () => blob,
+    1,
+  );
+}
+
+async function writePartsViaCapacitorFilesystemChunked(
+  loc: ResolvedDownloadLocation,
+  safeFile: string,
+  readPart: (index: number) => Promise<Blob | null>,
+  partCount: number,
+): Promise<{ ok: boolean; displayPath?: string; uri?: string; isPublic?: boolean }> {
+  const candidates = [
+    { path: `Download/${loc.relativeDir}/${safeFile}`, dir: Directory.ExternalStorage, display: `${loc.displayDir} / ${safeFile}`, isPublic: true },
+    { path: `Download/${APP_DOWNLOADS_ROOT_FOLDER}/${safeFile}`, dir: Directory.ExternalStorage, display: `التنزيلات / ${APP_DOWNLOADS_ROOT_FOLDER} / ${safeFile}`, isPublic: true },
+    { path: `${loc.relativeDir}/${safeFile}`, dir: Directory.Documents, display: `المستندات / ${loc.relativeDir.replace(/\//g, ' / ')} / ${safeFile}`, isPublic: true },
+    { path: `${loc.relativeDir}/${safeFile}`, dir: Directory.Data, display: `ذاكرة التطبيق / ${safeFile}`, isPublic: false },
+  ];
+
+  const SLICE_BYTES = 1024 * 1024; // 1 MB chunks for zero memory spikes
+
+  for (const cand of candidates) {
+    try {
+      let wroteFirst = false;
+      let uri = '';
+      for (let p = 0; p < partCount; p++) {
+        const partBlob = await readPart(p);
+        if (!partBlob || partBlob.size <= 0) throw new Error('MISSING_PART');
+        for (let off = 0; off < partBlob.size; off += SLICE_BYTES) {
+          const slice = partBlob.slice(off, Math.min(partBlob.size, off + SLICE_BYTES));
+          const b64 = uint8ArrayToBase64(new Uint8Array(await slice.arrayBuffer()));
+          if (!wroteFirst) {
+            const res = await Filesystem.writeFile({
+              path: cand.path,
+              data: b64,
+              directory: cand.dir,
+              recursive: true,
+            });
+            uri = res?.uri || '';
+            wroteFirst = true;
+          } else {
+            await Filesystem.appendFile({
+              path: cand.path,
+              data: b64,
+              directory: cand.dir,
+            });
+          }
+        }
+      }
+      if (wroteFirst) {
+        return {
+          ok: true,
+          displayPath: cand.display,
+          uri: uri || undefined,
+          isPublic: cand.isPublic,
+        };
+      }
+    } catch {
+      // Clean up partial failed candidate file before trying next directory
+      try {
+        await Filesystem.deleteFile({ path: cand.path, directory: cand.dir });
+      } catch {}
+    }
+  }
+  return { ok: false };
 }
 
 function triggerAnchorDownload(blobUrl: string, filename: string) {
@@ -547,6 +710,147 @@ function queueBrowserFallbackDownload(blob: Blob, filename: string): Promise<voi
   return job;
 }
 
+async function writePartsToPickedBrowserFolder(
+  relativeDir: string,
+  filename: string,
+  readPart: (index: number) => Promise<Blob | null>,
+  partCount: number,
+): Promise<{ ok: boolean; rootName?: string }> {
+  if (!isBrowserDirectoryPickerSupported()) return { ok: false };
+  try {
+    const rootHandle = await readStoredDirHandle();
+    if (!rootHandle) return { ok: false };
+
+    if (typeof rootHandle.queryPermission === 'function') {
+      const state = await rootHandle.queryPermission({ mode: 'readwrite' });
+      if (state !== 'granted') return { ok: false };
+    }
+
+    const segments = relativeDir
+      .split('/')
+      .map((s) => sanitizePathSegment(s, 'folder'))
+      .filter(Boolean);
+
+    let currDir = rootHandle;
+    for (const seg of segments) {
+      currDir = await currDir.getDirectoryHandle(seg, { create: true });
+    }
+
+    const safeFile = sanitizeDownloadFilename(filename);
+    const fileHandle = await currDir.getFileHandle(safeFile, { create: true });
+    const writable = await fileHandle.createWritable();
+    for (let p = 0; p < partCount; p++) {
+      const partBlob = await readPart(p);
+      if (!partBlob) {
+        await writable.close();
+        return { ok: false };
+      }
+      await writable.write(partBlob);
+    }
+    await writable.close();
+    return { ok: true, rootName: String(rootHandle.name || 'Downloads') };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * Streams persisted chunk parts directly to device storage (Native MediaStore/Documents/Data or Browser FS)
+ * with minimal RAM usage (< 4MB peak).
+ */
+export async function savePartsToStructuredDownloads(
+  ctx: DownloadFolderContext,
+  filename: string,
+  partCount: number,
+  readPart: (index: number) => Promise<Blob | null>,
+  opts?: { mimeType?: string; allowBrowserAnchorFallback?: boolean },
+): Promise<SaveToDeviceResult> {
+  const loc = resolveDownloadFolderLocation(ctx);
+  const safeFile = sanitizeDownloadFilename(filename);
+  const mimeType = opts?.mimeType || 'application/octet-stream';
+
+  if (Capacitor.isNativePlatform()) {
+    const nativeRes = await writePartsViaAndroidNativeBridge(
+      loc.relativeDir,
+      safeFile,
+      mimeType,
+      readPart,
+      partCount,
+    );
+    if (nativeRes.ok) {
+      return {
+        savedToPublicDownloads: true,
+        usedBrowserFallback: false,
+        displayPath: nativeRes.displayPath || `${loc.displayDir} / ${safeFile}`,
+        relativeDir: loc.relativeDir,
+        nativeUri: nativeRes.uri,
+      };
+    }
+
+    const fsRes = await writePartsViaCapacitorFilesystemChunked(
+      loc,
+      safeFile,
+      readPart,
+      partCount,
+    );
+    if (fsRes.ok) {
+      return {
+        savedToPublicDownloads: Boolean(fsRes.isPublic),
+        usedBrowserFallback: !fsRes.isPublic,
+        displayPath: fsRes.displayPath || `${loc.displayDir} / ${safeFile}`,
+        relativeDir: loc.relativeDir,
+        nativeUri: fsRes.uri,
+      };
+    }
+
+    return {
+      savedToPublicDownloads: false,
+      usedBrowserFallback: false,
+      displayPath: `${loc.displayDir} / ${safeFile}`,
+      relativeDir: loc.relativeDir,
+    };
+  }
+
+  const webFsRes = await writePartsToPickedBrowserFolder(
+    loc.relativeDir,
+    safeFile,
+    readPart,
+    partCount,
+  );
+  if (webFsRes.ok) {
+    return {
+      savedToPublicDownloads: true,
+      usedBrowserFallback: false,
+      displayPath: `${webFsRes.rootName || 'التنزيلات'} / ${loc.relativeDir.replace(/\//g, ' / ')} / ${safeFile}`,
+      relativeDir: loc.relativeDir,
+    };
+  }
+
+  if (opts?.allowBrowserAnchorFallback !== false) {
+    const blobs: Blob[] = [];
+    for (let p = 0; p < partCount; p++) {
+      const b = await readPart(p);
+      if (b && b.size > 0) blobs.push(b);
+    }
+    if (blobs.length > 0) {
+      await queueBrowserFallbackDownload(new Blob(blobs, { type: mimeType }), safeFile);
+      return {
+        savedToPublicDownloads: false,
+        usedBrowserFallback: true,
+        displayPath: `التنزيلات / ${safeFile}`,
+        relativeDir: loc.relativeDir,
+      };
+    }
+  }
+
+  return {
+    savedToPublicDownloads: false,
+    usedBrowserFallback: false,
+    displayPath: `${loc.displayDir} / ${safeFile}`,
+    relativeDir: loc.relativeDir,
+  };
+}
+
 /**
  * Saves a Blob directly to the system Downloads folder inside:
  * Downloads / اوتاكو MOD / <Section> / <WorkTitle> / <Filename>
@@ -561,7 +865,7 @@ export async function saveBlobToStructuredDownloads(
   const safeFile = sanitizeDownloadFilename(filename);
   const mimeType = opts?.mimeType || blob.type || 'application/octet-stream';
 
-  // 1. Native Android Capacitor: stream chunks into public MediaStore.Downloads / Download dir
+  // 1. Native Android Capacitor: stream chunks into public MediaStore.Downloads / Documents / AppData
   if (Capacitor.isNativePlatform()) {
     const nativeRes = await writeBlobViaAndroidNativeBridge(
       loc.relativeDir,
@@ -579,32 +883,20 @@ export async function saveBlobToStructuredDownloads(
       };
     }
 
-    // Fallback via Capacitor Filesystem plugin (reliable for manga chapter images & medium files <= 36MB)
-    if (blob.size <= 36 * 1024 * 1024) {
-      try {
-        const b64 = uint8ArrayToBase64(new Uint8Array(await blob.arrayBuffer()));
-        const candidatePaths = [
-          { path: `Download/${loc.relativeDir}/${safeFile}`, dir: Directory.ExternalStorage, display: `${loc.displayDir} / ${safeFile}` },
-          { path: `Download/${APP_DOWNLOADS_ROOT_FOLDER}/${safeFile}`, dir: Directory.ExternalStorage, display: `التنزيلات / ${APP_DOWNLOADS_ROOT_FOLDER} / ${safeFile}` },
-        ];
-        for (const cand of candidatePaths) {
-          try {
-            const writeRes = await Filesystem.writeFile({
-              path: cand.path,
-              data: b64,
-              directory: cand.dir,
-              recursive: true,
-            });
-            return {
-              savedToPublicDownloads: true,
-              usedBrowserFallback: false,
-              displayPath: cand.display,
-              relativeDir: loc.relativeDir,
-              nativeUri: writeRes?.uri || undefined,
-            };
-          } catch {}
-        }
-      } catch {}
+    const fsRes = await writePartsViaCapacitorFilesystemChunked(
+      loc,
+      safeFile,
+      async () => blob,
+      1,
+    );
+    if (fsRes.ok) {
+      return {
+        savedToPublicDownloads: Boolean(fsRes.isPublic),
+        usedBrowserFallback: !fsRes.isPublic,
+        displayPath: fsRes.displayPath || `${loc.displayDir} / ${safeFile}`,
+        relativeDir: loc.relativeDir,
+        nativeUri: fsRes.uri,
+      };
     }
 
     return {

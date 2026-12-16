@@ -418,7 +418,7 @@ export function getStaticFallback(url: string, error?: any): any {
         score: curated.rating || 8.8,
         status: curated.status === "مكتمل" ? "Finished Airing" : curated.status === "قادم" ? "Not yet aired" : "Currently Airing",
         genres: (curated.genres || ["أكشن"]).map((g: string) => ({ name: g })),
-        episodes: parseInt(curated.episodesCount, 10) || 12,
+        episodes: parseInt(curated.episodesCount, 10) || undefined,
         duration: "24 min per ep",
       },
     };

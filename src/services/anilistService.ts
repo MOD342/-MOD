@@ -177,7 +177,7 @@ export function mapAniListToJikan(media: any): any {
         ? (media.nextAiringEpisode?.episode ? Math.max(1, media.nextAiringEpisode.episode - 1) : 1)
         : media.status === "NOT_YET_RELEASED"
         ? 0
-        : media.episodes || 12,
+        : media.episodes || 0,
     latestEpisode:
       media.status === "NOT_YET_RELEASED"
         ? 0
@@ -185,7 +185,7 @@ export function mapAniListToJikan(media: any): any {
         ? Math.max(0, media.nextAiringEpisode.episode - 1)
         : media.status === "RELEASING"
         ? 1
-        : media.episodes || 12,
+        : media.episodes || 0,
     nextAiringEpisode: media.nextAiringEpisode || null,
     year: media.seasonYear || media.startDate?.year || null,
     season: media.season ? media.season.toLowerCase() : null,
@@ -834,10 +834,16 @@ export const anilistService = {
 
     const fullFields = `
       ${MEDIA_FRAGMENT}
-      charactersPage1: characters(sort: [ROLE, RELEVANCE], page: 1, perPage: 25) {
+      charactersPage1: characters(sort: [ROLE, FAVOURITES_DESC], page: 1, perPage: 25) {
         ${characterEdgeFields}
       }
-      charactersPage2: characters(sort: [ROLE, RELEVANCE], page: 2, perPage: 25) {
+      charactersPage2: characters(sort: [ROLE, FAVOURITES_DESC], page: 2, perPage: 25) {
+        ${characterEdgeFields}
+      }
+      charactersPage3: characters(sort: [ROLE, FAVOURITES_DESC], page: 3, perPage: 25) {
+        ${characterEdgeFields}
+      }
+      charactersPage4: characters(sort: [ROLE, FAVOURITES_DESC], page: 4, perPage: 25) {
         ${characterEdgeFields}
       }
       streamingEpisodes {
@@ -1071,8 +1077,10 @@ export const anilistService = {
     const allCharacterEdges = [
       ...(media.charactersPage1?.edges || []),
       ...(media.charactersPage2?.edges || []),
+      ...(media.charactersPage3?.edges || []),
+      ...(media.charactersPage4?.edges || []),
       ...(media.characters?.edges || []),
-    ];
+    ].slice(0, 100);
     const seenCharIds = new Set<string | number>();
     const characters: any[] = [];
     allCharacterEdges.forEach((edge: any) => {
@@ -1187,7 +1195,7 @@ export const anilistService = {
         anilistId: aniId || undefined,
         type: edge.node.format || "TV",
         format: edge.node.format || "TV",
-        episodes: edge.node.episodes || 12,
+        episodes: edge.node.episodes || undefined,
         posterUrl: edge.node.coverImage?.extraLarge || edge.node.coverImage?.large || "",
         year: edge.node.seasonYear || "",
       });

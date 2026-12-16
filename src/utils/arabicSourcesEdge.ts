@@ -1102,9 +1102,10 @@ export async function fetchAnime4upRecentEpisodesEdge(
         continue;
       }
 
+      const safeTitle = cleanedDisplayTitle.replace(/^(?:tv|ova|ona|ola)\s+\d+(?:\.\d+)?\s+/i, '').trim() || slug.replace(/[-_]/g, ' ');
       out.push({
         id: encodedEpId,
-        title: cleanedDisplayTitle || slug.replace(/[-_]/g, ' '),
+        title: safeTitle,
         episode: epNum,
         imageUrl,
         link: epHref,

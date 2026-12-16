@@ -38,6 +38,33 @@ export function normalizeConfusableLatin(raw: string | null | undefined): string
   return String(raw).replace(/[\u0391-\u0458]/g, (ch) => CONFUSABLE_LATIN_MAP[ch] || ch);
 }
 
+const GARBAGE_BADGE_TITLE_RE =
+  /^(?:tv|ova|ona|ola|movie|film|special|series|anime|manga|manhwa|manhua|webtoon|novel|light[_\s-]?novel|one[_\s-]?shot|doujinshi|hd|fhd|uhd|4k|1080p|720p|480p|sub|dub|raw|end|new|unknown|n\/a|none|untitled)?(?:\s*[·•:\-\/|★☆×x]*\s*\d+(?:\.\d+)?%?)*$/i;
+
+const LEADING_BADGE_PREFIX_RE =
+  /^(?:tv|ova|ona|ola|movie|film|special)\s*(?:[·•:\-\/|★☆]*\s*\d+(?:\.\d+)?%?\s+)+/i;
+
+const TRAILING_BADGE_SUFFIX_RE =
+  /(?:\s+(?:tv|ova|ona|ola))?\s*[·•:\-\/|★☆]+\s*\d+(?:\.\d+)?%?$/i;
+
+/**
+ * يتحقق مما إذا كان النص مجرد شارة صيغة/تقييم عشوائية مثل "TV 7.57" أو "ONA 8.12"
+ */
+export function isGarbageAnimeBadgeTitle(raw: string | null | undefined): boolean {
+  const s = normalizeConfusableLatin(String(raw || ''))
+    .replace(/[★☆•·|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s) return true;
+  if (GARBAGE_BADGE_TITLE_RE.test(s)) return true;
+  // Remove standalone numbers/ratings and known format tokens and check remaining meaningful letters
+  const stripped = s
+    .replace(/\b(?:tv|ova|ona|ola|movie|film|special|hd|fhd|4k|1080p|720p|sub|dub)\b/gi, ' ')
+    .replace(/\b\d+(?:\.\d+)?%?\b/g, ' ')
+    .replace(/[^\p{L}]/gu, '');
+  return stripped.length < 2;
+}
+
 /**
  * دالة تنظيف أسماء الأنمي لضمان ظهور اسم الأنمي الصافي فقط
  * إزالة أي نصوص عربية زائدة (مثل: انمي، الحلقة، الموسم، والأخيرة، مترجم، أون لاين)
@@ -51,7 +78,12 @@ export function cleanAnimeTitle(rawTitle: string | null | undefined): string {
   text = text
     .replace(/[’‘`´]/g, "'")
     .replace(/[–—]/g, '-')
-    .replace(/["“”]/g, '');
+    .replace(/["“”]/g, '')
+    .replace(LEADING_BADGE_PREFIX_RE, '')
+    .replace(TRAILING_BADGE_SUFFIX_RE, '')
+    .trim();
+
+  if (isGarbageAnimeBadgeTitle(text)) return 'Anime';
 
   // 1. إذا كان الاسم يحتوي على قوسين بداخلهما اسم إنجليزي فعلي مثل: "سولو ليفلينغ (Solo Leveling)"
   // مع استبعاد وسوم الصيغة أو الموسم مثل (TV) أو (Season 2) أو (Dub)
@@ -60,6 +92,7 @@ export function cleanAnimeTitle(rawTitle: string | null | undefined): string {
     const candidate = (m[1] || '').trim();
     if (
       candidate.length >= 2 &&
+      !isGarbageAnimeBadgeTitle(candidate) &&
       !/^(?:tv|ova|ona|special|movie|film|sub|dub|uncensored|hd|fhd|4k|part\s*\d+|season\s*\d+|cour\s*\d+|\d+(?:st|nd|rd|th)\s*season)$/i.test(
         candidate,
       )
@@ -95,16 +128,17 @@ export function cleanAnimeTitle(rawTitle: string | null | undefined): string {
     text = text.replace(pattern, ' ');
   }
 
+  text = text
+    .replace(LEADING_BADGE_PREFIX_RE, '')
+    .replace(TRAILING_BADGE_SUFFIX_RE, '')
+    .trim();
+
   // 3. إذا كان النص يحتوي على جزء إنجليزي/لاتيني، نستخرجه حصراً للتخلص من النص العربي المصاحب
-  // مثل: "ون بيس One Piece" => "One Piece"
-  // "المحقق كونان Detective Conan" => "Detective Conan"
-  // "Mushoku Tensei: Isekai Ittara Honki Dasu" => "Mushoku Tensei: Isekai Ittara Honki Dasu"
   const englishMatch = text.match(/[A-Za-z\u00C0-\u024F0-9][A-Za-z\u00C0-\u024F0-9\s\:\'\-\,\.\!\?\&]*[A-Za-z\u00C0-\u024F0-9]/);
   if (englishMatch && englishMatch[0]) {
-    const cleanEng = englishMatch[0].trim();
-    // إذا كان المقطع الإنجليزي مكون من حرفين أو أكثر وله معنى
-    if (cleanEng.length >= 2) {
-      return cleanEng.replace(/\s+/g, ' ');
+    const cleanEng = englishMatch[0].replace(/\s+/g, ' ').trim();
+    if (cleanEng.length >= 2 && !isGarbageAnimeBadgeTitle(cleanEng)) {
+      return cleanEng;
     }
   }
 
@@ -112,7 +146,8 @@ export function cleanAnimeTitle(rawTitle: string | null | undefined): string {
   text = text.replace(/[\(\)\[\]\{\}\:\-\_\|\/\\]+/g, ' ');
   text = text.replace(/\s+/g, ' ').trim();
 
-  return text || 'Anime';
+  if (!text || isGarbageAnimeBadgeTitle(text)) return 'Anime';
+  return text;
 }
 
 /**
@@ -137,10 +172,15 @@ export function getUnifiedWorkTitle(
   if (!work) return fallback;
   if (typeof work === 'string') {
     const cleaned = cleanAnimeTitle(work);
-    return cleaned && cleaned !== 'Anime' ? cleaned : work.trim() || fallback;
+    if (cleaned && cleaned !== 'Anime' && !isGarbageAnimeBadgeTitle(cleaned)) return cleaned;
+    const raw = work.trim();
+    return raw && !isGarbageAnimeBadgeTitle(raw) ? raw : fallback;
   }
   const recentRaw = work.recentMatchedTitle ? String(work.recentMatchedTitle).trim() : '';
-  if (recentRaw) return recentRaw;
+  if (recentRaw && !isGarbageAnimeBadgeTitle(recentRaw)) {
+    const cleanedRecent = cleanAnimeTitle(recentRaw);
+    return cleanedRecent && cleanedRecent !== 'Anime' ? cleanedRecent : recentRaw;
+  }
   const candidates = [
     work.englishTitle,
     work.title,
@@ -149,12 +189,13 @@ export function getUnifiedWorkTitle(
     work.titleAr,
   ];
   for (const raw of candidates) {
-    if (!raw || !String(raw).trim()) continue;
+    if (!raw || !String(raw).trim() || isGarbageAnimeBadgeTitle(String(raw))) continue;
     const cleaned = cleanAnimeTitle(String(raw));
-    if (cleaned && cleaned !== 'Anime') return cleaned;
+    if (cleaned && cleaned !== 'Anime' && !isGarbageAnimeBadgeTitle(cleaned)) return cleaned;
   }
   for (const raw of candidates) {
-    if (raw && String(raw).trim()) return String(raw).trim();
+    const s = raw ? String(raw).trim() : '';
+    if (s && !isGarbageAnimeBadgeTitle(s)) return s;
   }
   return fallback;
 }
