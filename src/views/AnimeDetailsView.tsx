@@ -604,6 +604,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           } else {
             setAnime(null);
             setLoading(true);
+            setRefreshingDetails(true);
           }
         }
       } else {
@@ -2171,280 +2172,315 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               </div>
             </div>
 
-            <div className="bg-[#1E1E1E] p-3.5 rounded-2xl border border-neutral-800 space-y-3">
-              <h3 className="text-white font-bold flex items-center gap-2 text-sm">
-                <List size={16} className="text-[#FF1744]" /> المواسم والأجزاء المرتبطة
-              </h3>
-              {(() => {
-                const excludedTypes = ['manga', 'novel', 'light_novel', 'one_shot', 'manhwa', 'manhua', 'doujinshi', 'music'];
-                const stopWords = new Set([
-                  'the', 'and', 'of', 'in', 'to', 'a', 'an', 'no', 'ni', 'wa', 'ga', 'wo', 'o',
-                  'season', 'part', 'cour', 'movie', 'film', 'ova', 'ona', 'special', 'tv',
-                  'series', 'animation', 'anime', 'episode', 'chapter', 'arc', 'saga', 'story',
-                  'new', 'final', 'second', 'third', 'fourth', 'first', '2nd', '3rd', '4th'
-                ]);
+            {(() => {
+              const isRelationsLoading = Boolean(loading || refreshingDetails || anime?.__isPreview);
+              const excludedTypes = ['manga', 'novel', 'light_novel', 'one_shot', 'manhwa', 'manhua', 'doujinshi', 'music'];
+              const stopWords = new Set([
+                'the', 'and', 'of', 'in', 'to', 'a', 'an', 'no', 'ni', 'wa', 'ga', 'wo', 'o',
+                'season', 'part', 'cour', 'movie', 'film', 'ova', 'ona', 'special', 'tv',
+                'series', 'animation', 'anime', 'episode', 'chapter', 'arc', 'saga', 'story',
+                'new', 'final', 'second', 'third', 'fourth', 'first', '2nd', '3rd', '4th'
+              ]);
 
-                const extractKeywords = (...titles: (string | undefined)[]): string[] => {
-                  const words = new Set<string>();
-                  for (const t of titles) {
-                    if (!t) continue;
-                    t.toLowerCase()
-                      .replace(/[^a-z0-9\s]/g, ' ')
-                      .split(/\s+/)
-                      .filter(w => w.length >= 3 && !stopWords.has(w) && !/^\d+$/.test(w))
-                      .forEach(w => words.add(w));
-                  }
-                  return Array.from(words);
-                };
+              const extractKeywords = (...titles: (string | undefined)[]): string[] => {
+                const words = new Set<string>();
+                for (const t of titles) {
+                  if (!t) continue;
+                  t.toLowerCase()
+                    .replace(/[^a-z0-9\s]/g, ' ')
+                    .split(/\s+/)
+                    .filter(w => w.length >= 3 && !stopWords.has(w) && !/^\d+$/.test(w))
+                    .forEach(w => words.add(w));
+                }
+                return Array.from(words);
+              };
 
-                const franchiseKeywords = extractKeywords(anime.title, anime.englishTitle);
+              const franchiseKeywords = extractKeywords(anime.title, anime.englishTitle);
 
-                const normalizeTitleForCompare = (t: string): string =>
-                  String(t || '')
-                    .toLowerCase()
-                    .replace(/[^a-z0-9\u0600-\u06FF]/g, '')
-                    .trim();
+              const normalizeTitleForCompare = (t: string): string =>
+                String(t || '')
+                  .toLowerCase()
+                  .replace(/[^a-z0-9\u0600-\u06FF]/g, '')
+                  .trim();
 
-                const currentMalId = String(anime.malId || '');
-                const currentId = String(anime._id || '');
-                const currentNormTitle = normalizeTitleForCompare(anime.title || '');
-                const currentNormEng = normalizeTitleForCompare(anime.englishTitle || '');
+              const currentMalId = String(anime.malId || '');
+              const currentId = String(anime._id || '');
+              const currentNormTitle = normalizeTitleForCompare(anime.title || '');
+              const currentNormEng = normalizeTitleForCompare(anime.englishTitle || '');
 
-                // فلترة الأعمال المرتبطة لاستبعاد المانجا والشخصيات والكروس أوفر التجاري فقط دون حذف أجزاء السلسلة ذات العناوين المختلفة
-                const relatedItems = (anime.related || []).filter((rel: any) => {
-                  const t = String(rel.type || rel.format || '').toLowerCase();
-                  if (excludedTypes.includes(t)) return false;
+              // فلترة الأعمال المرتبطة لاستبعاد المانجا والشخصيات والكروس أوفر التجاري فقط دون حذف أجزاء السلسلة ذات العناوين المختلفة
+              const relatedItems = (anime.related || []).filter((rel: any) => {
+                const t = String(rel.type || rel.format || '').toLowerCase();
+                if (excludedTypes.includes(t)) return false;
 
-                  const relTypeLower = String(rel.relation || '').toLowerCase().trim();
-                  if (relTypeLower === 'character' || relTypeLower === 'adaptation' || relTypeLower === 'شخصية' || relTypeLower === 'اقتباس') {
-                    return false;
-                  }
-
-                  const relName = String(rel.name || '');
-                  const relFullText = `${relName} ${rel.romajiTitle || ''} ${rel.englishTitle || ''}`.toLowerCase();
-
-                  // استبعاد حلقات الكروس أوفر التجارية والمشتركة مع أنميات أخرى
-                  if (/\bx\b|crossover|dream 9|kyutai panic|nisshin|cup noodle|hungry days/i.test(relFullText)) {
-                    return false;
-                  }
-
-                  // استبعاد أنمي شهير غير مرتبط تماماً إذا كانت العلاقة غير مباشرة ولا تشترك في كلمات السلسلة
-                  if (franchiseKeywords.length > 0 && (relTypeLower === 'other' || relTypeLower === 'إضافي')) {
-                    const matchesFranchise = franchiseKeywords.some(kw => relFullText.includes(kw));
-                    const unrelatedFamous = /dragon ball|sazae|heidi|astro boy|kochikame|toriko|kiki|conan|lupin|gintama|naruto|bleach/i;
-                    if (!matchesFranchise && unrelatedFamous.test(relFullText)) {
-                      return false;
-                    }
-                  }
-
-                  return true;
-                });
-
-                const extractExplicitSeasonNum = (titleStr: string): number | null => {
-                  if (!titleStr) return null;
-                  const m =
-                    titleStr.match(/(?:season|s|cour)\s*(\d+)/i) ||
-                    titleStr.match(/(\d+)(?:nd|rd|th)\s*season/i) ||
-                    titleStr.match(/(?:الموسم|موسم)\s*(\d+)/i);
-                  if (m && m[1]) return parseInt(m[1], 10);
-                  if (/second season|الموسم الثاني/i.test(titleStr)) return 2;
-                  if (/third season|الموسم الثالث/i.test(titleStr)) return 3;
-                  if (/fourth season|الموسم الرابع|final season/i.test(titleStr)) return 4;
-                  return null;
-                };
-
-                const extractPartNum = (titleStr: string): number | null => {
-                  if (!titleStr) return null;
-                  const m = titleStr.match(/(?:part|الجزء|القسم)\s*(\d+)/i);
-                  return m && m[1] ? parseInt(m[1], 10) : null;
-                };
-
-                // إزالة التكرار ومنع ظهور الأنمي المفتوح حالياً داخل قائمته المرتبطة
-                const seenIds = new Set<string>();
-                if (currentMalId) seenIds.add(currentMalId);
-                if (currentId) seenIds.add(currentId);
-                if (anime.anilistId) seenIds.add(String(anime.anilistId));
-
-                const rawCombined: any[] = [];
-                for (const item of relatedItems) {
-                  const key = String(item.mal_id || item.anilistId || item.name);
-                  const altKey = item.anilistId ? String(item.anilistId) : '';
-                  if (seenIds.has(key) || (altKey && seenIds.has(altKey))) continue;
-
-                  const itemNorm = normalizeTitleForCompare(item.name || '');
-                  // استبعاد البطاقة إذا كانت تطابق نفس الأنمي المفتوح ونفس النوع (دون استبعاد مواسم Prequel/Sequel ذات المعرف المختلف)
-                  const relKind = String(item.relation || '').toLowerCase().trim();
-                  const isTimelineRel =
-                    relKind === 'prequel' ||
-                    relKind === 'sequel' ||
-                    relKind === 'parent story' ||
-                    relKind === 'قصة سابقة' ||
-                    relKind === 'تكملة';
-                  const sameTitle =
-                    (currentNormTitle && itemNorm === currentNormTitle) ||
-                    (currentNormEng && itemNorm === currentNormEng);
-                  const itemFmt = String(item.format || item.type || 'TV').toUpperCase();
-                  const currentFmt = String(anime.type || 'TV').toUpperCase();
-                  if (!isTimelineRel && sameTitle && itemFmt === currentFmt && relKind !== 'alternative version') {
-                    continue;
-                  }
-
-                  seenIds.add(key);
-                  if (altKey) seenIds.add(altKey);
-                  rawCombined.push({ ...item });
+                const relTypeLower = String(rel.relation || '').toLowerCase().trim();
+                if (relTypeLower === 'character' || relTypeLower === 'adaptation' || relTypeLower === 'شخصية' || relTypeLower === 'اقتباس') {
+                  return false;
                 }
 
-                // تحديد المواسم الرئيسية المتسلسلة فقط (Prequel / Sequel / Parent story من نوع TV)
-                const currentTitleSeason = extractExplicitSeasonNum(anime.englishTitle || anime.title || '') || Number(anime.activeSeason) || 1;
-                const currentYear = Number(anime.releaseYear) || 2024;
-                const currentIsTV = String(anime.type || 'TV').toUpperCase().includes('TV');
+                const relName = String(rel.name || '');
+                const relFullText = `${relName} ${rel.romajiTitle || ''} ${rel.englishTitle || ''}`.toLowerCase();
 
-                const tvTimeline: any[] = [];
-                if (currentIsTV) {
+                // استبعاد حلقات الكروس أوفر التجارية والمشتركة مع أنميات أخرى
+                if (/\bx\b|crossover|dream 9|kyutai panic|nisshin|cup noodle|hungry days/i.test(relFullText)) {
+                  return false;
+                }
+
+                // استبعاد أنمي شهير غير مرتبط تماماً إذا كانت العلاقة غير مباشرة ولا تشترك في كلمات السلسلة
+                if (franchiseKeywords.length > 0 && (relTypeLower === 'other' || relTypeLower === 'إضافي')) {
+                  const matchesFranchise = franchiseKeywords.some(kw => relFullText.includes(kw));
+                  const unrelatedFamous = /dragon ball|sazae|heidi|astro boy|kochikame|toriko|kiki|conan|lupin|gintama|naruto|bleach/i;
+                  if (!matchesFranchise && unrelatedFamous.test(relFullText)) {
+                    return false;
+                  }
+                }
+
+                return true;
+              });
+
+              const extractExplicitSeasonNum = (titleStr: string): number | null => {
+                if (!titleStr) return null;
+                const m =
+                  titleStr.match(/(?:season|s|cour)\s*(\d+)/i) ||
+                  titleStr.match(/(\d+)(?:nd|rd|th)\s*season/i) ||
+                  titleStr.match(/(?:الموسم|موسم)\s*(\d+)/i);
+                if (m && m[1]) return parseInt(m[1], 10);
+                if (/second season|الموسم الثاني/i.test(titleStr)) return 2;
+                if (/third season|الموسم الثالث/i.test(titleStr)) return 3;
+                if (/fourth season|الموسم الرابع|final season/i.test(titleStr)) return 4;
+                return null;
+              };
+
+              const extractPartNum = (titleStr: string): number | null => {
+                if (!titleStr) return null;
+                const m = titleStr.match(/(?:part|الجزء|القسم)\s*(\d+)/i);
+                return m && m[1] ? parseInt(m[1], 10) : null;
+              };
+
+              // إزالة التكرار ومنع ظهور الأنمي المفتوح حالياً داخل قائمته المرتبطة
+              const seenIds = new Set<string>();
+              if (currentMalId) seenIds.add(currentMalId);
+              if (currentId) seenIds.add(currentId);
+              if (anime.anilistId) seenIds.add(String(anime.anilistId));
+
+              const rawCombined: any[] = [];
+              for (const item of relatedItems) {
+                const key = String(item.mal_id || item.anilistId || item.name);
+                const altKey = item.anilistId ? String(item.anilistId) : '';
+                if (seenIds.has(key) || (altKey && seenIds.has(altKey))) continue;
+
+                const itemNorm = normalizeTitleForCompare(item.name || '');
+                // استبعاد البطاقة إذا كانت تطابق نفس الأنمي المفتوح ونفس النوع (دون استبعاد مواسم Prequel/Sequel ذات المعرف المختلف)
+                const relKind = String(item.relation || '').toLowerCase().trim();
+                const isTimelineRel =
+                  relKind === 'prequel' ||
+                  relKind === 'sequel' ||
+                  relKind === 'parent story' ||
+                  relKind === 'قصة سابقة' ||
+                  relKind === 'تكملة';
+                const sameTitle =
+                  (currentNormTitle && itemNorm === currentNormTitle) ||
+                  (currentNormEng && itemNorm === currentNormEng);
+                const itemFmt = String(item.format || item.type || 'TV').toUpperCase();
+                const currentFmt = String(anime.type || 'TV').toUpperCase();
+                if (!isTimelineRel && sameTitle && itemFmt === currentFmt && relKind !== 'alternative version') {
+                  continue;
+                }
+
+                seenIds.add(key);
+                if (altKey) seenIds.add(altKey);
+                rawCombined.push({ ...item });
+              }
+
+              // إخفاء القسم بالكامل إذا انتهى التحميل ولا توجد مواسم أو أجزاء مرتبطة
+              if (rawCombined.length === 0 && !isRelationsLoading) {
+                return null;
+              }
+
+              // تحديد المواسم الرئيسية المتسلسلة فقط (Prequel / Sequel / Parent story من نوع TV)
+              const currentTitleSeason = extractExplicitSeasonNum(anime.englishTitle || anime.title || '') || Number(anime.activeSeason) || 1;
+              const currentYear = Number(anime.releaseYear) || 2024;
+              const currentIsTV = String(anime.type || 'TV').toUpperCase().includes('TV');
+
+              const tvTimeline: any[] = [];
+              if (currentIsTV) {
+                tvTimeline.push({
+                  isCurrent: true,
+                  mal_id: Number(anime.malId || anime._id) || 0,
+                  year: currentYear,
+                  explicitSeason: currentTitleSeason,
+                  partNum: extractPartNum(anime.englishTitle || anime.title || '')
+                });
+              }
+
+              rawCombined.forEach((item) => {
+                const fmt = String(item.format || item.type || 'TV').toUpperCase();
+                const relLower = String(item.relation || '').trim().toLowerCase();
+                const exp = extractExplicitSeasonNum(item.name || '');
+                const partNum = extractPartNum(item.name || '');
+
+                // فقط علاقات Prequel / Sequel / Parent story التلفزيونية (أو ما يحمل Season X صريح) تعتبر مواسم رئيسية مرقمة
+                const isTimelineRelation =
+                  relLower === 'prequel' ||
+                  relLower === 'sequel' ||
+                  relLower === 'parent story' ||
+                  relLower === 'قصة سابقة' ||
+                  relLower === 'تكملة' ||
+                  relLower === 'القصة الرئيسية';
+
+                const isTrueSeason =
+                  (fmt === 'TV' || fmt === 'ANIME') &&
+                  (isTimelineRelation || exp !== null);
+
+                if (isTrueSeason) {
+                  let estYear = Number(item.year) || 0;
+                  if (!estYear) {
+                    if (relLower === 'prequel' || relLower === 'قصة سابقة' || relLower === 'parent story' || relLower === 'القصة الرئيسية') {
+                      estYear = currentYear - 1;
+                    } else if (relLower === 'sequel' || relLower === 'تكملة') {
+                      estYear = currentYear + 1;
+                    } else {
+                      estYear = currentYear;
+                    }
+                  }
                   tvTimeline.push({
-                    isCurrent: true,
-                    mal_id: Number(anime.malId || anime._id) || 0,
-                    year: currentYear,
-                    explicitSeason: currentTitleSeason,
-                    partNum: extractPartNum(anime.englishTitle || anime.title || '')
+                    isCurrent: false,
+                    itemRef: item,
+                    mal_id: Number(item.mal_id) || 999999,
+                    year: estYear,
+                    explicitSeason: exp,
+                    partNum
                   });
                 }
+              });
 
-                rawCombined.forEach((item) => {
-                  const fmt = String(item.format || item.type || 'TV').toUpperCase();
-                  const relLower = String(item.relation || '').trim().toLowerCase();
-                  const exp = extractExplicitSeasonNum(item.name || '');
-                  const partNum = extractPartNum(item.name || '');
-
-                  // فقط علاقات Prequel / Sequel / Parent story التلفزيونية (أو ما يحمل Season X صريح) تعتبر مواسم رئيسية مرقمة
-                  const isTimelineRelation =
-                    relLower === 'prequel' ||
-                    relLower === 'sequel' ||
-                    relLower === 'parent story' ||
-                    relLower === 'قصة سابقة' ||
-                    relLower === 'تكملة' ||
-                    relLower === 'القصة الرئيسية';
-
-                  const isTrueSeason =
-                    (fmt === 'TV' || fmt === 'ANIME') &&
-                    (isTimelineRelation || exp !== null);
-
-                  if (isTrueSeason) {
-                    let estYear = Number(item.year) || 0;
-                    if (!estYear) {
-                      if (relLower === 'prequel' || relLower === 'قصة سابقة' || relLower === 'parent story' || relLower === 'القصة الرئيسية') {
-                        estYear = currentYear - 1;
-                      } else if (relLower === 'sequel' || relLower === 'تكملة') {
-                        estYear = currentYear + 1;
-                      } else {
-                        estYear = currentYear;
-                      }
-                    }
-                    tvTimeline.push({
-                      isCurrent: false,
-                      itemRef: item,
-                      mal_id: Number(item.mal_id) || 999999,
-                      year: estYear,
-                      explicitSeason: exp,
-                      partNum
-                    });
-                  }
-                });
-
-                tvTimeline.sort((a, b) => {
-                  if (a.explicitSeason && b.explicitSeason && a.explicitSeason !== b.explicitSeason) {
-                    return a.explicitSeason - b.explicitSeason;
-                  }
-                  if (a.year !== b.year) return a.year - b.year;
-                  if ((a.partNum || 1) !== (b.partNum || 1)) return (a.partNum || 1) - (b.partNum || 1);
-                  return a.mal_id - b.mal_id;
-                });
-
-                let nextSequentialSeason = 1;
-                tvTimeline.forEach((entry) => {
-                  const sNum = entry.explicitSeason || nextSequentialSeason;
-                  if (sNum >= nextSequentialSeason) {
-                    nextSequentialSeason = sNum + 1;
-                  } else {
-                    nextSequentialSeason++;
-                  }
-                  if (!entry.isCurrent && entry.itemRef) {
-                    const label = entry.partNum && entry.partNum > 1
-                      ? `الموسم ${sNum} - ج${entry.partNum}`
-                      : `الموسم ${sNum}`;
-                    entry.itemRef.badge = label;
-                    entry.itemRef.relation = label;
-                    entry.itemRef._sortOrder = sNum * 10 + (entry.partNum || 1);
-                  }
-                });
-
-                // تسمية باقي الأجزاء المرتبطة (الأفلام، الأوفا، الأونا، الخاصة، النسخ البديلة، القصص الجانبية)
-                rawCombined.forEach((item) => {
-                  if (item._sortOrder) return; // تم ترقيمه كموسم رئيسي
-                  const fmt = String(item.format || item.type || '').toUpperCase();
-                  const relLower = String(item.relation || '').trim().toLowerCase();
-
-                  if (fmt === 'MOVIE') {
-                    item.badge = 'فيلم';
-                    item._sortOrder = 100 + (Number(item.year) || 0) * 0.001;
-                  } else if (fmt === 'OVA') {
-                    item.badge = 'أوفا';
-                    item._sortOrder = 110;
-                  } else if (fmt === 'ONA') {
-                    item.badge = 'أونا';
-                    item._sortOrder = 120;
-                  } else if (fmt === 'SPECIAL' || fmt === 'TV_SHORT') {
-                    item.badge = 'خاصة';
-                    item._sortOrder = 130;
-                  } else if (relLower.includes('alternative')) {
-                    item.badge = 'نسخة بديلة';
-                    item._sortOrder = 140;
-                  } else if (relLower.includes('summary') || relLower.includes('full story')) {
-                    item.badge = 'ملخص';
-                    item._sortOrder = 150;
-                  } else if (relLower.includes('side') || relLower.includes('spin')) {
-                    item.badge = 'قصة جانبية';
-                    item._sortOrder = 160;
-                  } else {
-                    item.badge = 'مرتبط';
-                    item._sortOrder = 170;
-                  }
-                });
-
-                rawCombined.sort((a, b) => (a._sortOrder || 999) - (b._sortOrder || 999));
-
-                if (rawCombined.length === 0) {
-                  return <div className="text-xs text-neutral-500 py-2">لا توجد مواسم أو أجزاء أخرى مرتبطة بهذا العمل.</div>;
+              tvTimeline.sort((a, b) => {
+                if (a.explicitSeason && b.explicitSeason && a.explicitSeason !== b.explicitSeason) {
+                  return a.explicitSeason - b.explicitSeason;
                 }
+                if (a.year !== b.year) return a.year - b.year;
+                if ((a.partNum || 1) !== (b.partNum || 1)) return (a.partNum || 1) - (b.partNum || 1);
+                return a.mal_id - b.mal_id;
+              });
 
-                return (
-                  <div className={`grid gap-3 pt-1 ${display.isCoverScreen ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6'}`}>
-                    {rawCombined.map((rel: any, idx: number) => (
-                      <RelatedAnimeCard
-                        key={`${rel.mal_id || rel.anilistId || idx}-${idx}`}
-                        rel={rel}
-                        onClick={() => {
-                          const targetRelId = rel.mal_id
-                            ? String(rel.mal_id)
-                            : rel.anilistId
-                            ? `al-${rel.anilistId}`
-                            : rel.id
-                            ? String(rel.id)
-                            : '';
-                          if (onAnimeClick && targetRelId) {
-                            rememberAnimeSlugHint(targetRelId, {
-                              title: rel.englishTitle || rel.romajiTitle || rel.name,
-                              anilistId: rel.anilistId,
-                            });
-                            onAnimeClick(targetRelId);
-                          }
-                        }}
-                      />
-                    ))}
+              let nextSequentialSeason = 1;
+              tvTimeline.forEach((entry) => {
+                const sNum = entry.explicitSeason || nextSequentialSeason;
+                if (sNum >= nextSequentialSeason) {
+                  nextSequentialSeason = sNum + 1;
+                } else {
+                  nextSequentialSeason++;
+                }
+                if (!entry.isCurrent && entry.itemRef) {
+                  const label = entry.partNum && entry.partNum > 1
+                    ? `الموسم ${sNum} - ج${entry.partNum}`
+                    : `الموسم ${sNum}`;
+                  entry.itemRef.badge = label;
+                  entry.itemRef.relation = label;
+                  entry.itemRef._sortOrder = sNum * 10 + (entry.partNum || 1);
+                }
+              });
+
+              // تسمية باقي الأجزاء المرتبطة (الأفلام، الأوفا، الأونا، الخاصة، النسخ البديلة، القصص الجانبية)
+              rawCombined.forEach((item) => {
+                if (item._sortOrder) return; // تم ترقيمه كموسم رئيسي
+                const fmt = String(item.format || item.type || '').toUpperCase();
+                const relLower = String(item.relation || '').trim().toLowerCase();
+
+                if (fmt === 'MOVIE') {
+                  item.badge = 'فيلم';
+                  item._sortOrder = 100 + (Number(item.year) || 0) * 0.001;
+                } else if (fmt === 'OVA') {
+                  item.badge = 'أوفا';
+                  item._sortOrder = 110;
+                } else if (fmt === 'ONA') {
+                  item.badge = 'أونا';
+                  item._sortOrder = 120;
+                } else if (fmt === 'SPECIAL' || fmt === 'TV_SHORT') {
+                  item.badge = 'خاصة';
+                  item._sortOrder = 130;
+                } else if (relLower.includes('alternative')) {
+                  item.badge = 'نسخة بديلة';
+                  item._sortOrder = 140;
+                } else if (relLower.includes('summary') || relLower.includes('full story')) {
+                  item.badge = 'ملخص';
+                  item._sortOrder = 150;
+                } else if (relLower.includes('side') || relLower.includes('spin')) {
+                  item.badge = 'قصة جانبية';
+                  item._sortOrder = 160;
+                } else {
+                  item.badge = 'مرتبط';
+                  item._sortOrder = 170;
+                }
+              });
+
+              rawCombined.sort((a, b) => (a._sortOrder || 999) - (b._sortOrder || 999));
+
+              const gridColsClass = display.isCoverScreen
+                ? 'grid-cols-2'
+                : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6';
+
+              return (
+                <div className="bg-[#1E1E1E] p-3.5 rounded-2xl border border-neutral-800 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-white font-bold flex items-center gap-2 text-sm">
+                      <List size={16} className="text-[#FF1744]" /> المواسم والأجزاء المرتبطة
+                    </h3>
+                    {isRelationsLoading && (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-neutral-300 bg-[#121212] border border-neutral-800 px-2.5 py-1 rounded-lg">
+                        <Loader2 size={12} className="animate-spin text-[#FF1744]" />
+                        <span>{rawCombined.length === 0 ? 'جاري التحميل...' : 'جاري التحديث...'}</span>
+                      </span>
+                    )}
                   </div>
-                );
-              })()}
-            </div>
+
+                  {rawCombined.length === 0 ? (
+                    <div className="space-y-2.5">
+                      <div className={`grid gap-3 pt-1 ${gridColsClass}`}>
+                        {[0, 1, 2, 3].map((skIdx) => (
+                          <div
+                            key={skIdx}
+                            className={`w-full aspect-[2/3] rounded-xl bg-neutral-800/50 border border-neutral-800/80 animate-pulse flex flex-col justify-end p-2.5 ${
+                              skIdx >= 2 && display.isCoverScreen ? 'hidden' : ''
+                            }`}
+                          >
+                            <div className="h-2.5 w-3/4 rounded bg-neutral-700/70 mx-auto" />
+                          </div>
+                        ))}
+                      </div>
+                      <p className="text-[11px] text-neutral-400 text-center">
+                        جاري التحقق من وجود مواسم أو أجزاء مرتبطة...
+                      </p>
+                    </div>
+                  ) : (
+                    <div className={`grid gap-3 pt-1 ${gridColsClass}`}>
+                      {rawCombined.map((rel: any, idx: number) => (
+                        <RelatedAnimeCard
+                          key={`${rel.mal_id || rel.anilistId || idx}-${idx}`}
+                          rel={rel}
+                          onClick={() => {
+                            const targetRelId = rel.mal_id
+                              ? String(rel.mal_id)
+                              : rel.anilistId
+                              ? `al-${rel.anilistId}`
+                              : rel.id
+                              ? String(rel.id)
+                              : '';
+                            if (onAnimeClick && targetRelId) {
+                              rememberAnimeSlugHint(targetRelId, {
+                                title: rel.englishTitle || rel.romajiTitle || rel.name,
+                                anilistId: rel.anilistId,
+                              });
+                              onAnimeClick(targetRelId);
+                            }
+                          }}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Combined Jikan & User Recommendations */}
             <div className="bg-[#1E1E1E] p-3 rounded-2xl border border-neutral-800 space-y-3">
