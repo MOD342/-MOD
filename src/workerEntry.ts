@@ -149,6 +149,9 @@ function htmlResponse(html: string, status = 200): Response {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'public, max-age=300',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'X-Frame-Options': 'SAMEORIGIN',
     },
   });
 }
@@ -786,17 +789,40 @@ async function handleEdgeAdminRoutes(
 
 function isDisallowedPrivateHost(hostname: string): boolean {
   const h = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
-  if (!h) return true;
-  if (h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '0.0.0.0' || h.endsWith('.local') || h.endsWith('.internal')) {
+  if (!h || !h.includes('.')) return true;
+  if (
+    h === 'localhost' ||
+    h === '127.0.0.1' ||
+    h === '::1' ||
+    h === '0.0.0.0' ||
+    h.endsWith('.local') ||
+    h.endsWith('.internal') ||
+    h.endsWith('.localhost')
+  ) {
     return true;
   }
-  if (h.startsWith('10.') || h.startsWith('192.168.') || h.startsWith('169.254.') || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80:')) {
+  if (
+    h.startsWith('0.') ||
+    h.startsWith('10.') ||
+    h.startsWith('127.') ||
+    h.startsWith('192.168.') ||
+    h.startsWith('169.254.') ||
+    h.startsWith('fc') ||
+    h.startsWith('fd') ||
+    h.startsWith('fe80:') ||
+    h.startsWith('::ffff:')
+  ) {
     return true;
   }
   const match172 = h.match(/^172\.(\d+)\./);
   if (match172) {
     const second = Number(match172[1]);
     if (second >= 16 && second <= 31) return true;
+  }
+  const match100 = h.match(/^100\.(\d+)\./);
+  if (match100) {
+    const second = Number(match100[1]);
+    if (second >= 64 && second <= 127) return true;
   }
   return false;
 }
@@ -806,6 +832,7 @@ function parseSafeHttpUrl(rawUrl: string | null | undefined): URL | null {
   try {
     const parsed = new URL(rawUrl.trim());
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (parsed.username || parsed.password) return null;
     if (isDisallowedPrivateHost(parsed.hostname)) return null;
     return parsed;
   } catch {
@@ -813,7 +840,54 @@ function parseSafeHttpUrl(rawUrl: string | null | undefined): URL | null {
   }
 }
 
+const edgeAiRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkEdgeAiRateLimit(request: Request): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const windowMs = 60_000;
+  const maxReqs = 20;
+  const ipRaw =
+    request.headers.get('cf-connecting-ip') ||
+    request.headers.get('x-forwarded-for')?.split(',')[0] ||
+    'unknown';
+  const ip = ipRaw.trim().slice(0, 80) || 'unknown';
+
+  if (edgeAiRateBuckets.size > 500) {
+    for (const [k, v] of edgeAiRateBuckets.entries()) {
+      if (v.resetAt <= now) edgeAiRateBuckets.delete(k);
+    }
+  }
+
+  const entry = edgeAiRateBuckets.get(ip);
+  if (!entry || entry.resetAt <= now) {
+    edgeAiRateBuckets.set(ip, { count: 1, resetAt: now + windowMs });
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  if (entry.count >= maxReqs) {
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+    };
+  }
+
+  entry.count += 1;
+  return { allowed: true, retryAfterSec: 0 };
+}
+
 async function handleEdgeAiChat(request: Request, env: WorkerEnv): Promise<Response> {
+  const rateCheck = checkEdgeAiRateLimit(request);
+  if (!rateCheck.allowed) {
+    return jsonResponse(
+      {
+        success: false,
+        message: 'تم تجاوز الحد المسموح لطلبات الدردشة. يرجى المحاولة بعد دقيقة.',
+      },
+      429,
+      { 'Retry-After': String(rateCheck.retryAfterSec) }
+    );
+  }
+
   const apiKey = (env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     return jsonResponse(

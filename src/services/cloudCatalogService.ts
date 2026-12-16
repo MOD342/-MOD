@@ -326,6 +326,16 @@ function openCatalogDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   if (idbInstancePromise) return idbInstancePromise;
   idbInstancePromise = new Promise((resolve) => {
+    let settled = false;
+    const finish = (dbVal: IDBDatabase | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(dbVal);
+    };
+    const timer = setTimeout(() => {
+      idbInstancePromise = null;
+      finish(null);
+    }, 1200);
     try {
       const req = indexedDB.open(IDB_NAME, 1);
       req.onupgradeneeded = () => {
@@ -334,14 +344,24 @@ function openCatalogDb(): Promise<IDBDatabase | null> {
           database.createObjectStore(IDB_STORE, { keyPath: 'key' });
         }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        clearTimeout(timer);
+        finish(req.result);
+      };
       req.onerror = () => {
+        clearTimeout(timer);
         idbInstancePromise = null;
-        resolve(null);
+        finish(null);
+      };
+      req.onblocked = () => {
+        clearTimeout(timer);
+        idbInstancePromise = null;
+        finish(null);
       };
     } catch {
+      clearTimeout(timer);
       idbInstancePromise = null;
-      resolve(null);
+      finish(null);
     }
   });
   return idbInstancePromise;
@@ -750,6 +770,21 @@ export async function getBundleWithCloud<T>(opts: GetBundleOptions<T>): Promise<
       return data;
     })();
 
+    const isUsableCloudDoc = (cd: any): boolean => {
+      if (!cd || !cd.payload || Number(cd.itemCount) <= 0) return false;
+      if (Number(cd.failReports || 0) > 0) return false;
+      const staleUntil = Number(cd.staleUntil || 0);
+      if (staleUntil > 0 && Date.now() > staleUntil) return false;
+      return true;
+    };
+
+    const extractCloudPayload = (cd: any): T =>
+      (
+        '__wrappedList' in cd.payload && Array.isArray(cd.payload.items)
+          ? cd.payload.items
+          : cd.payload
+      ) as T;
+
     const winner = await Promise.race([
       cloudPromise.then((doc) => ({ kind: 'cloud' as const, doc })),
       livePromise.then((data) => ({ kind: 'live' as const, data })),
@@ -758,12 +793,8 @@ export async function getBundleWithCloud<T>(opts: GetBundleOptions<T>): Promise<
     if (winner.kind === 'live') {
       if (winner.data) return winner.data;
       const cloudDoc = await cloudPromise;
-      if (cloudDoc && cloudDoc.payload && Number(cloudDoc.itemCount) > 0) {
-        const cloudData = (
-          '__wrappedList' in cloudDoc.payload && Array.isArray(cloudDoc.payload.items)
-            ? cloudDoc.payload.items
-            : cloudDoc.payload
-        ) as T;
+      if (isUsableCloudDoc(cloudDoc)) {
+        const cloudData = extractCloudPayload(cloudDoc);
         if (opts.countItems(cloudData) > 0) {
           opts.onData?.(cloudData, 'cloud');
           return cloudData;
@@ -773,12 +804,8 @@ export async function getBundleWithCloud<T>(opts: GetBundleOptions<T>): Promise<
     }
 
     const cloudDoc = winner.doc;
-    if (cloudDoc && cloudDoc.payload && Number(cloudDoc.itemCount) > 0) {
-      const cloudData = (
-        '__wrappedList' in cloudDoc.payload && Array.isArray(cloudDoc.payload.items)
-          ? cloudDoc.payload.items
-          : cloudDoc.payload
-      ) as T;
+    if (isUsableCloudDoc(cloudDoc)) {
+      const cloudData = extractCloudPayload(cloudDoc);
 
       if (opts.countItems(cloudData) > 0) {
         const now = Date.now();
@@ -794,6 +821,9 @@ export async function getBundleWithCloud<T>(opts: GetBundleOptions<T>): Promise<
             updatedAt: now,
           });
           opts.onData?.(cloudData, 'cloud');
+          if (now >= freshUntil) {
+            void livePromise.catch(() => {});
+          }
         }
         return cloudData;
       }

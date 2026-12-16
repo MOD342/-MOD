@@ -696,8 +696,32 @@ service cloud.firestore {
           (!incoming().diff(existing()).affectedKeys().hasAny(['lastActiveDate']) || incoming().lastActiveDate is string) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['adTrialItems']) || incoming().adTrialItems is map)
         ) || (
-          !exists(/databases/$(database)/documents/bannedUsers/$(request.auth.uid)) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['likesReceived', 'dislikesReceived', 'xp', 'level', 'modPoints', 'coins', 'dailyStats', 'purchasedItems'])
+          isSignedIn() && isNotBanned() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['likesReceived']) &&
+          incoming().likesReceived is number &&
+          incoming().likesReceived >= 0 &&
+          (
+            (!existing().keys().hasAny(['likesReceived']) && incoming().likesReceived == 1) ||
+            (existing().likesReceived is number && (incoming().likesReceived == existing().likesReceived + 1 || incoming().likesReceived == existing().likesReceived - 1))
+          )
+        ) || (
+          isSignedIn() && isNotBanned() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['dislikesReceived']) &&
+          incoming().dislikesReceived is number &&
+          incoming().dislikesReceived >= 0 &&
+          (
+            (!existing().keys().hasAny(['dislikesReceived']) && incoming().dislikesReceived == 1) ||
+            (existing().dislikesReceived is number && (incoming().dislikesReceived == existing().dislikesReceived + 1 || incoming().dislikesReceived == existing().dislikesReceived - 1))
+          )
+        ) || (
+          isSignedIn() && isNotBanned() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['purchasedItems']) &&
+          incoming().purchasedItems is list &&
+          incoming().purchasedItems.size() <= 500 &&
+          (
+            (!existing().keys().hasAny(['purchasedItems']) && incoming().purchasedItems.size() == 1) ||
+            (existing().purchasedItems is list && incoming().purchasedItems.hasAll(existing().purchasedItems) && incoming().purchasedItems.size() <= existing().purchasedItems.size() + 1)
+          )
         )
       );
       allow delete: if isAdminAuth() || isOwner(userId);
@@ -784,7 +808,13 @@ service cloud.firestore {
 
     match /suggestions/{suggestionId} {
       allow read: if isModeratorAuth() || (isSignedIn() && resource.data.userId == request.auth.uid);
-      allow create: if isValidId(suggestionId) && isValidSuggestion(incoming());
+      allow create: if isValidId(suggestionId)
+        && isValidSuggestion(incoming())
+        && incoming().status == 'pending'
+        && (
+          (isSignedIn() && incoming().userId == request.auth.uid && isNotBanned()) ||
+          (!isSignedIn() && incoming().userId == 'guest_user')
+        );
       allow update: if isModeratorAuth();
       allow delete: if isModeratorAuth() || (isSignedIn() && resource.data.userId == request.auth.uid);
     }
@@ -813,9 +843,19 @@ service cloud.firestore {
       allow read: if true;
       allow create: if isSignedIn() && isValidId(postId)
         && incoming().authorId == request.auth.uid
-        && !exists(/databases/$(database)/documents/bannedUsers/$(request.auth.uid));
-      allow update: if isSignedIn() && isValidId(postId)
-        && !exists(/databases/$(database)/documents/bannedUsers/$(request.auth.uid));
+        && incoming().title is string && incoming().title.size() > 0 && incoming().title.size() <= 500
+        && incoming().createdAt == request.time
+        && isNotBanned();
+      allow update: if isSignedIn() && isValidId(postId) && isNotBanned() && (
+        isModeratorAuth()
+        || (
+          incoming().authorId == existing().authorId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['votesA', 'votesB', 'likes'])
+          && (!incoming().diff(existing()).affectedKeys().hasAny(['votesA']) || (incoming().votesA is number && incoming().votesA >= 0))
+          && (!incoming().diff(existing()).affectedKeys().hasAny(['votesB']) || (incoming().votesB is number && incoming().votesB >= 0))
+          && (!incoming().diff(existing()).affectedKeys().hasAny(['likes']) || (incoming().likes is number && incoming().likes >= 0))
+        )
+      );
       allow delete: if isSignedIn() && (existing().authorId == request.auth.uid || isModeratorAuth());
     }
 

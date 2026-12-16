@@ -817,7 +817,7 @@ export default function MangaDetailsView({
           const titleAndBadges = (
             <div
               onClick={(e) => e.stopPropagation()}
-              style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
+              style={{ textShadow: '0 2px 14px rgba(0,0,0,0.98), 0 0 24px rgba(0,0,0,0.92), 0 1px 4px rgba(0,0,0,0.95)' }}
             >
               <h1 className={`text-lg sm:text-2xl md:text-3xl font-black text-white leading-tight line-clamp-2 ${showCoverCardInHero ? 'text-right' : 'text-center md:text-right'}`}>
                 <LongPressCopy text={unifiedMangaTitle}>{unifiedMangaTitle}</LongPressCopy>
@@ -988,8 +988,6 @@ export default function MangaDetailsView({
                       className="w-full h-full"
                     />
                   )}
-                  <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/60 via-black/20 to-transparent pointer-events-none" />
-                  <div className="absolute inset-x-0 bottom-0 h-[68%] bg-gradient-to-t from-black via-black/84 to-transparent pointer-events-none" />
                 </div>
 
                 <div
@@ -1028,9 +1026,6 @@ export default function MangaDetailsView({
                     className="w-full h-full"
                   />
                 )}
-
-                <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/70 via-black/25 to-transparent pointer-events-none z-10" />
-                <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none z-10" />
 
                 <div className="absolute bottom-3.5 inset-x-3.5 max-w-6xl mx-auto z-20 flex items-end gap-3 md:gap-5 pointer-events-none">
                   {showCoverCardInHero && manga.posterUrl && (

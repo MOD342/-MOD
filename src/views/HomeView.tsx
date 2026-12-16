@@ -134,6 +134,16 @@ const WEEK_DAYS = [
   { key: 'saturday', labelAr: 'السبت' }
 ];
 
+function hasValidDashboardCore(data: any): boolean {
+  if (!data || typeof data !== 'object') return false;
+  return Boolean(
+    (Array.isArray(data.top5) && data.top5.length > 0) ||
+    (Array.isArray(data.popular) && data.popular.length > 0) ||
+    (Array.isArray(data.currentSeason) && data.currentSeason.length > 0) ||
+    (Array.isArray(data.topAnime) && data.topAnime.length > 0)
+  );
+}
+
 export default function HomeView({
   onAnimeClick,
   onMangaClick,
@@ -149,18 +159,20 @@ export default function HomeView({
 }: HomeViewProps) {
   const { user, userData } = useAuth();
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [refreshingRecent, setRefreshingRecent] = useState(false);
+  const refreshingRecentRef = useRef(false);
+  const [refreshingRecent, setRefreshingRecent] = useState<boolean>(() => !recentEpisodesLocal.getCached(1));
   const [recentDeviceState, setRecentDeviceState] = useState<{ items: any[]; fetchedAt: number }>(() => {
     const cached = recentEpisodesLocal.getCached(1);
     return cached ? { items: cached.items, fetchedAt: cached.fetchedAt } : { items: [], fetchedAt: 0 };
   });
   const todayKey = WEEK_DAYS[new Date().getDay()].key;
-  const ramSeedDashboard = useMemo(
-    () => cloudCatalogService.peekBundleRam<any>('dashboard', `dash_v10_${todayKey}_auto_best_season`),
-    [todayKey],
-  );
+  const ramSeedDashboard = useMemo(() => {
+    const seed = cloudCatalogService.peekBundleRam<any>('dashboard', `dash_v10_${todayKey}_auto_best_season`);
+    return hasValidDashboardCore(seed) ? seed : null;
+  }, [todayKey]);
   const [dashboardError, setDashboardError] = useState(false);
   const [initialLoading, setInitialLoading] = useState(() => !ramSeedDashboard);
+  const dashboardFetchGenRef = useRef(0);
   const [renderStage, setRenderStage] = useState<1 | 2 | 3>(1);
   const stage2SentinelRef = useRef<HTMLDivElement>(null);
   const stage3SentinelRef = useRef<HTMLDivElement>(null);
@@ -261,19 +273,44 @@ export default function HomeView({
     dualHomeConfig: DEFAULT_DUAL_HOME_CONFIG,
   });
 
+  const fallbackHeroItems = useMemo(() => {
+    if (Array.isArray(dashboard.top5) && dashboard.top5.length > 0) return dashboard.top5;
+    const pool = [
+      ...(dashboard.popular || []),
+      ...(dashboard.currentSeason || []),
+      ...(dashboard.topAnime || []),
+      ...(dashboard.movies || []),
+      ...(dashboard.schedule || []),
+    ];
+    const seen = new Set<string>();
+    const out: any[] = [];
+    for (const item of pool) {
+      const key = String(item?._id || item?.id || item?.title || '').trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+      if (out.length >= 8) break;
+    }
+    return out;
+  }, [dashboard.top5, dashboard.popular, dashboard.currentSeason, dashboard.topAnime, dashboard.movies, dashboard.schedule]);
+
   const displayTop5 =
     sliderSettings.sliderMode === 'custom' &&
     Array.isArray(sliderSettings.customAnime) &&
     sliderSettings.customAnime.length > 0
       ? sliderSettings.customAnime
-      : dashboard.top5 && dashboard.top5.length > 0
-      ? dashboard.top5
-      : [];
+      : fallbackHeroItems;
   const clampedAdminLimit = Math.min(10, Math.max(1, Number(sliderSettings.limit) || 5));
   const animeSec = sliderSettings.dualHomeConfig.animeSections;
 
   const fetchDashboard = async (customSeason?: string, customSliderMode?: string, forceBypass = false) => {
+    const gen = ++dashboardFetchGenRef.current;
     setIsRefreshing(true);
+    setDashboardError(false);
+    if (!hasValidDashboardCore(dashboard)) {
+      setInitialLoading(true);
+    }
+
     try {
       const daysMap = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
       const clientDay = daysMap[new Date().getDay()];
@@ -281,35 +318,37 @@ export default function HomeView({
       const activeMode = customSliderMode || sliderSettings.sliderMode || 'best_season';
       const bundleId = `dash_v10_${clientDay}_${activeSeason}_${activeMode}`;
 
-      const applyDashboardData = (data: any) => {
-        if (!data) return;
-        const hasAnyContent =
-          data.top5?.length > 0 ||
-          data.popular?.length > 0 ||
-          data.currentSeason?.length > 0 ||
-          data.schedule?.length > 0 ||
-          data.movies?.length > 0 ||
-          data.topAnime?.length > 0 ||
-          data.dubbedAnime?.length > 0;
-        if (hasAnyContent) {
-          const cleanDashboard =
-            Array.isArray(data.recentEpisodes) && isCorruptedRecentState(data.recentEpisodes)
-              ? { ...data, recentEpisodes: [] }
-              : data;
-          setDashboard(cleanDashboard);
-          setDashboardError(false);
-          if ((!Array.isArray(data.dubbedAnime) || data.dubbedAnime.length === 0) && !fetchedDubbedFallbackRef.current) {
-            fetchedDubbedFallbackRef.current = true;
-            void fetch('/api/anime/dubbed?page=1')
-              .then((r) => (r.ok ? r.json() : null))
-              .then((json) => {
-                if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
-                  setDashboard((prev) => ({ ...prev, dubbedAnime: json.data.slice(0, 18) }));
-                }
-              })
-              .catch(() => {});
-          }
+      const applyDashboardData = (data: any): boolean => {
+        if (!data || !hasValidDashboardCore(data)) return false;
+        const cleanDashboard =
+          Array.isArray(data.recentEpisodes) && isCorruptedRecentState(data.recentEpisodes)
+            ? { ...data, recentEpisodes: [] }
+            : data;
+        setDashboard(cleanDashboard);
+        setDashboardError(false);
+        if ((!Array.isArray(data.dubbedAnime) || data.dubbedAnime.length === 0) && !fetchedDubbedFallbackRef.current) {
+          fetchedDubbedFallbackRef.current = true;
+          void fetch('/api/anime/dubbed?page=1')
+            .then((r) => (r.ok ? r.json() : null))
+            .then((json) => {
+              if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+                setDashboard((prev) => ({ ...prev, dubbedAnime: json.data.slice(0, 18) }));
+              }
+            })
+            .catch(() => {});
         }
+        return true;
+      };
+
+      const fetchLiveDashboardOnce = async (bypassFlag: boolean) => {
+        const ts = bypassFlag ? `&_t=${Date.now()}` : '';
+        const res = await fetch(
+          `/api/dashboard?day=${clientDay}&season=${activeSeason}&sliderMode=${activeMode}&excludeRecent=1${bypassFlag ? '&bypass=true' : ''}${ts}`,
+          bypassFlag ? { cache: 'no-store' } : undefined,
+        );
+        if (!res.ok) return null;
+        const json = await res.json();
+        return json?.success && json?.data && hasValidDashboardCore(json.data) ? json.data : null;
       };
 
       const freshData = await cloudCatalogService.getBundleWithCloud<any>({
@@ -318,43 +357,70 @@ export default function HomeView({
         freshTtlMs: 6 * 60 * 60 * 1000,
         staleTtlMs: 36 * 60 * 60 * 1000,
         forceRefresh: forceBypass,
-        countItems: (d) =>
-          (Array.isArray(d?.top5) ? d.top5.length : 0) +
-          (Array.isArray(d?.popular) ? d.popular.length : 0) +
-          (Array.isArray(d?.currentSeason) ? d.currentSeason.length : 0) +
-          (Array.isArray(d?.schedule) ? d.schedule.length : 0) +
-          (Array.isArray(d?.movies) ? d.movies.length : 0) +
-          (Array.isArray(d?.topAnime) ? d.topAnime.length : 0) +
-          (Array.isArray(d?.dubbedAnime) ? d.dubbedAnime.length : 0),
-        fetchLive: async () => {
-          const ts = forceBypass ? `&_t=${Date.now()}` : '';
-          const res = await fetch(
-            `/api/dashboard?day=${clientDay}&season=${activeSeason}&sliderMode=${activeMode}&excludeRecent=1${forceBypass ? '&bypass=true' : ''}${ts}`,
-            forceBypass ? { cache: 'no-store' } : undefined,
+        countItems: (d) => {
+          if (!hasValidDashboardCore(d)) return 0;
+          return (
+            (Array.isArray(d?.top5) ? d.top5.length : 0) +
+            (Array.isArray(d?.popular) ? d.popular.length : 0) +
+            (Array.isArray(d?.currentSeason) ? d.currentSeason.length : 0) +
+            (Array.isArray(d?.schedule) ? d.schedule.length : 0) +
+            (Array.isArray(d?.movies) ? d.movies.length : 0) +
+            (Array.isArray(d?.topAnime) ? d.topAnime.length : 0) +
+            (Array.isArray(d?.dubbedAnime) ? d.dubbedAnime.length : 0)
           );
-          if (!res.ok) return null;
-          const json = await res.json();
-          return json?.success && json?.data ? json.data : null;
         },
-        onData: (data) => applyDashboardData(data),
+        fetchLive: () => fetchLiveDashboardOnce(forceBypass),
+        onData: (data) => {
+          if (gen === dashboardFetchGenRef.current) {
+            applyDashboardData(data);
+          }
+        },
       });
 
-      if (freshData) {
-        applyDashboardData(freshData);
-      } else {
+      if (gen !== dashboardFetchGenRef.current) return;
+
+      if (applyDashboardData(freshData)) {
+        return;
+      }
+
+      // Direct live rescue + client fallback if cloud bundle / initial fetch returned empty
+      let rescued = await fetchLiveDashboardOnce(true).catch(() => null);
+      if (!rescued) {
+        try {
+          const { handleFrontendFallback } = await import('../utils/frontendFallback');
+          const fbRes = await handleFrontendFallback(
+            `/api/dashboard?day=${clientDay}&season=${activeSeason}&sliderMode=${activeMode}&excludeRecent=1`,
+          );
+          if (fbRes && fbRes.ok) {
+            const fbJson = await fbRes.json().catch(() => null);
+            if (fbJson?.success && fbJson?.data && hasValidDashboardCore(fbJson.data)) {
+              rescued = fbJson.data;
+            }
+          }
+        } catch {}
+      }
+
+      if (gen !== dashboardFetchGenRef.current) return;
+
+      if (!applyDashboardData(rescued) && !hasValidDashboardCore(dashboard)) {
         setDashboardError(true);
       }
     } catch (e) {
       console.warn('Direct dashboard fetch notice:', e);
-      setDashboardError(true);
+      if (gen === dashboardFetchGenRef.current && !hasValidDashboardCore(dashboard)) {
+        setDashboardError(true);
+      }
     } finally {
-      setIsRefreshing(false);
-      setInitialLoading(false);
+      if (gen === dashboardFetchGenRef.current) {
+        setIsRefreshing(false);
+        setInitialLoading(false);
+      }
     }
   };
 
   const handleRefreshRecentOnly = async (forceBypass = false) => {
-    if (refreshingRecent) return;
+    if (refreshingRecentRef.current) return;
+    refreshingRecentRef.current = true;
     setRefreshingRecent(true);
     try {
       const updated = await recentEpisodesLocal.refreshFromLive(1, forceBypass);
@@ -364,6 +430,7 @@ export default function HomeView({
     } catch {
       // Keep previously stored device episodes silently
     } finally {
+      refreshingRecentRef.current = false;
       setRefreshingRecent(false);
     }
   };
@@ -678,7 +745,7 @@ export default function HomeView({
             }}
           />
         </div>
-      ) : initialLoading ? (
+      ) : initialLoading || isRefreshing ? (
         <div className="w-full">
           <div className="bg-neutral-900 animate-pulse border-b border-white/10 w-full h-[460px] sm:h-[420px] md:h-[470px]" />
         </div>
@@ -696,17 +763,15 @@ export default function HomeView({
                   : 'لم يتم العثور على عناصر للعرض في هذا القسم حالياً'}
               </p>
             </div>
-            {dashboardError && (
-              <button
-                type="button"
-                onClick={handleOnDemandRefresh}
-                disabled={isRefreshing}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black transition active:scale-95 cursor-pointer"
-              >
-                <RefreshCw size={14} className={isRefreshing ? 'animate-spin' : ''} />
-                <span>إعادة المحاولة</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleOnDemandRefresh}
+              disabled={isRefreshing}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black transition active:scale-95 cursor-pointer"
+            >
+              <RefreshCw size={14} className={isRefreshing ? 'animate-spin' : ''} />
+              <span>إعادة المحاولة</span>
+            </button>
           </div>
         </div>
       )}

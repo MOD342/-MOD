@@ -1942,8 +1942,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     return null;
                   }}
                 />
-                <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/55 via-black/15 to-transparent pointer-events-none" />
-                <div className="absolute inset-x-0 bottom-0 h-[66%] bg-gradient-to-t from-black via-black/82 to-transparent pointer-events-none" />
               </div>
 
               <div
@@ -1956,7 +1954,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 <div
                   onClick={(e) => e.stopPropagation()}
                   className="text-center"
-                  style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
+                  style={{ textShadow: '0 2px 14px rgba(0,0,0,0.98), 0 0 24px rgba(0,0,0,0.92), 0 1px 4px rgba(0,0,0,0.95)' }}
                 >
                   <h1 className="text-lg sm:text-2xl font-black text-white leading-tight drop-shadow-2xl line-clamp-2">
                     <LongPressCopy text={animeDisplayTitle}>
@@ -1998,12 +1996,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 }}
               />
 
-              <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/60 via-black/20 to-transparent pointer-events-none z-10" />
-              <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none z-20" />
-
               <div
                 className="absolute bottom-3.5 right-3.5 left-3.5 max-w-6xl mx-auto z-30 flex items-end gap-3 md:gap-5 pointer-events-none"
-                style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
+                style={{ textShadow: '0 2px 14px rgba(0,0,0,0.98), 0 0 24px rgba(0,0,0,0.92), 0 1px 4px rgba(0,0,0,0.95)' }}
               >
                 {showCoverCardInHero && anime.posterUrl && (
                   <button

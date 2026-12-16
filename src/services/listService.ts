@@ -960,21 +960,6 @@ export const listService = {
       syncedAt,
     };
   },
-
-  boostUserToMaxLevel: async (id: string): Promise<void> => {
-    try {
-      const userRef = doc(db, 'users', id);
-      await updateDoc(userRef, {
-        xp: 500000,
-        level: 100,
-        coins: 150000,
-        modPoints: 9999
-      });
-    } catch (e) {
-      console.error("Error boosting user account:", e);
-      throw e;
-    }
-  }
 };
 
 export interface LocalWatchHistoryItem {

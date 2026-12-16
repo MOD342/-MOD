@@ -558,17 +558,6 @@ export default function CinematicHeroBanner({
       ? 'pt-3'
       : 'pt-[calc(var(--safe-top,0px)+1.5rem)] sm:pt-[calc(var(--safe-top,0px)+2rem)]';
 
-  const topControlScrim = (
-    <div
-      aria-hidden="true"
-      className={`pointer-events-none absolute inset-x-0 top-0 z-10 bg-gradient-to-b ${
-        isHomeMode && !useSideRail
-          ? 'h-24 from-black/60 via-black/22 to-transparent'
-          : 'h-16 from-black/45 via-black/15 to-transparent'
-      }`}
-    />
-  );
-
   // ===========================================================================
   // STYLE 1: CLASSIC FULL-BLEED CINEMA STAGE (LARGEST / TALLEST SHOWCASE)
   // - Edge-to-edge top-0 full-bleed grand cinema stage with rich bottom vignette
@@ -630,11 +619,9 @@ export default function CinematicHeroBanner({
                   fetchPriority={slideFetchPriority}
                 />
 
-                {topControlScrim}
-
                 <div
-                  className="absolute inset-x-0 bottom-0 z-10 pt-14 pb-8 sm:pb-11 px-4 sm:px-8 md:px-12 bg-gradient-to-t from-black/88 via-black/45 to-transparent"
-                  style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.9)' }}
+                  className="absolute inset-x-0 bottom-0 z-10 pt-14 pb-8 sm:pb-11 px-4 sm:px-8 md:px-12"
+                  style={{ textShadow: '0 2px 14px rgba(0,0,0,0.98), 0 0 24px rgba(0,0,0,0.92), 0 1px 4px rgba(0,0,0,0.95)' }}
                 >
                   <div className="max-w-7xl mx-auto">
                     <div className="max-w-xl space-y-1.5 sm:space-y-2.5">
@@ -759,8 +746,6 @@ export default function CinematicHeroBanner({
                     <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/55 to-black/35" />
                   </div>
 
-                  {topControlScrim}
-
                   {/* Crisp Foreground Poster + Editorial Typography */}
                   <div
                     className={`relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-8 md:px-10 ${homeOverlayTopPad} pb-8 sm:pb-10 flex items-center gap-4 sm:gap-7 md:gap-9`}
@@ -867,8 +852,6 @@ export default function CinematicHeroBanner({
             <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/35 to-black/95" />
           </div>
         )}
-
-        {topControlScrim}
 
         <div className="relative z-10 app-shell-container space-y-2.5">
           <div
@@ -1013,8 +996,6 @@ export default function CinematicHeroBanner({
         </div>
       )}
 
-      {topControlScrim}
-
       {/* Architectural Gallery Showcase Area */}
       <div
         className={`relative z-10 app-shell-container px-3.5 sm:px-6 md:px-10 ${homeOverlayTopPad} pb-3.5 sm:pb-5`}
@@ -1069,7 +1050,6 @@ export default function CinematicHeroBanner({
                         fetchPriority={slideFetchPriority}
                         className={`w-full h-full object-cover ${wide ? 'object-center' : 'object-[center_22%]'} pointer-events-none select-none`}
                       />
-                      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-14 bg-gradient-to-t from-black/45 to-transparent" />
                     </div>
                   );
                 })}
