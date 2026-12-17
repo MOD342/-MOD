@@ -24,6 +24,8 @@ import {
   Grid3x3,
   LayoutList,
   SlidersHorizontal,
+  Download,
+  Upload,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -43,6 +45,7 @@ import {
 } from '../services/mangaListService';
 import { clientCache } from '../utils/clientCache';
 import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
+import { exportLibraryBackupFile, importLibraryBackupJson } from '../services/backupService';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
@@ -158,6 +161,9 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
   const [editingListId, setEditingListId] = useState<string | null>(null);
   const [listNameInput, setListNameInput] = useState('');
   const [listColorInput, setListColorInput] = useState<string>(CUSTOM_LIST_COLORS[0].id);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupStatusMsg, setBackupStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmDeleteListId, setConfirmDeleteListId] = useState<string | null>(null);
   const [savingList, setSavingList] = useState(false);
 
@@ -732,7 +738,93 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
               >
                 <Plus size={12} /> قائمة جديدة
               </button>
+
+              <input
+                ref={backupInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file || backupBusy) return;
+                  setBackupBusy(true);
+                  setBackupStatusMsg(null);
+                  try {
+                    const text = await file.text();
+                    const res = await importLibraryBackupJson(text, user?.id);
+                    setBackupStatusMsg({
+                      type: 'success',
+                      text: `تم استيراد ${res.animeImported} أنمي و${res.mangaImported} مانجا${res.syncedToCloud ? ' ومزامنتها سحابياً' : ''}.`,
+                    });
+                    void loadData(false);
+                  } catch (err: any) {
+                    setBackupStatusMsg({
+                      type: 'error',
+                      text: err?.message || 'تعذر استيراد النسخة الاحتياطية.',
+                    });
+                  } finally {
+                    setBackupBusy(false);
+                  }
+                }}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={backupBusy}
+                onClick={async () => {
+                  if (backupBusy) return;
+                  setBackupBusy(true);
+                  setBackupStatusMsg(null);
+                  try {
+                    const res = await exportLibraryBackupFile(user?.id);
+                    setBackupStatusMsg({
+                      type: 'success',
+                      text: `تم حفظ النسخة الاحتياطية (${res.counts.anime} أنمي · ${res.counts.manga} مانجا).`,
+                    });
+                  } catch (err: any) {
+                    setBackupStatusMsg({
+                      type: 'error',
+                      text: err?.message || 'تعذر تصدير النسخة الاحتياطية.',
+                    });
+                  } finally {
+                    setBackupBusy(false);
+                  }
+                }}
+                title="تصدير نسخة احتياطية JSON"
+                className="min-h-[40px] px-2.5 py-1.5 text-[11px] font-bold rounded-xl whitespace-nowrap flex items-center gap-1 bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/25 shrink-0 cursor-pointer transition disabled:opacity-50"
+              >
+                <Download size={12} /> تصدير
+              </button>
+              <button
+                type="button"
+                disabled={backupBusy}
+                onClick={() => backupInputRef.current?.click()}
+                title="استيراد نسخة احتياطية JSON"
+                className="min-h-[40px] px-2.5 py-1.5 text-[11px] font-bold rounded-xl whitespace-nowrap flex items-center gap-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/25 shrink-0 cursor-pointer transition disabled:opacity-50"
+              >
+                <Upload size={12} /> استيراد
+              </button>
             </div>
+
+            {backupStatusMsg && (
+              <div
+                className={`px-3 py-2 rounded-xl border text-[11px] font-bold flex items-center justify-between gap-2 ${
+                  backupStatusMsg.type === 'success'
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                    : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                }`}
+              >
+                <span>{backupStatusMsg.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setBackupStatusMsg(null)}
+                  className="text-current/70 hover:text-current cursor-pointer"
+                  aria-label="إغلاق"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
 
             {(() => {
               const selectedCustomList = customLists.find((l) => l.id === activeListId);

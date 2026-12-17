@@ -43,15 +43,18 @@ async function executeGraphQL(query: string, variables: Record<string, any>, cac
         headers: {
           "Content-Type": "application/json",
           "Accept": "application/json",
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0",
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0 Safari/537.36",
         },
         body: JSON.stringify({ query, variables }),
-        signal: AbortSignal.timeout(4800),
+        signal: AbortSignal.timeout(6500),
       });
 
-      if (res.status === 429) {
-        await new Promise((r) => setTimeout(r, 650 * attempt));
-        continue;
+      if (res.status === 429 || res.status >= 500) {
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 450 * attempt));
+          continue;
+        }
+        throw new Error(`AniList HTTP ${res.status}`);
       }
 
       if (!res.ok) {
@@ -69,7 +72,7 @@ async function executeGraphQL(query: string, variables: Record<string, any>, cac
         if (fallback !== null) return fallback;
         throw err;
       }
-      await new Promise((r) => setTimeout(r, 150));
+      await new Promise((r) => setTimeout(r, 200));
     }
   }
   return null;
@@ -837,15 +840,6 @@ export const anilistService = {
       charactersPage1: characters(sort: [ROLE, FAVOURITES_DESC], page: 1, perPage: 25) {
         ${characterEdgeFields}
       }
-      charactersPage2: characters(sort: [ROLE, FAVOURITES_DESC], page: 2, perPage: 25) {
-        ${characterEdgeFields}
-      }
-      charactersPage3: characters(sort: [ROLE, FAVOURITES_DESC], page: 3, perPage: 25) {
-        ${characterEdgeFields}
-      }
-      charactersPage4: characters(sort: [ROLE, FAVOURITES_DESC], page: 4, perPage: 25) {
-        ${characterEdgeFields}
-      }
       streamingEpisodes {
         thumbnail
       }
@@ -870,28 +864,6 @@ export const anilistService = {
               extraLarge
             }
             seasonYear
-            relations {
-              edges {
-                relationType(version: 2)
-                node {
-                  id
-                  idMal
-                  type
-                  format
-                  status
-                  episodes
-                  title {
-                    english
-                    romaji
-                  }
-                  coverImage {
-                    large
-                    extraLarge
-                  }
-                  seasonYear
-                }
-              }
-            }
           }
         }
       }
@@ -1074,11 +1046,34 @@ export const anilistService = {
 
     const mappedAnime = mapAniListToJikan(media);
 
+    const extraCharPromise =
+      media.id && (media.charactersPage1?.edges?.length || 0) >= 25
+        ? queryAniList(
+            `query ($id: Int) {
+              Media(id: $id) {
+                charactersPage2: characters(sort: [ROLE, FAVOURITES_DESC], page: 2, perPage: 25) { ${characterEdgeFields} }
+                charactersPage3: characters(sort: [ROLE, FAVOURITES_DESC], page: 3, perPage: 25) { ${characterEdgeFields} }
+                charactersPage4: characters(sort: [ROLE, FAVOURITES_DESC], page: 4, perPage: 25) { ${characterEdgeFields} }
+              }
+            }`,
+            { id: Number(media.id) },
+            12 * 60 * 60 * 1000,
+          )
+            .then((d) => [
+              ...(d?.Media?.charactersPage2?.edges || []),
+              ...(d?.Media?.charactersPage3?.edges || []),
+              ...(d?.Media?.charactersPage4?.edges || []),
+            ])
+            .catch(() => [])
+        : Promise.resolve([]);
+
+    const extraCharEdgesResolved = await extraCharPromise;
     const allCharacterEdges = [
       ...(media.charactersPage1?.edges || []),
       ...(media.charactersPage2?.edges || []),
       ...(media.charactersPage3?.edges || []),
       ...(media.charactersPage4?.edges || []),
+      ...(Array.isArray(extraCharEdgesResolved) ? extraCharEdgesResolved : []),
       ...(media.characters?.edges || []),
     ].slice(0, 100);
     const seenCharIds = new Set<string | number>();
@@ -1248,12 +1243,7 @@ export const anilistService = {
       addRelationEdge(edge);
 
       const hop1AniId = Number(edge.node.id || 0);
-      if (hop1AniId) {
-        // Hop 2 edges were already fetched inline for Hop 1 nodes
-        expandedAniIds.add(hop1AniId);
-      }
-
-      if (!EXPANDABLE_MAIN_RELS.has(relType)) return;
+      if (!EXPANDABLE_MAIN_RELS.has(relType) || !hop1AniId) return;
 
       const hop1Dir: "Prequel" | "Sequel" | "Related" =
         relType === "PREQUEL" || relType === "PARENT"
@@ -1262,7 +1252,14 @@ export const anilistService = {
           ? "Sequel"
           : "Related";
 
-      (edge.node.relations?.edges || []).forEach((subEdge: any) => {
+      const inlineSubEdges = Array.isArray(edge.node.relations?.edges) ? edge.node.relations.edges : [];
+      if (inlineSubEdges.length === 0) {
+        frontierMap.set(hop1AniId, hop1Dir);
+        return;
+      }
+
+      expandedAniIds.add(hop1AniId);
+      inlineSubEdges.forEach((subEdge: any) => {
         const subRelType = String(subEdge?.relationType || "").toUpperCase();
         if (!subEdge?.node || isCrossoverNoise(subEdge.node, subRelType)) return;
         // For indirect branches (SIDE_STORY / SPIN_OFF / ALTERNATIVE), keep expansion focused on main relations
@@ -1557,5 +1554,116 @@ export const anilistService = {
       pictures,
       sourceManga,
     };
+  },
+
+  async batchResolveRecentAnimePosters<T extends { title?: string; imageUrl?: string; malId?: string; rating?: number }>(
+    items: T[],
+  ): Promise<T[]> {
+    if (!Array.isArray(items) || items.length === 0) return items;
+    try {
+      const uniqueTitles: string[] = [];
+      const searchKeyByItem = new Map<T, string>();
+      for (const item of items) {
+        const raw = String(item?.title || "").trim();
+        const searchKey = normalizeConfusableLatin(cleanAnimeTitle(raw) || raw).trim();
+        if (searchKey) {
+          searchKeyByItem.set(item, searchKey);
+          if (!uniqueTitles.includes(searchKey) && uniqueTitles.length < 24) {
+            uniqueTitles.push(searchKey);
+          }
+        }
+      }
+      if (uniqueTitles.length === 0) return items;
+
+      const varDecls = uniqueTitles.map((_, i) => `$s${i}: String`).join(", ");
+      const queryFields = uniqueTitles
+        .map(
+          (_, i) => `q${i}: Page(page: 1, perPage: 3) {
+            media(search: $s${i}, type: ANIME, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+              id idMal format seasonYear averageScore
+              title { english romaji }
+              synonyms
+              coverImage { extraLarge large }
+            }
+          }`,
+        )
+        .join("\n");
+      const vars: Record<string, string> = {};
+      uniqueTitles.forEach((t, i) => {
+        vars[`s${i}`] = t;
+      });
+
+      const data = await queryAniList(
+        `query (${varDecls}) { ${queryFields} }`,
+        vars,
+        30 * 60 * 1000,
+      ).catch(() => null);
+      if (!data) return items;
+
+      const stop = new Set(["the", "and", "of", "in", "to", "a", "an", "no", "wa", "ga", "season", "part", "movie", "tv", "ova", "ona", "special", "anime"]);
+      const norm = (s: string) =>
+        normalizeConfusableLatin(s || "")
+          .toLowerCase()
+          .replace(/[^a-z0-9\s]/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+      const sharesRoot = (q: string, c: any): boolean => {
+        const qToks = norm(q).split(" ").filter((w) => w.length >= 2 && !stop.has(w));
+        if (qToks.length === 0) return true;
+        const pool = [c?.title?.english, c?.title?.romaji, ...(Array.isArray(c?.synonyms) ? c.synonyms : [])]
+          .filter(Boolean)
+          .map((t: string) => norm(t).split(" ").filter((w) => w.length >= 2 && !stop.has(w)));
+        return pool.some((cToks) => qToks.some((qt) => cToks.includes(qt)));
+      };
+
+      const matchedByKey = new Map<string, any>();
+      uniqueTitles.forEach((searchTitle, i) => {
+        const list: any[] = Array.isArray(data[`q${i}`]?.media) ? data[`q${i}`].media : [];
+        const sMatch = searchTitle.match(/(?:season|s|cour)\s*(\d+)/i);
+        const sHint = sMatch ? Number(sMatch[1]) : 0;
+        const nq = norm(searchTitle);
+        const qToks = nq.split(" ").filter((w) => w.length >= 2);
+        const scored = list
+          .filter((c) => c && sharesRoot(searchTitle, c))
+          .sort((a, b) => {
+            const scoreItem = (c: any) => {
+              const titles = [c?.title?.english, c?.title?.romaji].filter(Boolean) as string[];
+              let pts = 0;
+              for (const t of titles) {
+                const nt = norm(t);
+                if (nt === nq) pts = Math.max(pts, 140);
+                else {
+                  const tt = nt.split(" ").filter((x) => x.length >= 2);
+                  const hit = qToks.filter((q) => tt.includes(q)).length;
+                  pts = Math.max(pts, qToks.length > 0 ? (hit / Math.max(qToks.length, tt.length)) * 100 : 0);
+                }
+              }
+              const comb = norm(`${c?.title?.english || ""} ${c?.title?.romaji || ""}`);
+              const cm = comb.match(/(?:season|s|cour)\s*(\d+)/i);
+              if (sHint > 1) pts += cm && Number(cm[1]) === sHint ? 35 : -15;
+              else if (sHint === 0 && cm && Number(cm[1]) > 1) pts -= 25;
+              return pts;
+            };
+            return scoreItem(b) - scoreItem(a);
+          });
+        if (scored[0]) matchedByKey.set(searchTitle, scored[0]);
+      });
+
+      return items.map((item) => {
+        const key = searchKeyByItem.get(item);
+        const matched = key ? matchedByKey.get(key) : null;
+        const hiRes = matched?.coverImage?.extraLarge || matched?.coverImage?.large || "";
+        if (!matched || !hiRes) return item;
+        return {
+          ...item,
+          imageUrl: hiRes,
+          malId: item.malId || (matched.idMal ? String(matched.idMal) : undefined),
+          anilistId: matched.id || (item as any).anilistId,
+          rating: matched.averageScore ? Number((matched.averageScore / 10).toFixed(1)) : item.rating,
+        };
+      });
+    } catch {
+      return items;
+    }
   },
 };

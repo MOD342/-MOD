@@ -323,26 +323,46 @@ async function translateArabicSearchToEnglishClient(q: string): Promise<string> 
 
 // استعلام مباشر من AniList GraphQL عبر إنترنت الهاتف في الـ APK
 async function queryAniListDirect(query: string, variables: Record<string, any> = {}): Promise<any> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
-  try {
-    const res = await nativeFetch('https://graphql.anilist.co', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json'
-      },
-      body: JSON.stringify({ query, variables }),
-      signal: controller.signal
-    });
-    clearTimeout(timer);
-    if (!res.ok) throw new Error(`AniList HTTP ${res.status}`);
-    const json = await safeResponseJson(res);
-    return json?.data || null;
-  } catch (err) {
-    clearTimeout(timer);
-    throw err;
+  let lastErr: any = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    try {
+      const res = await nativeFetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ query, variables }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.status === 429 || res.status >= 500) {
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 350 * attempt));
+          continue;
+        }
+        throw new Error(`AniList HTTP ${res.status}`);
+      }
+      if (!res.ok) throw new Error(`AniList HTTP ${res.status}`);
+      const json = await safeResponseJson(res);
+      if (json?.data) return json.data;
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 250));
+        continue;
+      }
+      return null;
+    } catch (err) {
+      clearTimeout(timer);
+      lastErr = err;
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 300));
+        continue;
+      }
+    }
   }
+  throw lastErr || new Error('AniList query failed');
 }
 
 const ANILIST_CARD_FRAGMENT = `
@@ -951,6 +971,123 @@ async function fetchOkanimeRecentClient(page = 1): Promise<any[]> {
   return [];
 }
 
+async function enrichRecentPostersClient(items: any[]): Promise<any[]> {
+  if (!Array.isArray(items) || items.length === 0) return items;
+  try {
+    const uniqueTitles: string[] = [];
+    const titleToKey = new Map<any, string>();
+    for (const it of items) {
+      const raw = String(it?.animeId?.title || it?.title || '').trim();
+      const key = normalizeConfusableLatin(cleanSourceTitleClient(raw) || raw).trim();
+      if (key) {
+        titleToKey.set(it, key);
+        if (!uniqueTitles.includes(key) && uniqueTitles.length < 22) uniqueTitles.push(key);
+      }
+    }
+    if (uniqueTitles.length === 0) return items;
+
+    const varDecls = uniqueTitles.map((_, i) => `$s${i}: String`).join(', ');
+    const queryFields = uniqueTitles
+      .map(
+        (_, i) => `q${i}: Page(page: 1, perPage: 3) {
+          media(search: $s${i}, type: ANIME, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+            id idMal format seasonYear averageScore
+            title { english romaji }
+            synonyms
+            coverImage { extraLarge large }
+          }
+        }`,
+      )
+      .join('\n');
+    const vars: Record<string, string> = {};
+    uniqueTitles.forEach((t, i) => {
+      vars[`s${i}`] = t;
+    });
+
+    const data = await queryAniListDirect(`query (${varDecls}) { ${queryFields} }`, vars).catch(() => null);
+    if (!data) return items;
+
+    const stop = new Set(['the', 'and', 'of', 'in', 'to', 'a', 'an', 'no', 'wa', 'ga', 'season', 'part', 'movie', 'tv', 'ova', 'ona', 'special', 'anime']);
+    const norm = (s: string) =>
+      normalizeConfusableLatin(s || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    const sharesRoot = (q: string, c: any): boolean => {
+      const qToks = norm(q).split(' ').filter((w) => w.length >= 2 && !stop.has(w));
+      if (qToks.length === 0) return true;
+      const pool = [c?.title?.english, c?.title?.romaji, ...(Array.isArray(c?.synonyms) ? c.synonyms : [])]
+        .filter(Boolean)
+        .map((t: string) => norm(t).split(' ').filter((w) => w.length >= 2 && !stop.has(w)));
+      return pool.some((cToks) => qToks.some((qt) => cToks.includes(qt)));
+    };
+
+    const matchedMap = new Map<string, any>();
+    uniqueTitles.forEach((searchTitle, i) => {
+      const list: any[] = Array.isArray(data[`q${i}`]?.media) ? data[`q${i}`].media : [];
+      const sMatch = searchTitle.match(/(?:season|s|cour)\s*(\d+)/i);
+      const sHint = sMatch ? Number(sMatch[1]) : 0;
+      const nq = norm(searchTitle);
+      const qToks = nq.split(' ').filter((w) => w.length >= 2);
+      const scored = list
+        .filter((c) => c && sharesRoot(searchTitle, c))
+        .sort((a, b) => {
+          const scoreIt = (c: any) => {
+            let pts = 0;
+            for (const t of [c?.title?.english, c?.title?.romaji].filter(Boolean) as string[]) {
+              const nt = norm(t);
+              if (nt === nq) pts = Math.max(pts, 140);
+              else {
+                const tt = nt.split(' ').filter((x) => x.length >= 2);
+                const hit = qToks.filter((q) => tt.includes(q)).length;
+                pts = Math.max(pts, qToks.length > 0 ? (hit / Math.max(qToks.length, tt.length)) * 100 : 0);
+              }
+            }
+            const comb = norm(`${c?.title?.english || ''} ${c?.title?.romaji || ''}`);
+            const cm = comb.match(/(?:season|s|cour)\s*(\d+)/i);
+            if (sHint > 1) pts += cm && Number(cm[1]) === sHint ? 35 : -15;
+            else if (sHint === 0 && cm && Number(cm[1]) > 1) pts -= 25;
+            return pts;
+          };
+          return scoreIt(b) - scoreIt(a);
+        });
+      if (scored[0]) matchedMap.set(searchTitle, scored[0]);
+    });
+
+    return items.map((it) => {
+      const key = titleToKey.get(it);
+      const matched = key ? matchedMap.get(key) : null;
+      const hiRes = matched?.coverImage?.extraLarge || matched?.coverImage?.large || '';
+      if (!matched || !hiRes) return it;
+      const resolvedMal = matched.idMal ? String(matched.idMal) : '';
+      const canonicalId = resolvedMal || `al-${matched.id}`;
+      const ratingVal = matched.averageScore ? Number((matched.averageScore / 10).toFixed(1)) : it.rating;
+      const prevObj = typeof it.animeId === 'object' && it.animeId !== null ? it.animeId : null;
+      return {
+        ...it,
+        mal_id: resolvedMal || it.mal_id,
+        anilistId: matched.id || it.anilistId,
+        rating: ratingVal,
+        type: matched.format || it.type,
+        year: matched.seasonYear || it.year,
+        imageUrl: hiRes,
+        posterUrl: hiRes,
+        thumbnailUrl: hiRes,
+        animeId: prevObj
+          ? {
+              ...prevObj,
+              _id: canonicalId || prevObj._id,
+              mal_id: resolvedMal || prevObj.mal_id,
+              anilistId: matched.id || prevObj.anilistId,
+              posterUrl: hiRes,
+              thumbnailUrl: hiRes,
+              rating: ratingVal,
+            }
+          : canonicalId || it.animeId,
+      };
+    });
+  } catch {
+    return items;
+  }
+}
+
 async function fetchPrimaryRecentClient(page = 1): Promise<any[]> {
   const a4uPriority = getSourceConfig('anime4up')?.priority ?? 1;
   const okPriority = getSourceConfig('okanime')?.priority ?? 9;
@@ -978,18 +1115,18 @@ async function fetchPrimaryRecentClient(page = 1): Promise<any[]> {
 
   if (tryOkFirst) {
     const okItems = await fetchOkanimeRecentClient(page).catch(() => []);
-    if (okItems.length > 0) return okItems;
+    if (okItems.length > 0) return enrichRecentPostersClient(okItems);
   }
 
   const a4uItems = await fetchAnime4upRecentEpisodesEdge(page, clientEdgeFetcher).catch(() => []);
-  if (a4uItems.length > 0) return mapEdgeRecent(a4uItems);
+  if (a4uItems.length > 0) return enrichRecentPostersClient(mapEdgeRecent(a4uItems));
 
   const shahiidItems = await fetchShahiidRecentEpisodesEdge(page, clientEdgeFetcher).catch(() => []);
-  if (shahiidItems.length > 0) return mapEdgeRecent(shahiidItems);
+  if (shahiidItems.length > 0) return enrichRecentPostersClient(mapEdgeRecent(shahiidItems));
 
   if (!tryOkFirst) {
     const okItems = await fetchOkanimeRecentClient(page).catch(() => []);
-    if (okItems.length > 0) return okItems;
+    if (okItems.length > 0) return enrichRecentPostersClient(okItems);
   }
   return [];
 }
@@ -1826,7 +1963,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 characters: [],
                 related: [],
                 relatedGraphVersion: 3,
-                catalogSchemaVersion: 12,
+                catalogSchemaVersion: 13,
                 isDubbed: true,
                 pictures: [bannerUrl, posterUrl].filter(Boolean),
               },
@@ -1860,82 +1997,34 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 }
                 episodes
                 seasonYear
-                relations {
-                  edges {
-                    relationType(version: 2)
-                    node {
-                      id
-                      idMal
-                      type
-                      format
-                      countryOfOrigin
-                      chapters
-                      title {
-                        romaji
-                        english
-                      }
-                      coverImage {
-                        large
-                        extraLarge
-                      }
-                      episodes
-                      seasonYear
-                    }
-                  }
-                }
               }
             }
           }
         `;
+
+        const clientCharSelection = `{
+          edges {
+            role
+            node { id name { full native } image { large } favourites }
+            voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC, RELEVANCE]) {
+              id name { full } image { large }
+            }
+          }
+        }`;
 
         const detailsFieldsClient = `
           ${ANILIST_CARD_FRAGMENT}
           duration
           studios(isMain: true) { nodes { name } }
           ${relationsSubFragment}
-          charactersPage1: characters(sort: [ROLE, FAVOURITES_DESC], page: 1, perPage: 25) {
-            edges {
-              role
-              node { id name { full native } image { large } favourites }
-              voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC, RELEVANCE]) {
-                id name { full } image { large }
-              }
-            }
-          }
-          charactersPage2: characters(sort: [ROLE, FAVOURITES_DESC], page: 2, perPage: 25) {
-            edges {
-              role
-              node { id name { full native } image { large } favourites }
-              voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC, RELEVANCE]) {
-                id name { full } image { large }
-              }
-            }
-          }
-          charactersPage3: characters(sort: [ROLE, FAVOURITES_DESC], page: 3, perPage: 25) {
-            edges {
-              role
-              node { id name { full native } image { large } favourites }
-              voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC, RELEVANCE]) {
-                id name { full } image { large }
-              }
-            }
-          }
-          charactersPage4: characters(sort: [ROLE, FAVOURITES_DESC], page: 4, perPage: 25) {
-            edges {
-              role
-              node { id name { full native } image { large } favourites }
-              voiceActors(language: JAPANESE, sort: [FAVOURITES_DESC, RELEVANCE]) {
-                id name { full } image { large }
-              }
-            }
-          }
+          charactersPage1: characters(sort: [ROLE, FAVOURITES_DESC], page: 1, perPage: 25) ${clientCharSelection}
           streamingEpisodes { thumbnail }
-          recommendations(sort: RATING_DESC, perPage: 8) {
+          recommendations(sort: RATING_DESC, perPage: 12) {
             nodes {
               mediaRecommendation {
                 id idMal
                 title { romaji english }
-                coverImage { large }
+                coverImage { large extraLarge }
               }
             }
           }
@@ -2385,11 +2474,16 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             if (!e?.node || isNoiseEdge(e.node, rt)) return;
             pushRelEdge(e);
             const h1Id = Number(e.node.id || 0);
-            if (h1Id) expandedIds.add(h1Id);
-            if (!EXPAND_SET.has(rt)) return;
+            if (!h1Id || !EXPAND_SET.has(rt)) return;
             const h1Dir: 'Prequel' | 'Sequel' | 'Related' =
               rt === 'PREQUEL' || rt === 'PARENT' ? 'Prequel' : rt === 'SEQUEL' ? 'Sequel' : 'Related';
-            (e.node.relations?.edges || []).forEach((sub: any) => {
+            const inlineSub = Array.isArray(e.node.relations?.edges) ? e.node.relations.edges : [];
+            if (inlineSub.length === 0) {
+              frontier.set(h1Id, h1Dir);
+              return;
+            }
+            expandedIds.add(h1Id);
+            inlineSub.forEach((sub: any) => {
               const srt = String(sub?.relationType || '').toUpperCase();
               if (!sub?.node || isNoiseEdge(sub.node, srt)) return;
               if (h1Dir === 'Related' && !TIMELINE_SET.has(srt) && srt !== 'SIDE_STORY' && srt !== 'SPIN_OFF') return;
@@ -2519,11 +2613,35 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             }
           }
 
+          let extraCharEdgesClient: any[] = [];
+          if (media.id && (media.charactersPage1?.edges?.length || 0) >= 25) {
+            try {
+              const extraCh = await queryAniListDirect(
+                `query ($id: Int) {
+                  Media(id: $id) {
+                    charactersPage2: characters(sort: [ROLE, FAVOURITES_DESC], page: 2, perPage: 25) ${clientCharSelection}
+                    charactersPage3: characters(sort: [ROLE, FAVOURITES_DESC], page: 3, perPage: 25) ${clientCharSelection}
+                    charactersPage4: characters(sort: [ROLE, FAVOURITES_DESC], page: 4, perPage: 25) ${clientCharSelection}
+                  }
+                }`,
+                { id: Number(media.id) },
+              ).catch(() => null);
+              if (extraCh?.Media) {
+                extraCharEdgesClient = [
+                  ...(extraCh.Media.charactersPage2?.edges || []),
+                  ...(extraCh.Media.charactersPage3?.edges || []),
+                  ...(extraCh.Media.charactersPage4?.edges || []),
+                ];
+              }
+            } catch {}
+          }
+
           const allCharEdges = [
             ...(media.charactersPage1?.edges || []),
             ...(media.charactersPage2?.edges || []),
             ...(media.charactersPage3?.edges || []),
             ...(media.charactersPage4?.edges || []),
+            ...extraCharEdgesClient,
           ];
           const seenCharIds = new Set<any>();
           const characters = allCharEdges
@@ -2572,7 +2690,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               return {
                 id: rec.idMal ? String(rec.idMal) : `al-${rec.id}`,
                 title: cleanAnimeTitle(rTitle) || rTitle,
-                posterUrl: rec.coverImage?.large || posterUrl,
+                posterUrl: rec.coverImage?.extraLarge || rec.coverImage?.large || posterUrl,
               };
             });
 
@@ -2752,7 +2870,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               characters,
               related,
               relatedGraphVersion: 3,
-              catalogSchemaVersion: 12,
+              catalogSchemaVersion: 13,
               jikanRecommendations,
               pictures: mediaPictures,
               sourceManga,
@@ -2872,7 +2990,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 characters: jChars,
                 related: jRel,
                 relatedGraphVersion: 3,
-                catalogSchemaVersion: 12,
+                catalogSchemaVersion: 13,
                 jikanRecommendations: jRecs,
                 pictures: jPoster ? [jPoster] : [],
                 sourceManga: jSourceManga,
@@ -3068,29 +3186,84 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
     // 8. PICTURES GALLERY & CHARACTERS DIRECTORY (المجتمع والشخصيات)
     // ========================================================================
     if (cleanPath.startsWith('/api/anime/pictures/')) {
-      const animeId = cleanPath.replace('/api/anime/pictures/', '');
-      const numId = Number(String(animeId).split('-')[0]);
-      if (!isNaN(numId) && numId > 0) {
+      const animeId = decodeURIComponent(cleanPath.replace('/api/anime/pictures/', '')).split('__ep__')[0].trim();
+      const malParam = (urlObj.searchParams.get('malId') || '').trim();
+      const titleParam = normalizeConfusableLatin((urlObj.searchParams.get('title') || '').trim());
+      const alMatch = animeId.match(/^al-(\d+)$/i);
+      const alId = alMatch ? Number(alMatch[1]) : 0;
+      let resolvedMal = /^\d+$/.test(malParam) ? malParam : /^\d+$/.test(animeId) ? animeId : '';
+
+      const picSet = new Set<string>();
+      const pushPicUrl = (u?: string | null) => {
+        if (typeof u === 'string' && /^https?:\/\//i.test(u.trim())) picSet.add(u.trim());
+      };
+
+      try {
+        const picFrag = `id idMal bannerImage coverImage { extraLarge large } streamingEpisodes { thumbnail }`;
+        let mediaPicData: any = null;
+        if (alId > 0) {
+          const d = await queryAniListDirect(`query ($id: Int) { Media(id: $id, type: ANIME) { ${picFrag} } }`, { id: alId }).catch(() => null);
+          mediaPicData = d?.Media || null;
+        } else if (resolvedMal) {
+          const d = await queryAniListDirect(`query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { ${picFrag} } }`, { idMal: Number(resolvedMal) }).catch(() => null);
+          mediaPicData = d?.Media || null;
+          if (!mediaPicData) {
+            const dById = await queryAniListDirect(`query ($id: Int) { Media(id: $id, type: ANIME) { ${picFrag} } }`, { id: Number(resolvedMal) }).catch(() => null);
+            mediaPicData = dById?.Media || null;
+          }
+        } else {
+          const qT = titleParam || animeId.replace(/^search-/i, '').replace(/-/g, ' ').trim();
+          if (qT.length >= 2) {
+            const d = await queryAniListDirect(`query ($search: String) { Media(search: $search, type: ANIME, isAdult: false) { ${picFrag} } }`, { search: qT }).catch(() => null);
+            mediaPicData = d?.Media || null;
+          }
+        }
+        if (mediaPicData) {
+          if (!resolvedMal && mediaPicData.idMal) resolvedMal = String(mediaPicData.idMal);
+          pushPicUrl(mediaPicData.bannerImage);
+          if (Array.isArray(mediaPicData.streamingEpisodes)) {
+            mediaPicData.streamingEpisodes.slice(0, 24).forEach((ep: any) => pushPicUrl(ep?.thumbnail));
+          }
+          pushPicUrl(mediaPicData.coverImage?.extraLarge || mediaPicData.coverImage?.large);
+        }
+      } catch {}
+
+      if (!resolvedMal && (titleParam || (!alId && animeId.length >= 2))) {
         try {
-          const jikanRes = await nativeFetch(`https://api.jikan.moe/v4/anime/${numId}/pictures`);
-          if (jikanRes.ok) {
-            const jikanJson = await safeResponseJson(jikanRes);
-            const pics = (jikanJson?.data || [])
-              .map((p: any) => p.jpg?.large_image_url || p.jpg?.image_url || p.large_image_url)
-              .filter(Boolean);
-            if (pics.length > 0) {
-              return createSimulatedResponse({
-                success: true,
-                pictures: Array.from(new Set(pics))
-              });
-            }
+          const qT = titleParam || animeId.replace(/^search-/i, '').replace(/-/g, ' ').trim();
+          const sr = await fetchWithTimeout(`https://api.jikan.moe/v4/anime?q=${encodeURIComponent(qT)}&limit=1&sfw=true`, {}, 4000).catch(() => null);
+          if (sr?.ok) {
+            const sj = await safeResponseJson(sr);
+            const first = sj?.data?.[0];
+            if (first?.mal_id) resolvedMal = String(first.mal_id);
+            pushPicUrl(first?.images?.jpg?.large_image_url || first?.images?.jpg?.image_url);
           }
         } catch {}
       }
+
+      if (resolvedMal && /^\d+$/.test(resolvedMal)) {
+        try {
+          const jikanRes = await fetchWithTimeout(`https://api.jikan.moe/v4/anime/${resolvedMal}/pictures`, {}, 4500);
+          if (jikanRes.ok) {
+            const jikanJson = await safeResponseJson(jikanRes);
+            (jikanJson?.data || []).forEach((p: any) =>
+              pushPicUrl(p.webp?.large_image_url || p.jpg?.large_image_url || p.jpg?.image_url || p.large_image_url),
+            );
+          }
+        } catch {}
+      }
+
+      if (picSet.size > 0) {
+        return createSimulatedResponse({
+          success: true,
+          pictures: Array.from(picSet),
+        });
+      }
+
       const details = getCuratedAnimeById(animeId);
       return createSimulatedResponse({
         success: true,
-        pictures: details.pictures || [details.posterUrl]
+        pictures: details.pictures || [details.posterUrl],
       });
     }
 

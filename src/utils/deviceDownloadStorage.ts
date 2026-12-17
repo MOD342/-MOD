@@ -139,9 +139,120 @@ export function hasNativeDirectUrlDownloader(): boolean {
   );
 }
 
+export function hasNativeHlsDownloader(): boolean {
+  if (!Capacitor.isNativePlatform()) return false;
+  const bridge = getNativeBridge();
+  return Boolean(
+    typeof bridge?.startNativeHlsDownload === 'function' &&
+      typeof bridge?.getNativePublicUrlDownloadStatus === 'function',
+  );
+}
+
+export interface NativeDownloadJobStatus {
+  jobId?: string;
+  jobKey: string;
+  mode?: 'mp4' | 'hls' | 'chunks' | 'stream';
+  status: 'downloading' | 'paused' | 'completed' | 'failed' | 'cancelled' | 'unknown';
+  downloadedBytes: number;
+  totalBytes: number;
+  completedChunks?: number;
+  totalChunks?: number;
+  isEstimatedSize?: boolean;
+  displayPath?: string;
+  uri?: string;
+  error?: string;
+  speedBps?: number;
+  updatedAt?: number;
+}
+
+export function getNativeJobStatusByKey(jobKey: string): NativeDownloadJobStatus | null {
+  if (!Capacitor.isNativePlatform() || !jobKey) return null;
+  try {
+    const bridge = getNativeBridge();
+    if (typeof bridge?.getNativeJobStatusByKey === 'function') {
+      const raw = bridge.getNativeJobStatusByKey(jobKey);
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (parsed && typeof parsed === 'object' && parsed.status && parsed.status !== 'unknown') {
+        return {
+          jobId: parsed.jobId ? String(parsed.jobId) : undefined,
+          jobKey: String(parsed.jobKey || jobKey),
+          mode: parsed.mode,
+          status: parsed.status,
+          downloadedBytes: Number(parsed.downloadedBytes || 0),
+          totalBytes: Number(parsed.totalBytes || 0),
+          completedChunks: Number(parsed.completedChunks || 0),
+          totalChunks: Number(parsed.totalChunks || 0),
+          isEstimatedSize: Boolean(parsed.isEstimatedSize),
+          displayPath: parsed.displayPath ? String(parsed.displayPath) : undefined,
+          uri: parsed.uri ? String(parsed.uri) : undefined,
+          error: parsed.error ? String(parsed.error) : undefined,
+          speedBps: Number(parsed.speedBps || 0),
+          updatedAt: Number(parsed.updatedAt || 0),
+        };
+      }
+    }
+  } catch {}
+  return null;
+}
+
+export function getAllNativeDownloadStatuses(): NativeDownloadJobStatus[] {
+  if (!Capacitor.isNativePlatform()) return [];
+  try {
+    const bridge = getNativeBridge();
+    if (typeof bridge?.getAllNativeDownloadStatuses === 'function') {
+      const raw = bridge.getAllNativeDownloadStatuses();
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (Array.isArray(parsed)) {
+        return parsed.map((st: any) => ({
+          jobId: st?.jobId ? String(st.jobId) : undefined,
+          jobKey: String(st?.jobKey || ''),
+          mode: st?.mode,
+          status: st?.status || 'unknown',
+          downloadedBytes: Number(st?.downloadedBytes || 0),
+          totalBytes: Number(st?.totalBytes || 0),
+          completedChunks: Number(st?.completedChunks || 0),
+          totalChunks: Number(st?.totalChunks || 0),
+          isEstimatedSize: Boolean(st?.isEstimatedSize),
+          displayPath: st?.displayPath ? String(st.displayPath) : undefined,
+          uri: st?.uri ? String(st.uri) : undefined,
+          error: st?.error ? String(st.error) : undefined,
+          speedBps: Number(st?.speedBps || 0),
+          updatedAt: Number(st?.updatedAt || 0),
+        }));
+      }
+    }
+  } catch {}
+  return [];
+}
+
+export function pauseNativeJobByKey(jobKey: string): boolean {
+  if (!Capacitor.isNativePlatform() || !jobKey) return false;
+  try {
+    const bridge = getNativeBridge();
+    if (typeof bridge?.pauseNativeJobByKey === 'function') {
+      return Boolean(bridge.pauseNativeJobByKey(jobKey));
+    }
+  } catch {}
+  return false;
+}
+
+export function cancelNativeJobByKey(jobKey: string, deletePart = false): boolean {
+  if (!Capacitor.isNativePlatform() || !jobKey) return false;
+  try {
+    const bridge = getNativeBridge();
+    if (typeof bridge?.cancelNativeJobByKey === 'function') {
+      return Boolean(bridge.cancelNativeJobByKey(jobKey, deletePart));
+    }
+  } catch {}
+  return false;
+}
+
 export function getNativePartFileProgress(jobKey: string): {
   downloadedBytes: number;
   totalBytes: number;
+  completedChunks?: number;
+  totalChunks?: number;
+  mode?: string;
 } {
   if (!Capacitor.isNativePlatform() || !jobKey) {
     return { downloadedBytes: 0, totalBytes: 0 };
@@ -154,6 +265,9 @@ export function getNativePartFileProgress(jobKey: string): {
       return {
         downloadedBytes: Number(parsed?.downloadedBytes || 0),
         totalBytes: Number(parsed?.totalBytes || 0),
+        completedChunks: Number(parsed?.completedChunks || 0),
+        totalChunks: Number(parsed?.totalChunks || 0),
+        mode: parsed?.mode ? String(parsed.mode) : undefined,
       };
     }
   } catch {}
@@ -182,6 +296,142 @@ export async function openWorkDownloadFolder(
     }
   }
   return { opened: false, displayDir: loc.displayDir, relativeDir: loc.relativeDir };
+}
+
+export async function watchNativeJobUntilDone(
+  jobId: string,
+  jobKey: string,
+  loc: ResolvedDownloadLocation,
+  safeFile: string,
+  signal: AbortSignal,
+  onProgress?: (p: NativeDirectDownloadProgress & { isEstimatedSize?: boolean }) => void,
+): Promise<SaveToDeviceResult & { downloadedBytes: number; totalBytes: number; paused?: boolean }> {
+  const bridge = getNativeBridge();
+
+  const onAbort = () => {
+    try {
+      const isRemoved = signal.reason === 'removed';
+      if (!isRemoved) {
+        if (typeof bridge.pauseNativePublicUrlDownload === 'function') {
+          bridge.pauseNativePublicUrlDownload(jobId);
+        }
+        if (typeof bridge.pauseNativeJobByKey === 'function') {
+          bridge.pauseNativeJobByKey(jobKey);
+        }
+      } else {
+        if (typeof bridge.cancelNativePublicUrlDownloadWithDelete === 'function') {
+          bridge.cancelNativePublicUrlDownloadWithDelete(jobId, true);
+        } else if (typeof bridge.cancelNativePublicUrlDownload === 'function') {
+          bridge.cancelNativePublicUrlDownload(jobId);
+        }
+      }
+    } catch {}
+  };
+  if (signal.aborted) {
+    onAbort();
+    throw new Error('ABORTED');
+  }
+  signal.addEventListener('abort', onAbort, { once: true });
+
+  let prevBytes = 0;
+  let prevAt = Date.now();
+  let initializedPrev = false;
+
+  try {
+    while (true) {
+      if (signal.aborted) {
+        throw new Error('ABORTED');
+      }
+      await new Promise((r) => setTimeout(r, 380));
+      if (signal.aborted) {
+        throw new Error('ABORTED');
+      }
+      const raw = jobId
+        ? bridge.getNativePublicUrlDownloadStatus(jobId)
+        : bridge.getNativeJobStatusByKey?.(jobKey);
+      const st = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (!st || st.status === 'unknown') {
+        return {
+          savedToPublicDownloads: false,
+          usedBrowserFallback: false,
+          displayPath: `${loc.displayDir} / ${safeFile}`,
+          relativeDir: loc.relativeDir,
+          downloadedBytes: 0,
+          totalBytes: 0,
+          error: 'native_job_lost',
+        };
+      }
+
+      const downloadedBytes = Number(st.downloadedBytes || 0);
+      const totalBytes = Number(st.totalBytes || 0);
+      const completedChunks = Number(st.completedChunks || 0);
+      const totalChunks = Number(st.totalChunks || 0);
+      const now = Date.now();
+      if (!initializedPrev) {
+        prevBytes = downloadedBytes;
+        prevAt = now;
+        initializedPrev = true;
+      }
+      const dt = Math.max(150, now - prevAt);
+      const computedSpeed = Math.max(0, Math.round(((downloadedBytes - prevBytes) * 1000) / dt));
+      const speedBps = Number(st.speedBps || 0) > 0 ? Number(st.speedBps) : computedSpeed;
+      prevBytes = downloadedBytes;
+      prevAt = now;
+
+      const progress =
+        totalChunks > 0 && st.mode === 'hls'
+          ? Math.min(99, Math.max(1, Math.round((completedChunks / totalChunks) * 100)))
+          : totalBytes > 0
+            ? Math.min(99, Math.max(1, Math.round((downloadedBytes / totalBytes) * 100)))
+            : Math.min(92, Math.max(3, Math.round((downloadedBytes / (downloadedBytes + 90 * 1024 * 1024)) * 92)));
+
+      if (st.status === 'completed') {
+        return {
+          savedToPublicDownloads: true,
+          usedBrowserFallback: false,
+          displayPath: String(st.displayPath || `${loc.displayDir} / ${safeFile}`),
+          relativeDir: loc.relativeDir,
+          nativeUri: st.uri ? String(st.uri) : undefined,
+          downloadedBytes,
+          totalBytes: totalBytes || downloadedBytes,
+        };
+      }
+
+      if (st.status === 'paused') {
+        return {
+          savedToPublicDownloads: false,
+          usedBrowserFallback: false,
+          paused: true,
+          displayPath: `${loc.displayDir} / ${safeFile}`,
+          relativeDir: loc.relativeDir,
+          downloadedBytes,
+          totalBytes,
+        };
+      }
+
+      if (st.status === 'failed' || st.status === 'cancelled') {
+        return {
+          savedToPublicDownloads: false,
+          usedBrowserFallback: false,
+          displayPath: `${loc.displayDir} / ${safeFile}`,
+          relativeDir: loc.relativeDir,
+          downloadedBytes,
+          totalBytes,
+          error: String(st.error || st.status),
+        };
+      }
+
+      onProgress?.({
+        downloadedBytes,
+        totalBytes,
+        progress,
+        speedBps,
+        isEstimatedSize: Boolean(st.isEstimatedSize),
+      });
+    }
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
 }
 
 export async function downloadUrlViaAndroidNativeBridge(
@@ -247,131 +497,218 @@ export async function downloadUrlViaAndroidNativeBridge(
       };
     }
     jobId = String(startJson.jobId);
-
-    const onAbort = () => {
-      try {
-        const isPaused = signal.reason === 'paused';
-        if (isPaused && typeof bridge.pauseNativePublicUrlDownload === 'function') {
-          bridge.pauseNativePublicUrlDownload(jobId);
-        } else if (typeof bridge.cancelNativePublicUrlDownloadWithDelete === 'function') {
-          bridge.cancelNativePublicUrlDownloadWithDelete(jobId, !isPaused);
-        } else {
-          bridge.cancelNativePublicUrlDownload(jobId);
-        }
-      } catch {}
-    };
-    if (signal.aborted) {
-      onAbort();
-      throw new Error('ABORTED');
-    }
-    signal.addEventListener('abort', onAbort, { once: true });
-
-    let prevBytes = 0;
-    let prevAt = Date.now();
-    let initializedPrev = false;
-
-    try {
-      while (true) {
-        if (signal.aborted) {
-          throw new Error('ABORTED');
-        }
-        await new Promise((r) => setTimeout(r, 380));
-        if (signal.aborted) {
-          throw new Error('ABORTED');
-        }
-        const raw = bridge.getNativePublicUrlDownloadStatus(jobId);
-        const st = typeof raw === 'string' ? JSON.parse(raw) : raw;
-        if (!st || st.status === 'unknown') {
-          return {
-            savedToPublicDownloads: false,
-            usedBrowserFallback: false,
-            displayPath: `${loc.displayDir} / ${safeFile}`,
-            relativeDir: loc.relativeDir,
-            downloadedBytes: 0,
-            totalBytes: 0,
-            error: 'native_job_lost',
-          };
-        }
-
-        const downloadedBytes = Number(st.downloadedBytes || 0);
-        const totalBytes = Number(st.totalBytes || 0);
-        const now = Date.now();
-        if (!initializedPrev) {
-          prevBytes = downloadedBytes;
-          prevAt = now;
-          initializedPrev = true;
-        }
-        const dt = Math.max(150, now - prevAt);
-        const speedBps = Math.max(0, Math.round(((downloadedBytes - prevBytes) * 1000) / dt));
-        prevBytes = downloadedBytes;
-        prevAt = now;
-
-        const progress =
-          totalBytes > 0
-            ? Math.min(99, Math.max(1, Math.round((downloadedBytes / totalBytes) * 100)))
-            : Math.min(92, Math.max(3, Math.round((downloadedBytes / (downloadedBytes + 90 * 1024 * 1024)) * 92)));
-
-        if (st.status === 'completed') {
-          return {
-            savedToPublicDownloads: true,
-            usedBrowserFallback: false,
-            displayPath: String(st.displayPath || `${loc.displayDir} / ${safeFile}`),
-            relativeDir: loc.relativeDir,
-            nativeUri: st.uri ? String(st.uri) : undefined,
-            downloadedBytes,
-            totalBytes: totalBytes || downloadedBytes,
-          };
-        }
-
-        if (st.status === 'paused') {
-          return {
-            savedToPublicDownloads: false,
-            usedBrowserFallback: false,
-            paused: true,
-            displayPath: `${loc.displayDir} / ${safeFile}`,
-            relativeDir: loc.relativeDir,
-            downloadedBytes,
-            totalBytes,
-          };
-        }
-
-        if (st.status === 'failed' || st.status === 'cancelled') {
-          return {
-            savedToPublicDownloads: false,
-            usedBrowserFallback: false,
-            displayPath: `${loc.displayDir} / ${safeFile}`,
-            relativeDir: loc.relativeDir,
-            downloadedBytes,
-            totalBytes,
-            error: String(st.error || st.status),
-          };
-        }
-
-        onProgress?.({
-          downloadedBytes,
-          totalBytes,
-          progress,
-          speedBps,
-        });
-      }
-    } finally {
-      signal.removeEventListener('abort', onAbort);
-    }
+    return await watchNativeJobUntilDone(jobId, jobKey, loc, safeFile, signal, onProgress);
   } catch (err: any) {
     if (jobId) {
       try {
-        const isPaused = signal.reason === 'paused';
-        if (isPaused && typeof bridge.pauseNativePublicUrlDownload === 'function') {
-          bridge.pauseNativePublicUrlDownload(jobId);
+        const isRemoved = signal.reason === 'removed';
+        if (!isRemoved) {
+          bridge.pauseNativePublicUrlDownload?.(jobId);
+          bridge.pauseNativeJobByKey?.(jobKey);
         } else if (typeof bridge.cancelNativePublicUrlDownloadWithDelete === 'function') {
-          bridge.cancelNativePublicUrlDownloadWithDelete(jobId, !isPaused);
+          bridge.cancelNativePublicUrlDownloadWithDelete(jobId, true);
         } else {
-          bridge.cancelNativePublicUrlDownload(jobId);
+          bridge.cancelNativePublicUrlDownload?.(jobId);
         }
       } catch {}
     }
     throw err;
   }
+}
+
+export async function startNativeHlsDownloadViaAndroidBridge(
+  segmentUrls: string[],
+  ctx: DownloadFolderContext,
+  filename: string,
+  mimeType: string,
+  signal: AbortSignal,
+  onProgress?: (p: NativeDirectDownloadProgress & { isEstimatedSize?: boolean }) => void,
+  opts?: {
+    jobKey?: string;
+    referer?: string;
+    connections?: number;
+    estimatedTotalBytes?: number;
+  },
+): Promise<SaveToDeviceResult & { downloadedBytes: number; totalBytes: number; paused?: boolean }> {
+  const loc = resolveDownloadFolderLocation(ctx);
+  const safeFile = sanitizeDownloadFilename(filename, 'Episode.ts');
+  const bridge = getNativeBridge();
+  if (!hasNativeHlsDownloader()) {
+    return {
+      savedToPublicDownloads: false,
+      usedBrowserFallback: false,
+      displayPath: `${loc.displayDir} / ${safeFile}`,
+      relativeDir: loc.relativeDir,
+      downloadedBytes: 0,
+      totalBytes: 0,
+      error: 'native_hls_unavailable',
+    };
+  }
+
+  let jobId = '';
+  const jobKey = opts?.jobKey || `${loc.relativeDir}::${safeFile}`;
+  const connections = Math.max(2, Math.min(6, Number(opts?.connections || 4)));
+  const estTotal = Math.max(0, Math.round(Number(opts?.estimatedTotalBytes || 0)));
+
+  try {
+    const startRaw = bridge.startNativeHlsDownload(
+      jobKey,
+      JSON.stringify(segmentUrls),
+      opts?.referer || '',
+      loc.relativeDir,
+      safeFile,
+      mimeType || 'application/octet-stream',
+      connections,
+      estTotal,
+    );
+    const startJson = typeof startRaw === 'string' ? JSON.parse(startRaw) : startRaw;
+    if (!startJson?.ok || !startJson?.jobId) {
+      return {
+        savedToPublicDownloads: false,
+        usedBrowserFallback: false,
+        displayPath: `${loc.displayDir} / ${safeFile}`,
+        relativeDir: loc.relativeDir,
+        downloadedBytes: 0,
+        totalBytes: 0,
+        error: String(startJson?.error || 'start_hls_failed'),
+      };
+    }
+    jobId = String(startJson.jobId);
+    return await watchNativeJobUntilDone(jobId, jobKey, loc, safeFile, signal, onProgress);
+  } catch (err: any) {
+    if (jobId) {
+      try {
+        const isRemoved = signal.reason === 'removed';
+        if (!isRemoved) {
+          bridge.pauseNativePublicUrlDownload?.(jobId);
+          bridge.pauseNativeJobByKey?.(jobKey);
+        } else {
+          bridge.cancelNativePublicUrlDownloadWithDelete?.(jobId, true);
+        }
+      } catch {}
+    }
+    throw err;
+  }
+}
+
+export async function withActiveDownloadWebLock<T>(task: () => Promise<T>): Promise<T> {
+  if (
+    typeof navigator === 'undefined' ||
+    Capacitor.isNativePlatform() ||
+    !(navigator as any).locks?.request
+  ) {
+    return task();
+  }
+  return new Promise<T>((resolve, reject) => {
+    try {
+      (navigator as any).locks
+        .request('otaku_active_downloads_lock', async () => {
+          return await task();
+        })
+        .then(resolve, reject);
+    } catch {
+      task().then(resolve, reject);
+    }
+  });
+}
+
+export interface WebBackgroundFetchResult {
+  supported: boolean;
+  started: boolean;
+  registration?: any;
+}
+
+export async function tryStartWebBackgroundFetchDownload(
+  itemId: string,
+  url: string,
+  title: string,
+  downloadTotalBytes: number,
+): Promise<WebBackgroundFetchResult> {
+  if (
+    typeof window === 'undefined' ||
+    Capacitor.isNativePlatform() ||
+    !('serviceWorker' in navigator)
+  ) {
+    return { supported: false, started: false };
+  }
+  try {
+    const reg: any = await navigator.serviceWorker.ready;
+    if (!reg || !reg.backgroundFetch || typeof reg.backgroundFetch.fetch !== 'function') {
+      return { supported: false, started: false };
+    }
+    const fetchId = `otaku_bgdl_${itemId}`;
+    try {
+      const existing = await reg.backgroundFetch.get(fetchId);
+      if (existing && !existing.result) {
+        return { supported: true, started: true, registration: existing };
+      }
+    } catch {}
+    const bgReg = await reg.backgroundFetch.fetch(fetchId, [url], {
+      title,
+      icons: [{ src: '/app_icon.png', sizes: '192x192', type: 'image/png' }],
+      downloadTotal: Math.max(0, Math.round(downloadTotalBytes || 0)),
+    });
+    return { supported: true, started: true, registration: bgReg };
+  } catch {
+    return { supported: true, started: false };
+  }
+}
+
+export async function readSwBackgroundFetchRecord(itemId: string): Promise<{
+  status?: 'completed' | 'failed' | 'aborted';
+  downloadedBytes?: number;
+  totalBytes?: number;
+  mimeType?: string;
+} | null> {
+  if (typeof indexedDB === 'undefined' || Capacitor.isNativePlatform()) return null;
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open('otaku_sw_bg_db', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('kv')) {
+          db.createObjectStore('kv');
+        }
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const finish = (val: any) => {
+          try { db.close(); } catch {}
+          resolve(val);
+        };
+        try {
+          const tx = db.transaction('kv', 'readonly');
+          const r = tx.objectStore('kv').get(`bgdl:${itemId}`);
+          r.onsuccess = () => finish(r.result || null);
+          r.onerror = () => finish(null);
+          tx.onabort = () => finish(null);
+        } catch {
+          finish(null);
+        }
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function deleteSwBackgroundFetchRecord(itemId: string): Promise<void> {
+  if (typeof indexedDB === 'undefined' || Capacitor.isNativePlatform()) return;
+  try {
+    const req = indexedDB.open('otaku_sw_bg_db', 1);
+    req.onsuccess = () => {
+      const db = req.result;
+      try {
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').delete(`bgdl:${itemId}`);
+        tx.oncomplete = () => { try { db.close(); } catch {} };
+        tx.onerror = () => { try { db.close(); } catch {} };
+      } catch {
+        try { db.close(); } catch {}
+      }
+    };
+  } catch {}
 }
 
 function openHandlesDb(): Promise<IDBDatabase | null> {

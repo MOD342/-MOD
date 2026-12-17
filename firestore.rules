@@ -647,31 +647,65 @@ service cloud.firestore {
           (!incoming().diff(existing()).affectedKeys().hasAny(['role', 'vipUntil', 'vipTier'])) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['doubleXpUntil']) || incoming().doubleXpUntil is number) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['doubleCoinsUntil']) || incoming().doubleCoinsUntil is number) &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['streakShieldCount']) || incoming().streakShieldCount is number) &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['antiCheatHintCount']) || incoming().antiCheatHintCount is number) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['streakShieldCount']) || (incoming().streakShieldCount is number && incoming().streakShieldCount >= 0 && incoming().streakShieldCount <= 100)) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['antiCheatHintCount']) || (incoming().antiCheatHintCount is number && incoming().antiCheatHintCount >= 0 && incoming().antiCheatHintCount <= 200)) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['lastSyncedAt']) || incoming().lastSyncedAt is number) &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['redeemedPromoCodes']) || incoming().redeemedPromoCodes is list) &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['modPoints']) || incoming().modPoints is number) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['redeemedPromoCodes']) || (incoming().redeemedPromoCodes is list && incoming().redeemedPromoCodes.size() <= 200)) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['modPoints']) || (
+            incoming().modPoints is number &&
+            incoming().modPoints >= 0 &&
+            incoming().modPoints <= 250000 &&
+            (
+              (!existing().keys().hasAny(['modPoints']) && incoming().modPoints <= 5000) ||
+              (existing().modPoints is number && incoming().modPoints <= existing().modPoints + 5000)
+            )
+          )) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['lastSpinDate']) || incoming().lastSpinDate is string) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['lastDailyClaim']) || incoming().lastDailyClaim is string) &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['dailyClaimStreak']) || incoming().dailyClaimStreak is number) &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['claimedSeasonMilestones']) || incoming().claimedSeasonMilestones is list) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['dailyClaimStreak']) || (incoming().dailyClaimStreak is number && incoming().dailyClaimStreak >= 0 && incoming().dailyClaimStreak <= 5000)) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['claimedSeasonMilestones']) || (incoming().claimedSeasonMilestones is list && incoming().claimedSeasonMilestones.size() <= 200)) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['boosters']) || incoming().boosters is map) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['lastBossDefeatDate']) || incoming().lastBossDefeatDate is string) &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['unlockedRewards']) || incoming().unlockedRewards is list) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['unlockedRewards']) || (incoming().unlockedRewards is list && incoming().unlockedRewards.size() <= 300)) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['hasClaimedCorrectionBadge']) || incoming().hasClaimedCorrectionBadge is bool) &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['xp']) || incoming().xp is number) &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['level']) || incoming().level is number) &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['streakDays']) || incoming().streakDays is number) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['xp']) || (incoming().xp is number && incoming().xp >= 0 && incoming().xp <= 500000)) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['level']) || (
+            incoming().level is number &&
+            incoming().level >= 1 &&
+            incoming().level <= 100 &&
+            (
+              !existing().keys().hasAny(['level']) ||
+              !(existing().level is number) ||
+              (incoming().level >= existing().level && incoming().level <= existing().level + 10) ||
+              (existing().level > 100 && incoming().level == 100)
+            )
+          )) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['streakDays']) || (incoming().streakDays is number && incoming().streakDays >= 0 && incoming().streakDays <= 5000)) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['likesReceived']) || incoming().likesReceived is number) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['commentsCount']) || incoming().commentsCount is number) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['recommendationsAccepted']) || incoming().recommendationsAccepted is number) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['aiGamesPoints']) || incoming().aiGamesPoints is number) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['ratingsCount']) || incoming().ratingsCount is number) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['chatMessagesCount']) || incoming().chatMessagesCount is number) &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['coins']) || incoming().coins is number) &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['purchasedItems']) || incoming().purchasedItems is list) &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['claimedAchievements']) || incoming().claimedAchievements is list) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['coins']) || (
+            incoming().coins is number &&
+            incoming().coins >= 0 &&
+            incoming().coins <= 5000000 &&
+            (
+              (!existing().keys().hasAny(['coins']) && incoming().coins <= 25000) ||
+              (existing().coins is number && incoming().coins <= existing().coins + 25000)
+            )
+          )) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['purchasedItems']) || (
+            incoming().purchasedItems is list &&
+            incoming().purchasedItems.size() <= 500 &&
+            (
+              !existing().keys().hasAny(['purchasedItems']) ||
+              !(existing().purchasedItems is list) ||
+              incoming().purchasedItems.size() <= existing().purchasedItems.size() + 10
+            )
+          )) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['claimedAchievements']) || (incoming().claimedAchievements is list && incoming().claimedAchievements.size() <= 500)) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['dailyStats']) || incoming().dailyStats is map) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['equippedBanner']) || incoming().equippedBanner is string || incoming().equippedBanner == null) &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['equippedAvatar']) || incoming().equippedAvatar is string || incoming().equippedAvatar == null) &&

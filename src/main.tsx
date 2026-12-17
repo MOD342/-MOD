@@ -21,6 +21,7 @@ import {
 import { installExternalNavigationBridge } from './utils/externalNavigation';
 import { initViewportAndCutoutTracking } from './utils/viewportMetrics';
 import { initTvRemoteNavigation } from './utils/tvRemoteNavigation';
+import { ensureIdMappingsHydrated } from './services/idMappingService';
 
 export { isRunningInAPKOrExternalShell };
 
@@ -32,6 +33,7 @@ try {
   installExternalNavigationBridge();
   initViewportAndCutoutTracking();
   initTvRemoteNavigation();
+  void ensureIdMappingsHydrated().catch(() => {});
 } catch {}
 
 if (typeof document !== 'undefined') {
@@ -170,8 +172,12 @@ function isIncompleteAnimeDetailsResponse(apiRelativePath: string, parsedJson: a
   if (!apiRelativePath.startsWith('/api/anime/details/')) return false;
   const d = parsedJson?.data;
   if (!d || typeof d !== 'object' || !String(d.title || '').trim()) return true;
+  if (Number(d.catalogSchemaVersion || 0) < 13) return true;
   if (d.isDubbed || /قادم|upcoming|not_yet_released/i.test(String(d.status || ''))) return false;
-  return !Array.isArray(d.episodes) || d.episodes.length === 0;
+  if (!Array.isArray(d.episodes) || d.episodes.length === 0) return true;
+  const noChars = !Array.isArray(d.characters) || d.characters.length === 0;
+  const noRecs = !Array.isArray(d.jikanRecommendations) || d.jikanRecommendations.length === 0;
+  return noChars || noRecs;
 }
 
 const nativePreferCapHttpHosts = new Set<string>();
@@ -423,10 +429,18 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
         } catch {}
       }
 
+      if (rawPathname.startsWith('/api/anime/pictures') && res.ok && contentType.includes('application/json')) {
+        try {
+          const parsedPics = await res.clone().json();
+          if (parsedPics?.success === true && Array.isArray(parsedPics?.pictures) && parsedPics.pictures.length > 0 && !parsedPics?.hybridFallback) {
+            return res;
+          }
+        } catch {}
+      }
+
       if (
         (isAiChatEndpoint ||
           isNonFallbackResolveEndpoint ||
-          rawPathname.startsWith('/api/anime/pictures') ||
           rawPathname === '/api/anime/genres' ||
           rawPathname === '/api/manga/genres') &&
         contentType.includes('application/json')

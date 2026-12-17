@@ -11,6 +11,7 @@ import {
   handleEdgeAnimeDetails,
   handleEdgeTranslateSynopsis,
   handleEdgeAnimePoster,
+  handleEdgeAnimePictures,
   handleEdgeAnimeServers,
   handleEdgeResolveDownload,
   handleEdgeResolvePlay,
@@ -137,6 +138,8 @@ function jsonResponse(data: unknown, status = 200, extraHeaders: Record<string, 
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
       ...CORS_HEADERS,
       ...extraHeaders,
     },
@@ -840,31 +843,70 @@ function parseSafeHttpUrl(rawUrl: string | null | undefined): URL | null {
   }
 }
 
-const edgeAiRateBuckets = new Map<string, { count: number; resetAt: number }>();
+type EdgeRateTier = 'strict' | 'heavy' | 'general';
 
-function checkEdgeAiRateLimit(request: Request): { allowed: boolean; retryAfterSec: number } {
-  const now = Date.now();
-  const windowMs = 60_000;
-  const maxReqs = 20;
+const EDGE_RATE_LIMITS: Record<EdgeRateTier, { maxReqs: number; windowMs: number }> = {
+  strict: { maxReqs: 20, windowMs: 60_000 },
+  heavy: { maxReqs: 60, windowMs: 60_000 },
+  general: { maxReqs: 240, windowMs: 60_000 },
+};
+
+const edgeRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function getClientIpKey(request: Request): string {
   const ipRaw =
     request.headers.get('cf-connecting-ip') ||
     request.headers.get('x-forwarded-for')?.split(',')[0] ||
     'unknown';
-  const ip = ipRaw.trim().slice(0, 80) || 'unknown';
+  return ipRaw.trim().slice(0, 80) || 'unknown';
+}
 
-  if (edgeAiRateBuckets.size > 500) {
-    for (const [k, v] of edgeAiRateBuckets.entries()) {
-      if (v.resetAt <= now) edgeAiRateBuckets.delete(k);
+function classifyEdgeRateTier(pathname: string, method: string): EdgeRateTier | null {
+  if (pathname === '/api/system/health' || pathname === '/api/health') return null;
+  if (
+    pathname === '/api/ai/chat' ||
+    pathname.startsWith('/api/email/') ||
+    pathname === '/api/push/register-device' ||
+    pathname === '/api/push/notify-user'
+  ) {
+    return 'strict';
+  }
+  if (
+    (method === 'POST' &&
+      (pathname === '/api/anime/servers' ||
+        pathname === '/api/anime/extract' ||
+        pathname === '/api/anime/resolve-download' ||
+        pathname === '/api/anime/resolve-play' ||
+        pathname === '/api/anime/translate-synopsis')) ||
+    pathname === '/api/anime/search' ||
+    pathname === '/api/manga/search'
+  ) {
+    return 'heavy';
+  }
+  return 'general';
+}
+
+function checkEdgeRateLimit(
+  request: Request,
+  tier: EdgeRateTier,
+): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const cfg = EDGE_RATE_LIMITS[tier];
+  const bucketKey = `${tier}:${getClientIpKey(request)}`;
+
+  if (edgeRateBuckets.size > 1500) {
+    for (const [k, v] of edgeRateBuckets.entries()) {
+      if (v.resetAt <= now) edgeRateBuckets.delete(k);
     }
   }
 
-  const entry = edgeAiRateBuckets.get(ip);
+  const entry = edgeRateBuckets.get(bucketKey);
   if (!entry || entry.resetAt <= now) {
-    edgeAiRateBuckets.set(ip, { count: 1, resetAt: now + windowMs });
+    edgeRateBuckets.set(bucketKey, { count: 1, resetAt: now + cfg.windowMs });
     return { allowed: true, retryAfterSec: 0 };
   }
 
-  if (entry.count >= maxReqs) {
+  if (entry.count >= cfg.maxReqs) {
     return {
       allowed: false,
       retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
@@ -875,19 +917,43 @@ function checkEdgeAiRateLimit(request: Request): { allowed: boolean; retryAfterS
   return { allowed: true, retryAfterSec: 0 };
 }
 
-async function handleEdgeAiChat(request: Request, env: WorkerEnv): Promise<Response> {
-  const rateCheck = checkEdgeAiRateLimit(request);
-  if (!rateCheck.allowed) {
-    return jsonResponse(
-      {
-        success: false,
-        message: 'تم تجاوز الحد المسموح لطلبات الدردشة. يرجى المحاولة بعد دقيقة.',
-      },
-      429,
-      { 'Retry-After': String(rateCheck.retryAfterSec) }
-    );
+function getEdgeCatalogCacheTtl(pathname: string, method: string, url: URL): number {
+  if (method !== 'GET') return 0;
+  if (
+    url.searchParams.get('fresh') === '1' ||
+    url.searchParams.get('refresh') === '1' ||
+    url.searchParams.get('bypass') === 'true' ||
+    url.searchParams.has('_t')
+  ) {
+    return 0;
   }
+  if (pathname === '/api/anime/genres' || pathname === '/api/manga/genres' || pathname.startsWith('/api/anime/pictures/')) return 1800;
+  if (
+    pathname.startsWith('/api/anime/details/') ||
+    pathname.startsWith('/api/manga/details/') ||
+    pathname === '/api/manga/chapters'
+  ) {
+    return 300;
+  }
+  if (
+    pathname === '/api/dashboard' ||
+    pathname === '/api/anime/recent' ||
+    pathname === '/api/anime/top' ||
+    pathname === '/api/anime/movies' ||
+    pathname === '/api/anime/dubbed' ||
+    pathname === '/api/anime/season' ||
+    pathname === '/api/anime/schedule' ||
+    pathname === '/api/anime/jikan-schedule' ||
+    pathname === '/api/manga/hub' ||
+    pathname === '/api/manga/trending' ||
+    pathname === '/api/manga/latest'
+  ) {
+    return 180;
+  }
+  return 0;
+}
 
+async function handleEdgeAiChat(request: Request, env: WorkerEnv): Promise<Response> {
   const apiKey = (env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     return jsonResponse(
@@ -1028,6 +1094,10 @@ async function handleEdgeAnimeRoutes(
   if (pathname.startsWith('/api/anime/poster/') && method === 'GET') {
     const rawPosterId = pathname.slice('/api/anime/poster/'.length);
     return handleEdgeAnimePoster(rawPosterId);
+  }
+  if (pathname.startsWith('/api/anime/pictures/') && method === 'GET') {
+    const rawPicId = pathname.slice('/api/anime/pictures/'.length);
+    return handleEdgeAnimePictures(rawPicId, url);
   }
   if (pathname === '/api/manga/genres' && method === 'GET') {
     return handleEdgeMangaGenres();
@@ -1689,12 +1759,17 @@ export default {
     );
   },
 
-  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: WorkerEnv,
+    ctx?: { waitUntil(promise: Promise<any>): void },
+  ): Promise<Response> {
     const url = new URL(request.url);
     const pathname = url.pathname;
+    const method = request.method.toUpperCase();
 
     // 1. CORS Preflight for API
-    if (request.method === 'OPTIONS' && pathname.startsWith('/api')) {
+    if (method === 'OPTIONS' && pathname.startsWith('/api')) {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
@@ -1723,6 +1798,44 @@ export default {
           hasBackendProxy: Boolean((env.BACKEND_API_URL || '').trim()),
           timestamp: new Date().toISOString(),
         });
+      }
+
+      // Edge Per-IP Sliding-Window Rate Limiter (protects Worker quotas, Gemini & Firestore)
+      const rateTier = classifyEdgeRateTier(pathname, method);
+      if (rateTier) {
+        const rateCheck = checkEdgeRateLimit(request, rateTier);
+        if (!rateCheck.allowed) {
+          return jsonResponse(
+            {
+              success: false,
+              rateLimited: true,
+              message: 'تم تجاوز حد الطلبات المؤقت لحماية الخادم. يرجى المحاولة بعد قليل.',
+            },
+            429,
+            { 'Retry-After': String(rateCheck.retryAfterSec) },
+          );
+        }
+      }
+
+      // Cloudflare CDN Edge Cache lookup for public GET catalog/details endpoints
+      const edgeCacheTtl = getEdgeCatalogCacheTtl(pathname, method, url);
+      const cfCache =
+        edgeCacheTtl > 0 && typeof caches !== 'undefined' ? (caches as any).default : null;
+      const cacheKeyReq =
+        cfCache !== null ? new Request(url.toString(), { method: 'GET' }) : null;
+      if (cfCache && cacheKeyReq) {
+        try {
+          const cachedResp = await cfCache.match(cacheKeyReq);
+          if (cachedResp) {
+            const hitHeaders = new Headers(cachedResp.headers);
+            hitHeaders.set('X-Edge-Cache', 'HIT');
+            return new Response(cachedResp.body, {
+              status: cachedResp.status,
+              statusText: cachedResp.statusText,
+              headers: hitHeaders,
+            });
+          }
+        } catch {}
       }
 
       // Keep isolate sources registry hydrated from Firestore (returns instantly from 5m cache when warm)
@@ -1762,7 +1875,7 @@ export default {
         return proxyToBackend(request, url, backendUrl, env);
       }
 
-      if (pathname === '/api/ai/chat' && request.method === 'POST') {
+      if (pathname === '/api/ai/chat' && method === 'POST') {
         return handleEdgeAiChat(request, env);
       }
 
@@ -1771,12 +1884,43 @@ export default {
         if (edgeEmailResp) return edgeEmailResp;
       }
 
-      if (pathname === '/api/manga/image-proxy' && request.method === 'GET') {
+      if (pathname === '/api/manga/image-proxy' && method === 'GET') {
         return handleEdgeMangaImageProxy(url);
       }
 
       const edgeAnimeResp = await handleEdgeAnimeRoutes(request, url, env);
-      if (edgeAnimeResp) return edgeAnimeResp;
+      if (edgeAnimeResp) {
+        if (cfCache && cacheKeyReq && edgeCacheTtl > 0 && edgeAnimeResp.status === 200) {
+          try {
+            const respToServe = edgeAnimeResp;
+            const cacheHeaders = new Headers(respToServe.headers);
+            cacheHeaders.set(
+              'Cache-Control',
+              `public, max-age=${Math.min(60, edgeCacheTtl)}, s-maxage=${edgeCacheTtl}`,
+            );
+            const bodyClone = respToServe.clone();
+            const cachePutPromise = cfCache.put(
+              cacheKeyReq,
+              new Response(bodyClone.body, {
+                status: respToServe.status,
+                statusText: respToServe.statusText,
+                headers: cacheHeaders,
+              }),
+            );
+            if (ctx?.waitUntil) ctx.waitUntil(cachePutPromise.catch(() => {}));
+            else void cachePutPromise.catch(() => {});
+
+            const finalHeaders = new Headers(respToServe.headers);
+            finalHeaders.set('X-Edge-Cache', 'MISS');
+            return new Response(respToServe.body, {
+              status: respToServe.status,
+              statusText: respToServe.statusText,
+              headers: finalHeaders,
+            });
+          } catch {}
+        }
+        return edgeAnimeResp;
+      }
 
       // Signal client hybrid engine cleanly (zero red error telemetry)
       return jsonResponse(

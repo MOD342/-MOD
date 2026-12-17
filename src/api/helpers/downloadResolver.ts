@@ -633,6 +633,7 @@ export async function resolveBestDownloadTarget(
   keepPrimaryFirst = false,
   preferredQuality: PreferredQuality = "auto",
   serverMetaMap: Record<string, { quality?: string; serverName?: string }> = {},
+  preferServerName?: string,
 ): Promise<{
   primary: ResolvedDownloadTarget | null;
   publicExternal: ResolvedDownloadTarget | null;
@@ -698,17 +699,27 @@ export async function resolveBestDownloadTarget(
     return 40;
   };
 
+  const normalizedPreferServer = String(preferServerName || "").trim().toLowerCase();
   const getTotalPriority = (url: string): number => {
     const hostScore = getHostPriority(url);
     if (hostScore <= 0) return hostScore;
     const meta = expandedMeta[url];
     const qTier = normalizeQualityTier(meta?.quality);
-    return hostScore + scoreQualityMatch(qTier, preferredQuality);
+    const sName = String(meta?.serverName || "").trim().toLowerCase();
+    const serverMatchBonus =
+      normalizedPreferServer &&
+      sName &&
+      (sName === normalizedPreferServer ||
+        sName.includes(normalizedPreferServer) ||
+        normalizedPreferServer.includes(sName))
+        ? 600
+        : 0;
+    return hostScore + scoreQualityMatch(qTier, preferredQuality) + serverMatchBonus;
   };
 
   const validCandidates = expanded.filter((u) => getHostPriority(u) > 0);
   const ordered =
-    keepPrimaryFirst && validCandidates.length > 0 && preferredQuality === "auto"
+    keepPrimaryFirst && validCandidates.length > 0 && preferredQuality === "auto" && !normalizedPreferServer
       ? [
           validCandidates[0],
           ...validCandidates.slice(1).sort((a, b) => getTotalPriority(b) - getTotalPriority(a)),

@@ -9,13 +9,24 @@ import {
   saveBlobToStructuredDownloads,
   savePartsToStructuredDownloads,
   downloadUrlViaAndroidNativeBridge,
+  startNativeHlsDownloadViaAndroidBridge,
+  watchNativeJobUntilDone,
   hasNativeDirectUrlDownloader,
+  hasNativeHlsDownloader,
   getNativePartFileProgress,
+  getNativeJobStatusByKey,
+  getAllNativeDownloadStatuses,
+  pauseNativeJobByKey,
+  cancelNativeJobByKey,
+  withActiveDownloadWebLock,
+  readSwBackgroundFetchRecord,
+  deleteSwBackgroundFetchRecord,
   deleteNativePartFile,
   sanitizePathSegment,
   sanitizeDownloadFilename,
   inferImageExtension,
   type DownloadFolderContext,
+  type NativeDownloadJobStatus,
 } from '../utils/deviceDownloadStorage';
 import {
   saveDownloadPartMeta,
@@ -521,10 +532,39 @@ class DownloadManagerService {
     }
   >();
   private preResolvingIds = new Set<string>();
+  private reattachedNativeIds = new Set<string>();
+  private interruptedByReloadIds = new Set<string>();
 
   constructor() {
     this.loadSettings();
     this.loadFromStorage();
+    this.bindLifecycleListeners();
+    setTimeout(() => {
+      void this.syncWithBackgroundDownloads(true);
+    }, 120);
+  }
+
+  private bindLifecycleListeners() {
+    if (typeof window === 'undefined') return;
+    const onWake = () => {
+      void this.syncWithBackgroundDownloads(true);
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') onWake();
+      });
+      document.addEventListener('resume', onWake);
+    }
+    window.addEventListener('focus', onWake);
+    window.addEventListener('online', onWake);
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
+        const data = event?.data;
+        if (data?.type === 'otaku-bgfetch-update' && data?.itemId) {
+          void this.syncWithBackgroundDownloads(false);
+        }
+      });
+    }
   }
 
   private loadSettings() {
@@ -595,15 +635,19 @@ class DownloadManagerService {
       if (!raw) return;
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        this.items = parsed.map((item: DownloadQueueItem) => ({
-          ...item,
-          status:
-            item.status === 'downloading' || item.status === 'resolving'
-              ? 'paused'
-              : item.status,
-          speedBps: 0,
-          activeConnections: undefined,
-        }));
+        this.items = parsed.map((item: DownloadQueueItem) => {
+          const wasActive =
+            item.status === 'downloading' || item.status === 'resolving';
+          if (wasActive) {
+            this.interruptedByReloadIds.add(item.id);
+          }
+          return {
+            ...item,
+            status: wasActive ? 'paused' : item.status,
+            speedBps: 0,
+            activeConnections: undefined,
+          };
+        });
       }
     } catch {
       this.items = [];
@@ -637,14 +681,19 @@ class DownloadManagerService {
     return this.items;
   }
 
-  private updateItem(id: string, patch: Partial<DownloadQueueItem>, persist = true) {
+  private updateItem(
+    id: string,
+    patch: Partial<DownloadQueueItem>,
+    persist = true,
+    allowBackgroundSyncOverride = false,
+  ) {
     const idx = this.items.findIndex((x) => x.id === id);
     if (idx === -1) return;
     const current = this.items[idx];
     const abortReason = this.manualAbortReasons.get(id);
     if (abortReason === 'removed') return;
     // Prevent late async progress/resolving/failed callbacks from resurrecting a paused download
-    if (abortReason === 'paused' || current.status === 'paused') {
+    if (!allowBackgroundSyncOverride && (abortReason === 'paused' || current.status === 'paused')) {
       const isExplicitTransition =
         patch.status === 'paused' || patch.status === 'queued';
       if (!isExplicitTransition) {
@@ -711,6 +760,23 @@ class DownloadManagerService {
         continue;
       }
 
+      const nativePart =
+        Capacitor.isNativePlatform() ? getNativePartFileProgress(itemId) : { downloadedBytes: 0, totalBytes: 0 };
+      const preservedDownloaded =
+        existing && existing.status !== 'completed'
+          ? Math.max(existing.downloadedBytes || 0, nativePart.downloadedBytes || 0)
+          : nativePart.downloadedBytes || 0;
+      const preservedTotal =
+        existing && existing.status !== 'completed' && existing.totalBytes > 0
+          ? existing.totalBytes
+          : nativePart.totalBytes || 0;
+      const preservedProgress =
+        preservedTotal > 0 && preservedDownloaded > 0
+          ? Math.min(99, Math.max(existing?.status !== 'completed' ? existing?.progress || 0 : 0, Math.round((preservedDownloaded / preservedTotal) * 100)))
+          : existing && existing.status !== 'completed'
+            ? existing.progress || 0
+            : 0;
+
       const newItem: DownloadQueueItem = {
         id: itemId,
         animeId,
@@ -726,14 +792,19 @@ class DownloadManagerService {
         requestedQuality,
         targetMode,
         status: 'queued',
-        progress: 0,
-        downloadedBytes: 0,
-        totalBytes: 0,
+        progress: preservedProgress,
+        downloadedBytes: preservedDownloaded,
+        totalBytes: preservedTotal,
         speedBps: 0,
-        filename: `${cleanNameBase}${seasonPart}-Ep-${epNum}.mp4`,
+        serverName: existing && existing.status !== 'completed' ? existing.serverName : undefined,
+        resolvedQuality: existing && existing.status !== 'completed' ? existing.resolvedQuality : undefined,
+        downloadUrl: existing && existing.status !== 'completed' ? existing.downloadUrl : undefined,
+        externalDirectUrl: existing && existing.status !== 'completed' ? existing.externalDirectUrl : undefined,
+        externalDirectMime: existing && existing.status !== 'completed' ? existing.externalDirectMime : undefined,
+        filename: (existing && existing.status !== 'completed' && existing.filename) || `${cleanNameBase}${seasonPart}-Ep-${epNum}.mp4`,
         savedRelativeDir: folderLoc.relativeDir,
         savedDevicePath: folderLoc.displayDir,
-        createdAt: now + i,
+        createdAt: existing ? existing.createdAt : now + i,
         updatedAt: now + i,
       };
 
@@ -789,6 +860,7 @@ class DownloadManagerService {
       }
 
       const langLabel = ch.language === 'en' ? 'إنجليزي' : 'عربي';
+      const keepPrev = Boolean(existing && existing.status !== 'completed');
       const newItem: DownloadQueueItem = {
         id: itemId,
         itemType: 'chapter',
@@ -805,21 +877,21 @@ class DownloadManagerService {
         chapterNum: chNum,
         chapterTitle: ch.title || `الفصل ${chNum}`,
         mediaFormat: manga.mediaFormat || 'manga',
-        totalPages: Number(ch.pagesCount || 0),
-        downloadedPages: 0,
+        totalPages: Number(ch.pagesCount || (keepPrev ? existing?.totalPages : 0) || 0),
+        downloadedPages: keepPrev ? existing?.downloadedPages || 0 : 0,
         requestedQuality: quality === 'saver' ? 'SD' : 'FHD',
         chapterQuality: quality,
         resolvedQuality: `${langLabel} · ${qualityArLabel}`,
         targetMode: 'internal',
         status: 'queued',
-        progress: 0,
-        downloadedBytes: 0,
-        totalBytes: 0,
+        progress: keepPrev ? existing?.progress || 0 : 0,
+        downloadedBytes: keepPrev ? existing?.downloadedBytes || 0 : 0,
+        totalBytes: keepPrev ? existing?.totalBytes || 0 : 0,
         speedBps: 0,
         filename: `${sanitizePathSegment(title, 'مانجا')}-Ch-${chNum}`,
         savedRelativeDir: folderLoc.relativeDir,
         savedDevicePath: folderLoc.displayDir,
-        createdAt: now + i,
+        createdAt: existing ? existing.createdAt : now + i,
         updatedAt: now + i,
       };
 
@@ -844,6 +916,10 @@ class DownloadManagerService {
       return;
     }
     this.manualAbortReasons.set(id, 'paused');
+    this.interruptedByReloadIds.delete(id);
+    if (Capacitor.isNativePlatform() && current.itemType !== 'chapter') {
+      pauseNativeJobByKey(id);
+    }
     const ctrl = this.activeControllers.get(id);
     if (ctrl) {
       try {
@@ -862,6 +938,7 @@ class DownloadManagerService {
     const current = this.items.find((x) => x.id === id);
     if (!current || current.status === 'completed') return;
     this.manualAbortReasons.delete(id);
+    this.interruptedByReloadIds.delete(id);
     this.liveNotifMeta.delete(id);
     if (typeof window !== 'undefined') {
       void import('../utils/systemPermissions')
@@ -891,54 +968,155 @@ class DownloadManagerService {
       speedBps: 0,
       activeConnections: undefined,
     });
+    // Also backfill from IDB part store asynchronously in case web chunks exist while UI showed 0
+    void this.backfillPartialProgressFromIdb(id);
     void this.pumpQueue();
   }
 
-  public retryItem(id: string) {
+  private async backfillPartialProgressFromIdb(id: string) {
+    try {
+      const meta = await getDownloadPartMeta(id);
+      if (!meta) return;
+      const map = await getCompletedPartMap(id);
+      if (map.size === 0) return;
+      let bytes = 0;
+      map.forEach((sz) => {
+        bytes += sz;
+      });
+      const current = this.items.find((x) => x.id === id);
+      if (!current || current.status === 'completed') return;
+      const bestBytes = Math.max(current.downloadedBytes || 0, bytes);
+      const bestTotal = current.totalBytes > 0 ? current.totalBytes : meta.totalBytes || 0;
+      const bestPct =
+        bestTotal > 0
+          ? Math.min(99, Math.max(current.progress || 0, Math.round((bestBytes / bestTotal) * 100)))
+          : current.progress || 0;
+      if (bestBytes > (current.downloadedBytes || 0) || bestPct > (current.progress || 0)) {
+        this.updateItem(
+          id,
+          {
+            downloadedBytes: bestBytes,
+            totalBytes: bestTotal,
+            progress: bestPct,
+          },
+          true,
+          true,
+        );
+      }
+    } catch {}
+  }
+
+  public retryItem(id: string, forceRestart = false) {
     const current = this.items.find((x) => x.id === id);
     if (!current) return;
     this.manualAbortReasons.delete(id);
+    this.interruptedByReloadIds.delete(id);
     this.liveNotifMeta.delete(id);
-    this.preResolvedCache.delete(id);
+    if (forceRestart) {
+      this.preResolvedCache.delete(id);
+      cancelNativeJobByKey(id, true);
+      void deleteDownloadParts(id);
+      deleteNativePartFile(id);
+      void deleteSwBackgroundFetchRecord(id);
+    }
     if (typeof window !== 'undefined') {
       void import('../utils/systemPermissions')
         .then(({ cancelLiveDownloadNotification }) => cancelLiveDownloadNotification(id))
         .catch(() => {});
     }
-    void deleteDownloadParts(id);
-    deleteNativePartFile(id);
-    this.updateItem(id, {
-      status: 'queued',
-      progress: 0,
-      downloadedBytes: 0,
-      totalBytes: 0,
-      isEstimatedSize: undefined,
-      downloadedPages: 0,
-      speedBps: 0,
-      activeConnections: undefined,
-      errorMessage: undefined,
-    });
+    if (forceRestart) {
+      this.updateItem(id, {
+        status: 'queued',
+        progress: 0,
+        downloadedBytes: 0,
+        totalBytes: 0,
+        isEstimatedSize: undefined,
+        downloadedPages: 0,
+        speedBps: 0,
+        activeConnections: undefined,
+        errorMessage: undefined,
+        downloadUrl: undefined,
+        serverName: undefined,
+      });
+    } else {
+      const nativePart =
+        Capacitor.isNativePlatform() && current.itemType !== 'chapter'
+          ? getNativePartFileProgress(id)
+          : { downloadedBytes: 0, totalBytes: 0 };
+      const preservedDownloaded = Math.max(
+        current.downloadedBytes || 0,
+        nativePart.downloadedBytes || 0,
+      );
+      const preservedTotal =
+        current.totalBytes > 0 ? current.totalBytes : nativePart.totalBytes || 0;
+      const preservedProgress =
+        preservedTotal > 0 && preservedDownloaded > 0
+          ? Math.min(99, Math.max(current.progress || 0, Math.round((preservedDownloaded / preservedTotal) * 100)))
+          : current.progress || 0;
+      this.updateItem(id, {
+        status: 'queued',
+        progress: preservedProgress,
+        downloadedBytes: preservedDownloaded,
+        totalBytes: preservedTotal,
+        speedBps: 0,
+        activeConnections: undefined,
+        errorMessage: undefined,
+      });
+      void this.backfillPartialProgressFromIdb(id);
+    }
     void this.pumpQueue();
   }
 
-  public retryAllFailed() {
+  public retryAllFailed(forceRestart = false) {
     const retriedIds: string[] = [];
     this.items = this.items.map((item) => {
       if (item.status === 'failed') {
         retriedIds.push(item.id);
         this.manualAbortReasons.delete(item.id);
+        this.interruptedByReloadIds.delete(item.id);
         this.liveNotifMeta.delete(item.id);
-        this.preResolvedCache.delete(item.id);
-        void deleteDownloadParts(item.id);
-        deleteNativePartFile(item.id);
+        if (forceRestart) {
+          this.preResolvedCache.delete(item.id);
+          cancelNativeJobByKey(item.id, true);
+          void deleteDownloadParts(item.id);
+          deleteNativePartFile(item.id);
+          void deleteSwBackgroundFetchRecord(item.id);
+          return {
+            ...item,
+            status: 'queued' as const,
+            progress: 0,
+            downloadedBytes: 0,
+            totalBytes: 0,
+            isEstimatedSize: undefined,
+            downloadedPages: 0,
+            speedBps: 0,
+            activeConnections: undefined,
+            errorMessage: undefined,
+            downloadUrl: undefined,
+            serverName: undefined,
+            updatedAt: Date.now(),
+          };
+        }
+        const nativePart =
+          Capacitor.isNativePlatform() && item.itemType !== 'chapter'
+            ? getNativePartFileProgress(item.id)
+            : { downloadedBytes: 0, totalBytes: 0 };
+        const preservedDownloaded = Math.max(
+          item.downloadedBytes || 0,
+          nativePart.downloadedBytes || 0,
+        );
+        const preservedTotal =
+          item.totalBytes > 0 ? item.totalBytes : nativePart.totalBytes || 0;
+        const preservedProgress =
+          preservedTotal > 0 && preservedDownloaded > 0
+            ? Math.min(99, Math.max(item.progress || 0, Math.round((preservedDownloaded / preservedTotal) * 100)))
+            : item.progress || 0;
         return {
           ...item,
           status: 'queued' as const,
-          progress: 0,
-          downloadedBytes: 0,
-          totalBytes: 0,
-          isEstimatedSize: undefined,
-          downloadedPages: 0,
+          progress: preservedProgress,
+          downloadedBytes: preservedDownloaded,
+          totalBytes: preservedTotal,
           speedBps: 0,
           activeConnections: undefined,
           errorMessage: undefined,
@@ -963,7 +1141,9 @@ class DownloadManagerService {
   public removeItem(id: string) {
     const target = this.items.find((x) => x.id === id);
     this.manualAbortReasons.set(id, 'removed');
+    this.interruptedByReloadIds.delete(id);
     this.preResolvedCache.delete(id);
+    cancelNativeJobByKey(id, true);
     const ctrl = this.activeControllers.get(id);
     if (ctrl) {
       try {
@@ -982,6 +1162,7 @@ class DownloadManagerService {
     }
     void deleteDownloadParts(id);
     deleteNativePartFile(id);
+    void deleteSwBackgroundFetchRecord(id);
     if (target?.itemType === 'chapter') {
       void deleteChapterPackOffline(id);
     } else {
@@ -995,6 +1176,10 @@ class DownloadManagerService {
     for (const item of this.items) {
       if (item.status === 'downloading' || item.status === 'resolving' || item.status === 'queued') {
         this.manualAbortReasons.set(item.id, 'paused');
+        this.interruptedByReloadIds.delete(item.id);
+        if (Capacitor.isNativePlatform() && item.itemType !== 'chapter') {
+          pauseNativeJobByKey(item.id);
+        }
         const ctrl = this.activeControllers.get(item.id);
         if (ctrl) {
           try {
@@ -1022,10 +1207,28 @@ class DownloadManagerService {
       if (item.status === 'paused' || item.status === 'failed') {
         resumedIds.push(item.id);
         this.manualAbortReasons.delete(item.id);
+        this.interruptedByReloadIds.delete(item.id);
         this.liveNotifMeta.delete(item.id);
+        const nativePart =
+          Capacitor.isNativePlatform() && item.itemType !== 'chapter'
+            ? getNativePartFileProgress(item.id)
+            : { downloadedBytes: 0, totalBytes: 0 };
+        const preservedDownloaded = Math.max(
+          item.downloadedBytes || 0,
+          nativePart.downloadedBytes || 0,
+        );
+        const preservedTotal =
+          item.totalBytes > 0 ? item.totalBytes : nativePart.totalBytes || 0;
+        const preservedProgress =
+          preservedTotal > 0 && preservedDownloaded > 0
+            ? Math.min(99, Math.max(item.progress || 0, Math.round((preservedDownloaded / preservedTotal) * 100)))
+            : item.progress || 0;
         return {
           ...item,
           status: 'queued' as const,
+          downloadedBytes: preservedDownloaded,
+          totalBytes: preservedTotal,
+          progress: preservedProgress,
           errorMessage: undefined,
           speedBps: 0,
           updatedAt: Date.now(),
@@ -1256,6 +1459,241 @@ class DownloadManagerService {
     }
   }
 
+  private async syncWithBackgroundDownloads(autoResumeInterrupted = false) {
+    if (typeof window === 'undefined') return;
+
+    // 1. Reconcile Android Native Foreground Service jobs (handles background completions + live re-attach)
+    if (Capacitor.isNativePlatform()) {
+      const liveMap = new Map<string, NativeDownloadJobStatus>();
+      for (const st of getAllNativeDownloadStatuses()) {
+        if (st.jobKey) liveMap.set(st.jobKey, st);
+      }
+
+      for (const item of [...this.items]) {
+        if (item.status === 'completed' || item.itemType === 'chapter') continue;
+        const st = liveMap.get(item.id) || getNativeJobStatusByKey(item.id);
+        if (!st || st.status === 'unknown') continue;
+
+        if (st.status === 'completed') {
+          this.interruptedByReloadIds.delete(item.id);
+          this.manualAbortReasons.delete(item.id);
+          this.activeJobIds.delete(item.id);
+          const folderLoc = resolveDownloadFolderLocation(this.getItemFolderContext(item));
+          const finalTotal = st.totalBytes > 0 ? st.totalBytes : st.downloadedBytes || item.totalBytes;
+          this.updateItem(
+            item.id,
+            {
+              status: 'completed',
+              progress: 100,
+              downloadedBytes: st.downloadedBytes || finalTotal,
+              totalBytes: finalTotal,
+              isEstimatedSize: false,
+              activeConnections: undefined,
+              speedBps: 0,
+              hasOfflineFile: false,
+              savedRelativeDir: folderLoc.relativeDir,
+              savedDevicePath: st.displayPath || folderLoc.displayDir,
+              savedNativeUri: st.uri || item.savedNativeUri,
+              savedToSystemDownloads: true,
+              errorMessage: undefined,
+            },
+            true,
+            true,
+          );
+          this.notifyDownloadCompleted({
+            ...item,
+            status: 'completed',
+            progress: 100,
+            savedRelativeDir: folderLoc.relativeDir,
+            savedDevicePath: st.displayPath || folderLoc.displayDir,
+            savedNativeUri: st.uri || item.savedNativeUri,
+            savedToSystemDownloads: true,
+          });
+        } else if (
+          st.status === 'downloading' &&
+          !this.activeJobIds.has(item.id) &&
+          !this.reattachedNativeIds.has(item.id) &&
+          st.jobId
+        ) {
+          this.interruptedByReloadIds.delete(item.id);
+          this.reattachNativeBackgroundWatcher(item, st);
+        } else if (st.status === 'paused' || st.status === 'failed') {
+          const bestBytes = Math.max(item.downloadedBytes || 0, st.downloadedBytes || 0);
+          const bestTotal = item.totalBytes > 0 ? item.totalBytes : st.totalBytes || 0;
+          const bestPct =
+            bestTotal > 0 && bestBytes > 0
+              ? Math.min(99, Math.max(item.progress || 0, Math.round((bestBytes / bestTotal) * 100)))
+              : item.progress || 0;
+          if (bestBytes > (item.downloadedBytes || 0) || bestPct > (item.progress || 0)) {
+            this.updateItem(
+              item.id,
+              {
+                downloadedBytes: bestBytes,
+                totalBytes: bestTotal,
+                progress: bestPct,
+              },
+              true,
+              true,
+            );
+          }
+        }
+      }
+    } else {
+      // 2. Reconcile Web Service Worker Background Fetch results
+      for (const item of [...this.items]) {
+        if (item.status === 'completed' || item.itemType === 'chapter') continue;
+        const rec = await readSwBackgroundFetchRecord(item.id);
+        if (rec?.status === 'completed') {
+          const folderLoc = resolveDownloadFolderLocation(this.getItemFolderContext(item));
+          const sz = Number(rec.downloadedBytes || rec.totalBytes || item.downloadedBytes || 0);
+          await deleteSwBackgroundFetchRecord(item.id);
+          await deleteDownloadParts(item.id);
+          this.interruptedByReloadIds.delete(item.id);
+          this.updateItem(
+            item.id,
+            {
+              status: 'completed',
+              progress: 100,
+              downloadedBytes: sz,
+              totalBytes: sz,
+              isEstimatedSize: false,
+              activeConnections: undefined,
+              speedBps: 0,
+              hasOfflineFile: true,
+              savedRelativeDir: folderLoc.relativeDir,
+              savedDevicePath: 'الذاكرة الداخلية للتطبيق (أوفلاين)',
+              savedToSystemDownloads: false,
+              errorMessage: undefined,
+            },
+            true,
+            true,
+          );
+          this.notifyDownloadCompleted({ ...item, status: 'completed', progress: 100 });
+        }
+      }
+    }
+
+    // 3. Auto-resume items that were interrupted only by app reload/process suspend when back online
+    if (
+      autoResumeInterrupted &&
+      this.interruptedByReloadIds.size > 0 &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false)
+    ) {
+      const toResume = Array.from(this.interruptedByReloadIds);
+      this.interruptedByReloadIds.clear();
+      for (const id of toResume) {
+        const current = this.items.find((x) => x.id === id);
+        if (
+          current &&
+          current.status === 'paused' &&
+          !this.activeJobIds.has(id) &&
+          this.manualAbortReasons.get(id) !== 'paused'
+        ) {
+          this.resumeItem(id);
+        }
+      }
+    }
+    void this.pumpQueue();
+  }
+
+  private reattachNativeBackgroundWatcher(item: DownloadQueueItem, st: NativeDownloadJobStatus) {
+    if (!st.jobId) return;
+    const id = item.id;
+    this.reattachedNativeIds.add(id);
+    this.activeJobIds.add(id);
+    this.manualAbortReasons.delete(id);
+
+    const controller = new AbortController();
+    this.activeControllers.set(id, controller);
+
+    const folderCtx = this.getItemFolderContext(item);
+    const folderLoc = resolveDownloadFolderLocation(folderCtx);
+    const safeName = sanitizeDownloadFilename(item.filename);
+
+    this.updateItem(
+      id,
+      {
+        status: 'downloading',
+        downloadedBytes: st.downloadedBytes || item.downloadedBytes || 0,
+        totalBytes: st.totalBytes || item.totalBytes || 0,
+        isEstimatedSize: Boolean(st.isEstimatedSize),
+        speedBps: st.speedBps || 0,
+        errorMessage: undefined,
+      },
+      true,
+      true,
+    );
+
+    void watchNativeJobUntilDone(
+      st.jobId,
+      id,
+      folderLoc,
+      safeName,
+      controller.signal,
+      (p) => {
+        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+        this.updateItem(id, {
+          status: 'downloading',
+          downloadedBytes: p.downloadedBytes,
+          totalBytes: p.totalBytes > 0 ? p.totalBytes : item.totalBytes,
+          isEstimatedSize: Boolean(p.isEstimatedSize),
+          progress: p.progress,
+          speedBps: p.speedBps,
+        }, false);
+      },
+    )
+      .then((res) => {
+        if (this.manualAbortReasons.has(id) || controller.signal.aborted || res.paused) return;
+        if (res.savedToPublicDownloads) {
+          this.updateItem(id, {
+            status: 'completed',
+            progress: 100,
+            downloadedBytes: res.downloadedBytes,
+            totalBytes: res.totalBytes || res.downloadedBytes,
+            isEstimatedSize: false,
+            activeConnections: undefined,
+            speedBps: 0,
+            hasOfflineFile: false,
+            savedRelativeDir: res.relativeDir,
+            savedDevicePath: res.displayPath,
+            savedNativeUri: res.nativeUri,
+            savedToSystemDownloads: true,
+          });
+          this.notifyDownloadCompleted({
+            ...item,
+            status: 'completed',
+            progress: 100,
+            savedRelativeDir: res.relativeDir,
+            savedDevicePath: res.displayPath,
+            savedNativeUri: res.nativeUri,
+            savedToSystemDownloads: true,
+          });
+        } else {
+          const preservedTotal = res.totalBytes > 0 ? res.totalBytes : item.totalBytes;
+          const preservedPct =
+            preservedTotal > 0 && res.downloadedBytes > 0
+              ? Math.min(99, Math.max(item.progress || 0, Math.round((res.downloadedBytes / preservedTotal) * 100)))
+              : item.progress || 0;
+          this.updateItem(id, {
+            status: 'failed',
+            downloadedBytes: Math.max(item.downloadedBytes || 0, res.downloadedBytes || 0),
+            totalBytes: preservedTotal,
+            progress: preservedPct,
+            speedBps: 0,
+            activeConnections: undefined,
+            errorMessage: 'انقطع التنزيل، اضغط استكمال للمتابعة من نفس النقطة.',
+          });
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.reattachedNativeIds.delete(id);
+        this.activeJobIds.delete(id);
+        this.activeControllers.delete(id);
+        void this.pumpQueue();
+      });
+  }
+
   private async resolveEpisodeWithFallback(
     item: DownloadQueueItem,
     signal: AbortSignal,
@@ -1271,6 +1709,41 @@ class DownloadManagerService {
     usedFallbackQuality: boolean;
     serverName?: string | null;
   }> {
+    // Fast resume shortcut: if item already has a working downloadUrl and not forcing fresh scrape,
+    // verify it with a lightweight probe so resume picks up in <1s on the exact same server/file!
+    if (!forceFresh && item.downloadUrl && item.targetMode !== 'external' && !signal.aborted) {
+      try {
+        const directTarget =
+          Capacitor.isNativePlatform() &&
+          item.externalDirectUrl &&
+          /^https?:\/\//i.test(item.externalDirectUrl)
+            ? item.externalDirectUrl
+            : resolveApiUrl(item.downloadUrl);
+        const fastProbe = await this.probeRemoteUrl(directTarget, signal);
+        const isHtml = fastProbe.contentType.includes('text/html');
+        const isConsistentSize =
+          item.totalBytes <= 0 ||
+          fastProbe.totalBytes <= 0 ||
+          Math.abs(item.totalBytes - fastProbe.totalBytes) <= 65_536;
+        if (!isHtml && isConsistentSize && (fastProbe.totalBytes > 0 || fastProbe.contentType.includes('video') || fastProbe.contentType.includes('mpegurl') || fastProbe.contentType.includes('octet-stream'))) {
+          return {
+            downloadUrl: item.downloadUrl,
+            mode:
+              fastProbe.contentType.includes('mpegurl') || /\.m3u8(?:$|[?#])/i.test(item.downloadUrl)
+                ? 'hls'
+                : 'mp4',
+            externalDirectUrl: item.externalDirectUrl || null,
+            externalDirectMime: item.externalDirectMime || 'video/mp4',
+            filename: item.filename,
+            sizeBytes: fastProbe.totalBytes > 0 ? fastProbe.totalBytes : item.totalBytes || null,
+            resolvedQuality: item.resolvedQuality || formatQualityLabel(item.requestedQuality),
+            usedFallbackQuality: Boolean(item.usedFallbackQuality),
+            serverName: item.serverName || null,
+          };
+        }
+      } catch {}
+    }
+
     const slugCacheKey = `${item.animeId}::s${item.seasonNumber || 1}`;
     const resolvedSlugHint =
       item.okanimeSlug ||
@@ -1375,6 +1848,7 @@ class DownloadManagerService {
               fallbackUrls: orderedServers.slice(1).map((s) => s.url),
               serverCandidates,
               preferredQuality: qual,
+              preferServerName: item.serverName || undefined,
               title: item.animeTitle,
               ep: item.episodeNum,
               preferExternal: wantExternal,
@@ -1444,22 +1918,16 @@ class DownloadManagerService {
     };
   }
 
-  private async downloadHlsPlaylistToParts(
-    itemId: string,
+  private async parseHlsPlaylistForDownload(
     initialPlaylistText: string,
     playlistUrl: string,
     signal: AbortSignal,
-    onProgress: (
-      downloadedBytes: number,
-      totalBytes: number,
-      progress: number,
-      speedBps: number,
-      isEstimatedSize: boolean,
-      activeConnections: number,
-    ) => void,
     preferredQuality: DownloadQualityPref = 'auto',
-    requestedConnections = 4,
-  ): Promise<{ partCount: number; totalBytes: number }> {
+  ): Promise<{
+    mediaUrl: string;
+    segmentUrls: string[];
+    manifestEstimatedTotal: number;
+  }> {
     const resolvePlaylistRef = (ref: string, base: string) => {
       const trimmed = ref.trim();
       if (trimmed.startsWith('/api/')) return resolveApiUrl(trimmed);
@@ -1557,22 +2025,67 @@ class DownloadManagerService {
       throw new Error('لم يتم العثور على مقاطع فيديو صالحة للتنزيل.');
     }
 
+    const manifestEstimatedTotal =
+      selectedBandwidth > 0 && totalDurationSec > 0
+        ? Math.round((selectedBandwidth * totalDurationSec) / 8)
+        : 0;
+
+    return { mediaUrl, segmentUrls, manifestEstimatedTotal };
+  }
+
+  private async downloadHlsPlaylistToParts(
+    itemId: string,
+    initialPlaylistText: string,
+    playlistUrl: string,
+    signal: AbortSignal,
+    onProgress: (
+      downloadedBytes: number,
+      totalBytes: number,
+      progress: number,
+      speedBps: number,
+      isEstimatedSize: boolean,
+      activeConnections: number,
+    ) => void,
+    preferredQuality: DownloadQualityPref = 'auto',
+    requestedConnections = 4,
+    preParsed?: { mediaUrl: string; segmentUrls: string[]; manifestEstimatedTotal: number },
+  ): Promise<{ partCount: number; totalBytes: number }> {
+    const parsed =
+      preParsed ||
+      (await this.parseHlsPlaylistForDownload(
+        initialPlaylistText,
+        playlistUrl,
+        signal,
+        preferredQuality,
+      ));
+    const { mediaUrl, segmentUrls } = parsed;
+    const normalizedIdentities = segmentUrls.map((u) => {
+      try {
+        const path = new URL(u, 'https://example.com').pathname;
+        return path.split('/').pop() || path;
+      } catch {
+        return u.split('?')[0].split('/').pop() || u;
+      }
+    });
+
     const existingMeta = await getDownloadPartMeta(itemId);
     let existingMap = await getCompletedPartMap(itemId);
-    if (
-      !existingMeta ||
-      existingMeta.mode !== 'hls' ||
-      existingMeta.totalParts !== segmentUrls.length
-    ) {
-      if (existingMap.size > 0) {
+    const matchesSameSegmentCount =
+      existingMeta?.mode === 'hls' && existingMeta.totalParts === segmentUrls.length;
+    if (!matchesSameSegmentCount && existingMap.size > 0) {
+      // Check if at least half of segment identities match before deciding it's a totally different video
+      const prevPaths = Array.isArray(existingMeta?.hlsSegmentUrls) ? existingMeta.hlsSegmentUrls : [];
+      const currSet = new Set(normalizedIdentities);
+      const overlap = prevPaths.filter((p) => currSet.has(p)).length;
+      if (overlap < Math.max(2, Math.floor(segmentUrls.length * 0.4))) {
         await deleteDownloadParts(itemId);
         existingMap = new Map();
       }
     }
 
     const manifestEstimatedTotal =
-      selectedBandwidth > 0 && totalDurationSec > 0
-        ? Math.round((selectedBandwidth * totalDurationSec) / 8)
+      parsed.manifestEstimatedTotal > 0
+        ? parsed.manifestEstimatedTotal
         : existingMeta?.hlsEstimatedTotal || 0;
 
     await saveDownloadPartMeta(itemId, {
@@ -1582,6 +2095,7 @@ class DownloadManagerService {
       partSize: 0,
       totalParts: segmentUrls.length,
       hlsMediaUrl: mediaUrl,
+      hlsSegmentUrls: normalizedIdentities,
       hlsEstimatedTotal: manifestEstimatedTotal,
       mimeType: 'application/octet-stream',
       updatedAt: Date.now(),
@@ -1766,22 +2280,44 @@ class DownloadManagerService {
   ): Promise<{ partCount: number; totalBytes: number; contentType: string }> {
     const id = item.id;
     let activeUrl = initialStreamUrl;
-    const totalBytes = initialTotalBytes;
+    const existingMeta = await getDownloadPartMeta(id);
+    const totalBytes = initialTotalBytes > 0 ? initialTotalBytes : existingMeta?.totalBytes || 0;
     const effectiveMime = initialContentType.startsWith('video/') ? initialContentType : 'video/mp4';
 
     if (acceptRanges && totalBytes >= PART_CHUNK_BYTES) {
       const partSize = PART_CHUNK_BYTES;
       const totalParts = Math.ceil(totalBytes / partSize);
-      const existingMeta = await getDownloadPartMeta(id);
       let existingMap = await getCompletedPartMap(id);
 
-      if (
-        !existingMeta ||
-        existingMeta.mode !== 'mp4-segmented' ||
-        existingMeta.totalBytes !== totalBytes ||
-        existingMeta.partSize !== partSize
-      ) {
-        if (existingMap.size > 0) {
+      const matchesSegmented =
+        existingMeta?.mode === 'mp4-segmented' &&
+        existingMeta.partSize === partSize &&
+        Math.abs((existingMeta.totalBytes || 0) - totalBytes) <= 65_536;
+
+      if (!matchesSegmented) {
+        const canPromoteStreamPrefix =
+          existingMeta?.mode === 'mp4-stream' &&
+          existingMap.size > 0 &&
+          (existingMeta.totalBytes <= 0 || Math.abs(existingMeta.totalBytes - totalBytes) <= 65_536);
+
+        if (canPromoteStreamPrefix) {
+          // Keep any contiguous prefix parts whose exact size == PART_CHUNK_BYTES
+          const promoted = new Map<number, number>();
+          for (let i = 0; i < totalParts - 1; i++) {
+            const sz = existingMap.get(i);
+            if (sz === partSize) {
+              promoted.set(i, sz);
+            } else {
+              break;
+            }
+          }
+          if (promoted.size > 0) {
+            existingMap = promoted;
+          } else {
+            await deleteDownloadParts(id);
+            existingMap = new Map();
+          }
+        } else if (existingMap.size > 0) {
           await deleteDownloadParts(id);
           existingMap = new Map();
         }
@@ -1971,19 +2507,32 @@ class DownloadManagerService {
       return { partCount: totalParts, totalBytes: completedBytesBase, contentType: effectiveMime };
     }
 
-    // Fallback rolling-slice stream (writes 2 MB slices into IDB for Pause/Resume & zero RAM spike)
+    // Fallback rolling-slice stream (ALWAYS attempts Range resume if prior sequential bytes exist!)
     const seq = await getSequentialStreamParts(id);
-    const prevMeta = await getDownloadPartMeta(id);
+    const prevMeta = existingMeta;
     let partIndex = 0;
     let downloaded = 0;
     let headers: Record<string, string> = {};
 
-    if (acceptRanges && prevMeta?.mode === 'mp4-stream' && seq.totalBytes > 0) {
-      partIndex = seq.partIndices.length;
-      downloaded = seq.totalBytes;
-      headers = { Range: `bytes=${downloaded}-` };
-    } else if (seq.totalBytes > 0) {
-      await deleteDownloadParts(id);
+    const hasStreamResumeData =
+      seq.totalBytes > 0 &&
+      (prevMeta?.mode === 'mp4-stream' ||
+        (prevMeta?.mode === 'mp4-segmented' && seq.partIndices[0] === 0));
+
+    if (hasStreamResumeData) {
+      // Keep only contiguous prefix parts 0..k
+      let contiguousCount = 0;
+      let contiguousBytes = 0;
+      const partMap = await getCompletedPartMap(id);
+      while (partMap.has(contiguousCount)) {
+        contiguousBytes += partMap.get(contiguousCount) || 0;
+        contiguousCount++;
+      }
+      if (contiguousBytes > 0) {
+        partIndex = contiguousCount;
+        downloaded = contiguousBytes;
+        headers = { Range: `bytes=${downloaded}-` };
+      }
     }
 
     let resp = await fetchWithTimeout(
@@ -1993,13 +2542,6 @@ class DownloadManagerService {
       35_000,
       'تأخر سيرفر التحميل في الاستجابة، أعد المحاولة.',
     );
-
-    if (resp.status !== 206 && downloaded > 0) {
-      // Server ignored Range: start clean
-      await deleteDownloadParts(id);
-      partIndex = 0;
-      downloaded = 0;
-    }
 
     if ((resp.status === 401 || resp.status === 403 || resp.status === 404) && !controller.signal.aborted) {
       try {
@@ -2014,6 +2556,24 @@ class DownloadManagerService {
           controller.signal,
           35_000,
         );
+      }
+    }
+
+    if (resp.status === 416 && downloaded > 0 && totalBytes > 0 && downloaded >= totalBytes) {
+      try {
+        await resp.body?.cancel();
+      } catch {}
+      return { partCount: partIndex, totalBytes: downloaded, contentType: effectiveMime };
+    }
+
+    if (resp.status !== 206 && downloaded > 0) {
+      // Only wipe partial stream chunks if the server genuinely returned HTTP 200 ignoring Range
+      if (resp.ok) {
+        await deleteDownloadParts(id);
+        partIndex = 0;
+        downloaded = 0;
+      } else {
+        throw new Error(`HTTP ${resp.status}`);
       }
     }
 
@@ -2495,394 +3055,558 @@ class DownloadManagerService {
     if (!item || item.status !== 'queued') return;
 
     this.manualAbortReasons.delete(id);
+    this.interruptedByReloadIds.delete(id);
     const controller = new AbortController();
     this.activeControllers.set(id, controller);
 
     try {
-      if (Capacitor.isNativePlatform() && item.targetMode !== 'external') {
-        const storagePerm = await requestSystemStoragePermission();
-        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
-        if (storagePerm === 'denied') {
-          throw new Error('يلزم السماح بإذن التخزين لحفظ التنزيلات داخل مجلد الهاتف.');
+      await withActiveDownloadWebLock(async () => {
+        if (Capacitor.isNativePlatform() && item.targetMode !== 'external') {
+          const storagePerm = await requestSystemStoragePermission();
+          if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+          if (storagePerm === 'denied') {
+            throw new Error('يلزم السماح بإذن التخزين لحفظ التنزيلات داخل مجلد الهاتف.');
+          }
         }
-      }
 
-      const notifPrefs = getNotificationPreferences();
-      if (notifPrefs.downloads && notifPrefs.systemEnabled) {
-        void requestSystemNotificationsPermission().catch(() => {});
-      }
+        const notifPrefs = getNotificationPreferences();
+        if (notifPrefs.downloads && notifPrefs.systemEnabled) {
+          void requestSystemNotificationsPermission().catch(() => {});
+        }
 
-      if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
-      this.updateItem(id, {
-        status: 'resolving',
-        speedBps: 0,
-        activeConnections: undefined,
-        errorMessage: undefined,
-      });
-      this.emitLiveDownloadNotification({ ...item, status: 'resolving', progress: item.progress || 0 }, true);
-
-      if (item.itemType === 'chapter') {
-        await this.processChapterItem(item, controller);
-        return;
-      }
-
-      const cachedPre = this.preResolvedCache.get(id);
-      let resolved =
-        cachedPre && Date.now() - cachedPre.resolvedAt < PRE_RESOLVE_TTL_MS
-          ? cachedPre.data
-          : await this.resolveEpisodeWithFallback(item, controller.signal);
-      this.preResolvedCache.delete(id);
-
-      if (this.manualAbortReasons.has(id)) return;
-      if (controller.signal.aborted) {
-        throw new Error('تعذر إكمال تجهيز الحلقة، أعد المحاولة.');
-      }
-
-      const resolvedSize = Number(resolved.sizeBytes || 0);
-      this.updateItem(id, {
-        downloadUrl: resolved.downloadUrl,
-        externalDirectUrl: resolved.externalDirectUrl,
-        externalDirectMime: resolved.externalDirectMime,
-        filename: resolved.filename,
-        totalBytes: item.totalBytes > 0 ? item.totalBytes : resolvedSize,
-        resolvedQuality: resolved.resolvedQuality,
-        usedFallbackQuality: resolved.usedFallbackQuality,
-        serverName: resolved.serverName || undefined,
-      });
-
-      const folderCtx = this.getItemFolderContext(item);
-      const folderLoc = resolveDownloadFolderLocation(folderCtx);
-
-      if (item.targetMode === 'external') {
-        const directTarget =
-          resolved.externalDirectUrl ||
-          resolveAbsoluteApiUrlForExternalIntent(resolved.downloadUrl);
-        await queueExternalDownloadLaunch(
-          directTarget,
-          resolved.filename,
-          resolved.externalDirectMime || 'video/mp4',
-          folderLoc.relativeDir,
-        );
         if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+        this.updateItem(id, {
+          status: 'resolving',
+          speedBps: 0,
+          activeConnections: undefined,
+          errorMessage: undefined,
+        });
+        this.emitLiveDownloadNotification({ ...item, status: 'resolving', progress: item.progress || 0 }, true);
+
+        if (item.itemType === 'chapter') {
+          await this.processChapterItem(item, controller);
+          return;
+        }
+
+        const cachedPre = this.preResolvedCache.get(id);
+        let resolved =
+          cachedPre && Date.now() - cachedPre.resolvedAt < PRE_RESOLVE_TTL_MS
+            ? cachedPre.data
+            : await this.resolveEpisodeWithFallback(item, controller.signal);
+        this.preResolvedCache.delete(id);
+
+        if (this.manualAbortReasons.has(id)) return;
+        if (controller.signal.aborted) {
+          throw new Error('تعذر إكمال تجهيز الحلقة، أعد المحاولة.');
+        }
+
+        const resolvedSize = Number(resolved.sizeBytes || 0);
+        this.updateItem(id, {
+          downloadUrl: resolved.downloadUrl,
+          externalDirectUrl: resolved.externalDirectUrl,
+          externalDirectMime: resolved.externalDirectMime,
+          filename: resolved.filename,
+          totalBytes: item.totalBytes > 0 ? item.totalBytes : resolvedSize,
+          resolvedQuality: resolved.resolvedQuality,
+          usedFallbackQuality: resolved.usedFallbackQuality,
+          serverName: resolved.serverName || item.serverName || undefined,
+        });
+
+        const folderCtx = this.getItemFolderContext(item);
+        const folderLoc = resolveDownloadFolderLocation(folderCtx);
+
+        if (item.targetMode === 'external') {
+          const directTarget =
+            resolved.externalDirectUrl ||
+            resolveAbsoluteApiUrlForExternalIntent(resolved.downloadUrl);
+          await queueExternalDownloadLaunch(
+            directTarget,
+            resolved.filename,
+            resolved.externalDirectMime || 'video/mp4',
+            folderLoc.relativeDir,
+          );
+          if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+          this.updateItem(id, {
+            status: 'completed',
+            progress: 100,
+            speedBps: 0,
+            activeConnections: undefined,
+            savedRelativeDir: folderLoc.relativeDir,
+            savedDevicePath: folderLoc.displayDir,
+            savedToSystemDownloads: true,
+          });
+          this.notifyDownloadCompleted({
+            ...item,
+            status: 'completed',
+            progress: 100,
+            filename: resolved.filename,
+            savedRelativeDir: folderLoc.relativeDir,
+            savedDevicePath: folderLoc.displayDir,
+            savedToSystemDownloads: true,
+          });
+          return;
+        }
+
+        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+
+        const requestedConns = this.getEffectiveSegmentConcurrency();
+        this.updateItem(id, {
+          status: 'downloading',
+          progress: item.progress || 0,
+          downloadedBytes: item.downloadedBytes || 0,
+          activeConnections: requestedConns,
+        });
+        this.emitLiveDownloadNotification(
+          { ...item, status: 'downloading', progress: item.progress || 0 },
+          true,
+        );
+
+        // Trigger smart pre-resolution of the next queued episode in parallel
+        void this.maybePreResolveNextQueuedItem(id);
+
+        let safePreferredFilename = sanitizeDownloadFilename(resolved.filename, item.filename);
+        if (item.seasonNumber > 1 && !/\bS\d+\b/i.test(safePreferredFilename)) {
+          const dotIdx = safePreferredFilename.lastIndexOf('.');
+          if (dotIdx > 0) {
+            safePreferredFilename = `${safePreferredFilename.slice(0, dotIdx)}-S${item.seasonNumber}${safePreferredFilename.slice(dotIdx)}`;
+          } else {
+            safePreferredFilename = `${safePreferredFilename}-S${item.seasonNumber}`;
+          }
+        }
+
+        // Fast Background-Service path on Android native APK: multi-segment resumable MP4 downloader in Java
+        if (
+          Capacitor.isNativePlatform() &&
+          resolved.mode !== 'hls' &&
+          hasNativeDirectUrlDownloader()
+        ) {
+          let nativeUrl =
+            (resolved.externalDirectUrl && /^https?:\/\//i.test(resolved.externalDirectUrl)
+              ? resolved.externalDirectUrl
+              : null) ||
+            resolveAbsoluteApiUrlForExternalIntent(resolved.downloadUrl);
+
+          let nativeFallbackToWeb = false;
+          for (let nativeAttempt = 0; nativeAttempt < 2 && nativeUrl && /^https?:\/\//i.test(nativeUrl); nativeAttempt++) {
+            const nativeRes = await downloadUrlViaAndroidNativeBridge(
+              nativeUrl,
+              folderCtx,
+              safePreferredFilename,
+              resolved.externalDirectMime || 'video/mp4',
+              controller.signal,
+              (p) => {
+                if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+                const latest = this.items.find((x) => x.id === id) || item;
+                const patch: Partial<DownloadQueueItem> = {
+                  status: 'downloading',
+                  downloadedBytes: Math.max(latest.downloadedBytes || 0, p.downloadedBytes),
+                  totalBytes:
+                    p.totalBytes > 0
+                      ? p.totalBytes
+                      : latest.totalBytes > 0
+                      ? latest.totalBytes
+                      : resolvedSize,
+                  isEstimatedSize: p.totalBytes <= 0 && resolvedSize > 0,
+                  progress: p.progress,
+                  speedBps: p.speedBps,
+                  activeConnections: requestedConns,
+                };
+                this.updateItem(id, patch, false);
+                this.emitLiveDownloadNotification({ ...latest, ...patch });
+              },
+              {
+                jobKey: id,
+                connections: requestedConns,
+              },
+            );
+
+            if (this.manualAbortReasons.has(id) || controller.signal.aborted || nativeRes.paused) {
+              return;
+            }
+            if (nativeRes.savedToPublicDownloads) {
+              this.updateItem(id, {
+                status: 'completed',
+                progress: 100,
+                filename: safePreferredFilename,
+                downloadedBytes: nativeRes.downloadedBytes,
+                totalBytes: nativeRes.totalBytes || nativeRes.downloadedBytes,
+                isEstimatedSize: false,
+                activeConnections: undefined,
+                speedBps: 0,
+                hasOfflineFile: false,
+                savedRelativeDir: nativeRes.relativeDir,
+                savedDevicePath: nativeRes.displayPath,
+                savedNativeUri: nativeRes.nativeUri,
+                savedToSystemDownloads: true,
+              });
+              this.notifyDownloadCompleted({
+                ...item,
+                status: 'completed',
+                progress: 100,
+                filename: safePreferredFilename,
+                savedRelativeDir: nativeRes.relativeDir,
+                savedDevicePath: nativeRes.displayPath,
+                savedNativeUri: nativeRes.nativeUri,
+                savedToSystemDownloads: true,
+              });
+              return;
+            }
+
+            // Preserve partial native progress! If native already downloaded data, refresh URL once and resume in Java instead of restarting from 0 in JS!
+            const latestItem = this.items.find((x) => x.id === id) || item;
+            const partialBytes = Math.max(latestItem.downloadedBytes || 0, nativeRes.downloadedBytes || 0);
+            const partialTotal = Math.max(latestItem.totalBytes || 0, nativeRes.totalBytes || 0);
+            if (partialBytes > 0) {
+              this.updateItem(id, {
+                downloadedBytes: partialBytes,
+                totalBytes: partialTotal,
+                progress:
+                  partialTotal > 0
+                    ? Math.min(99, Math.max(latestItem.progress || 0, Math.round((partialBytes / partialTotal) * 100)))
+                    : latestItem.progress || 0,
+              });
+            }
+
+            const isAuthOrExpired =
+              nativeRes.error &&
+              (/http_40[134]/i.test(nativeRes.error) || nativeRes.error.includes('html_response'));
+            if (nativeAttempt === 0 && (isAuthOrExpired || partialBytes > 0)) {
+              try {
+                const freshResolved = await this.resolveEpisodeWithFallback(
+                  { ...item, serverName: resolved.serverName || item.serverName },
+                  controller.signal,
+                  true,
+                );
+                if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+                resolved = freshResolved;
+                this.updateItem(id, {
+                  downloadUrl: freshResolved.downloadUrl,
+                  externalDirectUrl: freshResolved.externalDirectUrl,
+                  externalDirectMime: freshResolved.externalDirectMime,
+                  serverName: freshResolved.serverName || item.serverName,
+                });
+                const refreshedNativeUrl =
+                  (freshResolved.externalDirectUrl && /^https?:\/\//i.test(freshResolved.externalDirectUrl)
+                    ? freshResolved.externalDirectUrl
+                    : null) || resolveAbsoluteApiUrlForExternalIntent(freshResolved.downloadUrl);
+                if (refreshedNativeUrl && /^https?:\/\//i.test(refreshedNativeUrl)) {
+                  nativeUrl = refreshedNativeUrl;
+                  continue;
+                }
+              } catch {}
+            }
+
+            if (partialBytes > 0) {
+              // Do NOT overwrite native partial file by restarting from 0 in JS!
+              throw new Error('انقطع التنزيل؛ اضغط استكمال للمتابعة من حيث توقف.');
+            }
+            // Only fall back to WebView JS when 0 bytes were written natively
+            nativeFallbackToWeb = true;
+            break;
+          }
+          if (!nativeFallbackToWeb && (!nativeUrl || !/^https?:\/\//i.test(nativeUrl))) {
+            // Fall through cleanly if URL wasn't directly reachable from Java
+          }
+        }
+
+        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+        let streamUrl = resolveApiUrl(resolved.downloadUrl);
+        let probe = await this.probeRemoteUrl(streamUrl, controller.signal);
+
+        // Re-resolve if URL expired before probing
+        if (probe.contentType.includes('text/html') && !controller.signal.aborted && !this.manualAbortReasons.has(id)) {
+          resolved = await this.resolveEpisodeWithFallback(
+            { ...item, serverName: resolved.serverName || item.serverName },
+            controller.signal,
+            true,
+          );
+          if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+          streamUrl = resolveApiUrl(resolved.downloadUrl);
+          probe = await this.probeRemoteUrl(streamUrl, controller.signal);
+        }
+
+        const isHlsResponse =
+          resolved.mode === 'hls' ||
+          probe.contentType.includes('mpegurl') ||
+          /\.m3u8(?:$|[?#])/i.test(streamUrl);
+
+        let finalFilename = resolved.filename;
+        let partCount = 0;
+        let downloaded = 0;
+        let totalBytes = probe.totalBytes > 0 ? probe.totalBytes : resolvedSize;
+        let isEstimated = probe.isEstimated || (probe.totalBytes <= 0 && resolvedSize > 0);
+        let saveMime = isHlsResponse ? 'application/octet-stream' : 'video/mp4';
+
+        if (isHlsResponse) {
+          const resp = await fetchWithTimeout(
+            streamUrl,
+            {},
+            controller.signal,
+            30_000,
+            'تأخر سيرفر البث في الاستجابة، أعد المحاولة.',
+          );
+          const playlistText = await resp.text();
+          if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+          if (!resp.ok || !playlistText.includes('#EXTM3U')) {
+            throw new Error('استجابة البث غير صالحة للتنزيل، أعد المحاولة.');
+          }
+
+          const parsedHls = await this.parseHlsPlaylistForDownload(
+            playlistText,
+            streamUrl,
+            controller.signal,
+            item.requestedQuality,
+          );
+          const hlsFilename = sanitizeDownloadFilename(
+            safePreferredFilename.replace(/\.(mp4|mkv|webm)$/i, '.ts'),
+            'Episode.ts',
+          );
+
+          // On Android Native APK, offload HLS segments directly into OtakuDownloadForegroundService!
+          if (Capacitor.isNativePlatform() && hasNativeHlsDownloader()) {
+            const absSegments = parsedHls.segmentUrls.map((u) =>
+              resolveAbsoluteApiUrlForExternalIntent(u),
+            );
+            const nativeHlsRes = await startNativeHlsDownloadViaAndroidBridge(
+              absSegments,
+              folderCtx,
+              hlsFilename,
+              'application/octet-stream',
+              controller.signal,
+              (p) => {
+                if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+                const latest = this.items.find((x) => x.id === id) || item;
+                const patch: Partial<DownloadQueueItem> = {
+                  status: 'downloading',
+                  downloadedBytes: Math.max(latest.downloadedBytes || 0, p.downloadedBytes),
+                  totalBytes:
+                    p.totalBytes > 0
+                      ? p.totalBytes
+                      : latest.totalBytes > 0
+                      ? latest.totalBytes
+                      : parsedHls.manifestEstimatedTotal,
+                  isEstimatedSize: p.isEstimatedSize ?? p.totalBytes > 0,
+                  progress: p.progress,
+                  speedBps: p.speedBps,
+                  activeConnections: requestedConns,
+                };
+                this.updateItem(id, patch, false);
+                this.emitLiveDownloadNotification({ ...latest, ...patch });
+              },
+              {
+                jobKey: id,
+                connections: requestedConns,
+                estimatedTotalBytes: parsedHls.manifestEstimatedTotal,
+              },
+            );
+
+            if (this.manualAbortReasons.has(id) || controller.signal.aborted || nativeHlsRes.paused) {
+              return;
+            }
+            if (nativeHlsRes.savedToPublicDownloads) {
+              this.updateItem(id, {
+                status: 'completed',
+                progress: 100,
+                filename: hlsFilename,
+                downloadedBytes: nativeHlsRes.downloadedBytes,
+                totalBytes: nativeHlsRes.totalBytes || nativeHlsRes.downloadedBytes,
+                isEstimatedSize: false,
+                activeConnections: undefined,
+                speedBps: 0,
+                hasOfflineFile: false,
+                savedRelativeDir: nativeHlsRes.relativeDir,
+                savedDevicePath: nativeHlsRes.displayPath,
+                savedNativeUri: nativeHlsRes.nativeUri,
+                savedToSystemDownloads: true,
+              });
+              this.notifyDownloadCompleted({
+                ...item,
+                status: 'completed',
+                progress: 100,
+                filename: hlsFilename,
+                savedRelativeDir: nativeHlsRes.relativeDir,
+                savedDevicePath: nativeHlsRes.displayPath,
+                savedNativeUri: nativeHlsRes.nativeUri,
+                savedToSystemDownloads: true,
+              });
+              return;
+            }
+            if ((nativeHlsRes.downloadedBytes || 0) > 0) {
+              const latest = this.items.find((x) => x.id === id) || item;
+              const bestBytes = Math.max(latest.downloadedBytes || 0, nativeHlsRes.downloadedBytes || 0);
+              const bestTotal = Math.max(latest.totalBytes || 0, nativeHlsRes.totalBytes || 0);
+              this.updateItem(id, {
+                downloadedBytes: bestBytes,
+                totalBytes: bestTotal,
+                progress:
+                  bestTotal > 0
+                    ? Math.min(99, Math.max(latest.progress || 0, Math.round((bestBytes / bestTotal) * 100)))
+                    : latest.progress || 0,
+              });
+              throw new Error('انقطع تنزيل المقاطع؛ اضغط استكمال للمتابعة من نفس النقطة.');
+            }
+          }
+
+          const hlsResult = await this.downloadHlsPlaylistToParts(
+            id,
+            playlistText,
+            streamUrl,
+            controller.signal,
+            (dlBytes, estTotal, progress, speedBps, estFlag, activeConns) => {
+              if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+              const patch: Partial<DownloadQueueItem> = {
+                status: 'downloading',
+                downloadedBytes: dlBytes,
+                totalBytes: estTotal,
+                isEstimatedSize: estFlag,
+                progress,
+                speedBps,
+                activeConnections: activeConns,
+              };
+              this.updateItem(id, patch, false);
+              this.emitLiveDownloadNotification({ ...item, ...patch });
+            },
+            item.requestedQuality,
+            requestedConns,
+            parsedHls,
+          );
+          if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+          partCount = hlsResult.partCount;
+          downloaded = hlsResult.totalBytes;
+          totalBytes = hlsResult.totalBytes;
+          isEstimated = false;
+          finalFilename = finalFilename.replace(/\.(mp4|mkv|webm)$/i, '.ts');
+        } else {
+          if (totalBytes > 0) {
+            this.updateItem(id, { totalBytes, isEstimatedSize: isEstimated }, false);
+          }
+          const mp4Result = await this.downloadMp4ToParts(
+            item,
+            streamUrl,
+            totalBytes,
+            probe.contentType,
+            probe.acceptRanges,
+            controller,
+            (dlBytes, exactTotal, progress, speedBps, activeConns) => {
+              if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+              const patch: Partial<DownloadQueueItem> = {
+                status: 'downloading',
+                downloadedBytes: dlBytes,
+                totalBytes: exactTotal,
+                isEstimatedSize: exactTotal <= 0 ? isEstimated : false,
+                progress,
+                speedBps,
+                activeConnections: activeConns,
+              };
+              this.updateItem(id, patch, false);
+              this.emitLiveDownloadNotification({ ...item, ...patch });
+            },
+            async () => {
+              const refreshed = await this.resolveEpisodeWithFallback(
+                { ...item, serverName: resolved.serverName || item.serverName },
+                controller.signal,
+                true,
+              );
+              const nextUrl = resolveApiUrl(refreshed.downloadUrl);
+              this.updateItem(
+                id,
+                {
+                  downloadUrl: refreshed.downloadUrl,
+                  externalDirectUrl: refreshed.externalDirectUrl,
+                  externalDirectMime: refreshed.externalDirectMime,
+                  serverName: refreshed.serverName || item.serverName,
+                },
+                false,
+              );
+              return nextUrl;
+            },
+          );
+          if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+          partCount = mp4Result.partCount;
+          downloaded = mp4Result.totalBytes;
+          totalBytes = totalBytes > 0 ? totalBytes : mp4Result.totalBytes;
+          isEstimated = false;
+          saveMime = mp4Result.contentType || 'video/mp4';
+        }
+
+        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+        if (downloaded <= 0 || partCount <= 0) {
+          throw new Error('استُلم ملف فارغ من السيرفر، أعد المحاولة.');
+        }
+
+        let safeFinalFilename = sanitizeDownloadFilename(finalFilename, item.filename);
+        if (item.seasonNumber > 1 && !/\bS\d+\b/i.test(safeFinalFilename)) {
+          const dotIdx = safeFinalFilename.lastIndexOf('.');
+          if (dotIdx > 0) {
+            safeFinalFilename = `${safeFinalFilename.slice(0, dotIdx)}-S${item.seasonNumber}${safeFinalFilename.slice(dotIdx)}`;
+          } else {
+            safeFinalFilename = `${safeFinalFilename}-S${item.seasonNumber}`;
+          }
+        }
+
+        const seq = await getSequentialStreamParts(id);
+        const orderedIndices = seq.partIndices;
+        const saveRes = await savePartsToStructuredDownloads(
+          folderCtx,
+          safeFinalFilename,
+          orderedIndices.length,
+          (idx) => getDownloadPart(id, orderedIndices[idx]),
+          { mimeType: saveMime },
+        );
+
+        let storedOffline = false;
+        if (!saveRes.savedToPublicDownloads && !saveRes.usedBrowserFallback) {
+          const assembled =
+            downloaded <= 120 * 1024 * 1024
+              ? await assemblePartsAsBlob(id, orderedIndices, saveMime)
+              : null;
+          if (assembled) {
+            storedOffline = await saveBlobOffline(id, assembled);
+            if (storedOffline) await deleteDownloadParts(id);
+          } else {
+            storedOffline = true;
+          }
+        } else {
+          await deleteDownloadParts(id);
+        }
+
+        if (!saveRes.savedToPublicDownloads && !saveRes.usedBrowserFallback && !storedOffline) {
+          throw new Error('تعذر حفظ الحلقة في مجلد التنزيلات بالهاتف؛ تحقق من إذن التخزين وحاول مجدداً.');
+        }
+
+        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+
         this.updateItem(id, {
           status: 'completed',
           progress: 100,
-          speedBps: 0,
+          filename: safeFinalFilename,
+          downloadedBytes: downloaded,
+          totalBytes: totalBytes || downloaded,
+          isEstimatedSize: false,
           activeConnections: undefined,
-          savedRelativeDir: folderLoc.relativeDir,
-          savedDevicePath: folderLoc.displayDir,
-          savedToSystemDownloads: true,
+          speedBps: 0,
+          hasOfflineFile: storedOffline,
+          savedRelativeDir: saveRes.relativeDir,
+          savedDevicePath:
+            saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback
+              ? saveRes.displayPath
+              : 'الذاكرة الداخلية للتطبيق (أوفلاين)',
+          savedNativeUri: saveRes.nativeUri,
+          savedToSystemDownloads: saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback,
         });
         this.notifyDownloadCompleted({
           ...item,
           status: 'completed',
           progress: 100,
-          filename: resolved.filename,
-          savedRelativeDir: folderLoc.relativeDir,
-          savedDevicePath: folderLoc.displayDir,
-          savedToSystemDownloads: true,
+          filename: safeFinalFilename,
+          savedRelativeDir: saveRes.relativeDir,
+          savedDevicePath:
+            saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback
+              ? saveRes.displayPath
+              : 'الذاكرة الداخلية للتطبيق (أوفلاين)',
+          savedNativeUri: saveRes.nativeUri,
+          savedToSystemDownloads: saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback,
         });
-        return;
-      }
-
-      if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
-
-      const requestedConns = this.getEffectiveSegmentConcurrency();
-      this.updateItem(id, {
-        status: 'downloading',
-        progress: item.progress || 0,
-        downloadedBytes: item.downloadedBytes || 0,
-        activeConnections: requestedConns,
-      });
-      this.emitLiveDownloadNotification(
-        { ...item, status: 'downloading', progress: item.progress || 0 },
-        true,
-      );
-
-      // Trigger smart pre-resolution of the next queued episode in parallel
-      void this.maybePreResolveNextQueuedItem(id);
-
-      let safePreferredFilename = sanitizeDownloadFilename(resolved.filename, item.filename);
-      if (item.seasonNumber > 1 && !/\bS\d+\b/i.test(safePreferredFilename)) {
-        const dotIdx = safePreferredFilename.lastIndexOf('.');
-        if (dotIdx > 0) {
-          safePreferredFilename = `${safePreferredFilename.slice(0, dotIdx)}-S${item.seasonNumber}${safePreferredFilename.slice(dotIdx)}`;
-        } else {
-          safePreferredFilename = `${safePreferredFilename}-S${item.seasonNumber}`;
-        }
-      }
-
-      // Fast path on Android native APK: multi-segment resumable downloader in Java
-      if (
-        Capacitor.isNativePlatform() &&
-        resolved.mode !== 'hls' &&
-        hasNativeDirectUrlDownloader()
-      ) {
-        const nativeUrl =
-          (resolved.externalDirectUrl && /^https?:\/\//i.test(resolved.externalDirectUrl)
-            ? resolved.externalDirectUrl
-            : null) ||
-          resolveAbsoluteApiUrlForExternalIntent(resolved.downloadUrl);
-
-        if (nativeUrl && /^https?:\/\//i.test(nativeUrl)) {
-          const nativeRes = await downloadUrlViaAndroidNativeBridge(
-            nativeUrl,
-            folderCtx,
-            safePreferredFilename,
-            resolved.externalDirectMime || 'video/mp4',
-            controller.signal,
-            (p) => {
-              if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
-              const patch: Partial<DownloadQueueItem> = {
-                status: 'downloading',
-                downloadedBytes: p.downloadedBytes,
-                totalBytes:
-                  p.totalBytes > 0
-                    ? p.totalBytes
-                    : item.totalBytes > 0
-                    ? item.totalBytes
-                    : resolvedSize,
-                isEstimatedSize: p.totalBytes <= 0 && resolvedSize > 0,
-                progress: p.progress,
-                speedBps: p.speedBps,
-                activeConnections: requestedConns,
-              };
-              this.updateItem(id, patch, false);
-              this.emitLiveDownloadNotification({ ...item, ...patch });
-            },
-            {
-              jobKey: id,
-              connections: requestedConns,
-            },
-          );
-
-          if (this.manualAbortReasons.has(id) || controller.signal.aborted || nativeRes.paused) {
-            return;
-          }
-          if (nativeRes.savedToPublicDownloads) {
-            this.updateItem(id, {
-              status: 'completed',
-              progress: 100,
-              filename: safePreferredFilename,
-              downloadedBytes: nativeRes.downloadedBytes,
-              totalBytes: nativeRes.totalBytes || nativeRes.downloadedBytes,
-              isEstimatedSize: false,
-              activeConnections: undefined,
-              speedBps: 0,
-              hasOfflineFile: false,
-              savedRelativeDir: nativeRes.relativeDir,
-              savedDevicePath: nativeRes.displayPath,
-              savedNativeUri: nativeRes.nativeUri,
-              savedToSystemDownloads: true,
-            });
-            this.notifyDownloadCompleted({
-              ...item,
-              status: 'completed',
-              progress: 100,
-              filename: safePreferredFilename,
-              savedRelativeDir: nativeRes.relativeDir,
-              savedDevicePath: nativeRes.displayPath,
-              savedNativeUri: nativeRes.nativeUri,
-              savedToSystemDownloads: true,
-            });
-            return;
-          }
-          // Fall through cleanly if native direct URL needed proxy/cookies
-        }
-      }
-
-      if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
-      let streamUrl = resolveApiUrl(resolved.downloadUrl);
-      let probe = await this.probeRemoteUrl(streamUrl, controller.signal);
-
-      // Re-resolve if URL expired before probing
-      if (probe.contentType.includes('text/html') && !controller.signal.aborted && !this.manualAbortReasons.has(id)) {
-        resolved = await this.resolveEpisodeWithFallback(item, controller.signal, true);
-        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
-        streamUrl = resolveApiUrl(resolved.downloadUrl);
-        probe = await this.probeRemoteUrl(streamUrl, controller.signal);
-      }
-
-      const isHlsResponse =
-        resolved.mode === 'hls' ||
-        probe.contentType.includes('mpegurl') ||
-        /\.m3u8(?:$|[?#])/i.test(streamUrl);
-
-      let finalFilename = resolved.filename;
-      let partCount = 0;
-      let downloaded = 0;
-      let totalBytes = probe.totalBytes > 0 ? probe.totalBytes : resolvedSize;
-      let isEstimated = probe.isEstimated || (probe.totalBytes <= 0 && resolvedSize > 0);
-      let saveMime = isHlsResponse ? 'application/octet-stream' : 'video/mp4';
-
-      if (isHlsResponse) {
-        const resp = await fetchWithTimeout(
-          streamUrl,
-          {},
-          controller.signal,
-          30_000,
-          'تأخر سيرفر البث في الاستجابة، أعد المحاولة.',
-        );
-        const playlistText = await resp.text();
-        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
-        if (!resp.ok || !playlistText.includes('#EXTM3U')) {
-          throw new Error('استجابة البث غير صالحة للتنزيل، أعد المحاولة.');
-        }
-
-        const hlsResult = await this.downloadHlsPlaylistToParts(
-          id,
-          playlistText,
-          streamUrl,
-          controller.signal,
-          (dlBytes, estTotal, progress, speedBps, estFlag, activeConns) => {
-            if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
-            const patch: Partial<DownloadQueueItem> = {
-              status: 'downloading',
-              downloadedBytes: dlBytes,
-              totalBytes: estTotal,
-              isEstimatedSize: estFlag,
-              progress,
-              speedBps,
-              activeConnections: activeConns,
-            };
-            this.updateItem(id, patch, false);
-            this.emitLiveDownloadNotification({ ...item, ...patch });
-          },
-          item.requestedQuality,
-          requestedConns,
-        );
-        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
-        partCount = hlsResult.partCount;
-        downloaded = hlsResult.totalBytes;
-        totalBytes = hlsResult.totalBytes;
-        isEstimated = false;
-        finalFilename = finalFilename.replace(/\.(mp4|mkv|webm)$/i, '.ts');
-      } else {
-        if (totalBytes > 0) {
-          this.updateItem(id, { totalBytes, isEstimatedSize: isEstimated }, false);
-        }
-        const mp4Result = await this.downloadMp4ToParts(
-          item,
-          streamUrl,
-          totalBytes,
-          probe.contentType,
-          probe.acceptRanges,
-          controller,
-          (dlBytes, exactTotal, progress, speedBps, activeConns) => {
-            if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
-            const patch: Partial<DownloadQueueItem> = {
-              status: 'downloading',
-              downloadedBytes: dlBytes,
-              totalBytes: exactTotal,
-              isEstimatedSize: exactTotal <= 0 ? isEstimated : false,
-              progress,
-              speedBps,
-              activeConnections: activeConns,
-            };
-            this.updateItem(id, patch, false);
-            this.emitLiveDownloadNotification({ ...item, ...patch });
-          },
-          async () => {
-            const refreshed = await this.resolveEpisodeWithFallback(item, controller.signal, true);
-            const nextUrl = resolveApiUrl(refreshed.downloadUrl);
-            this.updateItem(
-              id,
-              {
-                downloadUrl: refreshed.downloadUrl,
-                externalDirectUrl: refreshed.externalDirectUrl,
-                externalDirectMime: refreshed.externalDirectMime,
-              },
-              false,
-            );
-            return nextUrl;
-          },
-        );
-        if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
-        partCount = mp4Result.partCount;
-        downloaded = mp4Result.totalBytes;
-        totalBytes = totalBytes > 0 ? totalBytes : mp4Result.totalBytes;
-        isEstimated = false;
-        saveMime = mp4Result.contentType || 'video/mp4';
-      }
-
-      if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
-      if (downloaded <= 0 || partCount <= 0) {
-        throw new Error('استُلم ملف فارغ من السيرفر، أعد المحاولة.');
-      }
-
-      let safeFinalFilename = sanitizeDownloadFilename(finalFilename, item.filename);
-      if (item.seasonNumber > 1 && !/\bS\d+\b/i.test(safeFinalFilename)) {
-        const dotIdx = safeFinalFilename.lastIndexOf('.');
-        if (dotIdx > 0) {
-          safeFinalFilename = `${safeFinalFilename.slice(0, dotIdx)}-S${item.seasonNumber}${safeFinalFilename.slice(dotIdx)}`;
-        } else {
-          safeFinalFilename = `${safeFinalFilename}-S${item.seasonNumber}`;
-        }
-      }
-
-      const seq = await getSequentialStreamParts(id);
-      const orderedIndices = seq.partIndices;
-      const saveRes = await savePartsToStructuredDownloads(
-        folderCtx,
-        safeFinalFilename,
-        orderedIndices.length,
-        (idx) => getDownloadPart(id, orderedIndices[idx]),
-        { mimeType: saveMime },
-      );
-
-      let storedOffline = false;
-      if (!saveRes.savedToPublicDownloads && !saveRes.usedBrowserFallback) {
-        // Keep parts in chunk store (or assemble if small) so offline playback NEVER fails
-        const assembled =
-          downloaded <= 120 * 1024 * 1024
-            ? await assemblePartsAsBlob(id, orderedIndices, saveMime)
-            : null;
-        if (assembled) {
-          storedOffline = await saveBlobOffline(id, assembled);
-          if (storedOffline) await deleteDownloadParts(id);
-        } else {
-          storedOffline = true; // Parts remain directly playable via getOfflineVideoUrl(id)
-        }
-      } else {
-        await deleteDownloadParts(id);
-      }
-
-      if (!saveRes.savedToPublicDownloads && !saveRes.usedBrowserFallback && !storedOffline) {
-        throw new Error('تعذر حفظ الحلقة في مجلد التنزيلات بالهاتف؛ تحقق من إذن التخزين وحاول مجدداً.');
-      }
-
-      if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
-
-      this.updateItem(id, {
-        status: 'completed',
-        progress: 100,
-        filename: safeFinalFilename,
-        downloadedBytes: downloaded,
-        totalBytes: totalBytes || downloaded,
-        isEstimatedSize: false,
-        activeConnections: undefined,
-        speedBps: 0,
-        hasOfflineFile: storedOffline,
-        savedRelativeDir: saveRes.relativeDir,
-        savedDevicePath:
-          saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback
-            ? saveRes.displayPath
-            : 'الذاكرة الداخلية للتطبيق (أوفلاين)',
-        savedNativeUri: saveRes.nativeUri,
-        savedToSystemDownloads: saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback,
-      });
-      this.notifyDownloadCompleted({
-        ...item,
-        status: 'completed',
-        progress: 100,
-        filename: safeFinalFilename,
-        savedRelativeDir: saveRes.relativeDir,
-        savedDevicePath:
-          saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback
-            ? saveRes.displayPath
-            : 'الذاكرة الداخلية للتطبيق (أوفلاين)',
-        savedNativeUri: saveRes.nativeUri,
-        savedToSystemDownloads: saveRes.savedToPublicDownloads || saveRes.usedBrowserFallback,
       });
     } catch (err: any) {
       if (this.manualAbortReasons.has(id) || controller.signal.aborted) {

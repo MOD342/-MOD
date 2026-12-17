@@ -457,7 +457,7 @@ router.all(
 router.post(
   "/anime/resolve-download",
   handleAsync(async (req: Request, res: Response) => {
-    const { url, fallbackUrls, serverCandidates, preferredQuality, title, ep, preferExternal } = req.body || {};
+    const { url, fallbackUrls, serverCandidates, preferredQuality, preferServerName, title, ep, preferExternal } = req.body || {};
     const serverMetaMap: Record<string, { quality?: string; serverName?: string }> = {};
     const candidateFromObjects: string[] = [];
 
@@ -504,6 +504,7 @@ router.post(
       !wantPublicExternal,
       normalizedPref,
       serverMetaMap,
+      typeof preferServerName === "string" ? preferServerName : undefined,
     );
 
     if (!resolved) {

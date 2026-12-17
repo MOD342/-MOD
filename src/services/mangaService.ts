@@ -1816,6 +1816,9 @@ export const mangaService = {
     if (!bypassCache && rawId && /^\d+$/.test(rawId)) {
       const fastCached = await serverCache.get<MangaChapterItem[]>(`manga_chapters_v13_al_${rawId}`, false);
       if (fastCached && fastCached.length > 0) {
+        if (!mdId) {
+          mdId = (await serverCache.get<string>(`manga_md_map_al_${rawId}`, false).catch(() => null)) || null;
+        }
         return { mangadexId: mdId, chapters: fastCached };
       }
     }
@@ -2200,6 +2203,9 @@ export const mangaService = {
       (a, b) => b.chapterNumber - a.chapterNumber,
     );
 
+    if (mdId && rawId && /^\d+$/.test(rawId)) {
+      await serverCache.set(`manga_md_map_al_${rawId}`, mdId, 7 * 24 * 60 * 60 * 1000);
+    }
     if (chapters.length > 0) {
       await serverCache.set(cacheKey, chapters, 30 * 60 * 1000);
     }

@@ -4,6 +4,7 @@ import { handleFirestoreError, OperationType } from '../firebaseUtils';
 import { cleanAnimeTitle, getUnifiedWorkTitle, isGarbageAnimeBadgeTitle } from '../utils/animeTitleCleaner';
 import { isDeadLegacyHostUrl } from '../utils/arabicSourcesEdge';
 import { resolveApiUrl } from '../utils/apiUrl';
+import { resolveIdMapping, upsertIdMapping, upsertIdMappingsBatch } from './idMappingService';
 
 const EPHEMERAL_CHAPTER_FRESH_MS = 10 * 60 * 1000;
 const EPHEMERAL_CHAPTER_STALE_MS = 20 * 60 * 1000;
@@ -67,7 +68,7 @@ const IDB_STORE = 'entries';
 const WRITE_BUDGET_KEY = 'otaku_cloud_write_budget_v1';
 const QUOTA_BREAKER_KEY = 'otaku_cloud_quota_breaker_v1';
 const PREF_SERVER_KEY = 'otaku_pref_server_host_v1';
-const RECENT_LOCAL_KEY = 'otaku_recent_episodes_device_v3';
+const RECENT_LOCAL_KEY = 'otaku_recent_episodes_device_v4';
 
 const MAX_DAILY_CLOUD_WRITES = 150;
 const SEGMENT_CHUNK_SIZE = 350;
@@ -960,8 +961,8 @@ async function fetchLiveAndSyncBundle<T>(
 // ============================================================================
 // Domain 2: Unified Anime Details + Episodes Segmentation (`catalog_anime`)
 // ============================================================================
-const ANIME_CATALOG_SCHEMA_VERSION = 12;
-const ANIME_LOCAL_KEY_PREFIX = 'anime_v12:';
+const ANIME_CATALOG_SCHEMA_VERSION = 13;
+const ANIME_LOCAL_KEY_PREFIX = 'anime_v13:';
 const SLUG_HINTS_STORAGE_KEY = 'otaku_anime_slug_hints_v1';
 const RECENT_TITLES_IDX_KEY = 'otaku_recent_titles_idx_v1';
 const animeSlugHintsMap = new Map<
@@ -1149,6 +1150,14 @@ export function rememberAnimeSlugHint(
       localStorage.setItem(SLUG_HINTS_STORAGE_KEY, JSON.stringify(nextObj));
     }
   } catch {}
+  upsertIdMapping({
+    id: key,
+    mediaType: 'anime',
+    anilistId: merged.anilistId,
+    malId: /^\d+$/.test(key) ? Number(key) : undefined,
+    title: merged.title,
+    slugs: merged.okanimeSlug ? { okanime: merged.okanimeSlug } : undefined,
+  });
 }
 
 export function getAnimeSlugHint(
@@ -1168,6 +1177,18 @@ export function getAnimeSlugHint(
       }
     }
   } catch {}
+  const mapped = resolveIdMapping({ id: key, mediaType: 'anime' });
+  if (mapped) {
+    const recovered = {
+      okanimeSlug: mapped.slugs?.okanime,
+      title: mapped.title || mapped.englishTitle || mapped.romajiTitle,
+      anilistId: mapped.anilistId,
+    };
+    if (recovered.okanimeSlug || recovered.title || recovered.anilistId) {
+      animeSlugHintsMap.set(key, recovered);
+      return recovered;
+    }
+  }
   return null;
 }
 
@@ -1259,22 +1280,44 @@ export function rememberMangaHint(id: string | number, hint: MangaHintInfo): voi
       localStorage.setItem(MANGA_HINTS_STORAGE_KEY, JSON.stringify(nextObj));
     }
   } catch {}
+  upsertIdMapping({
+    id: key,
+    mediaType: 'manga',
+    anilistId: /^\d+$/.test(key) ? Number(key) : undefined,
+    mangadexId: merged.mangadexId,
+    title: merged.title,
+    englishTitle: merged.englishTitle,
+    romajiTitle: merged.romajiTitle,
+  });
 }
 
 export function rememberMangaHintsBatch(items: any[]): void {
   if (!Array.isArray(items) || items.length === 0) return;
+  const mappingBatch: Array<{
+    id: string;
+    mediaType: 'manga';
+    anilistId?: number;
+    malId?: number;
+    mangadexId?: string;
+    title?: string;
+    englishTitle?: string;
+    romajiTitle?: string;
+    slugs?: Record<string, string | undefined>;
+  }> = [];
+
   for (const item of items.slice(0, 60)) {
     const id = item?._id || item?.id || item?.mangaId;
     if (!id) continue;
     const key = String(id);
-    mangaHintsMap.set(key, {
+    const info: MangaHintInfo = {
       title: item?.title,
       englishTitle: item?.englishTitle || item?.title,
       romajiTitle: item?.romajiTitle,
       mangadexId: item?.mangadexId,
       chaptersCount: Number(item?.chaptersCount || 0) || undefined,
       synonyms: Array.isArray(item?.synonyms) ? item.synonyms.slice(0, 6) : undefined,
-    });
+    };
+    mangaHintsMap.set(key, info);
     rememberWorkPreview(key, {
       kind: 'manga',
       title: item?.title || item?.englishTitle,
@@ -1285,7 +1328,23 @@ export function rememberMangaHintsBatch(items: any[]): void {
       status: item?.status,
       chaptersCount: Number(item?.chaptersCount || 0) || undefined,
     });
+    mappingBatch.push({
+      id: key,
+      mediaType: 'manga',
+      anilistId: Number(item?.anilistId || (/^\d+$/.test(key) ? key : 0)) || undefined,
+      malId: Number(item?.malId || item?.mal_id || 0) || undefined,
+      mangadexId: info.mangadexId,
+      title: info.title,
+      englishTitle: info.englishTitle,
+      romajiTitle: info.romajiTitle,
+      slugs: {
+        azora: item?.azoraSlug || (item?.source === 'azoramoon' ? item?.slug : undefined),
+        olympus: item?.olympusSlug,
+        teamx: item?.teamxSlug,
+      },
+    });
   }
+  upsertIdMappingsBatch(mappingBatch);
 }
 
 export function getMangaHint(id: string | number): MangaHintInfo | null {
@@ -1303,6 +1362,19 @@ export function getMangaHint(id: string | number): MangaHintInfo | null {
       }
     }
   } catch {}
+  const mapped = resolveIdMapping({ id: key, mediaType: 'manga' });
+  if (mapped) {
+    const recovered: MangaHintInfo = {
+      title: mapped.title,
+      englishTitle: mapped.englishTitle,
+      romajiTitle: mapped.romajiTitle,
+      mangadexId: mapped.mangadexId,
+    };
+    if (recovered.title || recovered.englishTitle || recovered.romajiTitle || recovered.mangadexId) {
+      mangaHintsMap.set(key, recovered);
+      return recovered;
+    }
+  }
   return null;
 }
 
@@ -1347,12 +1419,11 @@ function isAnimeDetailsIncomplete(data: any): boolean {
     const noChars = !Array.isArray(data.characters) || data.characters.length === 0;
     const noRel = !Array.isArray(data.related) || data.related.length === 0;
     const noRecs = !Array.isArray(data.jikanRecommendations) || data.jikanRecommendations.length === 0;
-    const fewGenres = !Array.isArray(data.genres) || data.genres.length <= 2;
     const looksLikeSequel =
       /(?:season|s|cour|part)\s*(?:2|3|4|5|6)|\b(?:2nd|3rd|4th|ii|iii|iv|v)\b|الموسم\s*(?:2|3|4|الثاني|الثالث)/i.test(
         `${data.title || ''} ${data.englishTitle || ''} ${data.romajiTitle || ''}`,
       ) || Number(data.activeSeason || 1) >= 2;
-    if (noRecs || (noChars && noRel && fewGenres) || (looksLikeSequel && noRel)) return true;
+    if (noRecs || noChars || (looksLikeSequel && noRel)) return true;
   }
   const eps: any[] = Array.isArray(data.episodes) ? data.episodes : [];
   if (eps.length === 0) return true;
@@ -1690,6 +1761,21 @@ async function fetchLiveAnimeAndSync(
         updatedAt: now,
       });
     }
+
+    upsertIdMapping({
+      id: data._id || rawId,
+      mediaType: 'anime',
+      anilistId: data.anilistId,
+      malId: data.malId || data.mal_id,
+      title: data.title,
+      englishTitle: data.englishTitle,
+      romajiTitle: data.romajiTitle,
+      slugs: {
+        okanime: data.okanimeSlug || (data.source === 'okanime' ? data.slug : undefined),
+        anime3rb: data.anime3rbSlug,
+        anime4up: data.anime4upSlug,
+      },
+    });
 
     void syncCompactAnimeToCloud(docId, data, isOngoing, freshUntil, staleUntil, existingCloudDoc);
     return withRecentTitleAttached(data, rawId);
@@ -2069,6 +2155,21 @@ async function fetchLiveMangaAndSync(
     if (resolvedMdId && details.mangadexId !== resolvedMdId) {
       details = { ...details, mangadexId: resolvedMdId };
     }
+    upsertIdMapping({
+      id: details._id || mangaId,
+      mediaType: 'manga',
+      anilistId: details.anilistId,
+      malId: details.malId || details.mal_id,
+      mangadexId: resolvedMdId,
+      title: details.title,
+      englishTitle: details.englishTitle,
+      romajiTitle: details.romajiTitle,
+      slugs: {
+        azora: details.azoraSlug || (details.source === 'azoramoon' ? details.slug : undefined),
+        olympus: details.olympusSlug,
+        teamx: details.teamxSlug,
+      },
+    });
     options?.onChapters?.(chapters, resolvedMdId, 'live');
 
     if (chapters.length === 0) {
@@ -2144,12 +2245,24 @@ export async function getMangaChaptersOnlyWithCloud(
     return localHit.data.chapters;
   }
 
+  const mappedHint = resolveIdMapping({
+    id: mangaId,
+    mediaType: 'manga',
+    anilistId: manga?.anilistId,
+    malId: manga?.malId || manga?.mal_id,
+    mangadexId: manga?.mangadexId,
+    title: manga?.englishTitle || manga?.title,
+  });
+  const effectiveTitle = String(manga.englishTitle || manga.title || mappedHint?.englishTitle || mappedHint?.title || '');
+  const effectiveMdId = String(manga.mangadexId || mappedHint?.mangadexId || '').trim();
+  const effectiveAltTitle = String(manga.romajiTitle || mappedHint?.romajiTitle || '').trim();
+
   const qs = new URLSearchParams({
     mangaId,
-    title: String(manga.englishTitle || manga.title || ''),
+    title: effectiveTitle,
   });
-  if (manga.mangadexId) qs.set('mangadexId', String(manga.mangadexId));
-  if (manga.romajiTitle) qs.set('altTitle', String(manga.romajiTitle));
+  if (effectiveMdId) qs.set('mangadexId', effectiveMdId);
+  if (effectiveAltTitle) qs.set('altTitle', effectiveAltTitle);
   if (Number(manga.chaptersCount || 0) > 0) qs.set('expectedChapters', String(manga.chaptersCount));
   if (Array.isArray(manga.synonyms) && manga.synonyms.length > 0) {
     const usableSyns = manga.synonyms
@@ -2161,7 +2274,19 @@ export async function getMangaChaptersOnlyWithCloud(
   const cloudPromise = safeCloudGetFast('catalog_manga', docId, 500).catch(() => null);
   const liveChPromise = fetch(`/api/manga/chapters?${qs.toString()}`)
     .then((r) => safeParseJsonResponse(r))
-    .then((res) => (Array.isArray(res?.chapters) ? res.chapters : []))
+    .then((res) => {
+      if (res?.mangadexId) {
+        upsertIdMapping({
+          id: mangaId,
+          mediaType: 'manga',
+          anilistId: manga?.anilistId || (/^\d+$/.test(mangaId) ? Number(mangaId) : undefined),
+          mangadexId: res.mangadexId,
+          title: effectiveTitle || undefined,
+          romajiTitle: effectiveAltTitle || undefined,
+        });
+      }
+      return Array.isArray(res?.chapters) ? res.chapters : [];
+    })
     .catch(() => []);
 
   const firstWin = await Promise.race([
@@ -3061,6 +3186,7 @@ function normalizeRecentList(rawList: any[], prefix = 'recent'): any[] {
 export function isCorruptedRecentState(items: any[]): boolean {
   if (!Array.isArray(items) || items.length === 0) return true;
   let missingPosters = 0;
+  let lowResPosters = 0;
   for (const item of items) {
     const t = String(item?.animeId?.title || item?.title || '').trim();
     if (
@@ -3073,18 +3199,21 @@ export function isCorruptedRecentState(items: any[]): boolean {
     const p = String(item?.animeId?.posterUrl || item?.posterUrl || item?.imageUrl || '');
     if (!/^https?:\/\//i.test(p) || p.includes('item.poster')) {
       missingPosters++;
+    } else if (/-\d{2,3}x\d{2,3}\.|wp-content\/uploads\/.*-\d+x\d+|-thumbnail\./i.test(p)) {
+      lowResPosters++;
     }
   }
-  return missingPosters >= Math.ceil(items.length * 0.5);
+  return missingPosters >= Math.ceil(items.length * 0.5) || lowResPosters >= Math.ceil(items.length * 0.6);
 }
 
 export const recentEpisodesLocal = {
   getCached(page = 1): RecentEpisodesDeviceState | null {
     try {
       if (typeof localStorage === 'undefined') return null;
-      // Purge older v1/v2 keys automatically if still around
+      // Purge older v1/v2/v3 keys automatically if still around
       localStorage.removeItem(`otaku_recent_episodes_device_v1_p${page}`);
       localStorage.removeItem(`otaku_recent_episodes_device_v2_p${page}`);
+      localStorage.removeItem(`otaku_recent_episodes_device_v3_p${page}`);
       const raw = localStorage.getItem(`${RECENT_LOCAL_KEY}_p${page}`);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as RecentEpisodesDeviceState;

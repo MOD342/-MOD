@@ -89,10 +89,39 @@ export function createApiExpressApp(): express.Express {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
 
-  // Lightweight high-concurrency rate limiter & socket timeout guard for /api
+  // Tiered high-concurrency rate limiter & socket timeout guard for /api (matches Edge Worker tiers)
+  type ApiRateTier = 'strict' | 'heavy' | 'general';
+  const API_RATE_LIMITS: Record<ApiRateTier, { maxReqs: number; windowMs: number }> = {
+    strict: { maxReqs: 20, windowMs: 60_000 },
+    heavy: { maxReqs: 60, windowMs: 60_000 },
+    general: { maxReqs: 240, windowMs: 60_000 },
+  };
   const ipRateWindow = new Map<string, { count: number; resetAt: number }>();
-  const RATE_WINDOW_MS = 60_000;
-  const RATE_MAX_REQUESTS = 240;
+
+  const classifyApiRateTier = (reqPath: string, method: string): ApiRateTier | null => {
+    if (reqPath === '/health' || reqPath === '/system/health') return null;
+    if (
+      reqPath === '/ai/chat' ||
+      reqPath.startsWith('/email/') ||
+      reqPath === '/push/register-device' ||
+      reqPath === '/push/notify-user'
+    ) {
+      return 'strict';
+    }
+    if (
+      (method === 'POST' &&
+        (reqPath === '/anime/servers' ||
+          reqPath === '/anime/extract' ||
+          reqPath === '/anime/resolve-download' ||
+          reqPath === '/anime/resolve-play' ||
+          reqPath === '/anime/translate-synopsis')) ||
+      reqPath === '/anime/search' ||
+      reqPath === '/manga/search'
+    ) {
+      return 'heavy';
+    }
+    return 'general';
+  };
 
   if (!process.env.VERCEL) {
     const gcTimer = setInterval(() => {
@@ -114,27 +143,42 @@ export function createApiExpressApp(): express.Express {
       req.path.includes('manga/image-proxy') ||
       req.path === '/anime/download';
 
-    if (!isMediaProxy && req.path !== '/health') {
-      const clientIp = String(req.ip || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim();
+    const tier = classifyApiRateTier(req.path, req.method.toUpperCase());
+    if (!isMediaProxy && tier) {
+      const clientIp =
+        String(req.ip || req.headers['x-forwarded-for'] || 'unknown')
+          .split(',')[0]
+          .trim()
+          .slice(0, 80) || 'unknown';
       const now = Date.now();
-      let bucket = ipRateWindow.get(clientIp);
+      const cfg = API_RATE_LIMITS[tier];
+      const bucketKey = `${tier}:${clientIp}`;
+      let bucket = ipRateWindow.get(bucketKey);
       if (!bucket || now > bucket.resetAt) {
-        bucket = { count: 1, resetAt: now + RATE_WINDOW_MS };
+        bucket = { count: 1, resetAt: now + cfg.windowMs };
         if (ipRateWindow.size > 5000) {
           const oldest = ipRateWindow.keys().next().value;
           if (oldest !== undefined) ipRateWindow.delete(oldest);
         }
-        ipRateWindow.set(clientIp, bucket);
+        ipRateWindow.set(bucketKey, bucket);
       } else {
         bucket.count += 1;
       }
 
-      if (bucket.count > RATE_MAX_REQUESTS) {
+      if (bucket.count > cfg.maxReqs) {
+        const retryAfterSec = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+        res.setHeader('Retry-After', String(retryAfterSec));
+        res.setHeader('X-RateLimit-Tier', tier);
+        res.setHeader('X-RateLimit-Remaining', '0');
         return res.status(429).json({
           success: false,
+          tier,
+          retryAfterSec,
           message: 'تم تجاوز الحد المؤقت للطلبات، يرجى المحاولة بعد ثوانٍ قليلة.',
         });
       }
+      res.setHeader('X-RateLimit-Tier', tier);
+      res.setHeader('X-RateLimit-Remaining', String(Math.max(0, cfg.maxReqs - bucket.count)));
 
       const isResolveEndpoint =
         req.path === '/anime/resolve-download' ||

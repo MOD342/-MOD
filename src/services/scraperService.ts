@@ -1,6 +1,7 @@
 import * as cheerio from 'cheerio';
 import { serverCache } from './cacheService';
 import { anilistService } from './anilistService';
+import { resolveIdMapping, upsertIdMapping } from './idMappingService';
 import { cleanAnimeTitle, isGarbageAnimeBadgeTitle } from '../utils/animeTitleCleaner';
 import {
   CURATED_ANIME_LIST,
@@ -958,11 +959,14 @@ export class ScraperService {
       }
 
       if (validItems.length > 0) {
-        await this.setCache(cacheKey, validItems, 5 * 60 * 1000);
+        const enrichedItems = await anilistService
+          .batchResolveRecentAnimePosters(validItems)
+          .catch(() => validItems);
+        await this.setCache(cacheKey, enrichedItems, 5 * 60 * 1000);
         if (safePage === 1) {
-          await this.setCache('recent_episodes', validItems, 5 * 60 * 1000);
+          await this.setCache('recent_episodes', enrichedItems, 5 * 60 * 1000);
         }
-        return validItems;
+        return enrichedItems;
       }
 
       throw new Error('No recent episodes found from OkAnime, Anime4up, or Shahiid');
@@ -1848,9 +1852,25 @@ export class ScraperService {
         }
       };
 
+      const mappedAnime = resolveIdMapping({
+        id: animeId || jikanId || undefined,
+        mediaType: 'anime',
+        malId: /^\d+$/.test(jikanId) ? jikanId : undefined,
+        slug: okanimeSlug || undefined,
+        title: romajiTitle || englishTitle || animeTitle || undefined,
+      });
+      if (mappedAnime?.malId && (!jikanId || !/^\d+$/.test(jikanId))) {
+        jikanId = String(mappedAnime.malId);
+      }
+
       pushCandidateTitle(romajiTitle);
       pushCandidateTitle(englishTitle);
       pushCandidateTitle(animeTitle);
+      if (mappedAnime) {
+        pushCandidateTitle(mappedAnime.romajiTitle);
+        pushCandidateTitle(mappedAnime.englishTitle);
+        pushCandidateTitle(mappedAnime.title);
+      }
 
       // Direct source routing (SpacePowerFan, EgyDead, Anime4up, MySeed)
       let directSourceServers: EpisodeServer[] | null = null;
@@ -1921,6 +1941,8 @@ export class ScraperService {
         resolvedPrimarySlug = this.extractAnimeSlugFromUrl(rawInput);
       } else if (animeId && !/^\d+$/.test(String(animeId)) && !String(animeId).startsWith('search-')) {
         resolvedPrimarySlug = String(animeId);
+      } else if (mappedAnime?.slugs?.okanime) {
+        resolvedPrimarySlug = mappedAnime.slugs.okanime;
       }
 
       if (resolvedPrimarySlug && !resolvedPrimarySlug.startsWith('spf__') && !resolvedPrimarySlug.startsWith('egy__')) {
@@ -2276,6 +2298,15 @@ export class ScraperService {
 
       if (finalServers.length > 0) {
         await this.setCache(cacheKey, finalServers, 10 * 60 * 1000);
+        upsertIdMapping({
+          id: animeId || jikanId || resolvedPrimarySlug || undefined,
+          mediaType: 'anime',
+          malId: /^\d+$/.test(jikanId) ? Number(jikanId) : undefined,
+          title: animeTitle || candidateTitles[0],
+          englishTitle: englishTitle || undefined,
+          romajiTitle: romajiTitle || undefined,
+          slugs: resolvedPrimarySlug ? { okanime: resolvedPrimarySlug } : undefined,
+        });
       }
       return finalServers;
     } catch {

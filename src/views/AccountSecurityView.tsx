@@ -30,6 +30,8 @@ import {
   Volume2,
   BatteryCharging,
   Cpu,
+  Download,
+  Upload,
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
@@ -66,6 +68,10 @@ import {
   requestFcmPushRegistration,
   type FcmClientStatus,
 } from '../services/fcmPushService';
+import {
+  exportLibraryBackupFile,
+  importLibraryBackupJson,
+} from '../services/backupService';
 
 interface AccountSecurityViewProps {
   onBack: () => void;
@@ -119,6 +125,9 @@ export default function AccountSecurityView({
 
   const [clearingCache, setClearingCache] = useState(false);
   const [cacheMessage, setCacheMessage] = useState<string | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMsg, setBackupMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const backupFileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [dataSaver, setDataSaver] = useState<boolean>(() => getDataSaverEnabled());
 
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(() =>
@@ -432,6 +441,54 @@ export default function AccountSecurityView({
     }
   };
 
+  const handleExportBackup = async () => {
+    if (backupBusy) return;
+    setBackupBusy(true);
+    setBackupMsg(null);
+    try {
+      const res = await exportLibraryBackupFile(user?.id);
+      setBackupMsg({
+        type: 'success',
+        text:
+          res.savedLocation === 'native_documents'
+            ? `تم حفظ النسخة الاحتياطية في المستندات/OtakuMOD/Backups (${res.counts.anime} أنمي · ${res.counts.manga} مانجا).`
+            : `تم تنزيل النسخة الاحتياطية ${res.fileName} (${res.counts.anime} أنمي · ${res.counts.manga} مانجا).`,
+      });
+    } catch (err: any) {
+      setBackupMsg({
+        type: 'error',
+        text: err?.message || 'تعذر تصدير النسخة الاحتياطية.',
+      });
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleImportBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || backupBusy) return;
+    setBackupBusy(true);
+    setBackupMsg(null);
+    try {
+      const text = await file.text();
+      const summary = await importLibraryBackupJson(text, user?.id);
+      setBackupMsg({
+        type: 'success',
+        text: `تم استيراد ${summary.animeImported} أنمي، ${summary.mangaImported} مانجا، ${summary.listsImported} قوائم، و${summary.historyImported} سجل مشاهدة/قراءة${
+          summary.syncedToCloud ? ' ومزامنتها مع السحابة ✓' : ' محلياً بنجاح ✓'
+        }.`,
+      });
+    } catch (err: any) {
+      setBackupMsg({
+        type: 'error',
+        text: err?.message || 'فشل استيراد ملف النسخة الاحتياطية.',
+      });
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
   const handleSignOut = async () => {
     await logout();
     if (onLogout) onLogout();
@@ -611,6 +668,61 @@ export default function AccountSecurityView({
                   {clearingCache ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
                   <span>تفريغ الكاش</span>
                 </button>
+              </div>
+
+              {/* Local/Cloud JSON Library Backup & Restore */}
+              <div className="bg-[#08080c] border border-white/[0.06] rounded-xl px-4 py-3.5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-white">نسخة احتياطية واستيراد المكتبة (JSON)</div>
+                    <div className="text-[11px] text-neutral-400 mt-0.5 leading-snug">
+                      احفظ قوائمك وسجل المشاهدة والقراءة في ملف آمن لنقلها بين الأجهزة أو استعادتها في أي وقت (يعمل للزوار والحسابات).
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <input
+                      ref={backupFileInputRef}
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={handleImportBackupFile}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={backupBusy}
+                      onClick={handleExportBackup}
+                      className="min-h-[40px] px-3.5 rounded-xl bg-sky-500/12 hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                    >
+                      {backupBusy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                      <span>تصدير</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={backupBusy}
+                      onClick={() => backupFileInputRef.current?.click()}
+                      className="min-h-[40px] px-3.5 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Upload size={14} />
+                      <span>استيراد</span>
+                    </button>
+                  </div>
+                </div>
+                {backupMsg && (
+                  <div
+                    className={`p-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-2 ${
+                      backupMsg.type === 'success'
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                        : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                    }`}
+                  >
+                    {backupMsg.type === 'success' ? (
+                      <CheckCircle2 size={14} className="shrink-0" />
+                    ) : (
+                      <AlertCircle size={14} className="shrink-0" />
+                    )}
+                    <span>{backupMsg.text}</span>
+                  </div>
+                )}
               </div>
             </section>
 

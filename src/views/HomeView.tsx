@@ -167,7 +167,7 @@ export default function HomeView({
   });
   const todayKey = WEEK_DAYS[new Date().getDay()].key;
   const ramSeedDashboard = useMemo(() => {
-    const seed = cloudCatalogService.peekBundleRam<any>('dashboard', `dash_v10_${todayKey}_auto_best_season`);
+    const seed = cloudCatalogService.peekBundleRam<any>('dashboard', `dash_v11_${todayKey}_auto_best_season`);
     return hasValidDashboardCore(seed) ? seed : null;
   }, [todayKey]);
   const [dashboardError, setDashboardError] = useState(false);
@@ -316,7 +316,7 @@ export default function HomeView({
       const clientDay = daysMap[new Date().getDay()];
       const activeSeason = customSeason || sliderSettings.season || 'auto';
       const activeMode = customSliderMode || sliderSettings.sliderMode || 'best_season';
-      const bundleId = `dash_v10_${clientDay}_${activeSeason}_${activeMode}`;
+      const bundleId = `dash_v11_${clientDay}_${activeSeason}_${activeMode}`;
 
       const applyDashboardData = (data: any): boolean => {
         if (!data || !hasValidDashboardCore(data)) return false;

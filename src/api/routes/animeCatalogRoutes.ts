@@ -249,7 +249,7 @@ router.get(
       }
 
       // Now check cache AFTER resolving random ID (honor bypass=true and reject empty/gapped/sectionless/mismatched caches)
-      const cached = !bypassCache ? await serverCache.get<any>(`anime-details-v15-${id}`) : null;
+      const cached = !bypassCache ? await serverCache.get<any>(`anime-details-v16-${id}`) : null;
       const cachedMaxEp = Array.isArray(cached?.episodes)
         ? cached.episodes.reduce((m: number, e: any) => Math.max(m, parseInt(e?.num, 10) || 0), 0)
         : 0;
@@ -273,7 +273,7 @@ router.get(
       const isCachedIncomplete =
         !cached ||
         cachedTitleMismatch ||
-        Number(cached.catalogSchemaVersion || 0) < 11 ||
+        Number(cached.catalogSchemaVersion || 0) < 13 ||
         Number(cached.relatedGraphVersion || 0) < 3 ||
         cachedSectionsEmpty ||
         (cached.status !== "قادم" &&
@@ -284,7 +284,7 @@ router.get(
         cached !== null &&
         !isCachedIncomplete &&
         !isGarbageAnimeBadgeTitle(cached.title) &&
-        Number(cached.catalogSchemaVersion || 0) >= 12 &&
+        Number(cached.catalogSchemaVersion || 0) >= 13 &&
         (!slugHint || cached.okanimeSlug === slugHint || (Array.isArray(cached.episodes) && cached.episodes.length > 0)) &&
         cached.description &&
         cached.description !== "جاري تحديث قصة وتفاصيل هذا الأنمي قريباً."
@@ -921,7 +921,7 @@ router.get(
       data.characters = characters.slice(0, 100);
       data.related = related.sort((a, b) => (Number(a.mal_id) || 0) - (Number(b.mal_id) || 0));
       data.relatedGraphVersion = 3;
-      data.catalogSchemaVersion = 12;
+      data.catalogSchemaVersion = 13;
       if (isDirectDubbedSource) {
         data.isDubbed = true;
       }
@@ -961,7 +961,7 @@ router.get(
         const resolvedKeyId = data._id && data._id !== "random" ? String(data._id) : id;
         if (resolvedKeyId && resolvedKeyId !== "random") {
           await serverCache.set(
-            `anime-details-v15-${resolvedKeyId}`,
+            `anime-details-v16-${resolvedKeyId}`,
             data,
             12 * 60 * 60 * 1000,
           );

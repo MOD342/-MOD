@@ -246,7 +246,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
             displayEpisodes.map((ep: any, idx: number) => {
               const rawAnimeObj = typeof ep.animeId === 'object' && ep.animeId !== null ? ep.animeId : null;
               const cleanTitle = getUnifiedWorkTitle(rawAnimeObj || ep, 'Anime');
-              const epPoster = rawAnimeObj?.posterUrl || ep.thumbnailUrl || ep.posterUrl || rawAnimeObj?.thumbnailUrl || FALLBACK_POSTER_DATA_URL;
+              const epPoster = rawAnimeObj?.posterUrl || ep.posterUrl || ep.thumbnailUrl || rawAnimeObj?.thumbnailUrl || FALLBACK_POSTER_DATA_URL;
               const epNumber = ep.episodeNumber || (ep.title && ep.title.match(/الحلقة\s*(\d+)/)?.[1]) || '1';
               const rawAnimeStringId = typeof ep.animeId === 'string' ? ep.animeId.trim() : '';
               const animeTargetId = String(

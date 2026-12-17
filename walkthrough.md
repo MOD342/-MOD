@@ -18,7 +18,8 @@
 |---|---|---|
 | Authentication & Admin Access | `src/workerEntry.ts`, `src/api/adminAuth.ts`, `firestore.rules` | Firebase Auth RS256 ID tokens are verified against Google JWKS certificates / `firebase-admin`, and privileged actions require verified owner/admin/moderator role checks. |
 | Secrets & API Keys | `src/api/gemini.ts`, `src/workerEntry.ts`, `.env.example` | Private Gemini and service account keys live exclusively in server/worker environment variables (`process.env` / Cloudflare Worker secrets), never in client bundles. |
-| Express API Throttling & Input Checks | `src/serverApp.ts`, `src/api/helpers/urlSafety.ts` | Express enforces IP rate limits (240 req/min general, 20 req/min AI), CORS controls, outbound redirect validation against internal networks, and filename sanitization. |
+| Express API Throttling & Input Checks | `src/serverApp.ts`, `src/api/helpers/urlSafety.ts` | Express enforces tiered per-IP sliding-window rate limits (`strict`: 20 req/min, `heavy`: 60 req/min, `general`: 240 req/min with `Retry-After`), CORS controls, outbound redirect validation against internal networks, and filename sanitization. |
+| Cross-Source ID Mapping & Backup | `src/services/idMappingService.ts`, `src/services/backupService.ts` | Links AniList/MAL/MangaDex IDs and Arabic source slugs in RAM + IndexedDB + `localStorage` snapshot with one-click JSON export/restore. |
 | Client Rendering | `src/` | React JSX escapes user text by default with no raw HTML script injection sinks. |
 
 ---

@@ -536,3 +536,188 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(self.registration.showNotification(title, options));
 });
+
+// ==================== Background Fetch Offline Video Sync ====================
+const VIDEO_OFFLINE_DB_NAME = 'anime_mod_offline_videos_db';
+const VIDEO_OFFLINE_STORE = 'videos';
+const BGFETCH_PREFIX = 'otaku_bgdl_';
+
+function saveVideoBlobToOfflineDb(itemId, blob) {
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(VIDEO_OFFLINE_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(VIDEO_OFFLINE_STORE)) {
+          db.createObjectStore(VIDEO_OFFLINE_STORE);
+        }
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const finish = (ok) => {
+          try { db.close(); } catch {}
+          resolve(ok);
+        };
+        try {
+          const tx = db.transaction(VIDEO_OFFLINE_STORE, 'readwrite');
+          tx.objectStore(VIDEO_OFFLINE_STORE).put(blob, itemId);
+          tx.oncomplete = () => finish(true);
+          tx.onerror = () => finish(false);
+          tx.onabort = () => finish(false);
+        } catch {
+          finish(false);
+        }
+      };
+      req.onerror = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+async function notifyWindowClientsBgFetch(payload) {
+  try {
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of clients) {
+      try {
+        client.postMessage({ type: 'otaku-bgfetch-update', ...payload });
+      } catch {}
+    }
+    return clients;
+  } catch {
+    return [];
+  }
+}
+
+self.addEventListener('backgroundfetchsuccess', (event) => {
+  const bgFetch = event.registration;
+  if (!bgFetch || !String(bgFetch.id || '').startsWith(BGFETCH_PREFIX)) return;
+  const itemId = String(bgFetch.id).slice(BGFETCH_PREFIX.length);
+
+  event.waitUntil(
+    (async () => {
+      try {
+        const records = await bgFetch.matchAll();
+        if (!records || records.length === 0) {
+          throw new Error('empty_bgfetch_records');
+        }
+        const resp = await records[0].responseReady;
+        if (!resp || !resp.ok) {
+          throw new Error(`http_${resp?.status || 'fail'}`);
+        }
+        const ct = (resp.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('text/html') || ct.includes('mpegurl')) {
+          throw new Error('unsupported_bgfetch_content');
+        }
+        const blob = await resp.blob();
+        if (!blob || blob.size <= 0) {
+          throw new Error('empty_bgfetch_blob');
+        }
+        const saved = await saveVideoBlobToOfflineDb(itemId, blob);
+        const resultRecord = {
+          status: saved ? 'completed' : 'failed',
+          itemId,
+          downloadedBytes: blob.size,
+          totalBytes: blob.size,
+          mimeType: blob.type || 'video/mp4',
+          completedAt: Date.now(),
+        };
+        await writeIdbValue(`bgdl:${itemId}`, resultRecord);
+
+        const clients = await notifyWindowClientsBgFetch(resultRecord);
+        const hasVisibleClient = clients.some((c) => c.visibilityState === 'visible');
+        try {
+          await event.updateUI({
+            title: saved ? '✅ اكتمل التنزيل بالخلفية' : '⚠️ تعذر حفظ التنزيل',
+          });
+        } catch {}
+
+        if (saved && !hasVisibleClient && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          await self.registration.showNotification('📥 اكتمل التنزيل بالخلفية', {
+            body: 'الحلقة جاهزة الآن في مدير التنزيلات للمشاهدة أو الحفظ.',
+            icon: new URL('./app_icon.png', self.location.origin).toString(),
+            badge: new URL('./notif_badge.png?v=2', self.location.origin).toString(),
+            dir: 'rtl',
+            tag: `dl_live_${itemId}`,
+            data: { linkTo: 'downloads', notifId: `dl_${itemId}` },
+          });
+        }
+      } catch (err) {
+        const failRecord = {
+          status: 'failed',
+          itemId,
+          error: String(err?.message || 'bgfetch_failed'),
+          completedAt: Date.now(),
+        };
+        await writeIdbValue(`bgdl:${itemId}`, failRecord);
+        await notifyWindowClientsBgFetch(failRecord);
+        try {
+          await event.updateUI({ title: '⚠️ تعذر إكمال التنزيل بالخلفية' });
+        } catch {}
+      }
+    })(),
+  );
+});
+
+self.addEventListener('backgroundfetchfail', (event) => {
+  const bgFetch = event.registration;
+  if (!bgFetch || !String(bgFetch.id || '').startsWith(BGFETCH_PREFIX)) return;
+  const itemId = String(bgFetch.id).slice(BGFETCH_PREFIX.length);
+  event.waitUntil(
+    (async () => {
+      const failRecord = {
+        status: 'failed',
+        itemId,
+        downloadedBytes: Number(bgFetch.downloaded || 0),
+        totalBytes: Number(bgFetch.downloadTotal || 0),
+        completedAt: Date.now(),
+      };
+      await writeIdbValue(`bgdl:${itemId}`, failRecord);
+      await notifyWindowClientsBgFetch(failRecord);
+      try {
+        await event.updateUI({ title: '⚠️ انقطع التنزيل بالخلفية، يمكنك الاستكمال' });
+      } catch {}
+    })(),
+  );
+});
+
+self.addEventListener('backgroundfetchabort', (event) => {
+  const bgFetch = event.registration;
+  if (!bgFetch || !String(bgFetch.id || '').startsWith(BGFETCH_PREFIX)) return;
+  const itemId = String(bgFetch.id).slice(BGFETCH_PREFIX.length);
+  event.waitUntil(
+    (async () => {
+      const abortRecord = {
+        status: 'aborted',
+        itemId,
+        downloadedBytes: Number(bgFetch.downloaded || 0),
+        totalBytes: Number(bgFetch.downloadTotal || 0),
+        completedAt: Date.now(),
+      };
+      await writeIdbValue(`bgdl:${itemId}`, abortRecord);
+      await notifyWindowClientsBgFetch(abortRecord);
+    })(),
+  );
+});
+
+self.addEventListener('backgroundfetchclick', (event) => {
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clients) => {
+      for (const client of clients) {
+        if ('focus' in client) {
+          try { await client.focus(); } catch {}
+          try {
+            client.postMessage({ type: 'otaku-notification-click', linkTo: 'downloads' });
+          } catch {}
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        const targetUrl = new URL('./', self.location.origin);
+        targetUrl.searchParams.set('notifLink', 'downloads');
+        return self.clients.openWindow(targetUrl.toString());
+      }
+    }),
+  );
+});
+

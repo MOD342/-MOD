@@ -37,6 +37,8 @@ import {
   requestSystemStoragePermission,
   requestNativeSafDownloadFolder,
   getNativeSafDownloadFolderLabel,
+  getBatteryOptimizationStatus,
+  requestBatteryOptimizationExemption,
   type SystemPermissionsSummary,
 } from '../utils/systemPermissions';
 import {
@@ -111,6 +113,9 @@ export default function DownloadsView({
   );
   const [browserDirSupported] = useState(() => isBrowserDirectoryPickerSupported());
   const [linkedFolderName, setLinkedFolderName] = useState<string | null>(null);
+  const [batteryOpt, setBatteryOpt] = useState<{ supported: boolean; ignoring: boolean }>(() =>
+    getBatteryOptimizationStatus(),
+  );
 
   useEffect(() => {
     if (showSearchBar) {
@@ -120,12 +125,27 @@ export default function DownloadsView({
   }, [showSearchBar]);
 
   useEffect(() => {
-    void checkSystemPermissionsStatus().then(setPermSnap);
+    const refreshSystemStatus = () => {
+      void checkSystemPermissionsStatus().then(setPermSnap);
+      setBatteryOpt(getBatteryOptimizationStatus());
+    };
+    refreshSystemStatus();
     if (browserDirSupported) {
       void getSavedBrowserDownloadsFolderName().then((name) => {
         setLinkedFolderName(name);
       });
     }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshSystemStatus();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', refreshSystemStatus);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', refreshSystemStatus);
+    };
   }, [browserDirSupported]);
 
   const counts = useMemo(() => {
@@ -461,8 +481,19 @@ export default function DownloadsView({
         ]
           .filter(Boolean)
           .join(' · ');
-      case 'failed':
-        return item.errorMessage || 'تعذر التنزيل';
+      case 'failed': {
+        const failParts: string[] = [];
+        if (item.progress > 0) failParts.push(`${item.progress}%`);
+        if (item.downloadedBytes > 0) {
+          failParts.push(
+            totalLabel
+              ? `${formatBytes(item.downloadedBytes)} / ${totalLabel}`
+              : formatBytes(item.downloadedBytes),
+          );
+        }
+        failParts.push(item.errorMessage || 'تعذر التنزيل');
+        return failParts.filter(Boolean).join(' · ');
+      }
     }
   };
 
@@ -566,6 +597,24 @@ export default function DownloadsView({
               className="min-h-[38px] px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-black shrink-0 transition cursor-pointer"
             >
               منح الإذن
+            </button>
+          </div>
+        )}
+
+        {isNativePlatform && batteryOpt.supported && !batteryOpt.ignoring && (
+          <div className="bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <p className="text-[11px] sm:text-xs font-bold text-emerald-200 leading-snug">
+              لاستمرار التنزيلات في الخلفية وعند إطفاء الشاشة دون أن يوقفها النظام، فعّل استثناء البطارية.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                requestBatteryOptimizationExemption();
+                setTimeout(() => setBatteryOpt(getBatteryOptimizationStatus()), 800);
+              }}
+              className="min-h-[38px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-black shrink-0 transition cursor-pointer"
+            >
+              تفعيل الخلفية
             </button>
           </div>
         )}
@@ -974,7 +1023,29 @@ export default function DownloadsView({
                                 </button>
                               )}
 
-                              {isFailed && (
+                              {isFailed && ((item.downloadedBytes || 0) > 0 || (item.progress || 0) > 0) ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => downloadManagerService.retryItem(item.id, false)}
+                                    title="استكمال من نقطة التوقف"
+                                    aria-label="استكمال من نقطة التوقف"
+                                    className="min-h-[38px] px-2.5 rounded-xl bg-[#FF1744] hover:bg-red-600 text-xs font-black text-white flex items-center gap-1 transition cursor-pointer"
+                                  >
+                                    <Play size={14} fill="currentColor" />
+                                    <span className="hidden sm:inline">استكمال</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => downloadManagerService.retryItem(item.id, true)}
+                                    title="إعادة من البداية"
+                                    aria-label="إعادة من البداية"
+                                    className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 flex items-center justify-center transition cursor-pointer"
+                                  >
+                                    <RotateCcw size={14} />
+                                  </button>
+                                </>
+                              ) : isFailed ? (
                                 <button
                                   type="button"
                                   onClick={() => downloadManagerService.retryItem(item.id)}
@@ -985,7 +1056,7 @@ export default function DownloadsView({
                                   <RotateCcw size={14} />
                                   <span className="hidden sm:inline">إعادة</span>
                                 </button>
-                              )}
+                              ) : null}
 
                               {isCompleted && item.targetMode === 'internal' && item.hasOfflineFile && (
                                 <button
@@ -1256,8 +1327,8 @@ export default function DownloadsView({
                         }}
                         className="min-h-[44px] px-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-xs font-black text-white flex items-center justify-center gap-2 transition cursor-pointer"
                       >
-                        <RotateCcw size={15} />
-                        <span>إعادة الفاشلة ({counts.failed})</span>
+                        <PlayCircle size={15} />
+                        <span>استكمال الفاشلة ({counts.failed})</span>
                       </button>
                     )}
                     {counts.completed > 0 && (

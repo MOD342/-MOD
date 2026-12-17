@@ -265,11 +265,22 @@ router.get(
           const thumbnailUrl = item.imageUrl || fallbackPoster;
 
           const exactSlug = item.id && item.id.includes("__ep__") ? item.id.split("__ep__")[0] : "";
+          const resolvedCanonical = item.malId
+            ? String(item.malId)
+            : (item as any).anilistId
+            ? `al-${(item as any).anilistId}`
+            : exactSlug || `search-${rawWithSeason}`;
 
           recentEpisodes.push({
             _id: item.id || `recent-scraped-${idx}`,
+            mal_id: item.malId || undefined,
+            anilistId: (item as any).anilistId || undefined,
+            rating: item.rating || undefined,
             animeId: {
-              _id: exactSlug || `search-${rawWithSeason}`,
+              _id: resolvedCanonical,
+              mal_id: item.malId || undefined,
+              anilistId: (item as any).anilistId || undefined,
+              okanimeSlug: exactSlug || undefined,
               title: cleanTitle,
               titleAr: cleanTitle,
               posterUrl,
