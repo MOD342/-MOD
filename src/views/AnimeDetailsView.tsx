@@ -665,7 +665,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           if (hint?.anilistId) qs.set('alId', String(hint.anilistId));
           const fbMod = await import('../utils/frontendFallback');
           const fbPath = `/api/anime/details/${encodeURIComponent(String(id))}${qs.toString() ? `?${qs.toString()}` : ''}`;
-          const fbRes = await fbMod.handleFrontendFallback(fbPath);
+          const fbRes = await Promise.race([
+            fbMod.handleFrontendFallback(fbPath),
+            new Promise<null>((r) => setTimeout(() => r(null), 4000)),
+          ]);
           const fbJson = fbRes ? await fbRes.json().catch(() => null) : null;
           if (fbJson?.success && fbJson?.data && !isGarbageAnimeBadgeTitle(fbJson.data.title)) {
             handleResolvedAnime(fbJson.data);

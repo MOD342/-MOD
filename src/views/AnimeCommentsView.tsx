@@ -30,6 +30,7 @@ interface AnimeCommentsViewProps {
 
 function resolveInitialAnimeMeta(animeId: string, preview?: AnimePreviewMeta): any {
   const fromCache =
+    clientCache.get<any>(`client_anime_details_v15_${animeId}`) ||
     clientCache.get<any>(`client_anime_details_v12_${animeId}`) ||
     clientCache.get<any>(`client_anime_details_v11_${animeId}`) ||
     clientCache.get<any>(`client_anime_details_${animeId}`);
@@ -111,12 +112,12 @@ export default function AnimeCommentsView({ animeId, animePreview, focusCommentI
             if (!active || !data) return;
             setAnime(data);
             setLoadingAnime(false);
-            clientCache.set(`client_anime_details_v12_${animeId}`, data, 12 * 60 * 60 * 1000);
+            clientCache.set(`client_anime_details_v15_${animeId}`, data, 12 * 60 * 60 * 1000);
           },
         });
         if (active && resolved) {
           setAnime(resolved);
-          clientCache.set(`client_anime_details_v12_${animeId}`, resolved, 12 * 60 * 60 * 1000);
+          clientCache.set(`client_anime_details_v15_${animeId}`, resolved, 12 * 60 * 60 * 1000);
         }
       } catch (err) {
         console.error('Error fetching anime details for comments view:', err);

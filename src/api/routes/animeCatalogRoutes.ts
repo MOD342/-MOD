@@ -13,7 +13,7 @@ import {
   getCuratedAnimeById,
 } from "../../data/curatedAnimeDatabase";
 import { IS_EXTERNAL_FETCH_DISABLED, scraper, handleAsync } from "../helpers/shared";
-import { fetchWithTimeout, fetchJikan } from "../helpers/jikanClient";
+import { fetchWithTimeout, fetchJikan, isJikanCircuitOpen } from "../helpers/jikanClient";
 import {
   translateToArabic,
   needsArabicTranslation,
@@ -79,6 +79,9 @@ async function fetchJikanFullEnrichment(idOrQuery: string): Promise<{
   recommendations: any[];
   sourceManga?: any;
 }> {
+  if (isJikanCircuitOpen()) {
+    return { anime: null, characters: [], related: [], recommendations: [], sourceManga: null };
+  }
   let targetMalId = /^\d+$/.test(idOrQuery.trim()) ? idOrQuery.trim() : "";
   let baseAnime: any = null;
 
@@ -317,8 +320,8 @@ router.get(
         return undefined;
       };
 
-      const scraperSearchTimeout = isRandomRequest ? 2800 : 4200;
-      const scraperDetailsTimeout = isRandomRequest ? 3500 : 5500;
+      const scraperSearchTimeout = isRandomRequest ? 1500 : 1800;
+      const scraperDetailsTimeout = isRandomRequest ? 1900 : 2500;
 
       const isAlPrefixed = /^al-(\d+)$/i.test(id);
       let matchedOkanimeSlug =
@@ -378,8 +381,8 @@ router.get(
           }
         }
         const effectiveMalLookup = !isAlPrefixed ? id : (catalogData?.mal_id && /^\d+$/.test(String(catalogData.mal_id)) ? String(catalogData.mal_id) : "");
-        if (effectiveMalLookup && (!catalogData || jikanRecommendations.length === 0 || (characters.length === 0 && related.length === 0))) {
-          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(effectiveMalLookup).catch(() => null), 2400, null);
+        if (effectiveMalLookup && !isJikanCircuitOpen() && (!catalogData || jikanRecommendations.length === 0 || (characters.length === 0 && related.length === 0))) {
+          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(effectiveMalLookup).catch(() => null), 1800, null);
           if (jEnrich) {
             if (!catalogData && jEnrich.anime && (!titleHint || hintsShareRoot(titleHint, jEnrich.anime))) {
               catalogData = jEnrich.anime;
@@ -538,7 +541,7 @@ router.get(
       if (needsMultiSourceBackfill) {
         const multiData = await raceTimeout(
           scraper.getFallbackAnimeDetailsFromSources(candidateTitles, requestedSeasonNum).catch(() => null),
-          6000,
+          2600,
           null
         );
         if (multiData && Array.isArray(multiData.episodes) && multiData.episodes.length > scrapedEpsCount) {
@@ -627,8 +630,8 @@ router.get(
           }
         }
         const jLookupKey = String(catalogData?.mal_id || cleanQueryTitle || "").trim();
-        if (jLookupKey && (!catalogData || jikanRecommendations.length === 0 || (characters.length === 0 && related.length === 0))) {
-          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(jLookupKey).catch(() => null), 2400, null);
+        if (jLookupKey && !isJikanCircuitOpen() && (!catalogData || jikanRecommendations.length === 0 || (characters.length === 0 && related.length === 0))) {
+          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(jLookupKey).catch(() => null), 1800, null);
           if (jEnrich) {
             if (!catalogData && jEnrich.anime) catalogData = jEnrich.anime;
             if (characters.length === 0 && jEnrich.characters.length > 0) characters = jEnrich.characters;
@@ -1211,7 +1214,7 @@ router.get(
 
       if (year && season) {
         url = `https://api.jikan.moe/v4/seasons/${year}/${season}`;
-        cacheKey = `season-v2-${year}-${season}`;
+        cacheKey = `season-v3-${year}-${season}`;
       } else {
         url = `https://api.jikan.moe/v4/seasons/now`;
         const currentYear = new Date().getFullYear();
@@ -1220,26 +1223,29 @@ router.get(
           (Date.now() - oneJan.getTime()) / (24 * 60 * 60 * 1000),
         );
         const resultWeek = Math.ceil((numberOfDays + oneJan.getDay() + 1) / 7);
-        cacheKey = `season-now-v2-${currentYear}-W${resultWeek}`;
+        cacheKey = `season-now-v3-${currentYear}-W${resultWeek}`;
       }
 
       const cached = await serverCache.get<any>(cacheKey);
-      if (cached !== null && Array.isArray(cached) && cached.length > 0) {
+      if (cached !== null && Array.isArray(cached) && cached.length >= 6) {
         return res.json({ success: true, data: cached });
       }
 
       let rawList: any[] = [];
+      let isFromLiveSource = false;
       try {
         rawList = await anilistService.getSeasonAnime(
           season as string | undefined,
           year ? Number(year) : undefined,
           30
         );
+        if (rawList && rawList.length > 0) isFromLiveSource = true;
       } catch {}
 
       if (!rawList || rawList.length === 0) {
         const data = await fetchJikan(url);
         rawList = data.data || [];
+        if (rawList.length >= 6) isFromLiveSource = true;
       }
 
       const results = rawList.map((anime: any) => ({
@@ -1258,7 +1264,7 @@ router.get(
               : "قادم",
       }));
 
-      if (results.length > 0) {
+      if (isFromLiveSource && results.length >= 6) {
         await serverCache.set(cacheKey, results, 7 * 24 * 60 * 60 * 1000);
       }
 

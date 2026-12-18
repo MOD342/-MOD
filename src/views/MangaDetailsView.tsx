@@ -251,6 +251,7 @@ export default function MangaDetailsView({
       clientCache.delete(`client_manga_details_v11_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v11_${mangaId}`);
 
+      let hasShownManga = false;
       if (forceBypass) {
         clientCache.delete(detailsCacheKey);
         clientCache.delete(chaptersCacheKey);
@@ -266,6 +267,7 @@ export default function MangaDetailsView({
             (expected >= 15 && cachedChapters.length < Math.floor(expected * 0.72)) ||
             (cachedChapters.length >= 10 && nums.length > 0 && Math.min(...nums) > 3);
 
+          hasShownManga = true;
           setManga(cachedDetails);
           setChapters(cachedChapters);
           setLoading(false);
@@ -278,6 +280,7 @@ export default function MangaDetailsView({
           }
           forceBypass = true;
         } else if (cachedDetails && String(cachedDetails.title || '').trim()) {
+          hasShownManga = true;
           setManga(cachedDetails);
           setLoading(false);
           translateMangaDescIfNeeded(cachedDetails, gen);
@@ -285,6 +288,7 @@ export default function MangaDetailsView({
         } else {
           const preview = getWorkPreview(mangaId);
           if (preview && preview.title) {
+            hasShownManga = true;
             setManga(preview);
             setLoading(false);
           } else {
@@ -293,7 +297,7 @@ export default function MangaDetailsView({
         }
       }
 
-      if (forceBypass && !manga) setLoading(true);
+      if (forceBypass && !hasShownManga) setLoading(true);
       setLoadError(false);
       setChaptersLoading(true);
 
@@ -302,9 +306,11 @@ export default function MangaDetailsView({
           forceRefresh: forceBypass,
           onDetails: (details) => {
             if (gen !== fetchGenRef.current) return;
+            hasShownManga = true;
             setManga(details);
             clientCache.set(detailsCacheKey, details, 6 * 60 * 60 * 1000);
             setLoading(false);
+            setLoadError(false);
             translateMangaDescIfNeeded(details, gen);
             void mangaListService.getMangaAppRating(String(details._id || mangaId)).then(setAppRating);
           },
@@ -323,11 +329,11 @@ export default function MangaDetailsView({
             setChaptersLoading(false);
           },
           onError: () => {
-            if (!manga && gen === fetchGenRef.current) setLoadError(true);
+            if (!hasShownManga && gen === fetchGenRef.current) setLoadError(true);
           },
         });
       } catch {
-        if (!manga && gen === fetchGenRef.current) setLoadError(true);
+        if (!hasShownManga && gen === fetchGenRef.current) setLoadError(true);
       } finally {
         if (gen === fetchGenRef.current) {
           setLoading(false);

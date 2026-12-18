@@ -109,6 +109,12 @@ function getCommentTimestampMs(c: any): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+const raceFirestoreTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
+  Promise.race([
+    p,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error('Firestore query timeout')), ms)),
+  ]);
+
 export const getComments = async (animeId: string, maxComments = 120): Promise<Comment[]> => {
   const q = query(
     collection(db, 'comments'),
@@ -117,7 +123,7 @@ export const getComments = async (animeId: string, maxComments = 120): Promise<C
     limit(maxComments)
   );
   try {
-    const snap = await getDocs(q);
+    const snap = await raceFirestoreTimeout(getDocs(q), 4500);
     const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Comment));
     writeCachedComments(animeId, list);
     return list;
@@ -128,7 +134,7 @@ export const getComments = async (animeId: string, maxComments = 120): Promise<C
         where('animeId', '==', animeId),
         limit(maxComments)
       );
-      const snap = await getDocs(fallbackQ);
+      const snap = await raceFirestoreTimeout(getDocs(fallbackQ), 4000);
       const list = snap.docs
         .map(d => ({ id: d.id, ...d.data() } as Comment))
         .sort((a, b) => getCommentTimestampMs(b) - getCommentTimestampMs(a));
@@ -136,7 +142,7 @@ export const getComments = async (animeId: string, maxComments = 120): Promise<C
       return list;
     } catch (fallbackErr) {
       handleFirestoreError(fallbackErr || error, OperationType.LIST, 'comments');
-      return [];
+      return peekCachedComments(animeId) || [];
     }
   }
 };
@@ -240,31 +246,36 @@ export const getApprovedRecommendations = async (animeId: string): Promise<Recom
       .filter((r) => ((!r.animeTitle || r.animeTitle === 'أنمي' || !r.animePosterUrl) && r.animeId) || (!r.targetAnimePosterUrl && r.targetAnimeId))
       .slice(0, 6);
 
-    await Promise.all(
-      missingItems.map(async (r) => {
-        if ((!r.animeTitle || r.animeTitle === 'أنمي' || !r.animePosterUrl) && r.animeId) {
-          try {
-            const res = await fetch(`/api/anime/details/${encodeURIComponent(String(r.animeId))}`, { signal: AbortSignal.timeout(4000) });
-            const json = await res.json();
-            const d = json?.data || json;
-            if (d) {
-              if (!r.animeTitle || r.animeTitle === 'أنمي') r.animeTitle = d.title || r.animeId;
-              if (!r.animePosterUrl) r.animePosterUrl = d.posterUrl || '';
+    if (missingItems.length > 0) {
+      await Promise.race([
+        Promise.all(
+          missingItems.map(async (r) => {
+            if ((!r.animeTitle || r.animeTitle === 'أنمي' || !r.animePosterUrl) && r.animeId) {
+              try {
+                const res = await fetch(`/api/anime/details/${encodeURIComponent(String(r.animeId))}`, { signal: AbortSignal.timeout(1500) });
+                const json = await res.json();
+                const d = json?.data || json;
+                if (d) {
+                  if (!r.animeTitle || r.animeTitle === 'أنمي') r.animeTitle = d.title || r.animeId;
+                  if (!r.animePosterUrl) r.animePosterUrl = d.posterUrl || '';
+                }
+              } catch {}
             }
-          } catch {}
-        }
-        if (!r.targetAnimePosterUrl && r.targetAnimeId) {
-          try {
-            const res = await fetch(`/api/anime/details/${encodeURIComponent(String(r.targetAnimeId))}`, { signal: AbortSignal.timeout(4000) });
-            const json = await res.json();
-            const d = json?.data || json;
-            if (d && d.posterUrl) {
-              r.targetAnimePosterUrl = d.posterUrl;
+            if (!r.targetAnimePosterUrl && r.targetAnimeId) {
+              try {
+                const res = await fetch(`/api/anime/details/${encodeURIComponent(String(r.targetAnimeId))}`, { signal: AbortSignal.timeout(1500) });
+                const json = await res.json();
+                const d = json?.data || json;
+                if (d && d.posterUrl) {
+                  r.targetAnimePosterUrl = d.posterUrl;
+                }
+              } catch {}
             }
-          } catch {}
-        }
-      })
-    );
+          })
+        ),
+        new Promise<void>((resolve) => setTimeout(resolve, 1800)),
+      ]);
+    }
 
     return recs;
   } catch (error) {

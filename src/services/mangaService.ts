@@ -15,6 +15,7 @@ import {
   translateGenresListToArabic,
   translateToArabic,
 } from "../api/helpers/translation";
+import { isJikanCircuitOpen } from "../api/helpers/jikanClient";
 import { scoreTitleCandidateUnified } from "../sources/titleMatcher";
 import {
   extractMangaChapterNumberToken,
@@ -837,12 +838,12 @@ export const mangaService = {
         const [mdRes, jikanRes] = await Promise.all([
           fetchJsonSafe(
             `${MANGADEX_API}/manga?title=${encodeURIComponent(primaryQ)}&limit=16&includes[]=cover_art&order[relevance]=desc&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica${langFilter}${statusFilterMd}`,
-            5200,
+            3200,
           ).catch(() => null),
-          combined.length < 5
+          combined.length < 5 && !isJikanCircuitOpen()
             ? fetchJsonSafe(
                 `https://api.jikan.moe/v4/manga?q=${encodeURIComponent(primaryQ)}&limit=10&sfw=true`,
-                5000,
+                2200,
               ).catch(() => null)
             : Promise.resolve(null),
         ]);
@@ -1621,9 +1622,15 @@ export const mangaService = {
             rawDesc
               ? /[\u0600-\u06FF]/.test(rawDesc)
                 ? Promise.resolve(rawDesc)
-                : translateToArabic(rawDesc).catch(() => rawDesc)
+                : Promise.race([
+                    translateToArabic(rawDesc).catch(() => rawDesc),
+                    new Promise<string>((r) => setTimeout(() => r(rawDesc), 1200)),
+                  ])
               : Promise.resolve("لا توجد قصة متاحة."),
-            resolveAdaptedAnimeByTitle([String(title), String(titleObj["ja-ro"] || ""), ...synonyms.slice(0, 3)]).catch(() => null),
+            Promise.race([
+              resolveAdaptedAnimeByTitle([String(title), String(titleObj["ja-ro"] || ""), ...synonyms.slice(0, 3)]).catch(() => null),
+              new Promise<null>((r) => setTimeout(() => r(null), 1200)),
+            ]),
           ]);
           const langCode = String(m?.attributes?.originalLanguage || "ja").toLowerCase();
           const originCode = langCode === "ko" ? "KR" : langCode === "zh" || langCode === "zh-hk" ? "CN" : "JP";
@@ -1704,10 +1711,10 @@ export const mangaService = {
         ? translateToArabic(rawDescription).catch(() => rawDescription)
         : Promise.resolve(rawDescription);
 
-    // Run MangaDex UUID resolution with generous budget so slow cold searches still resolve cleanly
+    // Run MangaDex UUID resolution with a tight budget so details open fast (chapters endpoint can also resolve lazily)
     const mangadexId = await Promise.race([
       this.resolveMangaDexUuid(mdSearchPool, mapped.anilistId, mapped.releaseYear).catch(() => null),
-      new Promise<null>((r) => setTimeout(() => r(null), 4500)),
+      new Promise<null>((r) => setTimeout(() => r(null), 2200)),
     ]);
     if (mangadexId && mapped.anilistId) {
       void serverCache.set(`manga_md_map_al_${mapped.anilistId}`, mangadexId, 24 * 60 * 60 * 1000).catch(() => {});
@@ -1777,7 +1784,7 @@ export const mangaService = {
           [mapped.englishTitle || "", mapped.romajiTitle || "", mapped.title],
           new Set([Number(media.id || 0)].filter(Boolean)),
         ).catch(() => null),
-        new Promise<null>((r) => setTimeout(() => r(null), 2200)),
+        new Promise<null>((r) => setTimeout(() => r(null), 1200)),
       ]);
     }
 

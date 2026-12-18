@@ -303,7 +303,7 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       (!init?.method || init.method.toUpperCase() === 'GET') &&
       (rawPathname.startsWith('/api/anime/details/') || rawPathname.startsWith('/api/manga/details/'));
     const emergencyController = callerSignal ? null : new AbortController();
-    const emergencyTimeoutMs = isOffline ? 5000 : isDetailsGet ? 15000 : isFastFallbackCatalogGet ? 9000 : 45000;
+    const emergencyTimeoutMs = isOffline ? 4000 : isDetailsGet ? 8500 : isFastFallbackCatalogGet ? 6500 : 30000;
     const emergencyTimeoutId = emergencyController
       ? setTimeout(() => emergencyController.abort(), emergencyTimeoutMs)
       : null;
@@ -565,12 +565,13 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       productionBase &&
       apiRelativePath.startsWith('/api/') &&
       !alreadyTargetedProduction &&
+      !(primaryBackendRespondedJson && !isServersEndpoint) &&
       Date.now() >= workerCooldownUntil
     ) {
       workerAttempted = true;
       const workerUrl = `${productionBase}${apiRelativePath}`;
       const workerController = !callerSignal && isFastFallbackCatalogGet ? new AbortController() : null;
-      const workerTimer = workerController ? setTimeout(() => workerController.abort(), 3500) : null;
+      const workerTimer = workerController ? setTimeout(() => workerController.abort(), 2000) : null;
       try {
         const workerOpts = buildSafeOptions(callerSignal || workerController?.signal, true);
         const workerRes = await originalFetch(workerUrl, workerOpts);
@@ -579,7 +580,7 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
         if (workerRes.ok && workerCt.includes('application/json')) {
           const parsedWorker = await workerRes.json();
           if (parsedWorker && parsedWorker.hybridFallback === true) {
-            (globalThis as any)[workerCooldownKey] = Date.now() + 20000;
+            (globalThis as any)[workerCooldownKey] = Date.now() + 60000;
           }
           const workerDetailsIncomplete = isIncompleteAnimeDetailsResponse(apiRelativePath, parsedWorker);
           const hasWorkerPayload =
@@ -611,7 +612,7 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
         }
       } catch (workerErr: any) {
         if (isCallerAbortedError(workerErr, callerSignal)) throw workerErr;
-        (globalThis as any)[workerCooldownKey] = Date.now() + 120000;
+        (globalThis as any)[workerCooldownKey] = Date.now() + 300000;
       } finally {
         if (workerTimer) clearTimeout(workerTimer);
       }

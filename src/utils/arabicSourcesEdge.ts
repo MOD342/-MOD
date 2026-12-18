@@ -239,7 +239,7 @@ async function defaultEdgeFetcher(
     };
   }
   const startedAt = Date.now();
-  const timeoutMs = Math.max(1200, Math.min(20000, init.timeoutMs || 6000));
+  const timeoutMs = Math.max(1200, Math.min(20000, init.timeoutMs || 3200));
   const headers: Record<string, string> = {
     'User-Agent': DEFAULT_BROWSER_UA,
     Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8',

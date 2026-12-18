@@ -1427,9 +1427,10 @@ export class ScraperService {
     if (cached !== null) return cached;
 
     return this.coalesceScrape(cacheKey, async () => {
+      if (isSourceCircuitOpen('okanime')) return null;
       const trySearchOk = async (qStr: string): Promise<string | null> => {
         try {
-          const okHtml = await this.fetchOkanimeHtml(`/search?q=${encodeURIComponent(qStr)}`, 5500);
+          const okHtml = await this.fetchOkanimeHtml(`/search?q=${encodeURIComponent(qStr)}`, 2800);
           const $ok = cheerio.load(okHtml);
           const okResults: { slug: string; title: string; href: string; isUpcoming?: boolean }[] = [];
 
@@ -1588,7 +1589,7 @@ export class ScraperService {
     // 1. المحاولة من الموقع الأساسي #1: ww3.okanime.xyz
     let okanimeResult: any = null;
     try {
-      const okHtml = await this.fetchOkanimeHtml(`/anime/${cleanSlug}`, 7500);
+      const okHtml = await this.fetchOkanimeHtml(`/anime/${cleanSlug}`, 2800);
       const $ok = cheerio.load(okHtml);
       const parsed = this.parseOkanimeDocument($ok, cleanSlug);
 
@@ -1652,9 +1653,11 @@ export class ScraperService {
     ].filter(Boolean);
 
     if (fallbackCandidates.length > 0) {
+      const raceEdge = <T,>(p: Promise<T>, ms: number) =>
+        Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
       const [a4uRes, shahiidRes] = await Promise.allSettled([
-        fetchAnime4upDetailsEdge(fallbackCandidates, preferredSeasonNum || 1),
-        fetchShahiidAnimeDetailsEdge(fallbackCandidates, preferredSeasonNum || 1),
+        isSourceCircuitOpen('anime4up') ? Promise.resolve(null) : raceEdge(fetchAnime4upDetailsEdge(fallbackCandidates, preferredSeasonNum || 1), 2400),
+        isSourceCircuitOpen('shahiid') ? Promise.resolve(null) : raceEdge(fetchShahiidAnimeDetailsEdge(fallbackCandidates, preferredSeasonNum || 1), 2400),
       ]);
       const a4uDetails = a4uRes.status === 'fulfilled' ? a4uRes.value : null;
       const shahiidDetails = shahiidRes.status === 'fulfilled' ? shahiidRes.value : null;
@@ -1704,7 +1707,9 @@ export class ScraperService {
         return resObj;
       }
 
-      const mySeedDetails = await fetchMySeedDetailsEdge(fallbackCandidates, preferredSeasonNum || 1).catch(() => null);
+      const mySeedDetails = isSourceCircuitOpen('myseed')
+        ? null
+        : await raceEdge(fetchMySeedDetailsEdge(fallbackCandidates, preferredSeasonNum || 1), 2200);
       if (mySeedDetails && mySeedDetails.episodes.length > 0) {
         const resObj = okanimeResult
           ? {
@@ -1756,9 +1761,11 @@ export class ScraperService {
   ): Promise<any | null> {
     if (IS_EXTERNAL_FETCH_DISABLED || !candidateTitles.length) return null;
     const seasonNum = Math.max(1, Number(preferredSeasonNum) || 1);
+    const raceEdge = <T,>(p: Promise<T>, ms: number) =>
+      Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
     const [a4uRes, shahiidRes] = await Promise.allSettled([
-      fetchAnime4upDetailsEdge(candidateTitles, seasonNum),
-      fetchShahiidAnimeDetailsEdge(candidateTitles, seasonNum),
+      isSourceCircuitOpen('anime4up') ? Promise.resolve(null) : raceEdge(fetchAnime4upDetailsEdge(candidateTitles, seasonNum), 2400),
+      isSourceCircuitOpen('shahiid') ? Promise.resolve(null) : raceEdge(fetchShahiidAnimeDetailsEdge(candidateTitles, seasonNum), 2400),
     ]);
     const a4u = a4uRes.status === 'fulfilled' ? a4uRes.value : null;
     const shahiid = shahiidRes.status === 'fulfilled' ? shahiidRes.value : null;
@@ -1788,7 +1795,9 @@ export class ScraperService {
       };
     }
 
-    const ms = await fetchMySeedDetailsEdge(candidateTitles, seasonNum).catch(() => null);
+    const ms = isSourceCircuitOpen('myseed')
+      ? null
+      : await raceEdge(fetchMySeedDetailsEdge(candidateTitles, seasonNum), 2200);
     if (ms && ms.episodes.length > 0) {
       return {
         _id: ms.slug,
