@@ -17,10 +17,21 @@ import {
   Copy,
   Check,
   X,
+  RefreshCw,
+  Sparkles,
+  Award,
 } from 'lucide-react';
 import { openExternalUrl } from '../utils/externalNavigation';
 import { ViewportPortal } from '../components/ViewportPortal';
 import { getEffectivePermanentApiUrl, isValidRemoteApiHost } from '../utils/apiUrl';
+import {
+  APP_LATEST_RELEASE,
+  APP_RELEASE_DATE,
+  APP_SIGNATURE,
+  APP_VERSION,
+  DEVELOPER_EMAIL,
+  PACKAGE_ID,
+} from '../utils/appInfo';
 
 export type LegalSectionId = 'about' | 'privacy' | 'terms' | 'data_safety';
 
@@ -29,10 +40,6 @@ interface LegalAboutViewProps {
   initialSection?: LegalSectionId;
   onOpenAccountSettings?: () => void;
 }
-
-const DEVELOPER_EMAIL = '342.mod@gmail.com';
-const PACKAGE_ID = 'com.otakumod.app';
-const APP_VERSION = '2.6.0';
 
 function resolveWebBaseOrigin(): string {
   const configured = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
@@ -66,10 +73,45 @@ export default function LegalAboutView({
   const [webPreviewTitle, setWebPreviewTitle] = useState<string>('');
   const [webPreviewHtml, setWebPreviewHtml] = useState<string>('');
   const [loadingPreview, setLoadingPreview] = useState(false);
+  const [updateCheckState, setUpdateCheckState] = useState<'idle' | 'checking' | 'latest' | 'available' | 'error'>('idle');
+  const [remoteVersion, setRemoteVersion] = useState<string | null>(null);
 
   useEffect(() => {
     setActiveSection(initialSection);
   }, [initialSection]);
+
+  const handleCheckUpdate = async () => {
+    if (updateCheckState === 'checking') return;
+    setUpdateCheckState('checking');
+    setRemoteVersion(null);
+    try {
+      const res = await fetch('/api/system/health', { cache: 'no-store' });
+      if (!res.ok) throw new Error('Health request failed');
+      const json = await res.json();
+      const serverVer = String(json?.data?.appVersion || '').trim();
+      if (serverVer && serverVer !== APP_VERSION) {
+        setRemoteVersion(serverVer);
+        setUpdateCheckState('available');
+      } else {
+        setRemoteVersion(serverVer || APP_VERSION);
+        setUpdateCheckState('latest');
+      }
+    } catch {
+      setUpdateCheckState('error');
+    }
+  };
+
+  const handleRefreshAppCache = async () => {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch {
+      // Ignore cache cleanup errors safely
+    }
+    window.location.reload();
+  };
 
   const webOrigin = resolveWebBaseOrigin();
 
@@ -210,14 +252,81 @@ export default function LegalAboutView({
                 <p className="text-xs text-neutral-300 leading-relaxed">
                   منصة عربية متكاملة لاستكشاف الأنمي والمانجا، تنظيم قوائم المتابعة، جداول العرض الموسمية، ومجتمع نقاش تفاعلي آمن لعشاق الأوتاكو.
                 </p>
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 pt-1 text-[11px] text-neutral-400 font-bold">
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 pt-1 text-[11px] text-neutral-400 font-bold">
                   <span>الإصدار: {APP_VERSION}</span>
+                  <span>·</span>
+                  <span dir="ltr" className="font-mono text-[#FF6B86]">{APP_SIGNATURE}</span>
                   <span>·</span>
                   <span dir="ltr" className="font-mono">{PACKAGE_ID}</span>
                   <span>·</span>
                   <span>الفئة العمرية: +13</span>
                 </div>
               </div>
+            </section>
+
+            {/* Latest Release & Update Check Section */}
+            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 text-white font-black text-sm">
+                    <Sparkles size={16} className="text-[#FF1744] shrink-0" />
+                    <h2>التحديث والإصدار الجديد · v{APP_LATEST_RELEASE.version}</h2>
+                  </div>
+                  <p className="text-[11px] text-neutral-400">
+                    {APP_LATEST_RELEASE.title} · بتاريخ {APP_RELEASE_DATE}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleCheckUpdate()}
+                    disabled={updateCheckState === 'checking'}
+                    className="min-h-[44px] px-4 rounded-xl bg-[#FF1744] hover:bg-rose-500 disabled:opacity-60 text-white text-xs font-black inline-flex items-center gap-2 transition cursor-pointer"
+                  >
+                    <RefreshCw size={14} className={updateCheckState === 'checking' ? 'animate-spin' : ''} />
+                    <span>{updateCheckState === 'checking' ? 'جاري التحقق...' : 'التحقق من التحديثات'}</span>
+                  </button>
+                  {updateCheckState === 'available' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRefreshAppCache()}
+                      className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black inline-flex items-center gap-2 transition cursor-pointer"
+                    >
+                      <RefreshCw size={14} />
+                      <span>تحديث الآن</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {updateCheckState !== 'idle' && updateCheckState !== 'checking' && (
+                <div
+                  className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border ${
+                    updateCheckState === 'latest'
+                      ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+                      : updateCheckState === 'available'
+                        ? 'bg-amber-500/10 border-amber-500/25 text-amber-200'
+                        : 'bg-rose-500/10 border-rose-500/25 text-rose-300'
+                  }`}
+                >
+                  {updateCheckState === 'latest' &&
+                    `التطبيق محدث على أحدث إصدار متاح (v${remoteVersion || APP_VERSION}).`}
+                  {updateCheckState === 'available' &&
+                    `يتوفر إصدار أحدث (v${remoteVersion}) على الخادم؛ اضغط «تحديث الآن» لتحديث الملفات المؤقتة.`}
+                  {updateCheckState === 'error' &&
+                    'تعذر التحقق من الخادم حالياً. يرجى التأكد من الاتصال والمحاولة مجدداً.'}
+                </div>
+              )}
+
+              <ul className="space-y-2 text-xs text-neutral-300 leading-relaxed pr-1">
+                {APP_LATEST_RELEASE.highlights.map((note, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <CheckCircle2 size={14} className="text-emerald-400 shrink-0 mt-0.5" />
+                    <span>{note}</span>
+                  </li>
+                ))}
+              </ul>
             </section>
 
             <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-5 space-y-3">
@@ -309,6 +418,25 @@ export default function LegalAboutView({
                   <div className="text-[11px] text-neutral-400 truncate">الأذونات وحذف الحساب</div>
                 </div>
               </button>
+            </section>
+
+            {/* Personal Creator Signature */}
+            <section className="bg-gradient-to-l from-[#17111a] via-[#101016] to-[#101016] border border-white/[0.08] rounded-2xl px-5 py-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#FF1744]/12 border border-[#FF1744]/25 text-[#FF6B86] flex items-center justify-center shrink-0">
+                  <Award size={18} />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold text-neutral-400">تطوير وإشراف شخصي</div>
+                  <div className="text-xs font-black text-white">اوتاكو MOD · الإصدار {APP_VERSION}</div>
+                </div>
+              </div>
+              <span
+                dir="ltr"
+                className="font-mono text-base sm:text-lg font-black tracking-[0.16em] text-[#FF6B86] select-all shrink-0"
+              >
+                {APP_SIGNATURE}
+              </span>
             </section>
           </div>
         )}

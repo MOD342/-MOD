@@ -1,7 +1,6 @@
-const DEVELOPER_EMAIL = '342.mod@gmail.com';
-const APP_NAME = 'اوتاكو MOD';
-const PACKAGE_ID = 'com.otakumod.app';
-const LAST_UPDATED = 'نوفمبر 2026';
+import { APP_NAME, APP_SIGNATURE, APP_VERSION, DEVELOPER_EMAIL, PACKAGE_ID } from '../../utils/appInfo';
+
+const LAST_UPDATED = 'ديسمبر 2026';
 
 function renderLegalShell(title: string, badge: string, bodyHtml: string): string {
   return `<!doctype html>
@@ -145,6 +144,7 @@ function renderLegalShell(title: string, badge: string, bodyHtml: string): strin
     ${bodyHtml}
     <footer>
       للتواصل القانوني وطلبات الخصوصية أو حقوق النشر: <a class="link" href="mailto:${DEVELOPER_EMAIL}">${DEVELOPER_EMAIL}</a>
+      <div style="margin-top:6px;letter-spacing:0.1em;font-family:monospace;">${APP_NAME} v${APP_VERSION} · ${APP_SIGNATURE}</div>
     </footer>
   </div>
 </body>
@@ -287,6 +287,8 @@ export function getAboutAppHtml(): string {
       <h2>المواصفات والتوافق</h2>
       <ul>
         <li><strong>اسم التطبيق:</strong> ${APP_NAME}</li>
+        <li><strong>الإصدار الحالي:</strong> v${APP_VERSION}</li>
+        <li><strong>توقيع المطور:</strong> <code dir="ltr">${APP_SIGNATURE}</code></li>
         <li><strong>معرّف الحزمة (Android):</strong> <code>${PACKAGE_ID}</code></li>
         <li><strong>التصنيف العمري:</strong> 13+ (Teen)</li>
         <li><strong>التواصل والدعم الفني:</strong> <a class="link" href="mailto:${DEVELOPER_EMAIL}">${DEVELOPER_EMAIL}</a></li>

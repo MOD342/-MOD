@@ -2024,12 +2024,18 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     >
 
       {(() => {
+        const posterBasename = String(anime.posterUrl || '').split('/').pop()?.split('?')[0] || '';
         const distinctHeroBanner =
           [
             anime.bannerUrl,
             ...pictures,
             ...(Array.isArray(anime.pictures) ? anime.pictures : []),
-          ].find((u) => typeof u === 'string' && u.trim().length > 0 && u !== anime.posterUrl) || '';
+          ].find((u) => {
+            if (typeof u !== 'string' || !u.trim()) return false;
+            if (u === anime.posterUrl) return false;
+            if (posterBasename && u.includes(posterBasename) && u.includes('/cover/')) return false;
+            return true;
+          }) || '';
         const showCoverCardInHero = display.isWideOrUnfolded && Boolean(anime.posterUrl);
         const heroBgSrc = display.isWideOrUnfolded
           ? distinctHeroBanner ||
@@ -2219,12 +2225,12 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
         return (
           <>
-            {/* Clean atmospheric cover banner without overlaid badges or poster dark tint */}
+            {/* Desktop atmospheric cover banner with proportionally sized poster seated cleanly INSIDE the cover */}
             <div
               onClick={() => {
                 if (heroBgSrc) setSelectedPhoto(heroBgSrc);
               }}
-              className="theme-keep-dark relative w-full bg-[#09090d] overflow-hidden cursor-zoom-in h-[230px] md:h-[270px] lg:h-[320px] border-b border-white/5"
+              className="theme-keep-dark relative w-full bg-[#09090d] overflow-hidden cursor-zoom-in h-[300px] md:h-[360px] lg:h-[420px] xl:h-[460px] border-b border-white/10"
             >
               <ContainedArtwork
                 src={heroBgSrc}
@@ -2240,20 +2246,18 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   return null;
                 }}
               />
-              <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black via-black/45 to-transparent pointer-events-none" />
-            </div>
+              <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/95 via-black/55 to-transparent pointer-events-none" />
 
-            {/* Editorial desktop split: large crisp unobstructed poster + title/metadata/actions anchored cleanly below banner */}
-            <div className="max-w-6xl mx-auto px-4 md:px-6 relative z-20 -mt-28 md:-mt-36 lg:-mt-44">
-              <div className="flex flex-col md:flex-row items-start md:items-end gap-5 lg:gap-7">
+              <div className="absolute inset-x-0 bottom-0 z-20 max-w-6xl mx-auto px-5 md:px-7 pb-5 flex items-end gap-5 lg:gap-7 pointer-events-none">
                 {showCoverCardInHero && anime.posterUrl && (
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.stopPropagation();
                       if (anime.posterUrl) setSelectedPhoto(anime.posterUrl);
                     }}
                     aria-label="تكبير صورة الأنمي"
-                    className="relative w-44 md:w-52 lg:w-64 xl:w-72 aspect-[2/3] rounded-2xl overflow-hidden border border-white/15 shadow-2xl shrink-0 bg-neutral-900 cursor-zoom-in hover:border-white/40 transition"
+                    className="relative h-[200px] md:h-[250px] lg:h-[300px] xl:h-[340px] aspect-[2/3] rounded-2xl overflow-hidden border border-white/25 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/50 transition"
                   >
                     <ContainedArtwork
                       src={anime.posterUrl}
@@ -2267,15 +2271,21 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   </button>
                 )}
 
-                <div className="flex-1 min-w-0 flex flex-col gap-3 pb-1 text-right">
-                  <div className="space-y-1">
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="pointer-events-auto flex-1 min-w-0 flex flex-col gap-3 pb-1 text-right"
+                >
+                  <div
+                    className="space-y-1"
+                    style={{ textShadow: '0 2px 14px rgba(0,0,0,0.98), 0 0 24px rgba(0,0,0,0.9)' }}
+                  >
                     <h1 className="text-2xl md:text-3xl lg:text-4xl font-black text-white leading-tight [text-wrap:balance]">
                       <LongPressCopy text={animeDisplayTitle}>
                         {animeDisplayTitle}
                       </LongPressCopy>
                     </h1>
                     {anime.englishTitle && anime.englishTitle !== animeDisplayTitle && (
-                      <p className="text-xs md:text-sm text-neutral-400 font-medium truncate">
+                      <p className="text-xs md:text-sm text-neutral-300 font-medium truncate">
                         {anime.englishTitle}
                       </p>
                     )}
@@ -2284,10 +2294,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   {actionRow}
                 </div>
               </div>
+            </div>
 
-              <div className="mt-4">
-                {tabsRow}
-              </div>
+            <div className="max-w-6xl mx-auto px-5 md:px-7 mt-3 relative z-10">
+              {tabsRow}
             </div>
           </>
         );

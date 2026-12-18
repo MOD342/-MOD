@@ -1732,8 +1732,9 @@ async function expandEdgeRelatedAnime(media: any, posterUrl: string, resolvedMal
 }
 
 function titlesShareRootEdge(hint: string, mediaObj: any): boolean {
-  const h = normalizeConfusableLatin(hint || '').toLowerCase();
+  const h = normalizeConfusableLatin(hint || '').toLowerCase().trim();
   if (!h || h.length < 2) return true;
+  if (h === 'anime' || isGarbageAnimeBadgeTitle(hint)) return false;
   const stop = new Set(['the', 'and', 'of', 'in', 'to', 'a', 'an', 'no', 'wa', 'ga', 'season', 'part', 'movie', 'tv', 'ova', 'ona', 'special', 'anime']);
   const tok = (s: string) =>
     normalizeConfusableLatin(s || '')
@@ -1742,7 +1743,7 @@ function titlesShareRootEdge(hint: string, mediaObj: any): boolean {
       .split(/\s+/)
       .filter((w) => w.length >= 2 && !stop.has(w));
   const hintTokens = tok(h);
-  if (hintTokens.length === 0) return true;
+  if (hintTokens.length === 0) return !/[a-z]{2,}/.test(h);
   const candPool = [
     mediaObj?.title?.english,
     mediaObj?.title?.romaji,
@@ -5335,7 +5336,13 @@ async function enrichRecentEpisodesPostersEdge(items: any[]): Promise<any[]> {
     for (const item of items) {
       const rawTitle = String(item?.animeId?.title || item?.title || '').trim();
       const searchKey = normalizeConfusableLatin(cleanAnimeTitle(rawTitle) || rawTitle).trim();
-      if (searchKey && !titleToSearch.has(rawTitle)) {
+      if (
+        searchKey &&
+        searchKey.toLowerCase() !== 'anime' &&
+        !isGarbageAnimeBadgeTitle(rawTitle) &&
+        !isGarbageAnimeBadgeTitle(searchKey) &&
+        !titleToSearch.has(rawTitle)
+      ) {
         titleToSearch.set(rawTitle, searchKey);
         if (!uniqueTitles.includes(searchKey) && uniqueTitles.length < 22) {
           uniqueTitles.push(searchKey);
@@ -5384,7 +5391,8 @@ async function enrichRecentEpisodesPostersEdge(items: any[]): Promise<any[]> {
       const rawTitle = String(item?.animeId?.title || item?.title || '').trim();
       const searchKey = titleToSearch.get(rawTitle) || '';
       const matched = searchKey ? bestMatchBySearch.get(searchKey) : null;
-      const hiResPoster = matched?.coverImage?.extraLarge || matched?.coverImage?.large || '';
+      const rawHiResPoster = matched?.coverImage?.extraLarge || matched?.coverImage?.large || '';
+      const hiResPoster = rawHiResPoster ? String(rawHiResPoster).replace('/cover/medium/', '/cover/large/') : '';
       if (!matched || !hiResPoster) return item;
 
       const resolvedMal = matched.idMal ? String(matched.idMal) : '';
@@ -5435,29 +5443,50 @@ async function fetchEdgeRecentEpisodesList(page = 1): Promise<any[]> {
   };
 
   const mapEdgeRecent = (items: any[]) =>
-    items.map((item) => {
-      const cleanedTitle = cleanAnimeTitle(item.title) || item.title;
-      const slugOrSearch = `search-${cleanedTitle}`;
-      return {
-        _id: item.id,
-        id: item.id,
-        title: cleanedTitle,
-        episode: item.episode,
-        episodeNumber: item.episode,
-        imageUrl: item.imageUrl,
-        posterUrl: item.imageUrl,
-        thumbnailUrl: item.imageUrl,
-        link: item.link,
-        animeId: {
-          _id: slugOrSearch,
+    items
+      .map((item) => {
+        let cleanedTitle = cleanAnimeTitle(item.title) || '';
+        if (!cleanedTitle || cleanedTitle.toLowerCase() === 'anime' || isGarbageAnimeBadgeTitle(cleanedTitle)) {
+          try {
+            const seg =
+              decodeURIComponent(String(item.link || ''))
+                .replace(/^https?:\/\/[^/]+/i, '')
+                .split('/')
+                .filter(Boolean)
+                .pop() || '';
+            const slugTitle = cleanAnimeTitle(
+              seg.replace(/-(?:ep|episode)-?\d+.*$/i, '').replace(/-\d+$/i, '').replace(/[-_]+/g, ' ').trim(),
+            );
+            if (slugTitle && slugTitle.toLowerCase() !== 'anime' && !isGarbageAnimeBadgeTitle(slugTitle)) {
+              cleanedTitle = slugTitle;
+            }
+          } catch {}
+        }
+        if (!cleanedTitle || cleanedTitle.toLowerCase() === 'anime' || isGarbageAnimeBadgeTitle(cleanedTitle)) {
+          return null;
+        }
+        const slugOrSearch = `search-${cleanedTitle}`;
+        return {
+          _id: item.id,
+          id: item.id,
           title: cleanedTitle,
-          titleAr: cleanedTitle,
+          episode: item.episode,
+          episodeNumber: item.episode,
+          imageUrl: item.imageUrl,
           posterUrl: item.imageUrl,
           thumbnailUrl: item.imageUrl,
-          episodeLink: item.id,
-        },
-      };
-    });
+          link: item.link,
+          animeId: {
+            _id: slugOrSearch,
+            title: cleanedTitle,
+            titleAr: cleanedTitle,
+            posterUrl: item.imageUrl,
+            thumbnailUrl: item.imageUrl,
+            episodeLink: item.id,
+          },
+        };
+      })
+      .filter(Boolean);
 
   const tryA4uRecent = async (): Promise<any[]> => {
     try {

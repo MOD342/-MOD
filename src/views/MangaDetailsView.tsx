@@ -993,7 +993,7 @@ export default function MangaDetailsView({
                 onClick={() => {
                   if (heroPosterSrc) setLightboxImage({ src: heroPosterSrc, caption: unifiedMangaTitle });
                 }}
-                className="theme-keep-dark relative w-full bg-[#0c0c10] overflow-hidden cursor-zoom-in h-[42vh] md:h-[46vh] max-h-[460px]"
+                className="theme-keep-dark relative w-full bg-[#0c0c10] overflow-hidden cursor-zoom-in h-[300px] md:h-[360px] lg:h-[420px] xl:h-[460px] border-b border-white/10"
               >
                 {heroPosterSrc && (
                   <ContainedArtwork
@@ -1006,8 +1006,9 @@ export default function MangaDetailsView({
                     className="w-full h-full"
                   />
                 )}
+                <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/95 via-black/55 to-transparent pointer-events-none" />
 
-                <div className="absolute bottom-3.5 inset-x-3.5 max-w-6xl mx-auto z-20 flex items-end gap-3 md:gap-5 pointer-events-none">
+                <div className="absolute inset-x-0 bottom-0 z-20 max-w-6xl mx-auto px-5 md:px-7 pb-5 flex items-end gap-5 lg:gap-7 pointer-events-none">
                   {showCoverCardInHero && manga.posterUrl && (
                     <button
                       type="button"
@@ -1016,7 +1017,7 @@ export default function MangaDetailsView({
                         setLightboxImage({ src: manga.posterUrl, caption: unifiedMangaTitle });
                       }}
                       aria-label="تكبير صورة الغلاف"
-                      className="relative hidden md:block w-28 lg:w-32 aspect-[3/4] rounded-2xl overflow-hidden border border-white/20 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/40 transition"
+                      className="relative hidden md:block h-[200px] md:h-[250px] lg:h-[300px] xl:h-[340px] aspect-[2/3] rounded-2xl overflow-hidden border border-white/25 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/50 transition"
                     >
                       <ContainedArtwork
                         src={manga.posterUrl}
@@ -1029,12 +1030,17 @@ export default function MangaDetailsView({
                       />
                     </button>
                   )}
-                  <div className="pointer-events-auto flex-1 min-w-0">{titleAndBadges}</div>
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="pointer-events-auto flex-1 min-w-0 flex flex-col gap-3 pb-1 text-right"
+                  >
+                    {titleAndBadges}
+                    {primaryActionBar}
+                  </div>
                 </div>
               </div>
 
-              <div className="max-w-6xl mx-auto px-4 md:px-6 pt-3.5 space-y-3">
-                {primaryActionBar}
+              <div className="max-w-6xl mx-auto px-5 md:px-7 pt-3">
                 {tabsBar}
               </div>
             </>

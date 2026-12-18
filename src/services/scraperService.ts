@@ -830,11 +830,11 @@ export class ScraperService {
       }));
     }
 
-    const cacheKey = `recent_episodes_okanime_primary_v2_page_${safePage}`;
+    const cacheKey = `recent_episodes_okanime_primary_v3_page_${safePage}`;
     const hasBadRecentTitle = (arr?: AnimeItem[] | null) =>
       !arr ||
       arr.length === 0 ||
-      arr.some((it) => isGarbageAnimeBadgeTitle(it?.title));
+      arr.some((it) => !it?.title || String(it.title).trim().toLowerCase() === 'anime' || isGarbageAnimeBadgeTitle(it.title));
     if (!forceBypass) {
       const cached = await this.getCached<AnimeItem[]>(cacheKey);
       if (!hasBadRecentTitle(cached)) return cached!;
@@ -917,14 +917,41 @@ export class ScraperService {
         });
       };
 
+      const safeRecentTitle = (rawTitle: string, link?: string): string => {
+        const cleaned = cleanAnimeTitle(rawTitle);
+        if (cleaned && cleaned !== 'Anime' && !isGarbageAnimeBadgeTitle(cleaned)) return cleaned;
+        if (link) {
+          try {
+            const decoded = decodeURIComponent(String(link));
+            const seg = decoded
+              .replace(/^https?:\/\/[^/]+/i, '')
+              .split('/')
+              .filter(Boolean)
+              .pop() || '';
+            const slugClean = seg
+              .replace(/-(?:ep|episode)-?\d+.*$/i, '')
+              .replace(/-\d+$/i, '')
+              .replace(/[-_]+/g, ' ')
+              .trim();
+            const fromSlug = cleanAnimeTitle(slugClean);
+            if (fromSlug && fromSlug !== 'Anime' && !isGarbageAnimeBadgeTitle(fromSlug)) {
+              return fromSlug;
+            }
+          } catch {}
+        }
+        return '';
+      };
+
       const tryFetchAnime4upRecent = async () => {
         const a4uRecent = await fetchAnime4upRecentEpisodesEdge(safePage).catch(() => []);
         for (const item of a4uRecent) {
           if (seenSlugs.has(item.id)) continue;
+          const resolvedTitle = safeRecentTitle(item.title, item.link);
+          if (!resolvedTitle) continue;
           seenSlugs.add(item.id);
           validItems.push({
             id: item.id,
-            title: cleanAnimeTitle(item.title) || item.title,
+            title: resolvedTitle,
             episode: item.episode,
             link: item.link,
             imageUrl: item.imageUrl,
@@ -937,10 +964,12 @@ export class ScraperService {
         const shahiidRecent = await fetchShahiidRecentEpisodesEdge(safePage).catch(() => []);
         for (const item of shahiidRecent) {
           if (seenSlugs.has(item.id)) continue;
+          const resolvedTitle = safeRecentTitle(item.title, item.link);
+          if (!resolvedTitle) continue;
           seenSlugs.add(item.id);
           validItems.push({
             id: item.id,
-            title: cleanAnimeTitle(item.title) || item.title,
+            title: resolvedTitle,
             episode: item.episode,
             link: item.link,
             imageUrl: item.imageUrl,

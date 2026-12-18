@@ -3155,26 +3155,49 @@ export async function recordServerOutcome(
 function normalizeRecentList(rawList: any[], prefix = 'recent'): any[] {
   return (rawList || []).map((ep: any, idx: number) => {
     const rawTitle = String(ep.animeId?.title || ep.title || '').replace(/^\d{1,2}:\d{2}\s+/, '').trim();
-    const cleanedTitle = rawTitle.includes(' S') ? rawTitle : cleanAnimeTitle(rawTitle);
+    let cleanedTitle = rawTitle.includes(' S') ? rawTitle : cleanAnimeTitle(rawTitle);
+    if (!cleanedTitle || cleanedTitle === 'Anime' || isGarbageAnimeBadgeTitle(cleanedTitle)) {
+      const linkStr = String(ep.link || ep.animeId?.episodeLink || '');
+      if (linkStr) {
+        try {
+          const seg = decodeURIComponent(linkStr)
+            .replace(/^https?:\/\/[^/]+/i, '')
+            .split('/')
+            .filter(Boolean)
+            .pop() || '';
+          const fromSlug = cleanAnimeTitle(
+            seg.replace(/-(?:ep|episode)-?\d+.*$/i, '').replace(/-\d+$/i, '').replace(/[-_]+/g, ' ').trim(),
+          );
+          if (fromSlug && fromSlug !== 'Anime' && !isGarbageAnimeBadgeTitle(fromSlug)) {
+            cleanedTitle = fromSlug;
+          }
+        } catch {}
+      }
+    }
     const extractedEp =
       ep.episodeNumber || ep.episode || rawTitle.match(/الحلقة\s*(\d+)/)?.[1] || '1';
     const rawPoster =
       ep.animeId?.posterUrl || ep.posterUrl || ep.imageUrl || ep.thumbnailUrl || '';
     const posterImg = /^https?:\/\//i.test(String(rawPoster)) && !String(rawPoster).includes('item.poster')
-      ? String(rawPoster)
+      ? String(rawPoster).replace('/cover/medium/', '/cover/large/')
       : '';
+    const rawMalId = String(ep.mal_id || ep.malId || ep.animeId?.mal_id || '');
+    const isSuspicious40832 =
+      rawMalId === '40832' && !/mukashi|keiba/i.test(`${cleanedTitle} ${ep.link || ''}`);
+    const safeMalId = isSuspicious40832 ? undefined : (rawMalId || undefined);
+    const safeAniId = isSuspicious40832 ? undefined : (ep.anilistId || ep.animeId?.anilistId || undefined);
     const rawTargetId =
       typeof ep.animeId === 'string'
-        ? ep.animeId
-        : ep.animeId?._id || ep.mal_id || (ep.anilistId ? `al-${ep.anilistId}` : '') || '';
+        ? (isSuspicious40832 ? '' : ep.animeId)
+        : (isSuspicious40832 ? '' : ep.animeId?._id) || safeMalId || (safeAniId ? `al-${safeAniId}` : '') || '';
     const animeTargetId =
       rawTargetId && rawTargetId !== 'a4u_ep' && rawTargetId !== 'shahiid_ep'
         ? String(rawTargetId)
         : `search-${cleanedTitle}`;
     return {
       _id: ep.id || ep._id || `${prefix}-${idx}`,
-      mal_id: ep.mal_id || ep.malId || ep.animeId?.mal_id || undefined,
-      anilistId: ep.anilistId || ep.animeId?.anilistId || undefined,
+      mal_id: safeMalId,
+      anilistId: safeAniId,
       episodeNumber: extractedEp,
       title: cleanedTitle,
       type: ep.type || ep.animeId?.type || 'TV',
@@ -3185,8 +3208,8 @@ function normalizeRecentList(rawList: any[], prefix = 'recent'): any[] {
       link: ep.link || ep.id || '',
       animeId: {
         _id: animeTargetId,
-        mal_id: ep.mal_id || ep.malId || ep.animeId?.mal_id || undefined,
-        anilistId: ep.anilistId || ep.animeId?.anilistId || undefined,
+        mal_id: safeMalId,
+        anilistId: safeAniId,
         okanimeSlug:
           ep.animeId?.okanimeSlug &&
           ep.animeId.okanimeSlug !== 'a4u_ep' &&
@@ -3210,6 +3233,8 @@ export function isCorruptedRecentState(items: any[]): boolean {
     const t = String(item?.animeId?.title || item?.title || '').trim();
     if (
       !t ||
+      t.toLowerCase() === 'anime' ||
+      isGarbageAnimeBadgeTitle(t) ||
       /^\d{1,2}:\d{2}\s+/.test(t) ||
       /^(?:TV|OVA|ONA|OLA|Movie|Special)(?:[\s·\-:]*\d+(?:\.\d+)?)?$/i.test(t) ||
       /^\d+(?:\.\d+)?$/.test(t)

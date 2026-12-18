@@ -730,7 +730,8 @@ router.get(
       }
 
       if (!data || !String(data.title || "").trim()) {
-        return res.status(404).json({ success: false, message: "تعذر العثور على هذا الأنمي" });
+        res.setHeader("X-Hybrid-Fallback", "1");
+        return res.status(200).json({ success: false, hybridFallback: true, message: "تعذر العثور على هذا الأنمي" });
       }
 
       if (data && catalogData) {

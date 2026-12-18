@@ -1,9 +1,10 @@
 import { serverCache } from "./cacheService";
-import { cleanAnimeTitle, normalizeConfusableLatin } from "../utils/animeTitleCleaner";
+import { cleanAnimeTitle, isGarbageAnimeBadgeTitle, normalizeConfusableLatin } from "../utils/animeTitleCleaner";
 import { splitAniListGenresAndTags } from "../utils/genreTaxonomy";
 
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
 const inFlightAniList = new Map<string, Promise<any>>();
+let anilistCooldownUntil = 0;
 
 async function queryAniList(query: string, variables: Record<string, any> = {}, ttlMs = 60 * 60 * 1000): Promise<any> {
   const cacheKey = `anilist_gql_v4_${Buffer.from(JSON.stringify({ q: query.trim().slice(0, 120), v: variables })).toString("base64")}`;
@@ -36,6 +37,11 @@ async function queryAniList(query: string, variables: Record<string, any> = {}, 
 }
 
 async function executeGraphQL(query: string, variables: Record<string, any>, cacheKey: string, ttlMs: number): Promise<any> {
+  if (Date.now() < anilistCooldownUntil) {
+    const fallback = await serverCache.get(cacheKey, true);
+    if (fallback !== null) return fallback;
+    throw new Error("AniList HTTP 429 (cooldown)");
+  }
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
       const res = await fetch(ANILIST_ENDPOINT, {
@@ -49,7 +55,20 @@ async function executeGraphQL(query: string, variables: Record<string, any>, cac
         signal: AbortSignal.timeout(6500),
       });
 
-      if (res.status === 429 || res.status >= 500) {
+      if (res.status === 429) {
+        const retryAfterSec = Number(res.headers.get("retry-after") || "0");
+        const waitMs = Math.min(Math.max((Number.isFinite(retryAfterSec) ? retryAfterSec : 0) * 1000, 900), 1500);
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, waitMs));
+          continue;
+        }
+        anilistCooldownUntil = Date.now() + 12000;
+        const fallback = await serverCache.get(cacheKey, true);
+        if (fallback !== null) return fallback;
+        throw new Error("AniList HTTP 429");
+      }
+
+      if (res.status >= 500) {
         if (attempt < 2) {
           await new Promise((r) => setTimeout(r, 450 * attempt));
           continue;
@@ -1571,8 +1590,9 @@ export const anilistService = {
       const searchKeyByItem = new Map<T, string>();
       for (const item of items) {
         const raw = String(item?.title || "").trim();
+        if (!raw || raw.toLowerCase() === "anime" || isGarbageAnimeBadgeTitle(raw)) continue;
         const searchKey = stripSeasonHintForSearch(raw);
-        if (searchKey) {
+        if (searchKey && searchKey.toLowerCase() !== "anime" && !isGarbageAnimeBadgeTitle(searchKey)) {
           searchKeyByItem.set(item, searchKey);
           if (!uniqueTitles.includes(searchKey) && uniqueTitles.length < 24) {
             uniqueTitles.push(searchKey);
@@ -1619,7 +1639,7 @@ export const anilistService = {
           .trim();
       const sharesRoot = (q: string, c: any): boolean => {
         const qToks = norm(q).split(" ").filter((w) => w.length >= 2 && !stop.has(w));
-        if (qToks.length === 0) return true;
+        if (qToks.length === 0) return false;
         const pool = [c?.title?.english, c?.title?.romaji, ...(Array.isArray(c?.synonyms) ? c.synonyms : [])]
           .filter(Boolean)
           .map((t: string) => norm(t).split(" ").filter((w) => w.length >= 2 && !stop.has(w)));
@@ -1689,7 +1709,8 @@ export const anilistService = {
       return items.map((item) => {
         const key = searchKeyByItem.get(item);
         const matched = key ? matchedByKey.get(key) : null;
-        const hiRes = matched?.coverImage?.extraLarge || matched?.coverImage?.large || "";
+        const rawHiRes = matched?.coverImage?.extraLarge || matched?.coverImage?.large || "";
+        const hiRes = rawHiRes.replace("/cover/medium/", "/cover/large/");
         if (!matched || !hiRes) return item;
         return {
           ...item,

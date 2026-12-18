@@ -979,7 +979,7 @@ async function enrichRecentPostersClient(items: any[]): Promise<any[]> {
     for (const it of items) {
       const raw = String(it?.animeId?.title || it?.title || '').trim();
       const key = normalizeConfusableLatin(cleanSourceTitleClient(raw) || raw).trim();
-      if (key) {
+      if (key && key.toLowerCase() !== 'anime' && !isGarbageAnimeBadgeTitle(raw) && !isGarbageAnimeBadgeTitle(key)) {
         titleToKey.set(it, key);
         if (!uniqueTitles.includes(key) && uniqueTitles.length < 22) uniqueTitles.push(key);
       }
@@ -1012,7 +1012,7 @@ async function enrichRecentPostersClient(items: any[]): Promise<any[]> {
       normalizeConfusableLatin(s || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
     const sharesRoot = (q: string, c: any): boolean => {
       const qToks = norm(q).split(' ').filter((w) => w.length >= 2 && !stop.has(w));
-      if (qToks.length === 0) return true;
+      if (qToks.length === 0) return false;
       const pool = [c?.title?.english, c?.title?.romaji, ...(Array.isArray(c?.synonyms) ? c.synonyms : [])]
         .filter(Boolean)
         .map((t: string) => norm(t).split(' ').filter((w) => w.length >= 2 && !stop.has(w)));
@@ -1054,7 +1054,8 @@ async function enrichRecentPostersClient(items: any[]): Promise<any[]> {
     return items.map((it) => {
       const key = titleToKey.get(it);
       const matched = key ? matchedMap.get(key) : null;
-      const hiRes = matched?.coverImage?.extraLarge || matched?.coverImage?.large || '';
+      const rawHiRes = matched?.coverImage?.extraLarge || matched?.coverImage?.large || '';
+      const hiRes = rawHiRes ? String(rawHiRes).replace('/cover/medium/', '/cover/large/') : '';
       if (!matched || !hiRes) return it;
       const resolvedMal = matched.idMal ? String(matched.idMal) : '';
       const canonicalId = resolvedMal || `al-${matched.id}`;
@@ -1094,24 +1095,42 @@ async function fetchPrimaryRecentClient(page = 1): Promise<any[]> {
   const tryOkFirst = !isSourceCircuitOpen('okanime') && okPriority < a4uPriority;
 
   const mapEdgeRecent = (items: any[]) =>
-    items.map((it) => {
-      const cleaned = cleanSourceTitleClient(it.title) || it.title;
-      return {
-        id: it.id,
-        _id: it.id,
-        title: cleaned,
-        episode: it.episode,
-        episodeNumber: it.episode,
-        link: it.link,
-        imageUrl: it.imageUrl,
-        posterUrl: it.imageUrl,
-        thumbnailUrl: it.imageUrl,
-        rating: 8.5,
-        status: 'يعرض حالياً',
-        type: 'TV',
-        animeId: `search-${cleaned}`,
-      };
-    });
+    items
+      .map((it) => {
+        let cleaned = cleanSourceTitleClient(it.title) || '';
+        if (!cleaned || cleaned.toLowerCase() === 'anime' || isGarbageAnimeBadgeTitle(cleaned)) {
+          try {
+            const seg = decodeURIComponent(String(it.link || ''))
+              .replace(/^https?:\/\/[^/]+/i, '')
+              .split('/')
+              .filter(Boolean)
+              .pop() || '';
+            const slugTitle = cleanSourceTitleClient(
+              seg.replace(/-(?:ep|episode)-?\d+.*$/i, '').replace(/-\d+$/i, '').replace(/[-_]+/g, ' ').trim(),
+            );
+            if (slugTitle && slugTitle.toLowerCase() !== 'anime' && !isGarbageAnimeBadgeTitle(slugTitle)) {
+              cleaned = slugTitle;
+            }
+          } catch {}
+        }
+        if (!cleaned || cleaned.toLowerCase() === 'anime' || isGarbageAnimeBadgeTitle(cleaned)) return null;
+        return {
+          id: it.id,
+          _id: it.id,
+          title: cleaned,
+          episode: it.episode,
+          episodeNumber: it.episode,
+          link: it.link,
+          imageUrl: it.imageUrl,
+          posterUrl: it.imageUrl,
+          thumbnailUrl: it.imageUrl,
+          rating: 8.5,
+          status: 'يعرض حالياً',
+          type: 'TV',
+          animeId: `search-${cleaned}`,
+        };
+      })
+      .filter(Boolean);
 
   if (tryOkFirst) {
     const okItems = await fetchOkanimeRecentClient(page).catch(() => []);
@@ -2123,7 +2142,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             const nq = normStr(qStr);
             const qToks = nq.split(' ').filter((t) => t.length >= 2 && !stop.has(t));
             const sharesRoot = (c: any) => {
-              if (qToks.length === 0) return true;
+              if (isGarbageAnimeBadgeTitle(qStr) || nq === 'anime') return false;
+              if (qToks.length === 0) return !/[a-z]{2,}/.test(nq);
               const comb = normStr(`${c?.title?.english || ''} ${c?.title?.romaji || ''} ${(c?.synonyms || []).join(' ')}`);
               const cToks = comb.split(' ').filter((t) => t.length >= 2 && !stop.has(t));
               return qToks.some((qt) => cToks.includes(qt));

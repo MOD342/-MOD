@@ -556,16 +556,19 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
     const productionBase = getEffectivePermanentApiUrl();
     const alreadyTargetedProduction =
       Boolean(productionBase) && resolvedUrlLabel.startsWith(productionBase);
+    const workerCooldownKey = '__otakuWorkerCooldownUntil';
+    const workerCooldownUntil = Number((globalThis as any)[workerCooldownKey] || 0);
     if (
       !isOffline &&
       productionBase &&
       apiRelativePath.startsWith('/api/') &&
-      !alreadyTargetedProduction
+      !alreadyTargetedProduction &&
+      Date.now() >= workerCooldownUntil
     ) {
       workerAttempted = true;
       const workerUrl = `${productionBase}${apiRelativePath}`;
       const workerController = !callerSignal && isFastFallbackCatalogGet ? new AbortController() : null;
-      const workerTimer = workerController ? setTimeout(() => workerController.abort(), 9000) : null;
+      const workerTimer = workerController ? setTimeout(() => workerController.abort(), 6500) : null;
       try {
         const workerOpts = buildSafeOptions(callerSignal || workerController?.signal, true);
         const workerRes = await originalFetch(workerUrl, workerOpts);
@@ -573,10 +576,14 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
         const workerCt = workerRes.headers.get('content-type') || '';
         if (workerRes.ok && workerCt.includes('application/json')) {
           const parsedWorker = await workerRes.json();
+          if (parsedWorker && parsedWorker.hybridFallback === true) {
+            (globalThis as any)[workerCooldownKey] = Date.now() + 20000;
+          }
           const workerDetailsIncomplete = isIncompleteAnimeDetailsResponse(apiRelativePath, parsedWorker);
           const hasWorkerPayload =
             parsedWorker &&
             typeof parsedWorker === 'object' &&
+            parsedWorker.hybridFallback !== true &&
             !workerDetailsIncomplete &&
             (isNonFallbackResolveEndpoint
               ? parsedWorker.success === true || parsedWorker.isDead === true || parsedWorker.data?.isDead === true
@@ -602,6 +609,7 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
         }
       } catch (workerErr: any) {
         if (isCallerAbortedError(workerErr, callerSignal)) throw workerErr;
+        (globalThis as any)[workerCooldownKey] = Date.now() + 60000;
       } finally {
         if (workerTimer) clearTimeout(workerTimer);
       }

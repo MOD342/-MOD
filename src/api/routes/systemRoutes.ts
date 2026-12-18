@@ -16,6 +16,7 @@ import {
   type MediaCategory,
 } from "../../sources/registry";
 import { probeSourcesRegistryHealth } from "../../sources/probe";
+import { APP_RELEASE_DATE, APP_SIGNATURE, APP_VERSION } from "../../utils/appInfo";
 
 const router = Router();
 
@@ -28,6 +29,9 @@ router.get(
       success: true,
       data: {
         status: "ok",
+        appVersion: APP_VERSION,
+        releaseDate: APP_RELEASE_DATE,
+        signature: APP_SIGNATURE,
         runtime: process.env.VERCEL ? "vercel-serverless" : "node-express",
         uptimeSeconds: Math.round(process.uptime()),
         cache: {

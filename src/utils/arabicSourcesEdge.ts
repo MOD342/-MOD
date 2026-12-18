@@ -1980,11 +1980,19 @@ export async function fetchShahiidRecentEpisodesEdge(
     const isBadgeOrNonTitleLabel = (val: string): boolean => {
       const t = val.trim();
       if (!t || t.length < 2) return true;
-      if (/^(?:مشاهدة الحلقة|مشاهدة|الحلقة\s*\d+|حلقة\s*\d+)$/i.test(t)) return true;
-      if (/^(?:TV|OVA|ONA|OLA|Movie|Special)(?:[\s·\-:]*\d+(?:\.\d+)?)?$/i.test(t)) return true;
+      if (/^(?:مشاهدة الحلقة|مشاهدة|الحلقة\s*\d+|حلقة\s*\d+|anime|أنمي|انمي)$/i.test(t)) return true;
+      if (/^(?:مكتمل[ة]?|يعرض\s*حالياً|يعرض\s*حاليا|يعرض\s*الآن|يعرض|مستمر[ة]?|منتهي[ة]?|قادم|جديد|حصري|مثبت)$/i.test(t)) return true;
+      if (/^(?:TV|OVA|ONA|OLA|Movie|Special)(?:[\s·\-:]*\d+(?:\.\d+)?)?(?:\s*(?:مكتمل[ة]?|يعرض\s*حالياً|يعرض\s*حاليا|مستمر[ة]?))?$/i.test(t)) return true;
       if (/^\d+(?:\.\d+)?$/.test(t)) return true;
       return false;
     };
+
+    const stripArabicStatusNoise = (val: string): string =>
+      val
+        .replace(/(?:^|\s)(?:مكتمل[ة]?|يعرض\s*حالياً|يعرض\s*حاليا|يعرض\s*الآن|مستمر[ة]?|منتهي[ة]?|قادم|حصري)(?=\s|$)/gi, ' ')
+        .replace(/\b(?:TV|OVA|ONA|OLA|Movie|Special)\b\s*(?:\d+(?:\.\d+)?)?/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
 
     const seenKeys = new Set<string>();
     for (const item of byHref.values()) {
@@ -1992,21 +2000,28 @@ export async function fetchShahiidRecentEpisodesEdge(
         .replace(/-(?:ep|episode)-\d+.*$/i, '')
         .replace(/[-_]+/g, ' ')
         .trim();
-      const meaningfulLabel =
-        item.rawLabels.find((l) => !isBadgeOrNonTitleLabel(l) && l.length >= 3) ||
-        slugFallback;
+      const validSlugFallback = !/^(?:الحلقة|حلقة|مشاهدة|انمي|أنمي|anime|\d+)/i.test(slugFallback)
+        ? slugFallback
+        : '';
+      const candidateLabel =
+        item.rawLabels
+          .map((l) => stripArabicStatusNoise(l))
+          .find((l) => !isBadgeOrNonTitleLabel(l) && l.length >= 3 && !/^[\d\s.\-:]+$/.test(l)) ||
+        validSlugFallback;
 
-      if (!meaningfulLabel || /إعلان|تريلر|\btrailer\b/i.test(meaningfulLabel)) continue;
+      if (!candidateLabel || /إعلان|تريلر|\btrailer\b/i.test(candidateLabel)) continue;
 
       const combinedLabel = item.rawLabels.join(' ');
       const epNum = parseEpisodeNumFromHrefOrText(item.epHref, combinedLabel) || '1';
-      const cleanedTitle = meaningfulLabel
+      let cleanedTitle = candidateLabel
         .replace(/^انمي\s+/i, '')
         .replace(/^أنمي\s+/i, '')
         .replace(/^الملصق الرسمي\s*(?:لأنمي|لانمي|لفيلم|لـ)?\s*/i, '')
         .replace(/\s*(?:الحلقة|حلقة)\s*\d+.*$/i, '')
         .replace(/\s*مترجم[ةه]?\s*(?:اون\s*لاين)?.*$/i, '')
-        .replace(/\s+(?:الموسم|الجزء)\s*(?:الأول|الاول|الثاني|الثالث|الرابع|الخامس|السادس|\d+)\s*$/i, (m) => {
+        .replace(/\s+(?:الموسم|الجزء)\s*(?:الأول|الاول|الثاني|الثالث|الرابع|الخامس|السادس|\d+)\s*$/i, (m, _offset, full) => {
+          const alreadyHasSeason = /\b(?:season\s*\d+|\d+(?:st|nd|rd|th)\s*season|part\s*\d+|ii+|iv|vi+)\b/i.test(String(full || '').replace(m, ''));
+          if (alreadyHasSeason) return '';
           if (/الثاني|2/.test(m)) return ' Season 2';
           if (/الثالث|3/.test(m)) return ' Season 3';
           if (/الرابع|4/.test(m)) return ' Season 4';
@@ -2015,8 +2030,12 @@ export async function fetchShahiidRecentEpisodesEdge(
           return '';
         })
         .replace(/\s+/g, ' ')
-        .trim() || slugFallback;
+        .trim();
 
+      cleanedTitle = stripArabicStatusNoise(cleanedTitle);
+      if (!cleanedTitle || isBadgeOrNonTitleLabel(cleanedTitle)) {
+        cleanedTitle = validSlugFallback;
+      }
       if (!cleanedTitle || isBadgeOrNonTitleLabel(cleanedTitle)) continue;
 
       const dedupKey = `${cleanedTitle.toLowerCase()}:${epNum}`;

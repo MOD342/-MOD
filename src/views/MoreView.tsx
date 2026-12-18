@@ -22,6 +22,7 @@ import CutoutHeaderBar from '../components/CutoutHeaderBar';
 import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
 import MoreTileEmojiArt from '../components/MoreTileEmojiArt';
 import { preloadViewChunk } from '../utils/viewPreloader';
+import { APP_SIGNATURE, APP_VERSION } from '../utils/appInfo';
 
 interface MoreViewProps {
   onNavigate: (view: string, props?: any) => void;
@@ -427,6 +428,19 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
           <span>تسجيل الخروج</span>
         </button>
       )}
+
+      {/* توقيع الإصدار الشخصي */}
+      <div className="pt-2 pb-1 text-center">
+        <button
+          type="button"
+          onClick={() => onNavigate('legal_about')}
+          className="min-h-[44px] px-4 inline-flex items-center justify-center gap-2 text-[11px] font-bold text-neutral-500 hover:text-neutral-300 transition cursor-pointer"
+        >
+          <span>الإصدار {APP_VERSION}</span>
+          <span>·</span>
+          <span dir="ltr" className="font-mono tracking-wider text-neutral-400">{APP_SIGNATURE}</span>
+        </button>
+      </div>
     </div>
   );
 }
