@@ -42,16 +42,21 @@ jobs:
       - name: Setup Gradle Cache & Build Optimization
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Decode & Restore Keystore (from GitHub Secrets)
+      - name: Decode & Restore Keystore & Secrets (from GitHub Secrets)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PROPERTIES: ${{ secrets.KEYSTORE_PROPERTIES }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             python3 -c "import base64, os, re; raw = os.environ['KEYSTORE_BASE64']; data = re.sub(r'[^A-Za-z0-9+/=]', '', raw); pad = len(data) % 4; data += '=' * ((4 - pad) % 4) if pad else ''; open('android/اوتاكو-MOD', 'wb').write(base64.b64decode(data))"
           fi
           if [ -n "$KEYSTORE_PROPERTIES" ]; then
             printf '%s\n' "$KEYSTORE_PROPERTIES" > android/keystore.properties
+          fi
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s\n' "$GOOGLE_SERVICES_JSON" > google-services.json
+            printf '%s\n' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
           fi
 
       - name: Grant Execute Permission for Gradle Wrapper
