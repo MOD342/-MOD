@@ -2615,7 +2615,9 @@ export async function fetchSpacePowerFanDetailsBySlugEdge(
   let cleanSlug = String(idOrSlug || '').replace(/^spf__/, '').replace(/^\/+|\/+$/g, '').trim();
   if (!cleanSlug) return null;
   try {
-    if (/%[0-9A-Fa-f]{2}/.test(cleanSlug)) cleanSlug = decodeURIComponent(cleanSlug);
+    for (let i = 0; i < 2 && /%[0-9A-Fa-f]{2}/.test(cleanSlug); i++) {
+      cleanSlug = decodeURIComponent(cleanSlug);
+    }
   } catch {}
   const rawSlug = cleanSlug;
 

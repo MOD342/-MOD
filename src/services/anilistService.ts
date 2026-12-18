@@ -5,6 +5,28 @@ import { splitAniListGenresAndTags } from "../utils/genreTaxonomy";
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
 const inFlightAniList = new Map<string, Promise<any>>();
 let anilistCooldownUntil = 0;
+let activeAniListRequests = 0;
+const MAX_CONCURRENT_ANILIST = 3;
+const aniListWaitQueue: Array<() => void> = [];
+
+async function acquireAniListSlot(): Promise<void> {
+  if (activeAniListRequests < MAX_CONCURRENT_ANILIST) {
+    activeAniListRequests++;
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    aniListWaitQueue.push(() => {
+      activeAniListRequests++;
+      resolve();
+    });
+  });
+}
+
+function releaseAniListSlot(): void {
+  activeAniListRequests = Math.max(0, activeAniListRequests - 1);
+  const next = aniListWaitQueue.shift();
+  if (next) next();
+}
 
 async function queryAniList(query: string, variables: Record<string, any> = {}, ttlMs = 60 * 60 * 1000): Promise<any> {
   const cacheKey = `anilist_gql_v4_${Buffer.from(JSON.stringify({ q: query.trim().slice(0, 120), v: variables })).toString("base64")}`;
@@ -37,64 +59,75 @@ async function queryAniList(query: string, variables: Record<string, any> = {}, 
 }
 
 async function executeGraphQL(query: string, variables: Record<string, any>, cacheKey: string, ttlMs: number): Promise<any> {
-  if (Date.now() < anilistCooldownUntil) {
-    const fallback = await serverCache.get(cacheKey, true);
-    if (fallback !== null) return fallback;
-    throw new Error("AniList HTTP 429 (cooldown)");
-  }
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      const res = await fetch(ANILIST_ENDPOINT, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Accept": "application/json",
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0 Safari/537.36",
-        },
-        body: JSON.stringify({ query, variables }),
-        signal: AbortSignal.timeout(6500),
-      });
-
-      if (res.status === 429) {
-        const retryAfterSec = Number(res.headers.get("retry-after") || "0");
-        const waitMs = Math.min(Math.max((Number.isFinite(retryAfterSec) ? retryAfterSec : 0) * 1000, 900), 1500);
-        if (attempt < 2) {
-          await new Promise((r) => setTimeout(r, waitMs));
-          continue;
-        }
-        anilistCooldownUntil = Date.now() + 12000;
-        const fallback = await serverCache.get(cacheKey, true);
-        if (fallback !== null) return fallback;
-        throw new Error("AniList HTTP 429");
-      }
-
-      if (res.status >= 500) {
-        if (attempt < 2) {
-          await new Promise((r) => setTimeout(r, 450 * attempt));
-          continue;
-        }
-        throw new Error(`AniList HTTP ${res.status}`);
-      }
-
-      if (!res.ok) {
-        throw new Error(`AniList HTTP ${res.status}`);
-      }
-
-      const json = await res.json();
-      if (json && json.data) {
-        await serverCache.set(cacheKey, json.data, ttlMs);
-        return json.data;
-      }
-    } catch (err: any) {
-      if (attempt === 2) {
-        const fallback = await serverCache.get(cacheKey, true);
-        if (fallback !== null) return fallback;
-        throw err;
-      }
-      await new Promise((r) => setTimeout(r, 200));
+  const remainingCooldown = anilistCooldownUntil - Date.now();
+  if (remainingCooldown > 0) {
+    const staleFallback = await serverCache.get(cacheKey, true);
+    if (staleFallback !== null) return staleFallback;
+    if (remainingCooldown <= 4500) {
+      await new Promise((r) => setTimeout(r, remainingCooldown + 120));
+    } else {
+      throw new Error("AniList HTTP 429 (cooldown)");
     }
   }
-  return null;
+
+  await acquireAniListSlot();
+  try {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const res = await fetch(ANILIST_ENDPOINT, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0 Safari/537.36",
+          },
+          body: JSON.stringify({ query, variables }),
+          signal: AbortSignal.timeout(7000),
+        });
+
+        if (res.status === 429) {
+          const retryAfterSec = Number(res.headers.get("retry-after") || "0");
+          const waitMs = Math.min(Math.max((Number.isFinite(retryAfterSec) ? retryAfterSec : 0) * 1000, 1200), 2500);
+          anilistCooldownUntil = Math.max(anilistCooldownUntil, Date.now() + Math.min(Math.max(waitMs, 1500), 4000));
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, waitMs));
+            continue;
+          }
+          const fallback = await serverCache.get(cacheKey, true);
+          if (fallback !== null) return fallback;
+          throw new Error("AniList HTTP 429");
+        }
+
+        if (res.status >= 500) {
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 450 * attempt));
+            continue;
+          }
+          throw new Error(`AniList HTTP ${res.status}`);
+        }
+
+        if (!res.ok) {
+          throw new Error(`AniList HTTP ${res.status}`);
+        }
+
+        const json = await res.json();
+        if (json && json.data) {
+          await serverCache.set(cacheKey, json.data, ttlMs);
+          return json.data;
+        }
+      } catch (err: any) {
+        if (attempt === 2) {
+          const fallback = await serverCache.get(cacheKey, true);
+          if (fallback !== null) return fallback;
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    }
+    return null;
+  } finally {
+    releaseAniListSlot();
+  }
 }
 
 const MEDIA_FRAGMENT = `

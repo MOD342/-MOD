@@ -334,6 +334,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   useEffect(() => {
     setIsDescriptionExpanded(false);
     setVisibleCharactersLimit(30);
+    setPictures([]);
+    setSelectedPhoto(null);
+    fetchedPicturesKeyRef.current = null;
+    fetchedCharactersKeyRef.current = null;
   }, [id]);
 
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
@@ -620,7 +624,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     }
 
     const hasExistingFullAnime = Boolean(
-      anime && !anime.__isPreview && !isGarbageAnimeBadgeTitle(anime.title),
+      hasCachedData ||
+        (anime &&
+          !anime.__isPreview &&
+          !isGarbageAnimeBadgeTitle(anime.title) &&
+          String(anime._id || anime.malId || '') === String(id || '')),
     );
 
     try {
@@ -643,14 +651,28 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       const result = await cloudCatalogService.getAnimeDetailsWithCloud(String(id), {
         forceRefresh: forceBypass,
         onData: (data) => handleResolvedAnime(data),
-        onError: () => {
-          if (!hasCachedData && !resolvedData && !hasExistingFullAnime && generation === fetchGenerationRef.current) {
-            setLoadError(true);
-          }
-        },
+        onError: () => {},
       });
-      if (result) handleResolvedAnime(result);
-      if (!result && !resolvedData && !hasCachedData && !hasExistingFullAnime && generation === fetchGenerationRef.current) {
+      if (result) {
+        handleResolvedAnime(result);
+      }
+      if (!result && !resolvedData && generation === fetchGenerationRef.current) {
+        try {
+          const hint = getAnimeSlugHint(String(id));
+          const qs = new URLSearchParams();
+          if (hint?.title) qs.set('title', hint.title);
+          if (hint?.okanimeSlug) qs.set('slug', hint.okanimeSlug);
+          if (hint?.anilistId) qs.set('alId', String(hint.anilistId));
+          const fbMod = await import('../utils/frontendFallback');
+          const fbPath = `/api/anime/details/${encodeURIComponent(String(id))}${qs.toString() ? `?${qs.toString()}` : ''}`;
+          const fbRes = await fbMod.handleFrontendFallback(fbPath);
+          const fbJson = fbRes ? await fbRes.json().catch(() => null) : null;
+          if (fbJson?.success && fbJson?.data && !isGarbageAnimeBadgeTitle(fbJson.data.title)) {
+            handleResolvedAnime(fbJson.data);
+          }
+        } catch {}
+      }
+      if (!resolvedData && !hasCachedData && !hasExistingFullAnime && generation === fetchGenerationRef.current) {
         setLoadError(true);
       }
     } catch (err) {
@@ -786,7 +808,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   // إكمال الشخصيات والمواسم المرتبطة والتوصيات تلقائياً من AniList / Jikan عند نقصها
   useEffect(() => {
     if (!anime || anime.__isPreview) return;
-    if (activeTab !== 'characters' && activeTab !== 'story') return;
 
     const currentCharCount = Array.isArray(anime.characters) ? anime.characters.length : 0;
     const currentRelCount = Array.isArray(anime.related) ? anime.related.length : 0;
@@ -1789,7 +1810,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     );
   }
 
-  if (!anime || loadError || !String(anime.title || '').trim()) {
+  if (!anime || !String(anime.title || '').trim()) {
     return (
       <div className="bg-black min-h-screen flex flex-col items-center justify-center p-6 text-center gap-4" dir="rtl">
         <AlertCircle className="text-rose-500" size={44} />
@@ -2304,6 +2325,20 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       })()}
 
       <div className="max-w-6xl mx-auto px-4 md:px-6 mt-4 relative z-10 space-y-4">
+        {loadError && (
+          <div className="flex items-center justify-between gap-3 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3.5 py-2.5 text-xs text-rose-200">
+            <span className="font-bold">تم عرض البيانات المتوفرة؛ تعذر تحديث بعض التفاصيل من الخادم الآن.</span>
+            <button
+              type="button"
+              onClick={() => void fetchDetails(true)}
+              disabled={refreshingDetails}
+              className="shrink-0 min-h-[36px] px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw size={12} className={refreshingDetails ? 'animate-spin' : ''} />
+              <span>تحديث</span>
+            </button>
+          </div>
+        )}
 
         {/* Tab Content */}
         {activeTab === 'story' && (

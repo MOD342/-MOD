@@ -379,7 +379,7 @@ router.get(
         }
         const effectiveMalLookup = !isAlPrefixed ? id : (catalogData?.mal_id && /^\d+$/.test(String(catalogData.mal_id)) ? String(catalogData.mal_id) : "");
         if (effectiveMalLookup && (!catalogData || jikanRecommendations.length === 0 || (characters.length === 0 && related.length === 0))) {
-          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(effectiveMalLookup).catch(() => null), 4800, null);
+          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(effectiveMalLookup).catch(() => null), 2400, null);
           if (jEnrich) {
             if (!catalogData && jEnrich.anime && (!titleHint || hintsShareRoot(titleHint, jEnrich.anime))) {
               catalogData = jEnrich.anime;
@@ -525,7 +525,6 @@ router.get(
       }, 0);
       const hasEpisodeGaps = maxScrapedEp > scrapedEpsCount + 5;
       const expectedAiredForCheck = Number(catalogData?.episodes || catalogData?.nextAiringEpisode?.episode || 0);
-      const isDubbedEmptyOnly = isDirectDubbedSource && scrapedEpsCount === 0;
       const needsMultiSourceBackfill =
         !isDirectDubbedSource &&
         candidateTitles.length > 0 &&
@@ -557,12 +556,13 @@ router.get(
       // If we got scraped data (e.g. direct slug or spf__/egy__ dubbed show) without AniList metadata yet, match AniList + Jikan fallback by clean title / candidate titles
       let isFranchiseOnlyMatch = false;
       const explicitCardTitle = titleHint || (data?.title ? cleanAnimeTitle(data.title) : "");
-      if (data && !catalogData && (data.title || candidateTitles.length > 0) && !isDubbedEmptyOnly) {
+      const hasLookupTitle = Boolean((data?.title && String(data.title).trim()) || candidateTitles.length > 0);
+      if (!catalogData && hasLookupTitle && (data || isDirectDubbedSource)) {
         const lookupCandidates = Array.from(
           new Set(
             [
-              data.title ? cleanAnimeTitle(data.title) : "",
-              data.rawTitle ? cleanAnimeTitle(data.rawTitle) : "",
+              data?.title ? cleanAnimeTitle(data.title) : "",
+              data?.rawTitle ? cleanAnimeTitle(data.rawTitle) : "",
               ...candidateTitles.map((c) => cleanAnimeTitle(c) || c),
             ].filter((c) => c && c.length >= 2 && c.toLowerCase() !== "anime"),
           ),
@@ -576,8 +576,8 @@ router.get(
               .replace(/\s+/g, " ")
               .trim(),
           );
-        const cleanQueryTitle = lookupCandidates[0] || cleanAnimeTitle(data.title) || data.title;
-        let aniRes = await anilistService.getAnimeFullDetails(cleanQueryTitle).catch(() => null);
+        const cleanQueryTitle = lookupCandidates[0] || (data?.title ? cleanAnimeTitle(data.title) || data.title : "");
+        let aniRes = cleanQueryTitle ? await anilistService.getAnimeFullDetails(cleanQueryTitle).catch(() => null) : null;
         if (!aniRes && lookupCandidates.length > 1) {
           for (const altQ of lookupCandidates.slice(1, 3)) {
             aniRes = await anilistService.getAnimeFullDetails(altQ).catch(() => null);
@@ -626,8 +626,9 @@ router.get(
             }
           }
         }
-        if (!catalogData || jikanRecommendations.length === 0 || (characters.length === 0 && related.length === 0)) {
-          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(String(catalogData?.mal_id || cleanQueryTitle)).catch(() => null), 4800, null);
+        const jLookupKey = String(catalogData?.mal_id || cleanQueryTitle || "").trim();
+        if (jLookupKey && (!catalogData || jikanRecommendations.length === 0 || (characters.length === 0 && related.length === 0))) {
+          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(jLookupKey).catch(() => null), 2400, null);
           if (jEnrich) {
             if (!catalogData && jEnrich.anime) catalogData = jEnrich.anime;
             if (characters.length === 0 && jEnrich.characters.length > 0) characters = jEnrich.characters;

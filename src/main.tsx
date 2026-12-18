@@ -171,13 +171,12 @@ function isEmptyApiJsonPayload(apiRelativePath: string, parsedJson: any): boolea
 function isIncompleteAnimeDetailsResponse(apiRelativePath: string, parsedJson: any): boolean {
   if (!apiRelativePath.startsWith('/api/anime/details/')) return false;
   const d = parsedJson?.data;
-  if (!d || typeof d !== 'object' || !String(d.title || '').trim()) return true;
-  if (Number(d.catalogSchemaVersion || 0) < 13) return true;
+  if (!d || typeof d !== 'object') return true;
+  const cleanTitle = String(d.title || '').trim();
+  if (!cleanTitle || /^anime$/i.test(cleanTitle)) return true;
   if (d.isDubbed || /قادم|upcoming|not_yet_released/i.test(String(d.status || ''))) return false;
-  if (!Array.isArray(d.episodes) || d.episodes.length === 0) return true;
-  const noChars = !Array.isArray(d.characters) || d.characters.length === 0;
-  const noRecs = !Array.isArray(d.jikanRecommendations) || d.jikanRecommendations.length === 0;
-  return noChars || noRecs;
+  if (Number(d.catalogSchemaVersion || 0) < 13) return true;
+  return false;
 }
 
 const nativePreferCapHttpHosts = new Set<string>();
@@ -300,8 +299,11 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
 
     // Do NOT impose short artificial timeouts on heavy stream resolving endpoints.
     // For catalog/details endpoints that have direct client fallback, fail over promptly when the remote worker hangs.
+    const isDetailsGet =
+      (!init?.method || init.method.toUpperCase() === 'GET') &&
+      (rawPathname.startsWith('/api/anime/details/') || rawPathname.startsWith('/api/manga/details/'));
     const emergencyController = callerSignal ? null : new AbortController();
-    const emergencyTimeoutMs = isOffline ? 5000 : isFastFallbackCatalogGet ? 9000 : 45000;
+    const emergencyTimeoutMs = isOffline ? 5000 : isDetailsGet ? 15000 : isFastFallbackCatalogGet ? 9000 : 45000;
     const emergencyTimeoutId = emergencyController
       ? setTimeout(() => emergencyController.abort(), emergencyTimeoutMs)
       : null;
@@ -568,7 +570,7 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       workerAttempted = true;
       const workerUrl = `${productionBase}${apiRelativePath}`;
       const workerController = !callerSignal && isFastFallbackCatalogGet ? new AbortController() : null;
-      const workerTimer = workerController ? setTimeout(() => workerController.abort(), 6500) : null;
+      const workerTimer = workerController ? setTimeout(() => workerController.abort(), 3500) : null;
       try {
         const workerOpts = buildSafeOptions(callerSignal || workerController?.signal, true);
         const workerRes = await originalFetch(workerUrl, workerOpts);
@@ -609,7 +611,7 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
         }
       } catch (workerErr: any) {
         if (isCallerAbortedError(workerErr, callerSignal)) throw workerErr;
-        (globalThis as any)[workerCooldownKey] = Date.now() + 60000;
+        (globalThis as any)[workerCooldownKey] = Date.now() + 120000;
       } finally {
         if (workerTimer) clearTimeout(workerTimer);
       }
