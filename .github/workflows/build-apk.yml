@@ -32,8 +32,13 @@ jobs:
       - name: Install NPM Dependencies
         run: npm ci || npm install
 
-      - name: Build Web Assets & Sync Capacitor
-        run: npm run apk:sync
+      - name: Initialize & Sync Android Project
+        run: |
+          if [ ! -d "android" ]; then
+            npm run apk:init
+          else
+            npm run apk:sync
+          fi
 
       - name: Decode & Restore Keystore (from GitHub Secrets if provided)
         run: |
