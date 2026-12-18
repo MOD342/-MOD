@@ -45,7 +45,7 @@ jobs:
           KEYSTORE_PROPERTIES: ${{ secrets.KEYSTORE_PROPERTIES }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            python3 -c "import base64, os; data = os.environ['KEYSTORE_BASE64'].strip(); open('android/اوتاكو-MOD', 'wb').write(base64.b64decode(data))"
+            python3 -c "import base64, os, re; raw = os.environ['KEYSTORE_BASE64']; data = re.sub(r'[^A-Za-z0-9+/=]', '', raw); pad = len(data) % 4; data += '=' * ((4 - pad) % 4) if pad else ''; open('android/اوتاكو-MOD', 'wb').write(base64.b64decode(data))"
           fi
           if [ -n "$KEYSTORE_PROPERTIES" ]; then
             printf '%s\n' "$KEYSTORE_PROPERTIES" > android/keystore.properties
@@ -65,4 +65,3 @@ jobs:
           name: app-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
-
