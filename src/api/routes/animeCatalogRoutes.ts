@@ -186,6 +186,7 @@ router.get(
 
       const isRandomRequest = id === "random";
       const bypassCache = String(req.query.bypass || "") === "true";
+      const isMetaOnly = String(req.query.mode || "").toLowerCase() === "meta" && !isRandomRequest;
       const slugHint = typeof req.query.slug === "string" ? req.query.slug.trim() : "";
       const titleHint = typeof req.query.title === "string" ? normalizeConfusableLatin(req.query.title).trim() : "";
       const alIdHint = Number(req.query.alId || 0) || 0;
@@ -254,6 +255,12 @@ router.get(
 
       // Now check cache AFTER resolving random ID (honor bypass=true and reject empty/gapped/sectionless/mismatched caches)
       const cached = !bypassCache ? await serverCache.get<any>(`anime-details-v16-${id}`) : null;
+      if (isMetaOnly && !bypassCache && !cached) {
+        const metaCached = await serverCache.get<any>(`anime-meta-v1-${id}`);
+        if (metaCached && metaCached.title && !isGarbageAnimeBadgeTitle(metaCached.title)) {
+          return res.json({ success: true, partial: true, resolvedId: metaCached._id || id, data: metaCached });
+        }
+      }
       const cachedMaxEp = Array.isArray(cached?.episodes)
         ? cached.episodes.reduce((m: number, e: any) => Math.max(m, parseInt(e?.num, 10) || 0), 0)
         : 0;
@@ -343,9 +350,9 @@ router.get(
       if (titleHint) pushCandidateTitle(titleHint);
       if (slugHint) pushCandidateTitle(slugHint.replace(/-/g, " "));
 
-      // Start scraping OkAnime immediately in parallel when we already have a slugHint or titleHint
+      // Start scraping OkAnime immediately in parallel when we already have a slugHint or titleHint (skipped in fast ?mode=meta wave)
       let parallelScrapePromise: Promise<any> | null = null;
-      if (slugHint && !/^\d+$/.test(slugHint) && !/^al-\d+$/i.test(slugHint)) {
+      if (!isMetaOnly && slugHint && !/^\d+$/.test(slugHint) && !/^al-\d+$/i.test(slugHint)) {
         const detailKey = `route_scrape_v2:${slugHint}:s${requestedSeasonNum || "auto"}`;
         parallelScrapePromise =
           inFlightAnimeDetails.get(detailKey) ||
@@ -356,7 +363,7 @@ router.get(
           ).catch(() => null);
       }
       const parallelSlugSearchPromise =
-        !slugHint && titleHint && (isAlPrefixed || /^\d+$/.test(id))
+        !isMetaOnly && !slugHint && titleHint && (isAlPrefixed || /^\d+$/.test(id))
           ? raceTimeout(scraper.searchAnime(titleHint).catch(() => null), scraperSearchTimeout, null)
           : null;
 
@@ -428,7 +435,7 @@ router.get(
           pushCandidateTitle(enCandidate);
           for (const syn of synonyms.slice(0, 3)) pushCandidateTitle(syn);
 
-          if (!slugHint) {
+          if (!isMetaOnly && !slugHint) {
             const catalogIsMovie = String(catalogData.type || "").toUpperCase() === "MOVIE";
             const preSearchedSlug = parallelSlugSearchPromise ? await parallelSlugSearchPromise : null;
             const slugMatchesMovieMismatch =
@@ -462,7 +469,7 @@ router.get(
         pushCandidateTitle(titleQuery);
 
         const [searchedId, aniRes] = await Promise.all([
-          raceTimeout(scraper.searchAnime(titleQuery).catch(() => null), scraperSearchTimeout, null),
+          isMetaOnly ? Promise.resolve(null) : raceTimeout(scraper.searchAnime(titleQuery).catch(() => null), scraperSearchTimeout, null),
           anilistService.getAnimeFullDetails(titleQuery).catch(() => null),
         ]);
 
@@ -508,7 +515,7 @@ router.get(
         if (catalogData) {
           pushCandidateTitle(catalogData.title);
           pushCandidateTitle(catalogData.title_english);
-          if (!searchedId && candidateTitles.length > 0) {
+          if (!isMetaOnly && !searchedId && candidateTitles.length > 0) {
             const retryResults = await Promise.all(
               candidateTitles.slice(0, 3).map((cand) =>
                 raceTimeout(scraper.searchAnime(cand).catch(() => null), scraperSearchTimeout, null),
@@ -530,24 +537,26 @@ router.get(
       // 2. Scrape real Arabic series/episodes/seasons from OkAnime + multi-source fallbacks (Anime4up / MySeed) + Dubbed (SpacePowerFan / EgyDead)
       let data: any = null;
       const isDirectDubbedSource = animelekId.startsWith("spf__") || animelekId.startsWith("egy__");
-      try {
-        if (parallelScrapePromise && animelekId === slugHint) {
-          data = await parallelScrapePromise;
-        } else if (animelekId && animelekId !== "random" && !/^\d+$/.test(animelekId) && !/^al-\d+$/i.test(animelekId)) {
-          const detailKey = `route_scrape_v2:${animelekId}:s${requestedSeasonNum || "auto"}`;
-          let p = inFlightAnimeDetails.get(detailKey);
-          if (!p) {
-            p = raceTimeout(
-              scraper.getAnimeDetails(animelekId, requestedSeasonNum),
-              isDirectDubbedSource ? 4200 : scraperDetailsTimeout,
-              null
-            ).finally(() => inFlightAnimeDetails.delete(detailKey));
-            inFlightAnimeDetails.set(detailKey, p);
+      if (!isMetaOnly) {
+        try {
+          if (parallelScrapePromise && animelekId === slugHint) {
+            data = await parallelScrapePromise;
+          } else if (animelekId && animelekId !== "random" && !/^\d+$/.test(animelekId) && !/^al-\d+$/i.test(animelekId)) {
+            const detailKey = `route_scrape_v2:${animelekId}:s${requestedSeasonNum || "auto"}`;
+            let p = inFlightAnimeDetails.get(detailKey);
+            if (!p) {
+              p = raceTimeout(
+                scraper.getAnimeDetails(animelekId, requestedSeasonNum),
+                isDirectDubbedSource ? 4200 : scraperDetailsTimeout,
+                null
+              ).finally(() => inFlightAnimeDetails.delete(detailKey));
+              inFlightAnimeDetails.set(detailKey, p);
+            }
+            data = await p;
           }
-          data = await p;
+        } catch (e) {
+          console.log(`[getAnimeDetails] Scraper fallback for ${animelekId}`);
         }
-      } catch (e) {
-        console.log(`[getAnimeDetails] Scraper fallback for ${animelekId}`);
       }
 
       // If OkAnime failed, returned 0 episodes, has episode gaps, or returned fewer episodes than aired catalog count, pull full episode list from Anime4up / MySeed
@@ -560,6 +569,7 @@ router.get(
       const hasEpisodeGaps = maxScrapedEp > scrapedEpsCount + 5;
       const expectedAiredForCheck = Number(catalogData?.episodes || catalogData?.nextAiringEpisode?.episode || 0);
       const needsMultiSourceBackfill =
+        !isMetaOnly &&
         !isDirectDubbedSource &&
         candidateTitles.length > 0 &&
         (
@@ -1003,33 +1013,39 @@ router.get(
       }
 
       if (data) {
-        const cacheTtlMs = catalogData?.isFromBackupProvider ? 20 * 60 * 1000 : 12 * 60 * 60 * 1000;
-        const resolvedKeyId = data._id && data._id !== "random" ? String(data._id) : id;
-        if (resolvedKeyId && resolvedKeyId !== "random") {
-          await serverCache.set(
-            `anime-details-v16-${resolvedKeyId}`,
-            data,
-            cacheTtlMs,
-          );
-        }
-        const requestParamId = req.params.id;
-        if (requestParamId && requestParamId !== "random" && requestParamId !== resolvedKeyId) {
-          await serverCache.set(
-            `anime-details-v15-${requestParamId}`,
-            data,
-            cacheTtlMs,
-          );
-        }
-        if (data.malId && String(data.malId) !== resolvedKeyId) {
-          await serverCache.set(
-            `anime-details-v15-${data.malId}`,
-            data,
-            cacheTtlMs,
-          );
+        if (isMetaOnly) {
+          data.isPartialMeta = true;
+          const metaTtlMs = catalogData?.isFromBackupProvider ? 15 * 60 * 1000 : 30 * 60 * 1000;
+          await serverCache.set(`anime-meta-v1-${id}`, data, metaTtlMs);
+        } else {
+          const cacheTtlMs = catalogData?.isFromBackupProvider ? 20 * 60 * 1000 : 12 * 60 * 60 * 1000;
+          const resolvedKeyId = data._id && data._id !== "random" ? String(data._id) : id;
+          if (resolvedKeyId && resolvedKeyId !== "random") {
+            await serverCache.set(
+              `anime-details-v16-${resolvedKeyId}`,
+              data,
+              cacheTtlMs,
+            );
+          }
+          const requestParamId = req.params.id;
+          if (requestParamId && requestParamId !== "random" && requestParamId !== resolvedKeyId) {
+            await serverCache.set(
+              `anime-details-v15-${requestParamId}`,
+              data,
+              cacheTtlMs,
+            );
+          }
+          if (data.malId && String(data.malId) !== resolvedKeyId) {
+            await serverCache.set(
+              `anime-details-v15-${data.malId}`,
+              data,
+              cacheTtlMs,
+            );
+          }
         }
       }
 
-      res.json({ success: true, resolvedId: data?._id || id, data });
+      res.json({ success: true, ...(isMetaOnly ? { partial: true } : {}), resolvedId: data?._id || id, data });
     } catch (error) {
       console.warn("API Warning details:", error);
       res.status(500).json({ success: false, message: "فشل في جلب التفاصيل." });

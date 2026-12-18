@@ -174,6 +174,7 @@ function isIncompleteAnimeDetailsResponse(apiRelativePath: string, parsedJson: a
   if (!d || typeof d !== 'object') return true;
   const cleanTitle = String(d.title || '').trim();
   if (!cleanTitle || /^anime$/i.test(cleanTitle)) return true;
+  if (apiRelativePath.includes('mode=meta') || parsedJson?.partial === true || d.isPartialMeta === true) return false;
   if (d.isDubbed || /قادم|upcoming|not_yet_released/i.test(String(d.status || ''))) return false;
   if (Number(d.catalogSchemaVersion || 0) < 13) return true;
   return false;

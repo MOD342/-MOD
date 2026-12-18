@@ -632,11 +632,59 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     );
 
     try {
-      let resolvedData = false;
-      const handleResolvedAnime = (data: any) => {
+      let resolvedFullData = false;
+      let resolvedAnyMeta = false;
+      const hint = getAnimeSlugHint(String(id));
+
+      const mergeAnimePayload = (prev: any, incoming: any, isPartial: boolean) => {
+        if (!prev || prev.__isPreview || String(prev._id || prev.malId || '') !== String(incoming._id || incoming.malId || id)) {
+          return isPartial ? { ...incoming, __isPartialMeta: true } : incoming;
+        }
+        const prevEps = Array.isArray(prev.episodes) ? prev.episodes : [];
+        const nextEps = Array.isArray(incoming.episodes) ? incoming.episodes : [];
+        const mergedEps = nextEps.length > 0 ? nextEps : prevEps;
+        const prevSeasons = Array.isArray(prev.seasonsList) ? prev.seasonsList : [];
+        const nextSeasons = Array.isArray(incoming.seasonsList) ? incoming.seasonsList : [];
+        const prevChars = Array.isArray(prev.characters) ? prev.characters : [];
+        const nextChars = Array.isArray(incoming.characters) ? incoming.characters : [];
+        const prevRel = Array.isArray(prev.related) ? prev.related : [];
+        const nextRel = Array.isArray(incoming.related) ? incoming.related : [];
+        const prevRecs = Array.isArray(prev.jikanRecommendations) ? prev.jikanRecommendations : [];
+        const nextRecs = Array.isArray(incoming.jikanRecommendations) ? incoming.jikanRecommendations : [];
+        const prevPics = Array.isArray(prev.pictures) ? prev.pictures : [];
+        const nextPics = Array.isArray(incoming.pictures) ? incoming.pictures : [];
+        const prevDesc = String(prev.description || '');
+        const nextDesc = String(incoming.description || '');
+        const keepArabicDesc = /[\u0600-\u06FF]/.test(prevDesc) && !/[\u0600-\u06FF]/.test(nextDesc);
+
+        return {
+          ...prev,
+          ...incoming,
+          description: keepArabicDesc ? prevDesc : (nextDesc || prevDesc),
+          episodes: mergedEps,
+          seasonsList: nextSeasons.length > 0 ? nextSeasons : prevSeasons,
+          characters: nextChars.length >= prevChars.length ? nextChars : prevChars,
+          related: nextRel.length >= prevRel.length ? nextRel : prevRel,
+          jikanRecommendations: nextRecs.length >= prevRecs.length ? nextRecs : prevRecs,
+          pictures: Array.from(new Set([...nextPics, ...prevPics].filter(Boolean))),
+          __isPartialMeta: isPartial && mergedEps.length === 0,
+        };
+      };
+
+      const handleResolvedAnime = (data: any, isPartialMeta = false) => {
         if (!data || isGarbageAnimeBadgeTitle(data.title) || generation !== fetchGenerationRef.current) return;
-        resolvedData = true;
-        setAnime(data);
+        if (isPartialMeta) {
+          if (resolvedFullData) return;
+          resolvedAnyMeta = true;
+          setAnime((prev: any) => mergeAnimePayload(prev, data, true));
+          setLoading(false);
+          setLoadError(false);
+          translateSynopsisIfNeeded(data, generation);
+          return;
+        }
+        resolvedFullData = true;
+        resolvedAnyMeta = true;
+        setAnime((prev: any) => mergeAnimePayload(prev, data, false));
         setLoading(false);
         setLoadError(false);
         clientCache.set(`client_anime_details_v15_${id}`, data, 12 * 60 * 60 * 1000);
@@ -648,17 +696,35 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         });
       };
 
+      // Wave 1 (fast priority metadata): fetch title, poster, banner, story, details, seasons, recs & initial chars/pics without waiting for Arabic episode scrapers
+      const isDirectDubbed = String(id).startsWith('spf__') || String(id).startsWith('egy__');
+      if (!hasCachedData && !forceBypass && !isDirectDubbed && id !== 'random') {
+        const metaQs = new URLSearchParams({ mode: 'meta' });
+        if (hint?.title) metaQs.set('title', hint.title);
+        if (hint?.anilistId) metaQs.set('alId', String(hint.anilistId));
+        void fetch(`/api/anime/details/${encodeURIComponent(String(id))}?${metaQs.toString()}`, {
+          signal: AbortSignal.timeout(4500),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((j) => {
+            if (j?.success && j?.data && !isGarbageAnimeBadgeTitle(j.data.title)) {
+              const isActuallyFull = Array.isArray(j.data.episodes) && j.data.episodes.length > 0 && !j.partial;
+              handleResolvedAnime(j.data, !isActuallyFull);
+            }
+          })
+          .catch(() => {});
+      }
+
       const result = await cloudCatalogService.getAnimeDetailsWithCloud(String(id), {
         forceRefresh: forceBypass,
-        onData: (data) => handleResolvedAnime(data),
+        onData: (data) => handleResolvedAnime(data, false),
         onError: () => {},
       });
       if (result) {
-        handleResolvedAnime(result);
+        handleResolvedAnime(result, false);
       }
-      if (!result && !resolvedData && generation === fetchGenerationRef.current) {
+      if (!result && !resolvedFullData && generation === fetchGenerationRef.current) {
         try {
-          const hint = getAnimeSlugHint(String(id));
           const qs = new URLSearchParams();
           if (hint?.title) qs.set('title', hint.title);
           if (hint?.okanimeSlug) qs.set('slug', hint.okanimeSlug);
@@ -671,11 +737,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           ]);
           const fbJson = fbRes ? await fbRes.json().catch(() => null) : null;
           if (fbJson?.success && fbJson?.data && !isGarbageAnimeBadgeTitle(fbJson.data.title)) {
-            handleResolvedAnime(fbJson.data);
+            handleResolvedAnime(fbJson.data, false);
           }
         } catch {}
       }
-      if (!resolvedData && !hasCachedData && !hasExistingFullAnime && generation === fetchGenerationRef.current) {
+      if (!resolvedFullData && !resolvedAnyMeta && !hasCachedData && !hasExistingFullAnime && generation === fetchGenerationRef.current) {
         setLoadError(true);
       }
     } catch (err) {
@@ -733,15 +799,19 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       fetchedPicturesKeyRef.current = attemptKey;
 
       let cancelled = false;
-      if (activeTab === 'photos' && basePics.length <= 1) setLoadingPictures(true);
+      const isPhotosPriority = activeTab === 'photos';
+      if (isPhotosPriority && basePics.length <= 1) setLoadingPictures(true);
       const qs = new URLSearchParams();
       if (anime.malId) qs.set('malId', String(anime.malId));
       if (anime.englishTitle || anime.title) qs.set('title', String(anime.englishTitle || anime.title));
 
-      (async () => {
+      const loadPicturesTask = async () => {
+        if (cancelled) return;
         let collected: string[] = [...basePics];
         try {
-          const res = await fetch(`/api/anime/pictures/${encodeURIComponent(picKey)}?${qs.toString()}`);
+          const res = await fetch(`/api/anime/pictures/${encodeURIComponent(picKey)}?${qs.toString()}`, {
+            signal: AbortSignal.timeout(3500),
+          });
           const data = await res.json().catch(() => null);
           if (data?.success && Array.isArray(data.pictures) && data.pictures.length > 0) {
             collected = Array.from(new Set([...data.pictures, ...collected].filter(Boolean)));
@@ -750,7 +820,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           console.error('Error loading pictures:', err);
         }
 
-        if ((activeTab === 'photos' && collected.length <= 2) || collected.length === 0) {
+        if ((isPhotosPriority && collected.length <= 2) || collected.length === 0) {
           const malNum = Number(anime.malId || (/^\d+$/.test(String(anime._id || '')) ? anime._id : 0));
           const rawAl = Number(anime.anilistId || 0);
           const alNum = rawAl > 0 && rawAl !== malNum ? rawAl : 0;
@@ -768,10 +838,13 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
                   body: JSON.stringify({ query: gQuery, variables: gVars }),
+                  signal: AbortSignal.timeout(2800),
                 }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
               : Promise.resolve(null),
             malNum > 0
-              ? fetch(`https://api.jikan.moe/v4/anime/${malNum}/pictures`)
+              ? fetch(`https://api.jikan.moe/v4/anime/${malNum}/pictures`, {
+                  signal: AbortSignal.timeout(2800),
+                })
                   .then((r) => (r.ok ? r.json() : null))
                   .catch(() => null)
               : Promise.resolve(null),
@@ -800,10 +873,15 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           }
           setLoadingPictures(false);
         }
-      })();
+      };
+
+      // Priority boost: run immediately when user is on the Photos tab; gently defer otherwise
+      const deferTimer = isPhotosPriority ? null : window.setTimeout(() => void loadPicturesTask(), 450);
+      if (isPhotosPriority) void loadPicturesTask();
 
       return () => {
         cancelled = true;
+        if (deferTimer !== null) window.clearTimeout(deferTimer);
       };
     }
   }, [activeTab, anime, id]);
@@ -888,6 +966,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
             body: JSON.stringify({ query: q, variables: vars }),
+            signal: AbortSignal.timeout(2800),
           }).catch(() => null);
           return resp?.ok ? resp.json().catch(() => null) : null;
         };
@@ -1176,9 +1255,15 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       }
     };
 
-    void resolveSections();
+    // Priority boost: run immediately when the user is viewing a tab that needs this wave; gently defer while browsing Episodes/Photos
+    const isTabPriority =
+      (activeTab === 'characters' && needsCharacters) ||
+      ((activeTab === 'story' || activeTab === 'recommendations') && (needsRelations || needsRecommendations));
+    const deferTimer = isTabPriority ? null : window.setTimeout(() => void resolveSections(), 550);
+    if (isTabPriority) void resolveSections();
     return () => {
       cancelled = true;
+      if (deferTimer !== null) window.clearTimeout(deferTimer);
     };
   }, [activeTab, anime?._id, anime?.malId, anime?.anilistId, anime?.__isPreview, anime?.isDubbed, anime?.characters?.length, anime?.related?.length, anime?.jikanRecommendations?.length, id]);
 
