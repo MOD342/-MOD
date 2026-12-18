@@ -288,11 +288,22 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
       } catch {}
     }
 
-    // Do NOT impose short artificial timeouts on search, catalog, or details fetching.
-    // Only honor caller AbortSignal when provided, or use a high emergency socket ceiling.
+    const isFastFallbackCatalogGet =
+      (!init?.method || init.method.toUpperCase() === 'GET') &&
+      (rawPathname.startsWith('/api/anime/details/') ||
+        rawPathname.startsWith('/api/manga/details/') ||
+        rawPathname === '/api/anime/recent' ||
+        rawPathname === '/api/anime/season' ||
+        rawPathname === '/api/manga/hub' ||
+        rawPathname === '/api/manga/recent-chapters' ||
+        rawPathname === '/api/dashboard');
+
+    // Do NOT impose short artificial timeouts on heavy stream resolving endpoints.
+    // For catalog/details endpoints that have direct client fallback, fail over promptly when the remote worker hangs.
     const emergencyController = callerSignal ? null : new AbortController();
+    const emergencyTimeoutMs = isOffline ? 5000 : isFastFallbackCatalogGet ? 9000 : 45000;
     const emergencyTimeoutId = emergencyController
-      ? setTimeout(() => emergencyController.abort(), isOffline ? 5000 : 45000)
+      ? setTimeout(() => emergencyController.abort(), emergencyTimeoutMs)
       : null;
 
     let bestLegacyServersResponse: Response | null = null;
@@ -553,9 +564,12 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
     ) {
       workerAttempted = true;
       const workerUrl = `${productionBase}${apiRelativePath}`;
+      const workerController = !callerSignal && isFastFallbackCatalogGet ? new AbortController() : null;
+      const workerTimer = workerController ? setTimeout(() => workerController.abort(), 9000) : null;
       try {
-        const workerOpts = buildSafeOptions(callerSignal, true);
+        const workerOpts = buildSafeOptions(callerSignal || workerController?.signal, true);
         const workerRes = await originalFetch(workerUrl, workerOpts);
+        if (workerTimer) clearTimeout(workerTimer);
         const workerCt = workerRes.headers.get('content-type') || '';
         if (workerRes.ok && workerCt.includes('application/json')) {
           const parsedWorker = await workerRes.json();
@@ -588,6 +602,8 @@ async function smartFetch(input: RequestInfo | URL, init?: RequestInit): Promise
         }
       } catch (workerErr: any) {
         if (isCallerAbortedError(workerErr, callerSignal)) throw workerErr;
+      } finally {
+        if (workerTimer) clearTimeout(workerTimer);
       }
     }
 

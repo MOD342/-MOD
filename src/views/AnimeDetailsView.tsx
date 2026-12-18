@@ -2164,7 +2164,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 }}
                 className="theme-keep-dark relative w-full bg-[#09090d] overflow-hidden cursor-zoom-in border-b border-white/10"
               >
-                <div className={display.isCoverScreen ? 'h-[250px] w-full' : 'h-[290px] sm:h-[330px] w-full'}>
+                <div className="absolute inset-0">
                   <ContainedArtwork
                     src={heroBgSrc}
                     alt={animeDisplayTitle}
@@ -2181,21 +2181,36 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   />
                 </div>
 
-                <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black to-transparent pointer-events-none" />
+                <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black via-black/75 to-transparent pointer-events-none" />
+
+                <div
+                  className={`relative z-20 flex flex-col justify-end px-4 pb-4 space-y-2.5 ${
+                    display.isCoverScreen ? 'min-h-[340px] pt-[150px]' : 'min-h-[420px] sm:min-h-[460px] pt-[210px]'
+                  }`}
+                >
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="space-y-1 text-right"
+                    style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 0 20px rgba(0,0,0,0.85)' }}
+                  >
+                    <h1 className="text-xl sm:text-2xl font-black text-white leading-tight [text-wrap:balance]">
+                      <LongPressCopy text={animeDisplayTitle}>
+                        {animeDisplayTitle}
+                      </LongPressCopy>
+                    </h1>
+                    {anime.englishTitle && anime.englishTitle !== animeDisplayTitle && (
+                      <p className="text-xs text-neutral-300 font-medium truncate">
+                        {anime.englishTitle}
+                      </p>
+                    )}
+                  </div>
+                  <div onClick={(e) => e.stopPropagation()}>
+                    {actionRow}
+                  </div>
+                </div>
               </div>
 
-              <div className="max-w-6xl mx-auto px-4 mt-3.5 relative z-10 space-y-3">
-                <h1 className="text-xl sm:text-2xl font-black text-white leading-tight [text-wrap:balance]">
-                  <LongPressCopy text={animeDisplayTitle}>
-                    {animeDisplayTitle}
-                  </LongPressCopy>
-                </h1>
-                {anime.englishTitle && anime.englishTitle !== animeDisplayTitle && (
-                  <p className="text-xs text-neutral-400 font-medium truncate">
-                    {anime.englishTitle}
-                  </p>
-                )}
-                {actionRow}
+              <div className="max-w-6xl mx-auto px-4 mt-2.5 relative z-10">
                 {tabsRow}
               </div>
             </>
@@ -2381,45 +2396,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   const totalEpsSidebar = anime.episodes?.length || Number(anime.episodesCount || 0) || 0;
                   const rankSidebar = Number(anime.rank || anime.popularity || 0);
                   const showSeasonSidebar = !['MOVIE', 'OVA', 'SPECIAL', 'MUSIC'].includes(String(anime.type || 'TV').toUpperCase());
-                  const excludedMetaFormats = new Set(['manga', 'novel', 'light_novel', 'one_shot', 'manhwa', 'manhua', 'doujinshi', 'music']);
-                  const animeRelations = (Array.isArray(anime.related) ? anime.related : []).filter((rel: any) => {
-                    const fmt = String(rel?.type || rel?.format || '').toLowerCase();
-                    if (excludedMetaFormats.has(fmt)) return false;
-                    const r = String(rel?.relation || '').toLowerCase().trim();
-                    return r !== 'character' && r !== 'adaptation' && r !== 'شخصية' && r !== 'اقتباس';
-                  });
-                  const prequels = animeRelations.filter((rel: any) => {
-                    const r = String(rel?.relation || '').toLowerCase().trim();
-                    return r === 'prequel' || r === 'قصة سابقة' || r === 'parent story' || r === 'القصة الرئيسية';
-                  });
-                  const sequels = animeRelations.filter((rel: any) => {
-                    const r = String(rel?.relation || '').toLowerCase().trim();
-                    return r === 'sequel' || r === 'تكملة';
-                  });
-                  const orderPos = Math.max(prequels.length + 1, showSeasonSidebar ? currentSeasonNumber : 1);
-                  const firstPrequelTitle = String(prequels[0]?.name || prequels[0]?.title || '').trim();
-                  const firstSequelTitle = String(sequels[0]?.name || sequels[0]?.title || '').trim();
-                  const watchOrderValue = (() => {
-                    if (prequels.length > 0 && sequels.length > 0) {
-                      return `العمل ${orderPos}${firstPrequelTitle ? ` · بعد: ${firstPrequelTitle}` : ''}${firstSequelTitle ? ` · يليه: ${firstSequelTitle}` : ''}`;
-                    }
-                    if (prequels.length > 0) {
-                      return `العمل ${orderPos}${firstPrequelTitle ? ` · بعد: ${firstPrequelTitle}` : ''}`;
-                    }
-                    if (sequels.length > 0) {
-                      return `بداية السلسلة (العمل 1)${firstSequelTitle ? ` · يليه: ${firstSequelTitle}` : ''}`;
-                    }
-                    if (animeRelations.length > 0) {
-                      return showSeasonSidebar && currentSeasonNumber > 1
-                        ? `العمل ${currentSeasonNumber} في السلسلة`
-                        : 'عمل مرتبط بالسلسلة';
-                    }
-                    return showSeasonSidebar && currentSeasonNumber > 1
-                      ? `الموسم ${currentSeasonNumber} في السلسلة`
-                      : 'عمل مستقل (مشاهدة مباشرة)';
-                  })();
 
-                  const metaEntries: { label: string; value: any; fullWidth?: boolean }[] = [
+                  const metaEntries: { label: string; value: any }[] = [
                     { label: 'التقييم', value: anime.rating || anime.score ? `★ ${anime.rating || anime.score} / 10` : undefined },
                     { label: 'الترتيب العالمي', value: rankSidebar > 0 ? `#${rankSidebar}` : undefined },
                     { label: 'رقم الموسم', value: showSeasonSidebar ? currentSeasonLabelAr : undefined },
@@ -2431,7 +2409,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     { label: 'الموسم', value: anime.season },
                     { label: 'مدة الحلقة', value: anime.duration },
                     { label: 'المصدر', value: anime.source },
-                    { label: 'ترتيب المشاهدة', value: watchOrderValue, fullWidth: true },
                   ].filter((m) => m.value && String(m.value).trim().length > 0);
                   if (metaEntries.length === 0) return null;
                   return (
@@ -2441,10 +2418,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                         {metaEntries.map((item) => (
                           <div
                             key={item.label}
-                            className={`flex flex-col gap-0.5 min-w-0 ${item.fullWidth ? 'col-span-2 pt-1 border-t border-white/5' : ''}`}
+                            className="flex flex-col gap-0.5 min-w-0"
                           >
                             <span className="text-[10px] font-bold text-neutral-500">{item.label}</span>
-                            <span className={`text-xs font-bold text-neutral-200 tabular-nums ${item.fullWidth ? 'leading-relaxed' : 'truncate'}`}>
+                            <span className="text-xs font-bold text-neutral-200 tabular-nums truncate">
                               {item.value}
                             </span>
                           </div>

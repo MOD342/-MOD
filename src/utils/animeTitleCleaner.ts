@@ -39,7 +39,7 @@ export function normalizeConfusableLatin(raw: string | null | undefined): string
 }
 
 const GARBAGE_BADGE_TITLE_RE =
-  /^(?:tv|ova|ona|ola|movie|film|special|series|anime|manga|manhwa|manhua|webtoon|novel|light[_\s-]?novel|one[_\s-]?shot|doujinshi|hd|fhd|uhd|4k|1080p|720p|480p|sub|dub|raw|end|new|unknown|n\/a|none|untitled)?(?:\s*[·•:\-\/|★☆×x]*\s*\d+(?:\.\d+)?%?)*$/i;
+  /^(?:tv|ova|ona|ola|movie|film|special|series|anime|manga|manhwa|manhua|webtoon|novel|light[_\s-]?novel|one[_\s-]?shot|doujinshi|hd|fhd|uhd|4k|1080p|720p|480p|sub|dub|raw|end|new|unknown|n\/a|none|untitled|مكتمل[ة]?|يعرض\s*حالياً|يعرض\s*حاليا|يعرض|مستمر[ة]?|منتهي[ة]?|قادم|قريباً|قريبا)?(?:\s*[·•:\-\/|★☆×x]*\s*\d+(?:\.\d+)?%?)*$/i;
 
 const LEADING_BADGE_PREFIX_RE =
   /^(?:tv|ova|ona|ola|movie|film|special)\s*(?:[·•:\-\/|★☆]*\s*\d+(?:\.\d+)?%?\s+)+/i;
@@ -48,7 +48,7 @@ const TRAILING_BADGE_SUFFIX_RE =
   /(?:\s+(?:tv|ova|ona|ola))?\s*[·•:\-\/|★☆]+\s*\d+(?:\.\d+)?%?$/i;
 
 /**
- * يتحقق مما إذا كان النص مجرد شارة صيغة/تقييم عشوائية مثل "TV 7.57" أو "ONA 8.12"
+ * يتحقق مما إذا كان النص مجرد شارة صيغة/تقييم عشوائية مثل "TV 7.57" أو "ONA 8.12" أو "مكتمل"
  */
 export function isGarbageAnimeBadgeTitle(raw: string | null | undefined): boolean {
   const s = normalizeConfusableLatin(String(raw || ''))
@@ -57,9 +57,10 @@ export function isGarbageAnimeBadgeTitle(raw: string | null | undefined): boolea
     .trim();
   if (!s) return true;
   if (GARBAGE_BADGE_TITLE_RE.test(s)) return true;
-  // Remove standalone numbers/ratings and known format tokens and check remaining meaningful letters
+  // Remove standalone numbers/ratings and known format/status tokens and check remaining meaningful letters
   const stripped = s
     .replace(/\b(?:tv|ova|ona|ola|movie|film|special|hd|fhd|4k|1080p|720p|sub|dub)\b/gi, ' ')
+    .replace(/(?:^|\s)(?:مكتمل[ة]?|يعرض\s*حالياً|يعرض\s*حاليا|مستمر[ة]?|منتهي[ة]?|قادم|قريباً|قريبا)(?=\s|$)/gi, ' ')
     .replace(/\b\d+(?:\.\d+)?%?\b/g, ' ')
     .replace(/[^\p{L}]/gu, '');
   return stripped.length < 2;
@@ -67,7 +68,7 @@ export function isGarbageAnimeBadgeTitle(raw: string | null | undefined): boolea
 
 /**
  * دالة تنظيف أسماء الأنمي لضمان ظهور اسم الأنمي الصافي فقط
- * إزالة أي نصوص عربية زائدة (مثل: انمي، الحلقة، الموسم، والأخيرة، مترجم، أون لاين)
+ * إزالة أي نصوص عربية زائدة (مثل: انمي، الحلقة، الموسم، والأخيرة، مترجم، أون لاين، مكتمل)
  * واستخراج اسم الأنمي الصافي بدون تشويه
  */
 export function cleanAnimeTitle(rawTitle: string | null | undefined): string {
@@ -120,6 +121,7 @@ export function cleanAnimeTitle(rawTitle: string | null | undefined): string {
     /\b(أون\s*لاين|اون\s*لاين)\b/gi,
     /\bكامل[ة]?\b/gi,
     /\bمدبلج[ة]?\b/gi,
+    /(?:^|\s)(?:مكتمل[ة]?|يعرض\s*حالياً|يعرض\s*حاليا|مستمر[ة]?|منتهي[ة]?)(?=\s|$)/gi,
     /\bالجزء\s*\d+\b/gi,
     /\b(HD|FHD|4K|1080p|720p)\b/gi,
   ];

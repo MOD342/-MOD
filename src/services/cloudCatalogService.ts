@@ -1720,9 +1720,6 @@ async function fetchLiveAnimeAndSync(
     const qs = qsStr ? `?${qsStr}` : '';
     const res = await fetch(`/api/anime/details/${encodeURIComponent(rawId)}${qs}`, {
       cache: forceRefresh ? 'no-store' : 'default',
-      signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-        ? AbortSignal.timeout(14000)
-        : undefined,
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await safeParseJsonResponse(res);
@@ -2111,8 +2108,17 @@ async function fetchLiveMangaAndSync(
 
     if (!details || force) {
       try {
+        const detQs = new URLSearchParams();
+        if (force) {
+          detQs.set('refresh', '1');
+          detQs.set('_t', String(Date.now()));
+        }
+        if (mangaHint?.englishTitle || mangaHint?.title) {
+          detQs.set('title', String(mangaHint.englishTitle || mangaHint.title));
+        }
+        const detQsStr = detQs.toString();
         const res = await fetch(
-          `/api/manga/details/${encodeURIComponent(String(mangaId))}${force ? `?refresh=1&_t=${Date.now()}` : ''}`,
+          `/api/manga/details/${encodeURIComponent(String(mangaId))}${detQsStr ? `?${detQsStr}` : ''}`,
           force ? { cache: 'no-store' } : undefined,
         );
         const json = await safeParseJsonResponse(res);

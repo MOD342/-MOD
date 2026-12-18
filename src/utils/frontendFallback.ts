@@ -5735,6 +5735,51 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           }
         }
 
+        if (!m && isNum) {
+          try {
+            const jr = await fetchWithTimeout(`https://api.jikan.moe/v4/manga/${Number(rawId)}/full`, {}, 4500);
+            const jj = jr.ok ? await safeResponseJson(jr) : null;
+            const jm = jj?.data;
+            if (jm) {
+              const tStr = String(jm.type || '');
+              const oCode = /manhwa/i.test(tStr) ? 'KR' : /manhua/i.test(tStr) ? 'CN' : 'JP';
+              const meta = mapOrigin(oCode, /one-?shot/i.test(tStr) ? 'ONE_SHOT' : 'MANGA');
+              const desc = await translateTextToArabicClient(jm.synopsis || '');
+              const numAdaptedAnime = await resolveAdaptedAnimeClientByTitle(
+                [jm.title_english || '', jm.title || '', ...(Array.isArray(jm.title_synonyms) ? jm.title_synonyms.slice(0, 2) : [])],
+              ).catch(() => null);
+              return createSimulatedResponse({
+                success: true,
+                data: {
+                  _id: rawId,
+                  anilistId: 0,
+                  malId: Number(jm.mal_id || rawId) || null,
+                  mangadexId: null,
+                  mediaType: 'manga',
+                  title: jm.title_english || jm.title || 'Manga',
+                  englishTitle: jm.title_english || jm.title || '',
+                  romajiTitle: jm.title || '',
+                  synonyms: Array.isArray(jm.title_synonyms) ? jm.title_synonyms.slice(0, 8) : [],
+                  posterUrl: jm.images?.jpg?.large_image_url || jm.images?.jpg?.image_url || '',
+                  bannerUrl: '',
+                  description: desc || 'لا توجد قصة متاحة لهذا العمل حالياً.',
+                  rating: jm.score ? Number(Number(jm.score).toFixed(1)) : 8.0,
+                  status: /finished/i.test(String(jm.status || '')) ? 'مكتمل' : /hiatus/i.test(String(jm.status || '')) ? 'متوقف مؤقتاً' : 'مستمر',
+                  ...meta,
+                  genres: (jm.genres || []).map((g: any) => GENRE_MAP_AR[g?.name] || g?.name).filter(Boolean).slice(0, 6),
+                  authors: (jm.authors || []).map((a: any) => ({ name: a?.name || '', role: 'مؤلف' })).filter((a: any) => a.name).slice(0, 4),
+                  characters: [],
+                  related: [],
+                  recommendations: [],
+                  adaptedAnime: numAdaptedAnime,
+                  chaptersCount: jm.chapters || null,
+                  releaseYear: jm.published?.prop?.from?.year || null,
+                },
+              });
+            }
+          } catch {}
+        }
+
         if (!m) return createSimulatedResponse({ success: false, message: 'غير موجود' }, 404);
         const mapped = mapMangaNode(m);
         const desc = await translateTextToArabicClient(m.description || '');

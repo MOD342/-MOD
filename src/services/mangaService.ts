@@ -3993,14 +3993,20 @@ export const mangaService = {
       const pushMerged = (list: MangaRecentChapterItem[]) => {
         for (const item of list) {
           if (!item?.title || !item?.chapterId) continue;
-          const k = `${stripTitleWrappers(item.title) || normalizeTitleKey(item.title)}::${item.chapterNum}`;
+          const k = String(item.mangadexId || item.mangaId || stripTitleWrappers(item.title) || normalizeTitleKey(item.title));
           const prev = byKey.get(k);
           if (!prev) {
             byKey.set(k, item);
           } else if (prev.language !== "ar" && item.language === "ar") {
             byKey.set(k, item);
-          } else if (prev.language === item.language && !prev.posterUrl && item.posterUrl) {
-            byKey.set(k, item);
+          } else if (prev.language === item.language) {
+            const prevTime = new Date(prev.publishAt).getTime() || 0;
+            const curTime = new Date(item.publishAt).getTime() || 0;
+            if (curTime > prevTime || (curTime === prevTime && item.chapterNumber > prev.chapterNumber)) {
+              byKey.set(k, item);
+            } else if (!prev.posterUrl && item.posterUrl) {
+              byKey.set(k, { ...prev, posterUrl: item.posterUrl });
+            }
           }
         }
       };

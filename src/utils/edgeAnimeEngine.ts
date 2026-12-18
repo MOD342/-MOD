@@ -6471,10 +6471,18 @@ export async function handleEdgeMangaRecentChapters(url: URL): Promise<Response>
     const mdEn = azList.length + olList.length + mdAr.length < 10 ? await fetchMdRecent('en').catch(() => []) : [];
     const byKey = new Map<string, EdgeRecentChapter>();
     for (const item of [...azList, ...olList, ...mdAr, ...mdEn]) {
-      const k = `${stripEdgeMangaTitleWrappers(item.title) || normMangaTitleKeyEdge(item.title)}::${item.chapterNum}`;
+      const k = String(item.mangadexId || item.mangaId || stripEdgeMangaTitleWrappers(item.title) || normMangaTitleKeyEdge(item.title));
       const prev = byKey.get(k);
-      if (!prev || (prev.language !== 'ar' && item.language === 'ar') || (!prev.posterUrl && item.posterUrl)) {
+      if (!prev || (prev.language !== 'ar' && item.language === 'ar')) {
         byKey.set(k, item);
+      } else if (prev.language === item.language) {
+        const prevTime = new Date(prev.publishAt).getTime() || 0;
+        const curTime = new Date(item.publishAt).getTime() || 0;
+        if (curTime > prevTime || (curTime === prevTime && item.chapterNumber > prev.chapterNumber)) {
+          byKey.set(k, item);
+        } else if (!prev.posterUrl && item.posterUrl) {
+          byKey.set(k, { ...prev, posterUrl: item.posterUrl });
+        }
       }
     }
     const items = Array.from(byKey.values())

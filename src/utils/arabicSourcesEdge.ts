@@ -1837,10 +1837,11 @@ export async function extractMySeedEpisodeServersEdge(
 
 function cleanShahiidCardLabelEdge(raw: string, fallbackHref: string): string {
   const stripped = stripHtmlTagsEdge(raw || '')
-    .replace(/\b(?:TV|OVA|ONA|Special|Movie)\b\s*(?:\d+(?:\.\d+)?)?\s*(?:مكتمل|يعرض حالياً|يعرض حاليا)?/gi, ' ')
+    .replace(/\b(?:TV|OVA|ONA|Special|Movie)\b\s*(?:\d+(?:\.\d+)?)?/gi, ' ')
+    .replace(/(?:^|\s)(?:مكتمل[ة]?|يعرض\s*حالياً|يعرض\s*حاليا|مستمر[ة]?|منتهي[ة]?|قادم)(?=\s|$)/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (stripped && stripped.length >= 2 && !/^(?:مكتمل|يعرض|مشاهدة|الحلقة|[\d.]+)$/i.test(stripped)) {
+  if (stripped && stripped.length >= 2 && !/^(?:مكتمل[ة]?|يعرض|مستمر[ة]?|منتهي[ة]?|مشاهدة|الحلقة|[\d.]+)$/i.test(stripped)) {
     return stripped;
   }
   return extractSlugFromHrefEdge(fallbackHref).replace(/[-_]/g, ' ');

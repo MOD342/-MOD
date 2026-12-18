@@ -820,14 +820,14 @@ export default function MangaDetailsView({
           const titleAndBadges = (
             <div
               onClick={(e) => e.stopPropagation()}
-              style={display.isWideOrUnfolded ? { textShadow: '0 2px 14px rgba(0,0,0,0.98), 0 0 24px rgba(0,0,0,0.92), 0 1px 4px rgba(0,0,0,0.95)' } : undefined}
+              style={{ textShadow: '0 2px 14px rgba(0,0,0,0.98), 0 0 24px rgba(0,0,0,0.92), 0 1px 4px rgba(0,0,0,0.95)' }}
               className="space-y-1 text-right"
             >
               <h1 className="text-xl sm:text-2xl md:text-3xl font-black text-white leading-tight [text-wrap:balance]">
                 <LongPressCopy text={unifiedMangaTitle}>{unifiedMangaTitle}</LongPressCopy>
               </h1>
               {subtitleWork && (
-                <p className="text-xs md:text-sm text-neutral-400 font-medium truncate">
+                <p className="text-xs md:text-sm text-neutral-300 font-medium truncate">
                   {subtitleWork}
                 </p>
               )}
@@ -953,7 +953,7 @@ export default function MangaDetailsView({
                   }}
                   className="theme-keep-dark relative w-full bg-[#09090d] overflow-hidden cursor-zoom-in border-b border-white/10"
                 >
-                  <div className={display.isCoverScreen ? 'h-[250px] w-full' : 'h-[290px] sm:h-[330px] w-full'}>
+                  <div className="absolute inset-0">
                     {heroPosterSrc && (
                       <ContainedArtwork
                         src={heroPosterSrc}
@@ -966,12 +966,21 @@ export default function MangaDetailsView({
                       />
                     )}
                   </div>
-                  <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black to-transparent pointer-events-none" />
+                  <div className="absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-black via-black/75 to-transparent pointer-events-none" />
+
+                  <div
+                    className={`relative z-20 flex flex-col justify-end px-4 pb-4 space-y-2.5 ${
+                      display.isCoverScreen ? 'min-h-[340px] pt-[150px]' : 'min-h-[420px] sm:min-h-[460px] pt-[210px]'
+                    }`}
+                  >
+                    {titleAndBadges}
+                    <div onClick={(e) => e.stopPropagation()}>
+                      {primaryActionBar}
+                    </div>
+                  </div>
                 </div>
 
-                <div className="max-w-6xl mx-auto px-4 mt-3.5 relative z-10 space-y-3">
-                  {titleAndBadges}
-                  {primaryActionBar}
+                <div className="max-w-6xl mx-auto px-4 mt-2.5 relative z-10">
                   {tabsBar}
                 </div>
               </>
@@ -1152,37 +1161,6 @@ export default function MangaDetailsView({
 
                   {(() => {
                     const chaptersCountDetails = chapters.length > 0 ? chapters.length : Number(manga.chaptersCount || 0);
-                    const relatedList = Array.isArray(manga.related) ? manga.related : [];
-                    const prequels = relatedList.filter((rel: any) => {
-                      const r = String(rel?.relation || '').toLowerCase();
-                      return r.includes('سابقة') || r.includes('prequel') || r.includes('رئيسية') || r.includes('parent');
-                    });
-                    const sequels = relatedList.filter((rel: any) => {
-                      const r = String(rel?.relation || '').toLowerCase();
-                      return r.includes('تكملة') || r.includes('sequel');
-                    });
-                    const firstPrequelTitle = String(prequels[0]?.title || '').trim();
-                    const firstSequelTitle = String(sequels[0]?.title || '').trim();
-                    const partMatch = String(manga.englishTitle || manga.romajiTitle || manga.title || '').match(/(?:part|season|vol(?:ume)?)\s*(\d+)/i);
-                    const explicitPartNum = partMatch ? Number(partMatch[1]) : 0;
-                    const readOrderValue = (() => {
-                      if (prequels.length > 0 && sequels.length > 0) {
-                        return `العمل ${prequels.length + 1}${firstPrequelTitle ? ` · بعد: ${firstPrequelTitle}` : ''}${firstSequelTitle ? ` · يليه: ${firstSequelTitle}` : ''}`;
-                      }
-                      if (prequels.length > 0) {
-                        return `العمل ${prequels.length + 1}${firstPrequelTitle ? ` · بعد: ${firstPrequelTitle}` : ''}`;
-                      }
-                      if (sequels.length > 0) {
-                        return `بداية السلسلة (العمل 1)${firstSequelTitle ? ` · يليه: ${firstSequelTitle}` : ''}`;
-                      }
-                      if (explicitPartNum > 1) {
-                        return `الجزء ${explicitPartNum} في السلسلة`;
-                      }
-                      if (relatedList.length > 0) {
-                        return 'عمل مرتبط بسلسلة';
-                      }
-                      return 'عمل مستقل (قراءة مباشرة)';
-                    })();
 
                     const authorsText =
                       Array.isArray(manga.authors) && manga.authors.length > 0
@@ -1197,7 +1175,6 @@ export default function MangaDetailsView({
                       { label: 'عدد المجلدات', value: Number(manga.volumesCount) > 0 ? `${manga.volumesCount} مجلد` : undefined },
                       { label: 'سنة الإصدار', value: manga.releaseYear ? String(manga.releaseYear) : undefined },
                       { label: 'فريق العمل', value: authorsText, fullWidth: true },
-                      { label: 'ترتيب العمل والقراءة', value: readOrderValue, fullWidth: true },
                     ].filter((m) => m.value && String(m.value).trim().length > 0);
 
                     if (mangaMetaEntries.length === 0) return null;
