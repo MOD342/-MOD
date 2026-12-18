@@ -533,8 +533,9 @@ export default function HomeView({
     // Load dashboard immediately via 3-tier Cloud Catalog (Device -> Shared Cloud -> Live Server)
     void fetchDashboard('auto', 'best_season');
 
-    // Device-only Recent Episodes: auto-fetch from fast server cache ONLY if device has zero stored episodes yet
-    if (!recentEpisodesLocal.getCached(1)) {
+    // Device-only Recent Episodes: auto-fetch on initial visit or background-refresh when cached feed is older than 15m
+    const cachedRecent = recentEpisodesLocal.getCached(1);
+    if (!cachedRecent || Date.now() - cachedRecent.fetchedAt >= 15 * 60 * 1000) {
       void handleRefreshRecentOnly(false);
     }
 
@@ -992,21 +993,30 @@ export default function HomeView({
           ) : displayRecentEpisodes.map((ep: any, idx: number) => {
             const rawAnimeObj = typeof ep.animeId === 'object' && ep.animeId !== null ? ep.animeId : null;
             const cleanTitle = getUnifiedWorkTitle(rawAnimeObj || ep, 'Anime');
+            const isBrokenEpPrefix = (val?: string | null) =>
+              val === 'a4u_ep' || val === 'shahiid_ep';
             const rawAnimeStringId = typeof ep.animeId === 'string' ? ep.animeId.trim() : '';
+            const safeObjId = rawAnimeObj?._id && !isBrokenEpPrefix(String(rawAnimeObj._id)) ? String(rawAnimeObj._id) : '';
+            const safeObjAltId = rawAnimeObj?.id && !isBrokenEpPrefix(String(rawAnimeObj.id)) ? String(rawAnimeObj.id) : '';
+            const safeStringId = rawAnimeStringId && !isBrokenEpPrefix(rawAnimeStringId) ? rawAnimeStringId : '';
+            const safeOkSlug = ep.okanimeSlug && !isBrokenEpPrefix(String(ep.okanimeSlug)) ? String(ep.okanimeSlug) : '';
             const animeTargetId = String(
-              rawAnimeObj?._id ||
-              rawAnimeObj?.id ||
+              safeObjId ||
+              safeObjAltId ||
               rawAnimeObj?.mal_id ||
               ep.mal_id ||
-              rawAnimeStringId ||
-              ep.okanimeSlug ||
+              (rawAnimeObj?.anilistId ? `al-${rawAnimeObj.anilistId}` : '') ||
+              (ep.anilistId ? `al-${ep.anilistId}` : '') ||
+              safeStringId ||
+              safeOkSlug ||
               (cleanTitle ? `search-${cleanTitle}` : 'unknown')
             );
-            const rawSlugHint = String(
-              ep.okanimeSlug ||
-              rawAnimeObj?.okanimeSlug ||
-              (rawAnimeStringId && !/^\d+$/.test(rawAnimeStringId) ? rawAnimeStringId : '')
+            const candidateSlug = String(
+              safeOkSlug ||
+              (rawAnimeObj?.okanimeSlug && !isBrokenEpPrefix(rawAnimeObj.okanimeSlug) ? rawAnimeObj.okanimeSlug : '') ||
+              (safeStringId && !/^\d+$/.test(safeStringId) && !safeStringId.startsWith('al-') && !safeStringId.startsWith('search-') ? safeStringId : '')
             ).trim();
+            const rawSlugHint = candidateSlug;
             const epPoster =
               rawAnimeObj?.posterUrl ||
               ep.posterUrl ||

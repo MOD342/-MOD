@@ -145,6 +145,19 @@ export default function MangaHubView({
   const [loadingMore, setLoadingMore] = useState(false);
   const [fetchError, setFetchError] = useState(false);
 
+  const [recentChapters, setRecentChapters] = useState<any[]>(() => {
+    const cached = clientCache.get<any>('client_manga_recent_chapters_v1_ALL');
+    return Array.isArray(cached?.items) ? cached.items : [];
+  });
+  const [recentChaptersFetchedAt, setRecentChaptersFetchedAt] = useState<number | null>(() => {
+    const cached = clientCache.get<any>('client_manga_recent_chapters_v1_ALL');
+    return cached?.fetchedAt || null;
+  });
+  const [recentChaptersLoading, setRecentChaptersLoading] = useState(() => {
+    const cached = clientCache.get<any>('client_manga_recent_chapters_v1_ALL');
+    return !(Array.isArray(cached?.items) && cached.items.length > 0);
+  });
+
   // Admin-configurable Manga Banner & Dual Home Settings
   const [bannerCfg, setBannerCfg] = useState<{
     mangaBannerStyle: BannerStyle;
@@ -342,9 +355,71 @@ export default function MangaHubView({
     [applyHubPayload, latest.length, trending.length],
   );
 
+  const loadRecentChapters = useCallback(
+    async (targetOrigin: OriginTab, forceBypass = false) => {
+      const cacheKey = `client_manga_recent_chapters_v1_${targetOrigin}`;
+      if (!forceBypass) {
+        const cached = clientCache.get<{ items: any[]; fetchedAt: number }>(cacheKey);
+        if (cached && Array.isArray(cached.items) && cached.items.length > 0) {
+          setRecentChapters(cached.items);
+          setRecentChaptersFetchedAt(cached.fetchedAt || Date.now());
+          setRecentChaptersLoading(false);
+          if (Date.now() - (cached.fetchedAt || 0) < 3 * 60 * 1000) {
+            return;
+          }
+        } else {
+          setRecentChaptersLoading(true);
+        }
+      } else {
+        setRecentChaptersLoading(true);
+      }
+
+      try {
+        const qs = new URLSearchParams({ origin: targetOrigin, page: '1' });
+        if (forceBypass) {
+          qs.set('refresh', '1');
+          qs.set('_t', String(Date.now()));
+        }
+        const res = await fetch(
+          `/api/manga/recent-chapters?${qs.toString()}`,
+          forceBypass ? { cache: 'no-store' } : undefined,
+        );
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+            const now = Date.now();
+            cloudCatalogService.rememberMangaHintsBatch(
+              json.data.map((ch: any) => ({
+                _id: ch.mangaId,
+                mangadexId: ch.mangadexId,
+                title: ch.title,
+                posterUrl: ch.posterUrl,
+                countryOfOrigin: ch.countryOfOrigin,
+                mediaFormat: ch.mediaFormat,
+                originLabel: ch.originLabel,
+                defaultReadingMode: ch.defaultReadingMode,
+              })),
+            );
+            setRecentChapters(json.data);
+            setRecentChaptersFetchedAt(now);
+            clientCache.set(cacheKey, { items: json.data, fetchedAt: now }, 10 * 60 * 1000);
+          } else if (forceBypass) {
+            setRecentChapters([]);
+          }
+        }
+      } catch {
+        // Keep existing cached list if refresh failed
+      } finally {
+        setRecentChaptersLoading(false);
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     void loadHub(origin, false);
-  }, [origin]);
+    void loadRecentChapters(origin, false);
+  }, [origin, loadRecentChapters]);
 
   const handleLoadMore = async () => {
     if (loadingMore || !hasNextPage) return;
@@ -948,6 +1023,176 @@ export default function MangaHubView({
                 </motion.section>
               )}
             </AnimatePresence>
+
+            {/* 3.5 Latest Chapters Strip — أحدث الفصول */}
+            {(mangaSec.latestChapters !== false) && (recentChaptersLoading || recentChapters.length > 0) && (
+              <section className="mt-4 px-3.5 md:px-6 max-w-7xl mx-auto space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-1 h-5 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
+                    <h2 className="text-white font-black text-base md:text-lg truncate">
+                      أحدث الفصول
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => void loadRecentChapters(origin, true)}
+                      disabled={recentChaptersLoading}
+                      title="تحديث أحدث الفصول"
+                      aria-label="تحديث أحدث الفصول"
+                      className="min-w-[36px] min-h-[36px] p-1.5 rounded-full bg-white/5 hover:bg-white/10 text-amber-300 hover:text-amber-200 flex items-center justify-center transition cursor-pointer shrink-0 disabled:opacity-60"
+                    >
+                      <RefreshCw size={14} className={recentChaptersLoading ? 'animate-spin' : ''} />
+                    </button>
+                    {recentChaptersFetchedAt && !recentChaptersLoading && (
+                      <span className="hidden sm:inline text-[11px] text-neutral-500 font-bold whitespace-nowrap">
+                        · {(() => {
+                          const diffMin = Math.max(0, Math.floor((Date.now() - recentChaptersFetchedAt) / 60000));
+                          if (diffMin < 1) return 'الآن';
+                          if (diffMin < 60) return `منذ ${diffMin} د`;
+                          return `منذ ${Math.floor(diffMin / 60)} س`;
+                        })()}
+                      </span>
+                    )}
+                  </div>
+                  {onOpenSearch && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenSearch({ origin })}
+                      className="min-h-[40px] px-2 text-xs text-neutral-400 hover:text-amber-300 font-bold flex items-center gap-0.5 transition cursor-pointer shrink-0"
+                    >
+                      <span>عرض الكل</span>
+                      <ChevronLeft size={14} />
+                    </button>
+                  )}
+                </div>
+
+                {recentChaptersLoading && recentChapters.length === 0 ? (
+                  <div className="flex gap-3.5 overflow-x-auto pb-2 hide-scrollbar">
+                    {Array.from({ length: 6 }).map((_, sIdx) => (
+                      <div
+                        key={`recent-ch-skel-${sIdx}`}
+                        className={`shrink-0 ${
+                          display.isCoverScreen
+                            ? 'w-[122px]'
+                            : 'w-[144px] sm:w-[168px] md:w-[186px] lg:w-[202px] xl:w-[218px]'
+                        } aspect-[3/4] rounded-2xl bg-neutral-900/75 border border-white/10 animate-pulse`}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex gap-3.5 overflow-x-auto pb-2 hide-scrollbar snap-x snap-mandatory">
+                    {recentChapters.map((ch, idx) => (
+                      <div
+                        key={`recent-ch-${ch.id}-${idx}`}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
+                          cloudCatalogService.rememberMangaHintsBatch([
+                            {
+                              _id: ch.mangaId,
+                              mangadexId: ch.mangadexId,
+                              title: ch.title,
+                              posterUrl: ch.posterUrl,
+                              countryOfOrigin: ch.countryOfOrigin,
+                              mediaFormat: ch.mediaFormat,
+                              originLabel: ch.originLabel,
+                              defaultReadingMode: ch.defaultReadingMode,
+                            },
+                          ]);
+                          onMangaClick(String(ch.mangaId));
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onMangaClick(String(ch.mangaId));
+                          }
+                        }}
+                        className={`snap-start theme-keep-dark ${
+                          display.isCoverScreen
+                            ? 'w-[122px]'
+                            : 'w-[144px] sm:w-[168px] md:w-[186px] lg:w-[202px] xl:w-[218px]'
+                        } shrink-0 text-right group cursor-pointer relative aspect-[3/4] rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-amber-400/70 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] shadow-lg`}
+                      >
+                        {ch.posterUrl ? (
+                          <ContainedArtwork
+                            src={ch.posterUrl}
+                            alt={ch.title}
+                            loading="lazy"
+                            className="w-full h-full"
+                            imgClassName="group-hover:scale-105 transition-transform duration-300"
+                          />
+                        ) : (
+                          <div className="w-full h-full bg-gradient-to-br from-neutral-900 to-neutral-800 flex items-center justify-center text-neutral-600">
+                            <BookOpen size={26} />
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (onReadMangaChapter && ch.chapterId) {
+                              onReadMangaChapter({
+                                manga: {
+                                  _id: ch.mangaId,
+                                  mangadexId: ch.mangadexId,
+                                  title: ch.title,
+                                  posterUrl: ch.posterUrl,
+                                  mediaFormat: ch.mediaFormat,
+                                  originLabel: ch.originLabel,
+                                  defaultReadingMode: ch.defaultReadingMode,
+                                },
+                                chapter: {
+                                  id: ch.chapterId,
+                                  num: ch.chapterNum,
+                                  chapterNumber: Number(ch.chapterNumber || ch.chapterNum || 1),
+                                  title: ch.chapterTitle || `الفصل ${ch.chapterNum}`,
+                                  language: ch.language,
+                                  languageLabel: ch.languageLabel,
+                                },
+                                chapters: [
+                                  {
+                                    id: ch.chapterId,
+                                    num: ch.chapterNum,
+                                    chapterNumber: Number(ch.chapterNumber || ch.chapterNum || 1),
+                                    title: ch.chapterTitle || `الفصل ${ch.chapterNum}`,
+                                    language: ch.language,
+                                    languageLabel: ch.languageLabel,
+                                  },
+                                ],
+                                initialPage: 1,
+                              });
+                            } else {
+                              onMangaClick(String(ch.mangaId));
+                            }
+                          }}
+                          title={`قراءة الفصل ${ch.chapterNum}`}
+                          className="absolute top-2 right-2 z-10 bg-amber-400 hover:bg-amber-300 text-black px-2 py-0.5 rounded-lg text-[10px] md:text-xs font-black shadow-lg tabular-nums cursor-pointer"
+                        >
+                          فصل {ch.chapterNum}
+                        </button>
+
+                        <div
+                          className="absolute inset-x-0 bottom-0 z-10 pt-7 pb-2.5 px-2.5 bg-gradient-to-t from-black/90 via-black/50 to-transparent text-center pointer-events-none"
+                          style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
+                        >
+                          <div className="text-[10px] font-bold flex items-center justify-center gap-1 tabular-nums text-neutral-200">
+                            <span className="text-amber-300">{ch.originLabel || 'مانهوا'}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className={ch.language === 'ar' ? 'text-emerald-300' : 'text-sky-300'}>
+                              {ch.languageLabel || 'عربي'}
+                            </span>
+                          </div>
+                          <h3 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-300 transition-colors line-clamp-2 leading-snug mt-0.5 pointer-events-auto">
+                            <LongPressCopy text={ch.title}>{ch.title}</LongPressCopy>
+                          </h3>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
 
             {/* 4. Trending Strip with Rank Badges */}
             {mangaSec.trending && trending.length > 0 && (

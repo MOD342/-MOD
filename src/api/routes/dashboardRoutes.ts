@@ -222,9 +222,15 @@ router.get(
       }
 
       // Map recent scraped episodes, preserving season info in search target while displaying clean title
+      const extractOkSlugSafe = (it: any): string => {
+        if (it?.okanimeSlug) return String(it.okanimeSlug).trim();
+        const rawEpPrefix = it?.id && String(it.id).includes("__ep__") ? String(it.id).split("__ep__")[0] : "";
+        return rawEpPrefix && rawEpPrefix !== "a4u_ep" && rawEpPrefix !== "shahiid_ep" ? rawEpPrefix : "";
+      };
+
       const resolvedRecentList = (recentList || [])
         .map((item) => {
-          const slugFromId = item.id && item.id.includes("__ep__") ? item.id.split("__ep__")[0] : "";
+          const slugFromId = extractOkSlugSafe(item);
           const rawWithSeason = (item.title || "")
             .replace(/(?:الحلقة|حلقة)\s*\d+.*$/i, "")
             .replace(/مترجم.*$/i, "")
@@ -264,7 +270,7 @@ router.get(
             : fallbackPoster;
           const thumbnailUrl = item.imageUrl || fallbackPoster;
 
-          const exactSlug = item.id && item.id.includes("__ep__") ? item.id.split("__ep__")[0] : "";
+          const exactSlug = extractOkSlugSafe(item);
           const resolvedCanonical = item.malId
             ? String(item.malId)
             : (item as any).anilistId

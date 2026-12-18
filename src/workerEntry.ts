@@ -29,6 +29,7 @@ import {
   handleEdgeAnimeSchedule,
   handleEdgeMangaGenres,
   handleEdgeMangaHub,
+  handleEdgeMangaRecentChapters,
   handleEdgeMangaSearch,
   handleEdgeMangaDetails,
   handleEdgeMangaChapters,
@@ -945,6 +946,7 @@ function getEdgeCatalogCacheTtl(pathname: string, method: string, url: URL): num
     pathname === '/api/anime/schedule' ||
     pathname === '/api/anime/jikan-schedule' ||
     pathname === '/api/manga/hub' ||
+    pathname === '/api/manga/recent-chapters' ||
     pathname === '/api/manga/trending' ||
     pathname === '/api/manga/latest'
   ) {
@@ -1104,6 +1106,9 @@ async function handleEdgeAnimeRoutes(
   }
   if (pathname === '/api/manga/hub' && method === 'GET') {
     return handleEdgeMangaHub(url, 'hub');
+  }
+  if (pathname === '/api/manga/recent-chapters' && method === 'GET') {
+    return handleEdgeMangaRecentChapters(url);
   }
   if (pathname === '/api/manga/trending' && method === 'GET') {
     return handleEdgeMangaHub(url, 'trending');

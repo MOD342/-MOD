@@ -4856,6 +4856,83 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         });
       }
 
+      if (cleanPath === '/api/manga/recent-chapters') {
+        const page = Math.max(1, Number(urlObj.searchParams.get('page') || 1));
+        const offset = (page - 1) * 24;
+        const safeOrigin = (urlObj.searchParams.get('origin') || 'ALL').toUpperCase();
+        const tryMdRecentClient = async (lang: 'ar' | 'en') => {
+          const r = await nativeFetch(
+            `https://api.mangadex.org/chapter?limit=24&offset=${offset}&translatedLanguage[]=${lang}&order[readableAt]=desc&includes[]=manga&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica`,
+          );
+          if (!r.ok) return [];
+          const j = await safeResponseJson(r);
+          const rows = (Array.isArray(j?.data) ? j.data : []).filter(
+            (ch: any) => Number(ch?.attributes?.pages || 0) > 0 && !ch?.attributes?.externalUrl,
+          );
+          if (rows.length === 0) return [];
+          const mdIds = Array.from(
+            new Set(rows.map((c: any) => (c?.relationships || []).find((rel: any) => rel?.type === 'manga')?.id).filter(Boolean)),
+          ).slice(0, 24);
+          if (mdIds.length === 0) return [];
+          const mr = await nativeFetch(
+            `https://api.mangadex.org/manga?${mdIds.map((id) => `ids[]=${encodeURIComponent(String(id))}`).join('&')}&limit=30&includes[]=cover_art&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica`,
+          );
+          const mj = mr.ok ? await safeResponseJson(mr) : null;
+          const mMap = new Map<string, any>();
+          for (const m of Array.isArray(mj?.data) ? mj.data : []) {
+            if (m?.id) mMap.set(String(m.id), m);
+          }
+          const out: any[] = [];
+          for (const ch of rows) {
+            const attr = ch?.attributes || {};
+            const mRel = (ch?.relationships || []).find((rel: any) => rel?.type === 'manga');
+            const mdManga = mRel?.id ? mMap.get(String(mRel.id)) : null;
+            if (!mdManga) continue;
+            const mAttr = mdManga.attributes || {};
+            const origLang = String(mAttr.originalLanguage || 'ja').toLowerCase();
+            const oCode = origLang === 'ko' ? 'KR' : origLang === 'zh' || origLang === 'zh-hk' ? 'CN' : 'JP';
+            if (safeOrigin !== 'ALL' && oCode !== safeOrigin) continue;
+            const chStr = String(attr.chapter || '').trim() || '0';
+            const chNum = parseFloat(chStr);
+            if (!Number.isFinite(chNum)) continue;
+            const tObj = mAttr.title || {};
+            const altArr: any[] = Array.isArray(mAttr.altTitles) ? mAttr.altTitles : [];
+            const rawTitle = tObj.en || altArr.find((a) => a?.en)?.en || tObj['ja-ro'] || Object.values(tObj)[0] || 'Manga';
+            const coverRel = (mdManga.relationships || []).find((rel: any) => rel?.type === 'cover_art');
+            const fn = coverRel?.attributes?.fileName;
+            const alId = Number(mAttr?.links?.al || 0);
+            out.push({
+              id: `md:${mdManga.id}:${chStr}`,
+              mangaId: alId > 0 ? String(alId) : String(mdManga.id),
+              mangadexId: String(mdManga.id),
+              title: String(rawTitle).trim(),
+              posterUrl: fn ? `https://uploads.mangadex.org/covers/${mdManga.id}/${fn}.512.jpg` : '',
+              chapterId: String(ch.id),
+              chapterNum: chStr,
+              chapterNumber: chNum,
+              chapterTitle: String(attr.title || '').trim() || `الفصل ${chStr}`,
+              language: lang,
+              languageLabel: lang === 'ar' ? 'عربي' : 'إنجليزي',
+              countryOfOrigin: oCode,
+              mediaFormat: oCode === 'KR' ? 'manhwa' : oCode === 'CN' ? 'manhua' : 'manga',
+              originLabel: oCode === 'KR' ? 'مانهوا' : oCode === 'CN' ? 'مانها' : 'مانجا',
+              defaultReadingMode: oCode === 'KR' || oCode === 'CN' ? 'webtoon' : 'paged',
+              publishAt: String(attr.readableAt || attr.publishAt || new Date().toISOString()),
+              source: 'mangadex',
+            });
+          }
+          return out;
+        };
+        const arItems = await tryMdRecentClient('ar').catch(() => []);
+        const enItems = arItems.length < 10 ? await tryMdRecentClient('en').catch(() => []) : [];
+        const items = [...arItems, ...enItems].slice(0, 28);
+        return createSimulatedResponse({
+          success: true,
+          data: items,
+          pagination: { has_next_page: items.length >= 12, current_page: page },
+        });
+      }
+
       if (cleanPath === '/api/manga/hub' || cleanPath === '/api/manga/trending' || cleanPath === '/api/manga/latest') {
         const page = Number(urlObj.searchParams.get('page') || 1);
         const originShelvesGql = !countryVar

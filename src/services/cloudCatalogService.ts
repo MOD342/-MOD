@@ -3157,12 +3157,18 @@ function normalizeRecentList(rawList: any[], prefix = 'recent'): any[] {
     const posterImg = /^https?:\/\//i.test(String(rawPoster)) && !String(rawPoster).includes('item.poster')
       ? String(rawPoster)
       : '';
-    const animeTargetId =
+    const rawTargetId =
       typeof ep.animeId === 'string'
         ? ep.animeId
-        : ep.animeId?._id || `search-${cleanedTitle}`;
+        : ep.animeId?._id || ep.mal_id || (ep.anilistId ? `al-${ep.anilistId}` : '') || '';
+    const animeTargetId =
+      rawTargetId && rawTargetId !== 'a4u_ep' && rawTargetId !== 'shahiid_ep'
+        ? String(rawTargetId)
+        : `search-${cleanedTitle}`;
     return {
       _id: ep.id || ep._id || `${prefix}-${idx}`,
+      mal_id: ep.mal_id || ep.malId || ep.animeId?.mal_id || undefined,
+      anilistId: ep.anilistId || ep.animeId?.anilistId || undefined,
       episodeNumber: extractedEp,
       title: cleanedTitle,
       type: ep.type || ep.animeId?.type || 'TV',
@@ -3173,6 +3179,14 @@ function normalizeRecentList(rawList: any[], prefix = 'recent'): any[] {
       link: ep.link || ep.id || '',
       animeId: {
         _id: animeTargetId,
+        mal_id: ep.mal_id || ep.malId || ep.animeId?.mal_id || undefined,
+        anilistId: ep.anilistId || ep.animeId?.anilistId || undefined,
+        okanimeSlug:
+          ep.animeId?.okanimeSlug &&
+          ep.animeId.okanimeSlug !== 'a4u_ep' &&
+          ep.animeId.okanimeSlug !== 'shahiid_ep'
+            ? ep.animeId.okanimeSlug
+            : undefined,
         title: cleanedTitle,
         titleAr: cleanedTitle,
         posterUrl: posterImg,
@@ -3186,10 +3200,10 @@ function normalizeRecentList(rawList: any[], prefix = 'recent'): any[] {
 export function isCorruptedRecentState(items: any[]): boolean {
   if (!Array.isArray(items) || items.length === 0) return true;
   let missingPosters = 0;
-  let lowResPosters = 0;
   for (const item of items) {
     const t = String(item?.animeId?.title || item?.title || '').trim();
     if (
+      !t ||
       /^\d{1,2}:\d{2}\s+/.test(t) ||
       /^(?:TV|OVA|ONA|OLA|Movie|Special)(?:[\s·\-:]*\d+(?:\.\d+)?)?$/i.test(t) ||
       /^\d+(?:\.\d+)?$/.test(t)
@@ -3199,11 +3213,9 @@ export function isCorruptedRecentState(items: any[]): boolean {
     const p = String(item?.animeId?.posterUrl || item?.posterUrl || item?.imageUrl || '');
     if (!/^https?:\/\//i.test(p) || p.includes('item.poster')) {
       missingPosters++;
-    } else if (/-\d{2,3}x\d{2,3}\.|wp-content\/uploads\/.*-\d+x\d+|-thumbnail\./i.test(p)) {
-      lowResPosters++;
     }
   }
-  return missingPosters >= Math.ceil(items.length * 0.5) || lowResPosters >= Math.ceil(items.length * 0.6);
+  return missingPosters >= Math.ceil(items.length * 0.75);
 }
 
 export const recentEpisodesLocal = {

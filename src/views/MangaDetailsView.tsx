@@ -812,43 +812,25 @@ export default function MangaDetailsView({
             ? distinctHeroBanner || manga.posterUrl || ''
             : manga.posterUrl || manga.bannerUrl || '';
           const hasDistinctHero = display.isWideOrUnfolded && Boolean(distinctHeroBanner);
-          const displayedChaptersCount = chapters.length > 0 ? chapters.length : Number(manga.chaptersCount || 0);
+          const subtitleWork =
+            (manga.englishTitle && manga.englishTitle !== unifiedMangaTitle && manga.englishTitle) ||
+            (manga.romajiTitle && manga.romajiTitle !== unifiedMangaTitle && manga.romajiTitle) ||
+            '';
 
           const titleAndBadges = (
             <div
               onClick={(e) => e.stopPropagation()}
-              style={{ textShadow: '0 2px 14px rgba(0,0,0,0.98), 0 0 24px rgba(0,0,0,0.92), 0 1px 4px rgba(0,0,0,0.95)' }}
+              style={display.isWideOrUnfolded ? { textShadow: '0 2px 14px rgba(0,0,0,0.98), 0 0 24px rgba(0,0,0,0.92), 0 1px 4px rgba(0,0,0,0.95)' } : undefined}
+              className="space-y-1 text-right"
             >
-              <h1 className={`text-lg sm:text-2xl md:text-3xl font-black text-white leading-tight line-clamp-2 ${showCoverCardInHero ? 'text-right' : 'text-center md:text-right'}`}>
+              <h1 className="text-xl sm:text-2xl md:text-3xl font-black text-white leading-tight [text-wrap:balance]">
                 <LongPressCopy text={unifiedMangaTitle}>{unifiedMangaTitle}</LongPressCopy>
               </h1>
-
-              <div className={`mt-1.5 flex items-center flex-nowrap gap-1 overflow-x-auto no-scrollbar text-[10px] sm:text-xs font-black tabular-nums ${showCoverCardInHero ? 'justify-start' : 'justify-center md:justify-start'}`}>
-                <span className="shrink-0 bg-amber-400/90 text-black px-2 py-0.5 rounded-md whitespace-nowrap">
-                  {manga.originLabel || 'مانجا'}
-                </span>
-                {manga.rating > 0 && (
-                  <span className="shrink-0 bg-black/70 border border-yellow-400/30 text-yellow-300 px-2 py-0.5 rounded-md inline-flex items-center gap-1 whitespace-nowrap">
-                    <Star size={11} fill="currentColor" />
-                    {Number(manga.rating).toFixed(1)}
-                  </span>
-                )}
-                {displayedChaptersCount > 0 && (
-                  <span className="shrink-0 bg-sky-500/20 border border-sky-400/30 text-sky-200 px-2 py-0.5 rounded-md whitespace-nowrap">
-                    {displayedChaptersCount} فصل
-                  </span>
-                )}
-                {manga.status && (
-                  <span className="shrink-0 bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 px-2 py-0.5 rounded-md whitespace-nowrap">
-                    {manga.status}
-                  </span>
-                )}
-                {manga.releaseYear && (
-                  <span className="shrink-0 bg-black/70 border border-white/15 text-neutral-100 px-2 py-0.5 rounded-md whitespace-nowrap">
-                    {manga.releaseYear}
-                  </span>
-                )}
-              </div>
+              {subtitleWork && (
+                <p className="text-xs md:text-sm text-neutral-400 font-medium truncate">
+                  {subtitleWork}
+                </p>
+              )}
             </div>
           );
 
@@ -936,14 +918,10 @@ export default function MangaDetailsView({
             </div>
           );
 
-          const tabsBar = (onPoster: boolean) => (
+          const tabsBar = (
             <div
               ref={mangaTabsRef}
-              className={`grid grid-cols-3 gap-1.5 p-1 rounded-xl ${
-                onPoster
-                  ? 'bg-black/65 backdrop-blur-md border border-white/20'
-                  : 'bg-[#0f0f13] border border-neutral-800'
-              }`}
+              className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#0f0f13] border border-neutral-800"
             >
               {[
                 { id: 'info', label: 'البيانات' },
@@ -957,9 +935,7 @@ export default function MangaDetailsView({
                   className={`min-h-[44px] px-3 rounded-lg text-xs font-black transition cursor-pointer tabular-nums whitespace-nowrap ${
                     activeTab === t.id
                       ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-black shadow-md shadow-amber-500/15'
-                      : onPoster
-                        ? 'text-neutral-200 hover:text-white'
-                        : 'text-neutral-400 hover:text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {t.label}
@@ -970,40 +946,35 @@ export default function MangaDetailsView({
 
           if (!display.isWideOrUnfolded) {
             return (
-              <div
-                onClick={() => {
-                  if (heroPosterSrc) setLightboxImage({ src: heroPosterSrc, caption: unifiedMangaTitle });
-                }}
-                className="theme-keep-dark relative w-full bg-[#0c0c10] overflow-hidden cursor-zoom-in border-b border-white/10"
-              >
-                <div className="absolute inset-0">
-                  {heroPosterSrc && (
-                    <ContainedArtwork
-                      src={heroPosterSrc}
-                      alt={unifiedMangaTitle}
-                      loading="eager"
-                      fetchPriority="high"
-                      fit="cover"
-                      imgClassName="object-[center_18%]"
-                      className="w-full h-full"
-                    />
-                  )}
+              <>
+                <div
+                  onClick={() => {
+                    if (heroPosterSrc) setLightboxImage({ src: heroPosterSrc, caption: unifiedMangaTitle });
+                  }}
+                  className="theme-keep-dark relative w-full bg-[#09090d] overflow-hidden cursor-zoom-in border-b border-white/10"
+                >
+                  <div className={display.isCoverScreen ? 'h-[250px] w-full' : 'h-[290px] sm:h-[330px] w-full'}>
+                    {heroPosterSrc && (
+                      <ContainedArtwork
+                        src={heroPosterSrc}
+                        alt={unifiedMangaTitle}
+                        loading="eager"
+                        fetchPriority="high"
+                        fit="cover"
+                        imgClassName="object-[center_18%]"
+                        className="w-full h-full"
+                      />
+                    )}
+                  </div>
+                  <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black to-transparent pointer-events-none" />
                 </div>
 
-                <div
-                  className={`relative z-20 flex flex-col justify-end px-4 pb-3 space-y-2.5 ${
-                    display.isCoverScreen
-                      ? 'min-h-[440px] pt-[170px]'
-                      : 'min-h-[560px] pt-[230px]'
-                  }`}
-                >
+                <div className="max-w-6xl mx-auto px-4 mt-3.5 relative z-10 space-y-3">
                   {titleAndBadges}
-                  <div onClick={(e) => e.stopPropagation()} className="space-y-2.5">
-                    {primaryActionBar}
-                    {tabsBar(true)}
-                  </div>
+                  {primaryActionBar}
+                  {tabsBar}
                 </div>
-              </div>
+              </>
             );
           }
 
@@ -1055,7 +1026,7 @@ export default function MangaDetailsView({
 
               <div className="max-w-6xl mx-auto px-4 md:px-6 pt-3.5 space-y-3">
                 {primaryActionBar}
-                {tabsBar(false)}
+                {tabsBar}
               </div>
             </>
           );
@@ -1067,7 +1038,7 @@ export default function MangaDetailsView({
           {/* Info Tab */}
           {activeTab === 'info' && (
             <div className="space-y-5">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
                 <div className="lg:col-span-8 bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-4 sm:p-5 space-y-3">
                   <h2 className="text-sm font-black text-white">القصة</h2>
                   {(() => {
@@ -1129,61 +1100,126 @@ export default function MangaDetailsView({
                       ))}
                     </div>
                   )}
-                  {Array.isArray(manga.authors) && manga.authors.length > 0 && (
-                    <div className="text-xs text-neutral-400 font-bold">
-                      فريق العمل:{' '}
-                      <span className="text-neutral-200">
-                        {manga.authors.map((a: any) => `${a.name} (${a.role})`).join(' · ')}
-                      </span>
-                    </div>
-                  )}
                 </div>
 
-                {/* App Community Score */}
-                <div className="lg:col-span-4 bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-4 sm:p-5 space-y-3">
-                  <h2 className="text-sm font-black text-white">تقييم القراء</h2>
-                  <div className="flex items-center gap-4">
-                    <div className="min-w-[76px] p-3 rounded-xl bg-black/50 border border-yellow-500/20 text-center">
-                      <div className="text-2xl font-black text-yellow-400 tabular-nums">
-                        {appRating.score || '?'}
+                {/* App Community Score + Work Details */}
+                <div className="lg:col-span-4 flex flex-col gap-4">
+                  <div className="bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-4 sm:p-5 space-y-3">
+                    <h2 className="text-sm font-black text-white">تقييم القراء</h2>
+                    <div className="flex items-center gap-4">
+                      <div className="min-w-[76px] p-3 rounded-xl bg-black/50 border border-yellow-500/20 text-center">
+                        <div className="text-2xl font-black text-yellow-400 tabular-nums">
+                          {appRating.score || '?'}
+                        </div>
+                        <div className="text-[11px] text-neutral-400 tabular-nums">
+                          من {appRating.count} تقييم
+                        </div>
                       </div>
-                      <div className="text-[11px] text-neutral-400 tabular-nums">
-                        من {appRating.count} تقييم
+                      <div className="flex-1 space-y-2">
+                        <div
+                          className="flex items-center flex-wrap gap-0.5"
+                          onMouseLeave={() => setHoverRating(0)}
+                        >
+                          {[...Array(10)].map((_, idx) => {
+                            const val = idx + 1;
+                            const active = hoverRating ? val <= hoverRating : val <= (userEntry?.score || 0);
+                            return (
+                              <button
+                                key={val}
+                                type="button"
+                                onMouseEnter={() => setHoverRating(val)}
+                                onClick={() => void handleRate(val)}
+                                className="min-w-[26px] min-h-[36px] flex items-center justify-center cursor-pointer"
+                                aria-label={`تقييم ${val} من 10`}
+                              >
+                                <Star
+                                  size={15}
+                                  fill={active ? 'currentColor' : 'none'}
+                                  className={active ? 'text-yellow-400' : 'text-neutral-600'}
+                                />
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="text-[11px] text-neutral-400 font-bold tabular-nums">
+                          {userEntry?.score
+                            ? `تقييمك الحالي: ${userEntry.score} / 10`
+                            : 'اضغط على النجوم لتقييم العمل'}
+                        </p>
                       </div>
-                    </div>
-                    <div className="flex-1 space-y-2">
-                      <div
-                        className="flex items-center flex-wrap gap-0.5"
-                        onMouseLeave={() => setHoverRating(0)}
-                      >
-                        {[...Array(10)].map((_, idx) => {
-                          const val = idx + 1;
-                          const active = hoverRating ? val <= hoverRating : val <= (userEntry?.score || 0);
-                          return (
-                            <button
-                              key={val}
-                              type="button"
-                              onMouseEnter={() => setHoverRating(val)}
-                              onClick={() => void handleRate(val)}
-                              className="min-w-[26px] min-h-[36px] flex items-center justify-center cursor-pointer"
-                              aria-label={`تقييم ${val} من 10`}
-                            >
-                              <Star
-                                size={15}
-                                fill={active ? 'currentColor' : 'none'}
-                                className={active ? 'text-yellow-400' : 'text-neutral-600'}
-                              />
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <p className="text-[11px] text-neutral-400 font-bold tabular-nums">
-                        {userEntry?.score
-                          ? `تقييمك الحالي: ${userEntry.score} / 10`
-                          : 'اضغط على النجوم لتقييم العمل'}
-                      </p>
                     </div>
                   </div>
+
+                  {(() => {
+                    const chaptersCountDetails = chapters.length > 0 ? chapters.length : Number(manga.chaptersCount || 0);
+                    const relatedList = Array.isArray(manga.related) ? manga.related : [];
+                    const prequels = relatedList.filter((rel: any) => {
+                      const r = String(rel?.relation || '').toLowerCase();
+                      return r.includes('سابقة') || r.includes('prequel') || r.includes('رئيسية') || r.includes('parent');
+                    });
+                    const sequels = relatedList.filter((rel: any) => {
+                      const r = String(rel?.relation || '').toLowerCase();
+                      return r.includes('تكملة') || r.includes('sequel');
+                    });
+                    const firstPrequelTitle = String(prequels[0]?.title || '').trim();
+                    const firstSequelTitle = String(sequels[0]?.title || '').trim();
+                    const partMatch = String(manga.englishTitle || manga.romajiTitle || manga.title || '').match(/(?:part|season|vol(?:ume)?)\s*(\d+)/i);
+                    const explicitPartNum = partMatch ? Number(partMatch[1]) : 0;
+                    const readOrderValue = (() => {
+                      if (prequels.length > 0 && sequels.length > 0) {
+                        return `العمل ${prequels.length + 1}${firstPrequelTitle ? ` · بعد: ${firstPrequelTitle}` : ''}${firstSequelTitle ? ` · يليه: ${firstSequelTitle}` : ''}`;
+                      }
+                      if (prequels.length > 0) {
+                        return `العمل ${prequels.length + 1}${firstPrequelTitle ? ` · بعد: ${firstPrequelTitle}` : ''}`;
+                      }
+                      if (sequels.length > 0) {
+                        return `بداية السلسلة (العمل 1)${firstSequelTitle ? ` · يليه: ${firstSequelTitle}` : ''}`;
+                      }
+                      if (explicitPartNum > 1) {
+                        return `الجزء ${explicitPartNum} في السلسلة`;
+                      }
+                      if (relatedList.length > 0) {
+                        return 'عمل مرتبط بسلسلة';
+                      }
+                      return 'عمل مستقل (قراءة مباشرة)';
+                    })();
+
+                    const authorsText =
+                      Array.isArray(manga.authors) && manga.authors.length > 0
+                        ? manga.authors.map((a: any) => (a.role ? `${a.name} (${a.role})` : a.name)).join(' · ')
+                        : undefined;
+
+                    const mangaMetaEntries: { label: string; value: any; fullWidth?: boolean }[] = [
+                      { label: 'التقييم', value: Number(manga.rating) > 0 ? `★ ${Number(manga.rating).toFixed(1)} / 10` : undefined },
+                      { label: 'النوع', value: manga.originLabel || 'مانجا' },
+                      { label: 'الحالة', value: manga.status },
+                      { label: 'عدد الفصول', value: chaptersCountDetails > 0 ? `${chaptersCountDetails} فصل` : undefined },
+                      { label: 'عدد المجلدات', value: Number(manga.volumesCount) > 0 ? `${manga.volumesCount} مجلد` : undefined },
+                      { label: 'سنة الإصدار', value: manga.releaseYear ? String(manga.releaseYear) : undefined },
+                      { label: 'فريق العمل', value: authorsText, fullWidth: true },
+                      { label: 'ترتيب العمل والقراءة', value: readOrderValue, fullWidth: true },
+                    ].filter((m) => m.value && String(m.value).trim().length > 0);
+
+                    if (mangaMetaEntries.length === 0) return null;
+                    return (
+                      <div className="bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-4 sm:p-5 space-y-2.5">
+                        <h4 className="text-xs font-bold text-neutral-300">تفاصيل العمل</h4>
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 pt-1 border-t border-white/5">
+                          {mangaMetaEntries.map((item) => (
+                            <div
+                              key={item.label}
+                              className={`flex flex-col gap-0.5 min-w-0 ${item.fullWidth ? 'col-span-2 pt-1 border-t border-white/5' : ''}`}
+                            >
+                              <span className="text-[10px] font-bold text-neutral-500">{item.label}</span>
+                              <span className={`text-xs font-bold text-neutral-200 tabular-nums ${item.fullWidth ? 'leading-relaxed' : 'truncate'}`}>
+                                {item.value}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 

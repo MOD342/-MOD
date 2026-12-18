@@ -1561,11 +1561,17 @@ export const anilistService = {
   ): Promise<T[]> {
     if (!Array.isArray(items) || items.length === 0) return items;
     try {
+      const stripSeasonHintForSearch = (raw: string) =>
+        normalizeConfusableLatin(cleanAnimeTitle(raw) || raw)
+          .replace(/(?:الموسم\s*(?:الأول|الاول|الثاني|الثالث|الرابع|الخامس|السادس|\d+)|الجزء\s*(?:الأول|الاول|الثاني|الثالث|\d+))/gi, "")
+          .replace(/\s+/g, " ")
+          .trim();
+
       const uniqueTitles: string[] = [];
       const searchKeyByItem = new Map<T, string>();
       for (const item of items) {
         const raw = String(item?.title || "").trim();
-        const searchKey = normalizeConfusableLatin(cleanAnimeTitle(raw) || raw).trim();
+        const searchKey = stripSeasonHintForSearch(raw);
         if (searchKey) {
           searchKeyByItem.set(item, searchKey);
           if (!uniqueTitles.includes(searchKey) && uniqueTitles.length < 24) {
@@ -1575,29 +1581,33 @@ export const anilistService = {
       }
       if (uniqueTitles.length === 0) return items;
 
-      const varDecls = uniqueTitles.map((_, i) => `$s${i}: String`).join(", ");
-      const queryFields = uniqueTitles
-        .map(
-          (_, i) => `q${i}: Page(page: 1, perPage: 3) {
-            media(search: $s${i}, type: ANIME, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
-              id idMal format seasonYear averageScore
-              title { english romaji }
-              synonyms
-              coverImage { extraLarge large }
-            }
-          }`,
-        )
-        .join("\n");
-      const vars: Record<string, string> = {};
-      uniqueTitles.forEach((t, i) => {
-        vars[`s${i}`] = t;
-      });
+      const runBatchQuery = async (titles: string[]) => {
+        if (titles.length === 0) return null;
+        const varDecls = titles.map((_, i) => `$s${i}: String`).join(", ");
+        const queryFields = titles
+          .map(
+            (_, i) => `q${i}: Page(page: 1, perPage: 3) {
+              media(search: $s${i}, type: ANIME, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+                id idMal format seasonYear averageScore
+                title { english romaji }
+                synonyms
+                coverImage { extraLarge large }
+              }
+            }`,
+          )
+          .join("\n");
+        const vars: Record<string, string> = {};
+        titles.forEach((t, i) => {
+          vars[`s${i}`] = t;
+        });
+        return queryAniList(
+          `query (${varDecls}) { ${queryFields} }`,
+          vars,
+          30 * 60 * 1000,
+        ).catch(() => null);
+      };
 
-      const data = await queryAniList(
-        `query (${varDecls}) { ${queryFields} }`,
-        vars,
-        30 * 60 * 1000,
-      ).catch(() => null);
+      const data = await runBatchQuery(uniqueTitles);
       if (!data) return items;
 
       const stop = new Set(["the", "and", "of", "in", "to", "a", "an", "no", "wa", "ga", "season", "part", "movie", "tv", "ova", "ona", "special", "anime"]);
@@ -1616,9 +1626,7 @@ export const anilistService = {
         return pool.some((cToks) => qToks.some((qt) => cToks.includes(qt)));
       };
 
-      const matchedByKey = new Map<string, any>();
-      uniqueTitles.forEach((searchTitle, i) => {
-        const list: any[] = Array.isArray(data[`q${i}`]?.media) ? data[`q${i}`].media : [];
+      const pickBestFromList = (searchTitle: string, list: any[]) => {
         const sMatch = searchTitle.match(/(?:season|s|cour)\s*(\d+)/i);
         const sHint = sMatch ? Number(sMatch[1]) : 0;
         const nq = norm(searchTitle);
@@ -1646,8 +1654,37 @@ export const anilistService = {
             };
             return scoreItem(b) - scoreItem(a);
           });
-        if (scored[0]) matchedByKey.set(searchTitle, scored[0]);
+        return scored[0] || null;
+      };
+
+      const matchedByKey = new Map<string, any>();
+      const unmatchedRetries: { origKey: string; baseQuery: string }[] = [];
+      uniqueTitles.forEach((searchTitle, i) => {
+        const list: any[] = Array.isArray(data[`q${i}`]?.media) ? data[`q${i}`].media : [];
+        const picked = pickBestFromList(searchTitle, list);
+        if (picked) {
+          matchedByKey.set(searchTitle, picked);
+        } else {
+          const baseQuery = searchTitle
+            .replace(/\b(?:\d+(?:st|nd|rd|th)\s+season|season\s+\d+|part\s+\d+|cour\s+\d+|ii+|iv|vi+)\b/gi, "")
+            .replace(/\s+/g, " ")
+            .trim();
+          if (baseQuery && baseQuery.length >= 3 && baseQuery !== searchTitle) {
+            unmatchedRetries.push({ origKey: searchTitle, baseQuery });
+          }
+        }
       });
+
+      if (unmatchedRetries.length > 0) {
+        const retryData = await runBatchQuery(unmatchedRetries.slice(0, 10).map((r) => r.baseQuery));
+        if (retryData) {
+          unmatchedRetries.slice(0, 10).forEach((r, i) => {
+            const list: any[] = Array.isArray(retryData[`q${i}`]?.media) ? retryData[`q${i}`].media : [];
+            const picked = pickBestFromList(r.baseQuery, list);
+            if (picked) matchedByKey.set(r.origKey, picked);
+          });
+        }
+      }
 
       return items.map((item) => {
         const key = searchKeyByItem.get(item);

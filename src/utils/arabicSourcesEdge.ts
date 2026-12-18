@@ -1085,7 +1085,7 @@ export async function fetchAnime4upRecentEpisodesEdge(
 
       const imgMatch =
         chunk.match(/<img[^>]+(?:data-image|data-src|data-lazy-src|src)=["'](https?:[^"']+)["']/i);
-      const imageUrl = imgMatch?.[1]?.trim() || '';
+      const imageUrl = (imgMatch?.[1]?.trim() || '').replace(/-\d{2,3}x\d{2,3}(\.[a-z0-9]+)$/i, '$1');
 
       const slug = extractSlugFromHrefEdge(epHref);
       const encodedEpId = `a4u_ep__${encodeBase64UrlUtf8Edge(epHref)}`;
@@ -2001,9 +2001,18 @@ export async function fetchShahiidRecentEpisodesEdge(
       const epNum = parseEpisodeNumFromHrefOrText(item.epHref, combinedLabel) || '1';
       const cleanedTitle = meaningfulLabel
         .replace(/^انمي\s+/i, '')
+        .replace(/^أنمي\s+/i, '')
         .replace(/^الملصق الرسمي\s*(?:لأنمي|لانمي|لفيلم|لـ)?\s*/i, '')
         .replace(/\s*(?:الحلقة|حلقة)\s*\d+.*$/i, '')
         .replace(/\s*مترجم[ةه]?\s*(?:اون\s*لاين)?.*$/i, '')
+        .replace(/\s+(?:الموسم|الجزء)\s*(?:الأول|الاول|الثاني|الثالث|الرابع|الخامس|السادس|\d+)\s*$/i, (m) => {
+          if (/الثاني|2/.test(m)) return ' Season 2';
+          if (/الثالث|3/.test(m)) return ' Season 3';
+          if (/الرابع|4/.test(m)) return ' Season 4';
+          if (/الخامس|5/.test(m)) return ' Season 5';
+          if (/السادس|6/.test(m)) return ' Season 6';
+          return '';
+        })
         .replace(/\s+/g, ' ')
         .trim() || slugFallback;
 

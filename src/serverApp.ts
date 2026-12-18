@@ -229,6 +229,7 @@ export function createApiExpressApp(): express.Express {
         (req.path === '/dashboard' ||
           req.path === '/anime/recent' ||
           req.path === '/manga/hub' ||
+          req.path === '/manga/recent-chapters' ||
           req.path === '/manga/trending' ||
           req.path === '/manga/latest' ||
           req.path === '/anime/search' ||

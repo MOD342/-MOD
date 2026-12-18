@@ -103,7 +103,7 @@ router.get(
     if (bypass) {
       recentBypassTimestamps.set(page, nowMs);
       await serverCache.delete("recent_episodes");
-      await serverCache.delete(`recent_episodes_okanime_primary_v1_page_${page}`);
+      await serverCache.delete(`recent_episodes_okanime_primary_v2_page_${page}`);
     }
     const rawData = await scraper.getRecentEpisodes(bypass, page);
 
@@ -132,10 +132,15 @@ router.get(
           ? `${cleaned} S${seasonMatch[1]}`
           : cleaned;
 
+      const rawEpPrefix = item.id && item.id.includes("__ep__") ? item.id.split("__ep__")[0] : "";
       const slugFromId =
         item.okanimeSlug ||
-        (item.id && item.id.includes("__ep__") ? item.id.split("__ep__")[0] : "");
-      const canonicalId = item.malId || slugFromId || `search-${rawWithSeason || cleaned}`;
+        (rawEpPrefix && rawEpPrefix !== "a4u_ep" && rawEpPrefix !== "shahiid_ep" ? rawEpPrefix : "");
+      const canonicalId =
+        item.malId ||
+        (item.anilistId ? `al-${item.anilistId}` : "") ||
+        slugFromId ||
+        `search-${rawWithSeason || cleaned}`;
 
       return {
         ...item,
@@ -147,6 +152,7 @@ router.get(
           _id: canonicalId,
           id: canonicalId,
           mal_id: item.malId || undefined,
+          anilistId: item.anilistId || undefined,
           okanimeSlug: slugFromId || undefined,
           title: displayTitle,
           posterUrl: item.imageUrl,

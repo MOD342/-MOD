@@ -2039,16 +2039,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             distinctHeroBanner ||
             'https://images.unsplash.com/photo-1614583225154-5fc2d153c391?q=80&w=1000&auto=format&fit=crop';
         const hasDistinctHero = display.isWideOrUnfolded && Boolean(distinctHeroBanner);
-        const showSeasonBadge = !['MOVIE', 'OVA', 'SPECIAL', 'MUSIC'].includes(String(anime.type || 'TV').toUpperCase());
-        const seasonYearLabel = (() => {
-          const s = String(anime.season || '').toLowerCase().trim();
-          const yr = anime.releaseYear && String(anime.releaseYear) !== 'غير معروف' ? String(anime.releaseYear) : '';
-          if (s === 'winter') return yr ? `شتاء ${yr}` : 'شتاء';
-          if (s === 'spring') return yr ? `ربيع ${yr}` : 'ربيع';
-          if (s === 'summer') return yr ? `صيف ${yr}` : 'صيف';
-          if (s === 'fall' || s === 'autumn') return yr ? `خريف ${yr}` : 'خريف';
-          return anime.season || (yr ? `${yr}` : '');
-        })();
         const statusLabel = (() => {
           const st = String(anime.status || '').toLowerCase().trim();
           if (st.includes('now') || st.includes('airing') || st.includes('releasing') || st.includes('ongoing') || st.includes('مستمر') || st.includes('يعرض')) return 'مستمر';
@@ -2056,74 +2046,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           if (st.includes('not yet') || st.includes('upcoming') || st.includes('قادم')) return 'قادم';
           return anime.status || 'مستمر';
         })();
-        const rankValue = Number(anime.rank || anime.popularity || 0);
         const effectiveTotalEpisodes = statusLabel === 'قادم'
           ? 0
           : activeSeasonEpisodes.length || anime.episodes?.length || Number(anime.episodesCount) || 0;
 
-        const metadataItems: { label: string; node: React.ReactNode }[] = [
-          {
-            label: 'rating',
-            node: (
-              <span className="inline-flex items-center gap-1 text-yellow-300 font-black tabular-nums">
-                <Star size={12} fill="currentColor" />
-                <span>{anime.rating || anime.score || '?'}</span>
-              </span>
-            ),
-          },
-          ...(rankValue > 0
-            ? [{ label: 'rank', node: <span className="text-amber-300 font-bold tabular-nums">#{rankValue}</span> }]
-            : []),
-          ...(showSeasonBadge
-            ? [{ label: 'season-num', node: <span className="text-white font-bold">{currentSeasonLabelAr}</span> }]
-            : []),
-          ...(seasonYearLabel
-            ? [{ label: 'season-year', node: <span className="text-neutral-200 font-semibold tabular-nums">{seasonYearLabel}</span> }]
-            : []),
-          ...(statusLabel !== 'قادم'
-            ? [
-                {
-                  label: 'episodes',
-                  node: (
-                    <span className="text-sky-200 font-bold tabular-nums">
-                      {effectiveTotalEpisodes > 0 ? effectiveTotalEpisodes : '؟'} حلقة
-                    </span>
-                  ),
-                },
-              ]
-            : []),
-          {
-            label: 'status',
-            node: (
-              <span
-                className={`font-bold ${
-                  statusLabel === 'مستمر'
-                    ? 'text-emerald-300'
-                    : statusLabel === 'مكتمل'
-                    ? 'text-blue-300'
-                    : 'text-amber-300'
-                }`}
-              >
-                {statusLabel}
-              </span>
-            ),
-          },
-        ];
-
-        const metadataRow = (
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs sm:text-[13px] text-neutral-300 py-1 border-b border-white/10 pb-2.5">
-            {metadataItems.map((item, idx) => (
-              <React.Fragment key={item.label}>
-                {idx > 0 && (
-                  <span aria-hidden="true" className="text-neutral-600 select-none">
-                    ·
-                  </span>
-                )}
-                {item.node}
-              </React.Fragment>
-            ))}
-          </div>
-        );
 
         const actionRow = (
           <div className="flex items-center flex-nowrap gap-2 max-w-xl">
@@ -2238,7 +2164,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 }}
                 className="theme-keep-dark relative w-full bg-[#09090d] overflow-hidden cursor-zoom-in border-b border-white/10"
               >
-                <div className={display.isCoverScreen ? 'h-[330px] w-full' : 'h-[410px] sm:h-[460px] w-full'}>
+                <div className={display.isCoverScreen ? 'h-[250px] w-full' : 'h-[290px] sm:h-[330px] w-full'}>
                   <ContainedArtwork
                     src={heroBgSrc}
                     alt={animeDisplayTitle}
@@ -2255,7 +2181,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   />
                 </div>
 
-                <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black via-black/55 to-transparent pointer-events-none" />
+                <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black to-transparent pointer-events-none" />
               </div>
 
               <div className="max-w-6xl mx-auto px-4 mt-3.5 relative z-10 space-y-3">
@@ -2264,7 +2190,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     {animeDisplayTitle}
                   </LongPressCopy>
                 </h1>
-                {metadataRow}
+                {anime.englishTitle && anime.englishTitle !== animeDisplayTitle && (
+                  <p className="text-xs text-neutral-400 font-medium truncate">
+                    {anime.englishTitle}
+                  </p>
+                )}
                 {actionRow}
                 {tabsRow}
               </div>
@@ -2336,7 +2266,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     )}
                   </div>
 
-                  {metadataRow}
                   {actionRow}
                 </div>
               </div>
@@ -2450,7 +2379,50 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
                 {(() => {
                   const totalEpsSidebar = anime.episodes?.length || Number(anime.episodesCount || 0) || 0;
-                  const metaEntries = [
+                  const rankSidebar = Number(anime.rank || anime.popularity || 0);
+                  const showSeasonSidebar = !['MOVIE', 'OVA', 'SPECIAL', 'MUSIC'].includes(String(anime.type || 'TV').toUpperCase());
+                  const excludedMetaFormats = new Set(['manga', 'novel', 'light_novel', 'one_shot', 'manhwa', 'manhua', 'doujinshi', 'music']);
+                  const animeRelations = (Array.isArray(anime.related) ? anime.related : []).filter((rel: any) => {
+                    const fmt = String(rel?.type || rel?.format || '').toLowerCase();
+                    if (excludedMetaFormats.has(fmt)) return false;
+                    const r = String(rel?.relation || '').toLowerCase().trim();
+                    return r !== 'character' && r !== 'adaptation' && r !== 'شخصية' && r !== 'اقتباس';
+                  });
+                  const prequels = animeRelations.filter((rel: any) => {
+                    const r = String(rel?.relation || '').toLowerCase().trim();
+                    return r === 'prequel' || r === 'قصة سابقة' || r === 'parent story' || r === 'القصة الرئيسية';
+                  });
+                  const sequels = animeRelations.filter((rel: any) => {
+                    const r = String(rel?.relation || '').toLowerCase().trim();
+                    return r === 'sequel' || r === 'تكملة';
+                  });
+                  const orderPos = Math.max(prequels.length + 1, showSeasonSidebar ? currentSeasonNumber : 1);
+                  const firstPrequelTitle = String(prequels[0]?.name || prequels[0]?.title || '').trim();
+                  const firstSequelTitle = String(sequels[0]?.name || sequels[0]?.title || '').trim();
+                  const watchOrderValue = (() => {
+                    if (prequels.length > 0 && sequels.length > 0) {
+                      return `العمل ${orderPos}${firstPrequelTitle ? ` · بعد: ${firstPrequelTitle}` : ''}${firstSequelTitle ? ` · يليه: ${firstSequelTitle}` : ''}`;
+                    }
+                    if (prequels.length > 0) {
+                      return `العمل ${orderPos}${firstPrequelTitle ? ` · بعد: ${firstPrequelTitle}` : ''}`;
+                    }
+                    if (sequels.length > 0) {
+                      return `بداية السلسلة (العمل 1)${firstSequelTitle ? ` · يليه: ${firstSequelTitle}` : ''}`;
+                    }
+                    if (animeRelations.length > 0) {
+                      return showSeasonSidebar && currentSeasonNumber > 1
+                        ? `العمل ${currentSeasonNumber} في السلسلة`
+                        : 'عمل مرتبط بالسلسلة';
+                    }
+                    return showSeasonSidebar && currentSeasonNumber > 1
+                      ? `الموسم ${currentSeasonNumber} في السلسلة`
+                      : 'عمل مستقل (مشاهدة مباشرة)';
+                  })();
+
+                  const metaEntries: { label: string; value: any; fullWidth?: boolean }[] = [
+                    { label: 'التقييم', value: anime.rating || anime.score ? `★ ${anime.rating || anime.score} / 10` : undefined },
+                    { label: 'الترتيب العالمي', value: rankSidebar > 0 ? `#${rankSidebar}` : undefined },
+                    { label: 'رقم الموسم', value: showSeasonSidebar ? currentSeasonLabelAr : undefined },
                     { label: 'النوع', value: anime.type },
                     { label: 'الحالة', value: anime.status },
                     { label: 'عدد الحلقات', value: totalEpsSidebar > 0 ? `${totalEpsSidebar} حلقة` : undefined },
@@ -2459,6 +2431,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     { label: 'الموسم', value: anime.season },
                     { label: 'مدة الحلقة', value: anime.duration },
                     { label: 'المصدر', value: anime.source },
+                    { label: 'ترتيب المشاهدة', value: watchOrderValue, fullWidth: true },
                   ].filter((m) => m.value && String(m.value).trim().length > 0);
                   if (metaEntries.length === 0) return null;
                   return (
@@ -2466,9 +2439,14 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                       <h4 className="text-xs font-bold text-neutral-300">تفاصيل العمل</h4>
                       <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 pt-1 border-t border-white/5">
                         {metaEntries.map((item) => (
-                          <div key={item.label} className="flex flex-col gap-0.5 min-w-0">
+                          <div
+                            key={item.label}
+                            className={`flex flex-col gap-0.5 min-w-0 ${item.fullWidth ? 'col-span-2 pt-1 border-t border-white/5' : ''}`}
+                          >
                             <span className="text-[10px] font-bold text-neutral-500">{item.label}</span>
-                            <span className="text-xs font-bold text-neutral-200 truncate tabular-nums">{item.value}</span>
+                            <span className={`text-xs font-bold text-neutral-200 tabular-nums ${item.fullWidth ? 'leading-relaxed' : 'truncate'}`}>
+                              {item.value}
+                            </span>
                           </div>
                         ))}
                       </div>

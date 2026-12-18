@@ -42,6 +42,7 @@ export interface AnimeSectionsVisibility {
 
 export interface MangaSectionsVisibility {
   continueReading: boolean;
+  latestChapters?: boolean;
   trending: boolean;
   latestCatalog: boolean;
 }
@@ -91,6 +92,7 @@ export const DEFAULT_DUAL_HOME_CONFIG: DualHomeConfig = {
   },
   mangaSections: {
     continueReading: true,
+    latestChapters: true,
     trending: true,
     latestCatalog: true,
   },

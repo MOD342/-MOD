@@ -6265,6 +6265,231 @@ export async function handleEdgeMangaHub(url: URL, mode: 'hub' | 'trending' | 'l
   }
 }
 
+export async function handleEdgeMangaRecentChapters(url: URL): Promise<Response> {
+  const originParam = (url.searchParams.get('origin') || 'ALL').toUpperCase();
+  const safeOrigin = originParam === 'JP' || originParam === 'KR' || originParam === 'CN' ? originParam : 'ALL';
+  const safePage = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
+
+  type EdgeRecentChapter = {
+    id: string;
+    mangaId: string;
+    mangadexId?: string | null;
+    title: string;
+    posterUrl: string;
+    chapterId: string;
+    chapterNum: string;
+    chapterNumber: number;
+    chapterTitle?: string;
+    language: 'ar' | 'en';
+    languageLabel: string;
+    countryOfOrigin: 'JP' | 'KR' | 'CN';
+    mediaFormat: 'manga' | 'manhwa' | 'manhua' | 'oneshot';
+    originLabel: string;
+    defaultReadingMode: 'webtoon' | 'paged';
+    publishAt: string;
+    source: 'azora' | 'olympus' | 'mangadex';
+  };
+
+  const fetchAzora = async (): Promise<EdgeRecentChapter[]> => {
+    const azOrigin = getPrimaryAzoraOrigin();
+    if (!azOrigin || isOriginCircuitOpen(azOrigin)) return [];
+    const json = await fetchEdgeJsonSafe(`${azOrigin}/api/query?perPage=24&page=${safePage}`, 4800, {
+      'User-Agent': EDGE_STREAM_UA,
+      Referer: `${azOrigin}/`,
+    }).catch(() => null);
+    const posts: any[] = Array.isArray(json?.posts) ? json.posts : [];
+    const out: EdgeRecentChapter[] = [];
+    for (const p of posts) {
+      if (!p?.slug || !p?.postTitle || p?.isNovel) continue;
+      const sType = String(p.seriesType || '').toUpperCase();
+      if (sType === 'NOVEL') continue;
+      const oCode: 'JP' | 'KR' | 'CN' =
+        sType === 'MANHWA' ? 'KR' : sType === 'MANHUA' ? 'CN' : sType === 'MANGA' ? 'JP' : 'KR';
+      if (safeOrigin !== 'ALL' && oCode !== safeOrigin) continue;
+      const chaptersArr: any[] = Array.isArray(p.chapters) ? p.chapters : [];
+      const readableCh = chaptersArr.find((c) => c && c.isLocked !== true && c.isAccessible !== false) || null;
+      if (!readableCh) continue;
+      const chNum = Number(readableCh.number);
+      const chNumStr = Number.isFinite(chNum)
+        ? String(chNum)
+        : String(readableCh.slug || '').replace(/[^\d.]/g, '') || '1';
+      const chSlug = String(readableCh.slug || `chapter-${chNumStr}`).trim();
+      const meta = getEdgeMangaOriginMeta(oCode, 'MANGA');
+      out.push({
+        id: `azora:${p.slug}:${chNumStr}`,
+        mangaId: `azora-series::${p.slug}`,
+        mangadexId: null,
+        title: cleanAnimeTitle(String(p.postTitle)) || String(p.postTitle).trim(),
+        posterUrl: p.featuredImage ? buildEdgeMangaImageProxyUrl(String(p.featuredImage)) : '',
+        chapterId: `azora::${p.slug}::${chSlug}`,
+        chapterNum: chNumStr,
+        chapterNumber: Number.isFinite(chNum) ? chNum : parseFloat(chNumStr) || 0,
+        chapterTitle: String(readableCh.title || '').trim() || `الفصل ${chNumStr}`,
+        language: 'ar',
+        languageLabel: 'عربي',
+        countryOfOrigin: oCode,
+        mediaFormat: meta.mediaFormat,
+        originLabel: meta.originLabel,
+        defaultReadingMode: meta.defaultReadingMode,
+        publishAt: String(readableCh.createdAt || new Date().toISOString()),
+        source: 'azora',
+      });
+    }
+    return out;
+  };
+
+  const fetchOlympus = async (): Promise<EdgeRecentChapter[]> => {
+    if (safeOrigin === 'JP') return [];
+    const olOrigin = getOlympusOrigins()[0] || 'https://fareeqx.com';
+    if (!olOrigin || isOriginCircuitOpen(olOrigin)) return [];
+    const html = await fetchSiteHtml(safePage > 1 ? `${olOrigin}/?page=${safePage}` : `${olOrigin}/`, 4800).catch(() => '');
+    if (!html) return [];
+    const zoneMatch = html.match(/<div\b[^>]*class=["'][^"']*last-chapter[^"']*["'][^>]*>([\s\S]*)/i);
+    const zone = (zoneMatch?.[1] || html).slice(0, 120000);
+    const boxBlocks = zone.split(/<div\b[^>]*class=["'][^"']*\bbox\b[^"']*["'][^>]*>/i).slice(1, 30);
+    const out: EdgeRecentChapter[] = [];
+    const seen = new Set<string>();
+    for (const block of boxBlocks) {
+      const chunk = block.slice(0, 3200);
+      if (/رواية/.test(chunk)) continue;
+      const serMatch = chunk.match(/href=["']https?:\/\/[^"']+\/series\/([^/"'#?]+)["']/i);
+      const chMatch = chunk.match(/href=["']https?:\/\/[^"']+\/series\/([^/"']+)\/(\d+(?:\.\d+)?)["']/i);
+      if (!chMatch) continue;
+      const slug = serMatch?.[1] || chMatch[1];
+      const chNumStr = chMatch[2];
+      const chNum = parseFloat(chNumStr);
+      if (!slug || !Number.isFinite(chNum) || seen.has(slug)) continue;
+      seen.add(slug);
+      const titleRaw =
+        stripTags(chunk.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i)?.[1] || '') ||
+        decodeHtmlEntities(chunk.match(/<img[^>]+alt=["']([^"']+)["']/i)?.[1] || '') ||
+        slug.replace(/-/g, ' ');
+      const imgUrl = chunk.match(/<img[^>]+(?:src|data-src)=["'](https?:[^"']+)["']/i)?.[1]?.trim() || '';
+      const oCode: 'KR' | 'CN' = 'KR';
+      if (safeOrigin !== 'ALL' && oCode !== safeOrigin) continue;
+      const meta = getEdgeMangaOriginMeta(oCode, 'MANGA');
+      out.push({
+        id: `olympus:${slug}:${chNumStr}`,
+        mangaId: `olympus-series::${slug}`,
+        mangadexId: null,
+        title: cleanAnimeTitle(titleRaw) || titleRaw,
+        posterUrl: imgUrl ? buildEdgeMangaImageProxyUrl(imgUrl) : '',
+        chapterId: `olympus::${slug}::${chNumStr}`,
+        chapterNum: chNumStr,
+        chapterNumber: chNum,
+        chapterTitle: `الفصل ${chNumStr}`,
+        language: 'ar',
+        languageLabel: 'عربي',
+        countryOfOrigin: oCode,
+        mediaFormat: meta.mediaFormat,
+        originLabel: meta.originLabel,
+        defaultReadingMode: meta.defaultReadingMode,
+        publishAt: new Date(Date.now() - out.length * 60_000).toISOString(),
+        source: 'olympus',
+      });
+    }
+    return out;
+  };
+
+  const fetchMdRecent = async (lang: 'ar' | 'en'): Promise<EdgeRecentChapter[]> => {
+    const offset = (safePage - 1) * 24;
+    const chJson = await fetchEdgeJsonSafe(
+      `${EDGE_MANGADEX_API}/chapter?limit=24&offset=${offset}&translatedLanguage[]=${lang}&order[readableAt]=desc&includes[]=manga&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica`,
+      4800,
+    ).catch(() => null);
+    const readable = (Array.isArray(chJson?.data) ? chJson.data : []).filter(
+      (ch: any) => Number(ch?.attributes?.pages || 0) > 0 && !ch?.attributes?.externalUrl,
+    );
+    if (readable.length === 0) return [];
+    const mdIds = Array.from(
+      new Set(
+        readable
+          .map((ch: any) => (ch?.relationships || []).find((r: any) => r?.type === 'manga')?.id)
+          .filter(Boolean),
+      ),
+    ).slice(0, 24);
+    if (mdIds.length === 0) return [];
+    const idsQs = mdIds.map((id) => `ids[]=${encodeURIComponent(String(id))}`).join('&');
+    const mangaJson = await fetchEdgeJsonSafe(
+      `${EDGE_MANGADEX_API}/manga?${idsQs}&limit=30&includes[]=cover_art&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica`,
+      4800,
+    ).catch(() => null);
+    const mMap = new Map<string, any>();
+    for (const m of Array.isArray(mangaJson?.data) ? mangaJson.data : []) {
+      if (m?.id) mMap.set(String(m.id), m);
+    }
+    const out: EdgeRecentChapter[] = [];
+    for (const ch of readable) {
+      const attr = ch?.attributes || {};
+      const mRel = (ch?.relationships || []).find((r: any) => r?.type === 'manga');
+      const mdManga = mRel?.id ? mMap.get(String(mRel.id)) : null;
+      if (!mdManga) continue;
+      const mAttr = mdManga.attributes || {};
+      const origLang = String(mAttr.originalLanguage || 'ja').toLowerCase();
+      const oCode: 'JP' | 'KR' | 'CN' =
+        origLang === 'ko' ? 'KR' : origLang === 'zh' || origLang === 'zh-hk' ? 'CN' : 'JP';
+      if (safeOrigin !== 'ALL' && oCode !== safeOrigin) continue;
+      const chStr = String(attr.chapter || '').trim() || '0';
+      const chNum = parseFloat(chStr);
+      if (!Number.isFinite(chNum)) continue;
+      const titleObj = mAttr.title || {};
+      const altArr: any[] = Array.isArray(mAttr.altTitles) ? mAttr.altTitles : [];
+      const rawTitle = titleObj.en || altArr.find((a) => a?.en)?.en || titleObj['ja-ro'] || Object.values(titleObj)[0] || 'Manga';
+      const coverRel = (mdManga.relationships || []).find((r: any) => r?.type === 'cover_art');
+      const fileName = coverRel?.attributes?.fileName;
+      const alId = Number(mAttr?.links?.al || 0);
+      const meta = getEdgeMangaOriginMeta(oCode, 'MANGA');
+      out.push({
+        id: `md:${mdManga.id}:${chStr}`,
+        mangaId: alId > 0 ? String(alId) : String(mdManga.id),
+        mangadexId: String(mdManga.id),
+        title: cleanAnimeTitle(String(rawTitle)) || String(rawTitle).trim(),
+        posterUrl: fileName ? buildEdgeMangaImageProxyUrl(`https://uploads.mangadex.org/covers/${mdManga.id}/${fileName}.512.jpg`) : '',
+        chapterId: String(ch.id),
+        chapterNum: chStr,
+        chapterNumber: chNum,
+        chapterTitle: String(attr.title || '').trim() || `الفصل ${chStr}`,
+        language: lang,
+        languageLabel: lang === 'ar' ? 'عربي' : 'إنجليزي',
+        countryOfOrigin: oCode,
+        mediaFormat: meta.mediaFormat,
+        originLabel: meta.originLabel,
+        defaultReadingMode: meta.defaultReadingMode,
+        publishAt: String(attr.readableAt || attr.publishAt || new Date().toISOString()),
+        source: 'mangadex',
+      });
+    }
+    return out;
+  };
+
+  try {
+    const [azList, olList, mdAr] = await Promise.all([
+      fetchAzora().catch(() => []),
+      fetchOlympus().catch(() => []),
+      fetchMdRecent('ar').catch(() => []),
+    ]);
+    const mdEn = azList.length + olList.length + mdAr.length < 10 ? await fetchMdRecent('en').catch(() => []) : [];
+    const byKey = new Map<string, EdgeRecentChapter>();
+    for (const item of [...azList, ...olList, ...mdAr, ...mdEn]) {
+      const k = `${stripEdgeMangaTitleWrappers(item.title) || normMangaTitleKeyEdge(item.title)}::${item.chapterNum}`;
+      const prev = byKey.get(k);
+      if (!prev || (prev.language !== 'ar' && item.language === 'ar') || (!prev.posterUrl && item.posterUrl)) {
+        byKey.set(k, item);
+      }
+    }
+    const items = Array.from(byKey.values())
+      .sort((a, b) => new Date(b.publishAt).getTime() - new Date(a.publishAt).getTime())
+      .slice(0, 30);
+    return edgeJson({
+      success: true,
+      data: items,
+      pagination: { has_next_page: items.length >= 12, current_page: safePage },
+    });
+  } catch {
+    return edgeJson({ success: false, hybridFallback: true, data: [] }, 200, { 'X-Hybrid-Fallback': '1' });
+  }
+}
+
 export async function handleEdgeMangaSearch(url: URL): Promise<Response> {
   const rawQ = normalizeConfusableLatin((url.searchParams.get('q') || '').trim());
   const q = rawQ ? await translateArabicQueryEdge(rawQ) : '';

@@ -59,6 +59,7 @@ export interface AnimeItem {
   imageUrl: string;
   rating?: number;
   malId?: string;
+  anilistId?: number;
   okanimeSlug?: string;
 }
 

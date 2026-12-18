@@ -84,6 +84,21 @@ router.get(
 );
 
 router.get(
+  "/manga/recent-chapters",
+  handleAsync(async (req: Request, res: Response) => {
+    const origin = (String(req.query.origin || "ALL").toUpperCase() as MangaOriginFilter) || "ALL";
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const bypassCache = req.query.refresh === "1" || req.query.bypass === "true";
+    const data = await mangaService.getRecentChapters(origin, page, bypassCache);
+    return res.json({
+      success: true,
+      data: data.items,
+      pagination: { has_next_page: data.hasNextPage, current_page: data.currentPage },
+    });
+  }),
+);
+
+router.get(
   "/manga/search",
   handleAsync(async (req: Request, res: Response) => {
     const { q, origin, genres, status, min_score, order_by, sort, year, page } = req.query;
