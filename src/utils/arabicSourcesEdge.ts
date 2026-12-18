@@ -2967,9 +2967,21 @@ export async function fetchEgyDeadDetailsBySlugEdge(
       }
     }
 
+    const isGenericEgyHeading = (t: string) =>
+      !t || /^(?:حلقات(?:\s+الموسم)?|الموسم(?:\s*\d+)?|أحدث\s+الحلقات|المشاهدة|مشاهدة\s+و?تحميل)$/i.test(t.trim());
+    const infoBoxH1 = stripHtmlTagsEdge(html.match(/<div\b[^>]*class=["'][^"']*infoBox[^"']*["'][^>]*>[\s\S]*?<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
+    const pageH1 = stripHtmlTagsEdge(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
+    const ogTitle = stripHtmlTagsEdge(html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1] || '')
+      .replace(/\s*[-|–]\s*(?:ايجي ديد|egydead|مشاهدة|مترجم|اون لاين).*$/i, '')
+      .trim();
+    const docTitle = stripHtmlTagsEdge(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '')
+      .replace(/\s*[-|–]\s*(?:ايجي ديد|egydead|مشاهدة|مترجم|اون لاين).*$/i, '')
+      .trim();
     const title =
-      stripHtmlTagsEdge(html.match(/<div\b[^>]*class=["'][^"']*infoBox[^"']*["'][^>]*>[\s\S]*?<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '') ||
-      stripHtmlTagsEdge(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '') ||
+      (!isGenericEgyHeading(infoBoxH1) && infoBoxH1) ||
+      (!isGenericEgyHeading(pageH1) && pageH1) ||
+      (!isGenericEgyHeading(ogTitle) && ogTitle) ||
+      (!isGenericEgyHeading(docTitle) && docTitle) ||
       'أنمي مدبلج';
 
     const posterUrl =

@@ -1,7 +1,8 @@
 import { Router, Request, Response } from "express";
 import { serverCache } from "../../services/cacheService";
 import { getPrimarySourceOrigin } from "../../sources/registry";
-import { anilistService } from "../../services/anilistService";
+import { anilistService, isAniListOnCooldown } from "../../services/anilistService";
+import { fetchFallbackAnimeFullDetails } from "../../services/fallbackCatalogService";
 import { cleanAnimeTitle, normalizeConfusableLatin, isGarbageAnimeBadgeTitle } from "../../utils/animeTitleCleaner";
 import { splitAniListGenresAndTags } from "../../utils/genreTaxonomy";
 import {
@@ -380,6 +381,23 @@ router.get(
             catalogData.sourceManga = aniRes.sourceManga;
           }
         }
+        if (!catalogData) {
+          const fbRes = await raceTimeout(
+            fetchFallbackAnimeFullDetails(id, titleHint).catch(() => null),
+            3200,
+            null,
+          );
+          if (fbRes?.anime) {
+            catalogData = fbRes.anime;
+            if (characters.length === 0) characters = fbRes.characters || [];
+            if (related.length === 0) related = fbRes.related || [];
+            if (jikanRecommendations.length === 0) jikanRecommendations = fbRes.recommendations || [];
+            if (aniPictures.length === 0) aniPictures = fbRes.pictures || [];
+            if (fbRes.sourceManga && !catalogData.sourceManga) {
+              catalogData.sourceManga = fbRes.sourceManga;
+            }
+          }
+        }
         const effectiveMalLookup = !isAlPrefixed ? id : (catalogData?.mal_id && /^\d+$/.test(String(catalogData.mal_id)) ? String(catalogData.mal_id) : "");
         if (effectiveMalLookup && !isJikanCircuitOpen() && (!catalogData || jikanRecommendations.length === 0 || (characters.length === 0 && related.length === 0))) {
           const jEnrich = await raceTimeout(fetchJikanFullEnrichment(effectiveMalLookup).catch(() => null), 1800, null);
@@ -462,6 +480,19 @@ router.get(
             catalogData.sourceManga = aniRes.sourceManga;
           }
         }
+        if (!catalogData) {
+          const fbRes = await raceTimeout(
+            fetchFallbackAnimeFullDetails(titleQuery, titleQuery).catch(() => null),
+            2600,
+            null,
+          );
+          if (fbRes?.anime) {
+            catalogData = fbRes.anime;
+            if (characters.length === 0) characters = fbRes.characters || [];
+            if (related.length === 0) related = fbRes.related || [];
+            if (aniPictures.length === 0) aniPictures = fbRes.pictures || [];
+          }
+        }
         if (!catalogData || jikanRecommendations.length === 0 || (characters.length === 0 && related.length === 0)) {
           const jEnrich = await fetchJikanFullEnrichment(titleQuery).catch(() => null);
           if (jEnrich) {
@@ -508,7 +539,7 @@ router.get(
           if (!p) {
             p = raceTimeout(
               scraper.getAnimeDetails(animelekId, requestedSeasonNum),
-              isDirectDubbedSource ? 7000 : scraperDetailsTimeout,
+              isDirectDubbedSource ? 4200 : scraperDetailsTimeout,
               null
             ).finally(() => inFlightAnimeDetails.delete(detailKey));
             inFlightAnimeDetails.set(detailKey, p);
@@ -580,22 +611,31 @@ router.get(
               .trim(),
           );
         const cleanQueryTitle = lookupCandidates[0] || (data?.title ? cleanAnimeTitle(data.title) || data.title : "");
-        let aniRes = cleanQueryTitle ? await anilistService.getAnimeFullDetails(cleanQueryTitle).catch(() => null) : null;
-        if (!aniRes && lookupCandidates.length > 1) {
+        let aniRes = cleanQueryTitle && !isAniListOnCooldown()
+          ? await raceTimeout(anilistService.getAnimeFullDetails(cleanQueryTitle).catch(() => null), 2400, null)
+          : null;
+        if (!aniRes && !isAniListOnCooldown() && !isDirectDubbedSource && lookupCandidates.length > 1) {
           for (const altQ of lookupCandidates.slice(1, 3)) {
-            aniRes = await anilistService.getAnimeFullDetails(altQ).catch(() => null);
+            aniRes = await raceTimeout(anilistService.getAnimeFullDetails(altQ).catch(() => null), 2000, null);
             if (aniRes?.anime) break;
           }
         }
-        if (!aniRes?.anime) {
+        if (!aniRes?.anime && !isAniListOnCooldown() && !isDirectDubbedSource) {
           const franchiseQ = stripFranchiseQ(cleanQueryTitle);
           if (franchiseQ && franchiseQ.length >= 3 && franchiseQ !== cleanQueryTitle) {
-            const franchiseRes = await anilistService.getAnimeFullDetails(franchiseQ).catch(() => null);
+            const franchiseRes = await raceTimeout(anilistService.getAnimeFullDetails(franchiseQ).catch(() => null), 2000, null);
             if (franchiseRes?.anime) {
               aniRes = franchiseRes;
               isFranchiseOnlyMatch = true;
             }
           }
+        }
+        if (!aniRes?.anime && cleanQueryTitle) {
+          aniRes = await raceTimeout(
+            fetchFallbackAnimeFullDetails(cleanQueryTitle, cleanQueryTitle).catch(() => null),
+            2000,
+            null,
+          );
         }
         if (aniRes && aniRes.anime) {
           catalogData = aniRes.anime;
@@ -963,12 +1003,13 @@ router.get(
       }
 
       if (data) {
+        const cacheTtlMs = catalogData?.isFromBackupProvider ? 20 * 60 * 1000 : 12 * 60 * 60 * 1000;
         const resolvedKeyId = data._id && data._id !== "random" ? String(data._id) : id;
         if (resolvedKeyId && resolvedKeyId !== "random") {
           await serverCache.set(
             `anime-details-v16-${resolvedKeyId}`,
             data,
-            12 * 60 * 60 * 1000,
+            cacheTtlMs,
           );
         }
         const requestParamId = req.params.id;
@@ -976,14 +1017,14 @@ router.get(
           await serverCache.set(
             `anime-details-v15-${requestParamId}`,
             data,
-            12 * 60 * 60 * 1000,
+            cacheTtlMs,
           );
         }
         if (data.malId && String(data.malId) !== resolvedKeyId) {
           await serverCache.set(
             `anime-details-v15-${data.malId}`,
             data,
-            12 * 60 * 60 * 1000,
+            cacheTtlMs,
           );
         }
       }

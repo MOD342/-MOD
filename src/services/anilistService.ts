@@ -9,6 +9,10 @@ let activeAniListRequests = 0;
 const MAX_CONCURRENT_ANILIST = 3;
 const aniListWaitQueue: Array<() => void> = [];
 
+export function isAniListOnCooldown(): boolean {
+  return Date.now() < anilistCooldownUntil;
+}
+
 async function acquireAniListSlot(): Promise<void> {
   if (activeAniListRequests < MAX_CONCURRENT_ANILIST) {
     activeAniListRequests++;
@@ -63,11 +67,8 @@ async function executeGraphQL(query: string, variables: Record<string, any>, cac
   if (remainingCooldown > 0) {
     const staleFallback = await serverCache.get(cacheKey, true);
     if (staleFallback !== null) return staleFallback;
-    if (remainingCooldown <= 4500) {
-      await new Promise((r) => setTimeout(r, remainingCooldown + 120));
-    } else {
-      throw new Error("AniList HTTP 429 (cooldown)");
-    }
+    // Fail immediately during active 429 cooldown so backup catalog sources respond in ~250ms
+    throw new Error("AniList HTTP 429 (cooldown)");
   }
 
   await acquireAniListSlot();
@@ -82,17 +83,13 @@ async function executeGraphQL(query: string, variables: Record<string, any>, cac
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0 Safari/537.36",
           },
           body: JSON.stringify({ query, variables }),
-          signal: AbortSignal.timeout(7000),
+          signal: AbortSignal.timeout(4500),
         });
 
         if (res.status === 429) {
           const retryAfterSec = Number(res.headers.get("retry-after") || "0");
-          const waitMs = Math.min(Math.max((Number.isFinite(retryAfterSec) ? retryAfterSec : 0) * 1000, 1200), 2500);
-          anilistCooldownUntil = Math.max(anilistCooldownUntil, Date.now() + Math.min(Math.max(waitMs, 1500), 4000));
-          if (attempt < 2) {
-            await new Promise((r) => setTimeout(r, waitMs));
-            continue;
-          }
+          const cooldownMs = Math.min(Math.max((Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec : 12) * 1000, 8000), 30000);
+          anilistCooldownUntil = Math.max(anilistCooldownUntil, Date.now() + cooldownMs);
           const fallback = await serverCache.get(cacheKey, true);
           if (fallback !== null) return fallback;
           throw new Error("AniList HTTP 429");
@@ -1426,7 +1423,7 @@ export const anilistService = {
         };
       });
 
-    if (recommendations.length === 0) {
+    if (recommendations.length === 0 && !isAniListOnCooldown()) {
       try {
         const primaryGenres =
           Array.isArray(media.genres) && media.genres.length > 0
@@ -1533,7 +1530,7 @@ export const anilistService = {
     }
 
     // Fallback: Strict exact-title AniList MANGA search when anime relations omit the reverse manga link
-    if (!sourceManga) {
+    if (!sourceManga && !isAniListOnCooldown()) {
       try {
         const stripSeasonSuffix = (s: string) =>
           String(s || "")
