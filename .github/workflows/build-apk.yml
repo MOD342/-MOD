@@ -39,13 +39,16 @@ jobs:
             npm run apk:sync
           fi
 
-      - name: Decode & Restore Keystore (from GitHub Secrets if provided)
+      - name: Decode & Restore Keystore (from GitHub Secrets)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PROPERTIES: ${{ secrets.KEYSTORE_PROPERTIES }}
         run: |
-          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > android/اوتاكو-MOD
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            python3 -c "import base64, os; data = os.environ['KEYSTORE_BASE64'].strip(); open('android/اوتاكو-MOD', 'wb').write(base64.b64decode(data))"
           fi
-          if [ -n "${{ secrets.KEYSTORE_PROPERTIES }}" ]; then
-            echo "${{ secrets.KEYSTORE_PROPERTIES }}" > android/keystore.properties
+          if [ -n "$KEYSTORE_PROPERTIES" ]; then
+            printf '%s\n' "$KEYSTORE_PROPERTIES" > android/keystore.properties
           fi
 
       - name: Grant Execute Permission for Gradle Wrapper
@@ -62,3 +65,4 @@ jobs:
           name: app-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
+
