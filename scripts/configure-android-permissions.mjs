@@ -323,7 +323,7 @@ function patchVariablesGradle() {
 function patchGradleWrapper() {
   if (!fs.existsSync(gradleWrapperPropsPath)) return;
   let content = fs.readFileSync(gradleWrapperPropsPath, 'utf8');
-  const targetUrl = 'https\\://services.gradle.org/distributions/gradle-9.6.0-bin.zip';
+  const targetUrl = 'https\\://services.gradle.org/distributions/gradle-8.14.3-all.zip';
   if (/^distributionUrl=.*$/m.test(content)) {
     content = content.replace(/^distributionUrl=.*$/m, `distributionUrl=${targetUrl}`);
   } else {
@@ -338,7 +338,7 @@ function patchGradleWrapper() {
     content += 'validateDistributionUrl=true\n';
   }
   fs.writeFileSync(gradleWrapperPropsPath, content, 'utf8');
-  console.log('✅ Gradle Wrapper تم ضبطه على Gradle 9.6.0.');
+  console.log('✅ Gradle Wrapper تم ضبطه على Gradle 8.14.3.');
 }
 
 function upsertStringResource(xmlContent, name, value) {
