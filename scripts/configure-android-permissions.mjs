@@ -323,7 +323,7 @@ function patchVariablesGradle() {
 function patchGradleWrapper() {
   if (!fs.existsSync(gradleWrapperPropsPath)) return;
   let content = fs.readFileSync(gradleWrapperPropsPath, 'utf8');
-  const targetUrl = 'https\\://services.gradle.org/distributions/gradle-8.14.3-all.zip';
+  const targetUrl = 'https\\://services.gradle.org/distributions/gradle-9.6.0-bin.zip';
   if (/^distributionUrl=.*$/m.test(content)) {
     content = content.replace(/^distributionUrl=.*$/m, `distributionUrl=${targetUrl}`);
   } else {
@@ -338,7 +338,7 @@ function patchGradleWrapper() {
     content += 'validateDistributionUrl=true\n';
   }
   fs.writeFileSync(gradleWrapperPropsPath, content, 'utf8');
-  console.log('✅ Gradle Wrapper تم ضبطه على Gradle 8.14.3 المتوافق مع AGP 8.13 و JDK 21.');
+  console.log('✅ Gradle Wrapper تم ضبطه على Gradle 9.6.0.');
 }
 
 function upsertStringResource(xmlContent, name, value) {
@@ -5464,7 +5464,7 @@ function patchBuildGradle() {
             def envStoreFile = System.getenv("ANDROID_KEYSTORE_PATH")
             if (keystorePropsFile.exists()) {
                 def props = new Properties()
-                keystorePropsFile.withInputStream { props.load(it) }
+                keystorePropsFile.withReader('UTF-8') { props.load(it) }
                 def resolvedStoreFile = file(props["storeFile"])
                 if (!resolvedStoreFile.exists()) {
                     resolvedStoreFile = rootProject.file(props["storeFile"])
@@ -5488,7 +5488,7 @@ function patchBuildGradle() {
   const buildTypesBlock = `    buildTypes {
         // ZORYX_RELEASE_BUILD_TYPE
         release {
-            if (signingConfigs.release.storeFile != null && signingConfigs.release.storeFile.exists()) {
+            if (signingConfigs.release.storeFile != null) {
                 signingConfig signingConfigs.release
             }
             minifyEnabled true
@@ -5643,6 +5643,8 @@ function patchGradleProperties() {
   content = upsertGradleProp(content, 'org.gradle.caching', 'true');
   content = upsertGradleProp(content, 'android.useAndroidX', 'true');
   content = upsertGradleProp(content, 'android.nonTransitiveRClass', 'true');
+  content = upsertGradleProp(content, 'org.gradle.internal.http.connectionTimeout', '120000');
+  content = upsertGradleProp(content, 'org.gradle.internal.http.socketTimeout', '120000');
 
   const compatibleJdk = findCompatibleGradleJdk();
   if (compatibleJdk) {
