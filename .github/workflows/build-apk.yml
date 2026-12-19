@@ -39,6 +39,27 @@ jobs:
             npm run apk:sync
           fi
 
+      - name: Auto-Patch OtakuDownloadForegroundService.java
+        run: |
+          python3 - << 'EOF'
+          path = "android/app/src/main/java/com/otakumod/app/OtakuDownloadForegroundService.java"
+          with open(path, "r", encoding="utf-8") as f:
+              lines = f.readlines()
+
+          patched = []
+          for idx, line in enumerate(lines, start=1):
+              if idx == 495 and "Math.min(remoteTotal - 1" in line:
+                  indent = line[:len(line) - len(line.lstrip())]
+                  patched.append(f"{indent}final long finalRemoteTotal = remoteTotal;\n")
+                  line = line.replace("Math.min(remoteTotal - 1", "Math.min(finalRemoteTotal - 1")
+              elif idx == 569 and "writeMp4PartMeta(metaFile, \"chunks\", remoteTotal," in line:
+                  line = line.replace("writeMp4PartMeta(metaFile, \"chunks\", remoteTotal,", "writeMp4PartMeta(metaFile, \"chunks\", finalRemoteTotal,")
+              patched.append(line)
+
+          with open(path, "w", encoding="utf-8") as f:
+              f.writelines(patched)
+          EOF
+
       - name: Setup Gradle Cache & Build Optimization
         uses: gradle/actions/setup-gradle@v4
 
