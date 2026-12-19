@@ -18,12 +18,16 @@ let dbInstance: ReturnType<typeof getFirestore>;
 const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
 
 // Check if running inside a mobile App/WebView (e.g., Cordova, Capacitor, native Android WebView)
+const cap = isBrowser ? (window as any).Capacitor : null;
+const isCapacitorNative = Boolean(
+  cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform(),
+);
 const isWebView =
   isBrowser &&
   (window.location.protocol === 'file:' ||
     window.location.protocol === 'capacitor:' ||
     window.location.protocol === 'ionic:' ||
-    Boolean((window as any).Capacitor) ||
+    isCapacitorNative ||
     Boolean((window as any).cordova) ||
     navigator.userAgent.includes('wv') ||
     (navigator.userAgent.includes('Android') && navigator.userAgent.includes('Version/')));

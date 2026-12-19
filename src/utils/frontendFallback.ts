@@ -101,7 +101,12 @@ function inferClientKnownSourceId(hostname: string): string {
   return '';
 }
 
-const nativeFetch = typeof window !== 'undefined' ? window.fetch.bind(window) : fetch;
+const nativeFetch: typeof fetch =
+  typeof globalThis !== 'undefined' && typeof (globalThis as any).__otakuRawNativeFetch === 'function'
+    ? (globalThis as any).__otakuRawNativeFetch
+    : typeof window !== 'undefined'
+    ? window.fetch.bind(window)
+    : fetch;
 const clientFallbackExtractCache = new Map<string, { payload: any; expireAt: number }>();
 const clientFallbackExtractInFlight = new Map<string, Promise<any>>();
 

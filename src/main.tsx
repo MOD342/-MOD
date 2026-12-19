@@ -27,6 +27,9 @@ export { isRunningInAPKOrExternalShell };
 
 const originalFetch = window.fetch.bind(window);
 export const rawNativeFetch = originalFetch;
+try {
+  (globalThis as any).__otakuRawNativeFetch = originalFetch;
+} catch {}
 
 try {
   initGlobalErrorTelemetry();

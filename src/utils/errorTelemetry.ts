@@ -208,12 +208,16 @@ export function detectDeploymentEnvironment(): DeploymentEnvironmentInfo {
 
   const hostname = window.location.hostname || '';
   const protocol = window.location.protocol || 'http:';
+  const cap = (window as any).Capacitor;
+  const isCapacitorNative = Boolean(
+    cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform(),
+  );
   const isApkShell =
     protocol === 'file:' ||
     protocol === 'capacitor:' ||
     protocol === 'ionic:' ||
     protocol === 'content:' ||
-    Boolean((window as any).Capacitor) ||
+    isCapacitorNative ||
     Boolean((window as any).cordova) ||
     Boolean((window as any).AndroidInterface) ||
     (hostname === 'localhost' && !window.location.port);

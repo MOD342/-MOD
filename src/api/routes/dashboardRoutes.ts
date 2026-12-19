@@ -638,12 +638,19 @@ router.get(
         (/^\d+$/.test(queryMalId) ? queryMalId : "") ||
         (/^\d+$/.test(id) ? id : "");
 
-      const [aniDetails, picsRes] = await Promise.all([
+      const [cachedFull, cachedMeta, aniDetailsPrimary, picsRes] = await Promise.all([
+        serverCache.get<any>(`anime-details-v16-${id}`).catch(() => null),
+        serverCache.get<any>(`anime-meta-v1-${id}`).catch(() => null),
         anilistService.getAnimeFullDetails(numericMalId || queryTitle || id).catch(() => null),
         numericMalId
           ? fetchJikan(`https://api.jikan.moe/v4/anime/${numericMalId}/pictures`).catch(() => null)
           : Promise.resolve(null),
       ]);
+
+      let aniDetails = aniDetailsPrimary;
+      if ((!aniDetails?.pictures || aniDetails.pictures.length === 0) && numericMalId && queryTitle) {
+        aniDetails = await anilistService.getAnimeFullDetails(queryTitle).catch(() => null);
+      }
 
       const picturesSet = new Set<string>();
 
@@ -674,6 +681,18 @@ router.get(
         aniDetails.pictures.forEach((url: string) => {
           if (url) picturesSet.add(url);
         });
+      }
+
+      // 3. Merge pictures already fetched & cached by anime details / meta routes
+      for (const src of [cachedFull, cachedMeta]) {
+        if (!src) continue;
+        if (Array.isArray(src.pictures)) {
+          src.pictures.forEach((url: string) => {
+            if (url && typeof url === "string") picturesSet.add(url);
+          });
+        }
+        if (src.bannerUrl && typeof src.bannerUrl === "string") picturesSet.add(src.bannerUrl);
+        if (src.posterUrl && typeof src.posterUrl === "string") picturesSet.add(src.posterUrl);
       }
 
       const pictures = Array.from(picturesSet);

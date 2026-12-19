@@ -436,7 +436,7 @@ function resolveCutoutGeometry(
   return { ...EMPTY_CUTOUT };
 }
 
-export function applyViewportAndCutoutMetrics(): SafeViewportMetrics {
+export function applyViewportAndCutoutMetrics(options?: { emitEvent?: boolean }): SafeViewportMetrics {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return {
       safeTop: 0,
@@ -789,11 +789,18 @@ export function applyViewportAndCutoutMetrics(): SafeViewportMetrics {
   const metrics = provisionalMetrics;
 
   const sig = `${formFactor}|${posture}|${orientation}|${isShortLandscape}|${tvOsPlatform}|${metrics.hingeGap}|${metrics.safeTop}|${cutoutRect.visible ? `${cutoutRect.shape}:${cutoutRect.position}:${cutoutRect.left}:${cutoutRect.top}:${cutoutRect.width}x${cutoutRect.height}` : 'no-cutout'}`;
-  if (sig !== lastBroadcastSignature) {
+  if (options?.emitEvent !== false && sig !== lastBroadcastSignature) {
     lastBroadcastSignature = sig;
-    try {
-      window.dispatchEvent(new CustomEvent('otaku:display-changed', { detail: metrics }));
-    } catch {}
+    const notify = () => {
+      try {
+        window.dispatchEvent(new CustomEvent('otaku:display-changed', { detail: metrics }));
+      } catch {}
+    };
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(notify);
+    } else {
+      window.setTimeout(notify, 0);
+    }
   }
 
   return metrics;

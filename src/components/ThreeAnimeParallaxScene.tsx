@@ -41,9 +41,11 @@ export default function ThreeAnimeParallaxScene({
     let disposed = false;
 
     const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '').toLowerCase() : '';
+    const cap = typeof window !== 'undefined' ? (window as any).Capacitor : null;
     const isMobileOrWebView =
       typeof window !== 'undefined' &&
-      (Boolean((window as any).Capacitor) || /android|iphone|ipad|mobile|wv/.test(ua));
+      (Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform()) ||
+        /android|iphone|ipad|mobile|wv/.test(ua));
 
     // Verify WebGL support cleanly before initializing Three.js
     try {

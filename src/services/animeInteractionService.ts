@@ -247,12 +247,21 @@ export const getApprovedRecommendations = async (animeId: string): Promise<Recom
       .slice(0, 6);
 
     if (missingItems.length > 0) {
+      const fetchWithTimeout = async (url: string, ms: number) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), ms);
+        try {
+          return await fetch(url, { signal: controller.signal });
+        } finally {
+          clearTimeout(timer);
+        }
+      };
       await Promise.race([
         Promise.all(
           missingItems.map(async (r) => {
             if ((!r.animeTitle || r.animeTitle === 'أنمي' || !r.animePosterUrl) && r.animeId) {
               try {
-                const res = await fetch(`/api/anime/details/${encodeURIComponent(String(r.animeId))}`, { signal: AbortSignal.timeout(1500) });
+                const res = await fetchWithTimeout(`/api/anime/details/${encodeURIComponent(String(r.animeId))}`, 2500);
                 const json = await res.json();
                 const d = json?.data || json;
                 if (d) {
@@ -263,7 +272,7 @@ export const getApprovedRecommendations = async (animeId: string): Promise<Recom
             }
             if (!r.targetAnimePosterUrl && r.targetAnimeId) {
               try {
-                const res = await fetch(`/api/anime/details/${encodeURIComponent(String(r.targetAnimeId))}`, { signal: AbortSignal.timeout(1500) });
+                const res = await fetchWithTimeout(`/api/anime/details/${encodeURIComponent(String(r.targetAnimeId))}`, 2500);
                 const json = await res.json();
                 const d = json?.data || json;
                 if (d && d.posterUrl) {
@@ -273,7 +282,7 @@ export const getApprovedRecommendations = async (animeId: string): Promise<Recom
             }
           })
         ),
-        new Promise<void>((resolve) => setTimeout(resolve, 1800)),
+        new Promise<void>((resolve) => setTimeout(resolve, 2800)),
       ]);
     }
 

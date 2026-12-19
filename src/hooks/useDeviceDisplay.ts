@@ -73,7 +73,7 @@ function buildState(m: SafeViewportMetrics): DeviceDisplayState {
 
 export function useDeviceDisplay(): DeviceDisplayState {
   const [state, setState] = useState<DeviceDisplayState>(() =>
-    buildState(applyViewportAndCutoutMetrics())
+    buildState(applyViewportAndCutoutMetrics({ emitEvent: false }))
   );
 
   useEffect(() => {

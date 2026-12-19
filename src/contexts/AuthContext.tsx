@@ -106,15 +106,19 @@ export function detectRuntimeEnvironment(): DetectedRuntimeEnvironment {
   }
 
   // 3. Detect Native APK / WebView / Capacitor / Cordova / Standalone PWA / Windows App
+  const cap = (window as any).Capacitor;
+  const isCapacitorNative = Boolean(
+    cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform(),
+  );
   const isCapacitorOrCordova = !!(
-    (window as any).Capacitor ||
+    isCapacitorNative ||
     (window as any).cordova ||
     (window as any).AndroidInterface ||
     (window as any).ReactNativeWebView ||
     protocol === 'capacitor:' ||
     protocol === 'ionic:' ||
     protocol === 'file:' ||
-    (isAndroid && hostname === 'localhost')
+    (isAndroid && hostname === 'localhost' && !window.location.port)
   );
 
   const isAndroidWebView = isAndroid && (

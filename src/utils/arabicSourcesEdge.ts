@@ -246,13 +246,16 @@ async function defaultEdgeFetcher(
     'Accept-Language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
     ...(init.headers || {}),
   };
+  const edgeTimerCtrl = new AbortController();
+  const edgeTimerId = setTimeout(() => edgeTimerCtrl.abort(), timeoutMs);
   try {
     const resp = await fetch(safe.toString(), {
       method: init.method || 'GET',
       headers,
       body: init.body,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: edgeTimerCtrl.signal,
     });
+    clearTimeout(edgeTimerId);
     const headerObj: Record<string, string> = {};
     try {
       resp.headers.forEach((v, k) => {
@@ -273,6 +276,7 @@ async function defaultEdgeFetcher(
       text,
     };
   } catch (err) {
+    clearTimeout(edgeTimerId);
     recordSourceFailure(sourceId, safe.origin, err);
     throw err;
   }
@@ -917,12 +921,14 @@ export async function resolveGoogleDriveDirectStreamEdge(
         Range: 'bytes=0-0',
       };
       if (cookieHeader) hdrs.Cookie = cookieHeader;
+      const probeCtrl = new AbortController();
+      const probeTimer = setTimeout(() => probeCtrl.abort(), 4500);
       const resp = await fetch(safe.toString(), {
         method: 'GET',
         headers: hdrs,
         redirect: 'follow',
-        signal: AbortSignal.timeout(4500),
-      });
+        signal: probeCtrl.signal,
+      }).finally(() => clearTimeout(probeTimer));
       const ct = (resp.headers.get('content-type') || '').toLowerCase();
       const setCookie = resp.headers.get('set-cookie') || '';
       const nextCookie = setCookie
@@ -987,10 +993,12 @@ export async function resolveGoogleDriveDirectStreamEdge(
 
   // Fallback probe via get_video_info for public Drive videos
   try {
+    const infoCtrl = new AbortController();
+    const infoTimer = setTimeout(() => infoCtrl.abort(), 3500);
     const infoResp = await fetch(`https://drive.google.com/get_video_info?docid=${encodeURIComponent(driveId)}`, {
       headers: uaHeaders,
-      signal: AbortSignal.timeout(3500),
-    });
+      signal: infoCtrl.signal,
+    }).finally(() => clearTimeout(infoTimer));
     if (infoResp.ok) {
       const infoRaw = await infoResp.text();
       const params = new URLSearchParams(infoRaw);

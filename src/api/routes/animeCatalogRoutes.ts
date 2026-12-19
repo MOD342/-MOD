@@ -464,14 +464,62 @@ router.get(
           }
         }
       } else if (id.startsWith("search-")) {
-        const titleQuery = decodeURIComponent(id.replace("search-", ""));
+        const titleQuery = decodeURIComponent(id.replace("search-", "")).trim();
         requestedSeasonNum = extractSeasonNumFromText(titleQuery);
         pushCandidateTitle(titleQuery);
 
-        const [searchedId, aniRes] = await Promise.all([
+        const buildSearchVariants = (raw: string): string[] => {
+          const out: string[] = [];
+          const seen = new Set<string>();
+          const add = (v: string) => {
+            const clean = v.replace(/\s+/g, " ").trim();
+            const key = clean.toLowerCase();
+            if (clean.length >= 2 && !seen.has(key)) {
+              seen.add(key);
+              out.push(clean);
+            }
+          };
+          add(raw);
+          // Collapse duplicated season suffix like "Da Wang Rao Ming 3 Season 3" -> "Da Wang Rao Ming 3"
+          const noDupSeason = raw.replace(/\s+(\d+)\s+(?:season|s)\s+\1\b/i, " $1").trim();
+          if (noDupSeason !== raw) add(noDupSeason);
+          // Strip trailing "Season N", "Part N", "Cour N", "S N"
+          const strippedSeason = raw
+            .replace(/\s*[-:]?\s*(?:season|part|cour|s)\s*\d+\b.*$/i, "")
+            .replace(/\s*\b(?:2nd|3rd|4th|5th|6th)\s+season\b.*$/i, "")
+            .replace(/\s*\b(?:ii|iii|iv|v)\b\s*$/i, "")
+            .trim();
+          if (strippedSeason) add(strippedSeason);
+          // Strip trailing standalone season digit like "Da Wang Rao Ming 3" -> "Da Wang Rao Ming"
+          const strippedBase = strippedSeason.replace(/\s+\d+\s*$/, "").trim();
+          if (strippedBase && strippedBase !== strippedSeason) add(strippedBase);
+          // Collapse spaced Pinyin syllables (e.g. "Da Wang Rao Ming" -> "Dawang Raoming")
+          const tokens = (strippedBase || strippedSeason).split(/\s+/).filter(Boolean);
+          if (tokens.length >= 4 && tokens.length <= 6 && tokens.length % 2 === 0 && tokens.every((t) => /^[a-z]{2,5}$/i.test(t))) {
+            const paired: string[] = [];
+            for (let i = 0; i < tokens.length; i += 2) {
+              paired.push(tokens[i] + tokens[i + 1].toLowerCase());
+            }
+            add(paired.join(" "));
+          }
+          return out;
+        };
+
+        const queryVariants = buildSearchVariants(titleQuery);
+        for (const v of queryVariants) pushCandidateTitle(v);
+
+        const [searchedId, firstAniRes] = await Promise.all([
           isMetaOnly ? Promise.resolve(null) : raceTimeout(scraper.searchAnime(titleQuery).catch(() => null), scraperSearchTimeout, null),
-          anilistService.getAnimeFullDetails(titleQuery).catch(() => null),
+          anilistService.getAnimeFullDetails(queryVariants[0] || titleQuery).catch(() => null),
         ]);
+        let aniRes = firstAniRes;
+
+        if (!aniRes?.anime && queryVariants.length > 1) {
+          for (const altQuery of queryVariants.slice(1)) {
+            aniRes = await anilistService.getAnimeFullDetails(altQuery).catch(() => null);
+            if (aniRes?.anime) break;
+          }
+        }
 
         if (searchedId) {
           animelekId = searchedId;
@@ -488,27 +536,33 @@ router.get(
           }
         }
         if (!catalogData) {
-          const fbRes = await raceTimeout(
-            fetchFallbackAnimeFullDetails(titleQuery, titleQuery).catch(() => null),
-            2600,
-            null,
-          );
-          if (fbRes?.anime) {
-            catalogData = fbRes.anime;
-            if (characters.length === 0) characters = fbRes.characters || [];
-            if (related.length === 0) related = fbRes.related || [];
-            if (aniPictures.length === 0) aniPictures = fbRes.pictures || [];
+          for (const qv of queryVariants.slice(0, 3)) {
+            const fbRes = await raceTimeout(
+              fetchFallbackAnimeFullDetails(qv, qv).catch(() => null),
+              2600,
+              null,
+            );
+            if (fbRes?.anime) {
+              catalogData = fbRes.anime;
+              if (characters.length === 0) characters = fbRes.characters || [];
+              if (related.length === 0) related = fbRes.related || [];
+              if (aniPictures.length === 0) aniPictures = fbRes.pictures || [];
+              break;
+            }
           }
         }
         if (!catalogData || jikanRecommendations.length === 0 || (characters.length === 0 && related.length === 0)) {
-          const jEnrich = await fetchJikanFullEnrichment(titleQuery).catch(() => null);
-          if (jEnrich) {
-            if (!catalogData && jEnrich.anime) catalogData = jEnrich.anime;
-            if (characters.length === 0 && jEnrich.characters.length > 0) characters = jEnrich.characters;
-            if (related.length === 0 && jEnrich.related.length > 0) related = jEnrich.related;
-            if (jikanRecommendations.length === 0 && jEnrich.recommendations.length > 0) jikanRecommendations = jEnrich.recommendations;
-            if (catalogData && !catalogData.sourceManga && jEnrich.sourceManga) {
-              catalogData.sourceManga = jEnrich.sourceManga;
+          for (const qv of queryVariants.slice(0, 2)) {
+            const jEnrich = await fetchJikanFullEnrichment(qv).catch(() => null);
+            if (jEnrich) {
+              if (!catalogData && jEnrich.anime) catalogData = jEnrich.anime;
+              if (characters.length === 0 && jEnrich.characters.length > 0) characters = jEnrich.characters;
+              if (related.length === 0 && jEnrich.related.length > 0) related = jEnrich.related;
+              if (jikanRecommendations.length === 0 && jEnrich.recommendations.length > 0) jikanRecommendations = jEnrich.recommendations;
+              if (catalogData && !catalogData.sourceManga && jEnrich.sourceManga) {
+                catalogData.sourceManga = jEnrich.sourceManga;
+              }
+              if (catalogData) break;
             }
           }
         }

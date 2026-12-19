@@ -33,12 +33,19 @@ export function isRunningInAPKOrExternalShell(): boolean {
   const protocol = window.location.protocol;
   const host = window.location.hostname;
 
+  const cap = (window as any).Capacitor;
+  const isCapacitorNative = Boolean(
+    cap &&
+      typeof cap.isNativePlatform === 'function' &&
+      cap.isNativePlatform(),
+  );
+
   if (
     protocol === 'file:' ||
     protocol === 'capacitor:' ||
     protocol === 'ionic:' ||
     protocol === 'content:' ||
-    Boolean((window as any).Capacitor) ||
+    isCapacitorNative ||
     Boolean((window as any).cordova) ||
     Boolean((window as any).AndroidInterface) ||
     Boolean((window as any).ReactNativeWebView)
