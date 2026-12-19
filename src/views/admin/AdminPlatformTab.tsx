@@ -2756,6 +2756,8 @@ export const AdminPlatformTab: React.FC = () => {
                         <option value="okanime_html">قالب OkAnime</option>
                         <option value="azora_api">واجهة Azora API</option>
                         <option value="olympus_html">قالب Olympus / FareeqX</option>
+                        <option value="mangatime_trpc">واجهة MangaTime (tRPC)</option>
+                        <option value="mangatuk_api">واجهة MangaTuk (REST)</option>
                         <option value="global_html">مصدر عالمي (Global HTML)</option>
                         <option value="custom_wp">مخصص (Custom WP)</option>
                       </select>

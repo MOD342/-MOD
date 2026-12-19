@@ -69,6 +69,12 @@ import {
   searchDynamicWpAndGlobalMangaChapters,
   type MangaHttpFetcher,
 } from '../sources/mangaGenericWp';
+import {
+  fetchMangaTimeChapterPages,
+  fetchMangaTukChapterPages,
+  searchMangaTimeChapters,
+  searchMangaTukChapters,
+} from '../sources/arabicApiConnectors';
 
 const getClientOkanimeOrigins = () => getSourceOrigins('okanime', { fallbackOrigins: ['https://ww3.okanime.xyz'] });
 const getClientPrimaryOkanimeOrigin = () => getPrimarySourceOrigin('okanime', 'https://ww3.okanime.xyz');
@@ -88,6 +94,8 @@ function inferClientKnownSourceId(hostname: string): string {
   if (h.includes('egydead')) return 'egydead';
   if (h.includes('witanime')) return 'witanime';
   if (h.includes('anime3rb')) return 'anime3rb';
+  if (h.includes('mangatime')) return 'mangatime';
+  if (h.includes('mangatuk')) return 'mangatuk';
   if (h.includes('azorafly') || h.includes('azoramoon')) return 'azora';
   if (h.includes('fareeqx') || h.includes('olympustaff')) return 'olympus';
   if (h.includes('3asq')) return '3asq';
@@ -5990,8 +5998,9 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             : Promise.resolve([]);
 
         if (candidatePool.length > 0 && typeof DOMParser !== 'undefined') {
-          const [olRes, azRes, onmaRes, asqRes] = await Promise.all([
-            // 1. Olympus / Fareeqx
+          const [mtRes, olRes, azRes, onmaRes, asqRes, tukRes] = await Promise.all([
+            searchMangaTimeChapters(candidatePool, scoreMatch).catch(() => ({ score: 0, items: [] })),
+            // 2. Olympus / Fareeqx
             (async () => {
               const olympusOrigins = getClientOlympusOrigins();
               if (olympusOrigins.length === 0) return { score: 0, items: [] };
@@ -6392,8 +6401,9 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               } catch {}
               return { score: 0, items: [] };
             })(),
+            searchMangaTukChapters(candidatePool, scoreMatch).catch(() => ({ score: 0, items: [] })),
           ]);
-          providerResults.push(olRes, azRes, onmaRes, asqRes);
+          providerResults.push(mtRes, olRes, azRes, onmaRes, asqRes, tukRes);
         }
         const dynamicArGroups = await dynamicArGroupsPromise;
         for (const g of dynamicArGroups) {
@@ -6453,7 +6463,6 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               if (Number(ch?.attributes?.pages || 0) <= 0 || ch?.attributes?.externalUrl) continue;
               const chNumStr = String(ch.attributes.chapter || '0').trim();
               const chNum = parseFloat(chNumStr) || 0;
-              if (lang === 'en' && arBaselineCount >= 5 && (chNumStr.includes('.') || chNum === 0)) continue;
               const key = Number.isInteger(chNum) ? String(chNum) : chNumStr;
               const existing = byNum.get(key);
               if (existing && (existing.language === 'ar' || existing.language === lang)) continue;
@@ -6474,8 +6483,24 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         };
 
         await ingestMdFb('ar');
+        const fbPriorityRank = (items: any[]): number => {
+          const sampleId = String(items?.[0]?.id || '');
+          if (sampleId.startsWith('mangatime::')) return 1;
+          if (sampleId.startsWith('olympus::')) return 2;
+          if (sampleId.startsWith('azora::')) return 3;
+          if (sampleId.startsWith('3asq::')) return 4;
+          if (sampleId.startsWith('onma::')) return 5;
+          if (sampleId.startsWith('mangatuk::')) return 6;
+          return 7;
+        };
         providerResults.sort((a, b) => {
           if (Math.abs(b.score - a.score) > 10) return b.score - a.score;
+          const pa = fbPriorityRank(a.items);
+          const pb = fbPriorityRank(b.items);
+          if (pa !== pb && a.items.length > 0 && b.items.length > 0) {
+            if (Math.min(pa, pb) === 1 && Math.max(a.items.length, b.items.length) >= 5) return pa - pb;
+            if (Math.abs(b.items.length - a.items.length) <= 25) return pa - pb;
+          }
           return b.items.length - a.items.length;
         });
         for (const group of providerResults) {
@@ -6506,10 +6531,23 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           await ingestMdFb('en', arCount);
         }
 
+        const hasRemainingGapsFb = (() => {
+          if (byNum.size === 0 || byNum.size < 5) return true;
+          if (expectedChaptersCount >= 10 && byNum.size < Math.floor(expectedChaptersCount * 0.85)) return true;
+          const nums = Array.from(byNum.values()).map((c) => Number(c.chapterNumber)).filter((n) => Number.isFinite(n) && n >= 0);
+          if (nums.length === 0) return true;
+          if (nums.length >= 3 && Math.min(...nums) > 2) return true;
+          const intSet = new Set(nums.filter((n) => n >= 1).map((n) => Math.floor(n)));
+          const maxInt = intSet.size > 0 ? Math.max(...Array.from(intSet)) : 0;
+          if (maxInt >= 10 && maxInt - intSet.size >= 3) return true;
+          return false;
+        })();
+
         const stillNeedsEnglishFb =
           arCount === 0 ||
           arCount < 5 ||
-          (expectedChaptersCount >= 15 && byNum.size < Math.floor(expectedChaptersCount * 0.45));
+          hasRemainingGapsFb ||
+          (expectedChaptersCount >= 15 && byNum.size < Math.floor(expectedChaptersCount * 0.85));
 
         if (stillNeedsEnglishFb && candidatePool.length > 0 && typeof DOMParser !== 'undefined') {
           const enPool = candidatePool.filter((t) => /[a-zA-Z]/.test(t)).slice(0, 3);
@@ -6610,7 +6648,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 fetcher: clientMangaFetcher,
                 includeApkPreferred: Capacitor.isNativePlatform(),
                 includeEnglishGlobal: true,
-                skipBuiltInIds: ['azora', 'olympus', '3asq', 'onma', 'mangadex', 'weebcentral', 'mangapill', 'swatmanga', 'aresnovel', 'dilar'],
+                skipBuiltInIds: ['mangatime', 'mangatuk', 'azora', 'olympus', '3asq', 'onma', 'mangadex', 'weebcentral', 'mangapill', 'swatmanga', 'aresnovel', 'dilar'],
                 deadlineMs: 5000,
               }).catch(() => []),
             ]);
@@ -6618,7 +6656,6 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             const secEn = wcList.length >= mpList.length ? mpList : wcList;
             const mfEn = (mfGroups || []).flatMap((g) => g.items || []);
             for (const ch of [...bestEn, ...secEn, ...mfEn]) {
-              if (arCount >= 5 && (String(ch.num || '').includes('.') || Number(ch.chapterNumber) === 0)) continue;
               const key = Number.isInteger(ch.chapterNumber) ? String(ch.chapterNumber) : ch.num;
               if (!byNum.has(key)) byNum.set(key, ch);
             }
@@ -6643,7 +6680,25 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         };
 
         try {
-          if (chapterId.startsWith('olympus::')) {
+          if (chapterId.startsWith('mangatime::')) {
+            const imgs = await fetchMangaTimeChapterPages(chapterId);
+            if (imgs.length > 0) {
+              const pages = buildPages(imgs, false);
+              return createSimulatedResponse({
+                success: true,
+                data: { chapterId, totalPages: pages.length, pages },
+              });
+            }
+          } else if (chapterId.startsWith('mangatuk::')) {
+            const imgs = await fetchMangaTukChapterPages(chapterId);
+            if (imgs.length > 0) {
+              const pages = buildPages(imgs, false);
+              return createSimulatedResponse({
+                success: true,
+                data: { chapterId, totalPages: pages.length, pages },
+              });
+            }
+          } else if (chapterId.startsWith('olympus::')) {
             const [, slug, chNum] = chapterId.split('::');
             let html = '';
             if (slug && chNum) {

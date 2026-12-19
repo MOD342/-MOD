@@ -145,6 +145,7 @@ export function extractMangaChapterNumberToken(rawText: string, slugSegment = ''
   const withoutDates = String(rawText || '')
     .replace(/\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b/g, ' ')
     .replace(/\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b/g, ' ')
+    .replace(/(\d),(\d{1,2})\b/g, '$1.$2')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -153,11 +154,19 @@ export function extractMangaChapterNumberToken(rawText: string, slugSegment = ''
   );
   if (explicitText?.[1]) return explicitText[1];
 
-  const cleanSeg = safeDecodeURIComponent(slugSegment);
+  // Prefer leading decimal/numeric chapter number in display title (e.g. "686,6 - لا أنفاس..." or "1201.1 - شوري")
+  // before trusting stripped/hyphenated slugs like "6866" or "1201-1"
+  const leadingDecimal = withoutDates.match(/^(\d+\.\d+)(?:\s*[-–—:]|\s|$)/);
+  if (leadingDecimal?.[1]) return leadingDecimal[1];
+
+  const cleanSeg = safeDecodeURIComponent(slugSegment).replace(/(\d),(\d{1,2})\b/g, '$1.$2');
   const explicitSlug = cleanSeg.match(
     /(?:^|[/_\-])(?:chapter|ch|الفصل|فصل)[_-]?(\d+(?:\.\d+)?)(?:[/_\-]|$)/i,
   );
   if (explicitSlug?.[1]) return explicitSlug[1];
+
+  const leadingInt = withoutDates.match(/^(\d+)(?:\s*[-–—:]|\s|$)/);
+  if (leadingInt?.[1]) return leadingInt[1];
 
   const numericOnly =
     cleanSeg.match(/^(\d+(?:\.\d+)?)$/) || cleanSeg.match(/(\d+(?:\.\d+)?)(?:\/?$)/);
@@ -209,7 +218,7 @@ function detectLanguageForSource(source: SourceConfig, sampleText = ''): 'ar' | 
   if (/[\u0600-\u06FF]/.test(sampleText) || /[\u0600-\u06FF]/.test(source.notes || '')) {
     return 'ar';
   }
-  const arKnown = ['azora', 'olympus', '3asq', 'onma', 'swatmanga', 'aresnovel', 'dilar'];
+  const arKnown = ['mangatime', 'mangatuk', 'azora', 'olympus', '3asq', 'onma', 'swatmanga', 'aresnovel', 'dilar'];
   if (arKnown.includes(source.id) || source.adapter === 'madara_wp' || source.adapter === 'mangathemesia_wp') {
     return 'ar';
   }
@@ -664,7 +673,7 @@ export async function searchDynamicWpAndGlobalMangaChapters(
 ): Promise<DynamicMangaProviderGroup[]> {
   const fetcher = options.fetcher || defaultPureMangaFetcher;
   const skipIds = new Set(
-    (options.skipBuiltInIds || ['azora', 'olympus', '3asq', 'onma', 'mangadex', 'weebcentral', 'mangapill']).map((s) =>
+    (options.skipBuiltInIds || ['mangatime', 'mangatuk', 'azora', 'olympus', '3asq', 'onma', 'mangadex', 'weebcentral', 'mangapill']).map((s) =>
       s.toLowerCase(),
     ),
   );
@@ -900,6 +909,12 @@ export function resolveDynamicImageReferer(rawImageUrl: string): string {
     }
     if (host.includes('fareeqx') || host.includes('olympus') || host.includes('teamx')) {
       return getSourceConfig('olympus')?.referer || 'https://fareeqx.com/';
+    }
+    if (host.includes('mangatime')) {
+      return getSourceConfig('mangatime')?.referer || 'https://mangatime.org/';
+    }
+    if (host.includes('mangatuk')) {
+      return getSourceConfig('mangatuk')?.referer || 'https://mangatuk.com/';
     }
     if (host.includes('readdetectiveconan') || host.includes('mangapill')) {
       return getSourceConfig('mangapill')?.referer || 'https://mangapill.com/';

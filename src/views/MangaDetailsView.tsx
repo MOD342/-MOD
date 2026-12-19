@@ -121,7 +121,7 @@ export default function MangaDetailsView({
     () => clientCache.get(`client_manga_details_v12_${mangaId}`) || getWorkPreview(mangaId) || null,
   );
   const [chapters, setChapters] = useState<any[]>(() => {
-    const cached = clientCache.get(`client_manga_chapters_v12_${mangaId}`);
+    const cached = clientCache.get(`client_manga_chapters_v14_${mangaId}`);
     return Array.isArray(cached) && cached.length > 0 ? cached : [];
   });
   const [loading, setLoading] = useState(
@@ -235,7 +235,7 @@ export default function MangaDetailsView({
       fetchGenRef.current += 1;
       const gen = fetchGenRef.current;
       const detailsCacheKey = `client_manga_details_v12_${mangaId}`;
-      const chaptersCacheKey = `client_manga_chapters_v12_${mangaId}`;
+      const chaptersCacheKey = `client_manga_chapters_v14_${mangaId}`;
 
       // Clean up legacy client caches for this manga if present
       clientCache.delete(`client_manga_details_v5_${mangaId}`);
@@ -250,6 +250,8 @@ export default function MangaDetailsView({
       clientCache.delete(`client_manga_chapters_v10_${mangaId}`);
       clientCache.delete(`client_manga_details_v11_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v11_${mangaId}`);
+      clientCache.delete(`client_manga_chapters_v12_${mangaId}`);
+      clientCache.delete(`client_manga_chapters_v13_${mangaId}`);
 
       let hasShownManga = false;
       if (forceBypass) {
@@ -354,7 +356,7 @@ export default function MangaDetailsView({
       return;
     }
     const cachedDetails = clientCache.get<any>(`client_manga_details_v12_${cleanId}`);
-    const cachedChapters = clientCache.get<any[]>(`client_manga_chapters_v12_${cleanId}`);
+    const cachedChapters = clientCache.get<any[]>(`client_manga_chapters_v14_${cleanId}`);
     const preview = getWorkPreview(cleanId);
     const hasValidCached = Boolean(cachedDetails && String(cachedDetails.title || '').trim());
     setManga(hasValidCached ? cachedDetails : preview || null);
@@ -401,12 +403,8 @@ export default function MangaDetailsView({
     [ascSortedChapters],
   );
 
-  useEffect(() => {
-    if (userPickedLangFilterRef.current) return;
-    if (arChaptersCount > 0 && enChaptersCount > 0 && (arChaptersCount >= 3 || arChaptersCount >= enChaptersCount * 0.25)) {
-      setChapterLangFilter('ar');
-    }
-  }, [arChaptersCount, enChaptersCount]);
+  // Keep 'all' selected by default: backend always prefers Arabic per chapter and only merges English for missing/untranslated chapters,
+  // so auto-forcing 'ar' would silently hide gap-filled chapters from the user. Users can still pick 'ar'/'en' manually.
 
   const displayedChapters = useMemo(() => {
     let list = [...ascSortedChapters];

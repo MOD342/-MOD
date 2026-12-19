@@ -7,6 +7,8 @@ export type SourceAdapterType =
   | 'mangathemesia_wp'
   | 'azora_api'
   | 'olympus_html'
+  | 'mangatime_trpc'
+  | 'mangatuk_api'
   | 'mangadex_api'
   | 'global_html'
   | 'custom_wp';
