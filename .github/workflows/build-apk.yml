@@ -217,6 +217,15 @@ jobs:
           cd android
           ./gradlew clean assembleRelease --no-daemon --stacktrace
 
+      - name: Print R8 Missing Rules (on failure)
+        if: failure()
+        run: |
+          MISSING_RULES="android/app/build/outputs/mapping/release/missing_rules.txt"
+          if [ -f "$MISSING_RULES" ]; then
+            echo "=== R8 missing_rules.txt ==="
+            cat "$MISSING_RULES"
+          fi
+
       - name: Verify Signed Release APK
         run: |
           APK_PATH="android/app/build/outputs/apk/release/app-release.apk"

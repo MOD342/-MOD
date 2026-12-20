@@ -316,8 +316,13 @@ function patchVariablesGradle() {
   } else {
     content += '\next {\n    rgcfaIncludeGoogle = true\n}\n';
   }
+  if (content.includes('rgcfaIncludeFacebook')) {
+    content = content.replace(/rgcfaIncludeFacebook\s*=\s*(true|false)/g, 'rgcfaIncludeFacebook = false');
+  } else if (content.includes('ext {')) {
+    content = content.replace('ext {', 'ext {\n    rgcfaIncludeFacebook = false');
+  }
   fs.writeFileSync(variablesGradlePath, content, 'utf8');
-  console.log('✅ android/variables.gradle تم تحديثه (SDK 36 / minSdk 24 + rgcfaIncludeGoogle = true).');
+  console.log('✅ android/variables.gradle تم تحديثه (SDK 36 / minSdk 24 + Google Auth فقط).');
 }
 
 function patchGradleWrapper() {
@@ -5530,26 +5535,41 @@ function patchBuildGradle() {
 function patchProguardRules() {
   if (!fs.existsSync(proguardRulesPath)) return;
   let content = fs.readFileSync(proguardRulesPath, 'utf8');
-  if (content.includes('ZORYX_PROGUARD_RULES_V2')) return;
+  if (content.includes('ZORYX_PROGUARD_RULES_V3')) return;
+
+  // Strip any previous ZORYX_PROGUARD_RULES block so upgrades stay clean and deduplicated
+  content = content.replace(/\n?# ZORYX_PROGUARD_RULES_V\d+[\s\S]*$/m, '');
 
   const extraRules = `
-# ZORYX_PROGUARD_RULES_V2
+# ZORYX_PROGUARD_RULES_V3
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 -keep class com.otakumod.app.** { *; }
 -keepclassmembers class com.otakumod.app.MainActivity$AndroidNativeBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
 -keep class com.getcapacitor.** { *; }
--keep class io.capawesome.** { *; }
+-keep class io.capawesome.capacitorjs.plugins.firebase.authentication.** { *; }
 -keep class com.google.firebase.** { *; }
 -keep class com.google.android.gms.** { *; }
+# Optional compileOnly Facebook SDK inside @capacitor-firebase/authentication (unused)
+-dontwarn com.facebook.**
+-dontwarn com.facebook.login.**
+-dontwarn io.capawesome.capacitorjs.plugins.firebase.authentication.handlers.FacebookAuthProviderHandler
+# Deprecated/removed legacy Firebase KTX wrappers (merged into main modules in Firebase 24+/25+)
+-dontwarn com.google.firebase.ktx.**
+-dontwarn com.google.firebase.auth.ktx.**
+-dontwarn com.google.firebase.messaging.ktx.**
+-dontwarn com.google.firebase.installations.ktx.**
+# Optional compile-time annotations & transitive references
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn com.google.j2objc.annotations.**
 -dontwarn org.codehaus.mojo.animal_sniffer.**
 -dontwarn javax.annotation.**
+-dontwarn org.jetbrains.kotlin.**
+-dontwarn kotlinx.coroutines.**
 `;
   fs.writeFileSync(proguardRulesPath, `${content.trimEnd()}\n${extraRules}`, 'utf8');
-  console.log('✅ proguard-rules.pro تم تحديثه بقواعد الحفاظ على الجسر الأصلي والمصادقة.');
+  console.log('✅ proguard-rules.pro تم تحديثه (V3: قواعد R8 + تجاهل Facebook الاختياري و Firebase KTX المهمل).');
 }
 
 function readJdkMajorVersion(jdkHome) {
