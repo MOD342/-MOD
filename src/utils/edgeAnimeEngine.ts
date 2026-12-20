@@ -7,6 +7,7 @@ import {
   getSourceReferer,
   isOriginCircuitOpen,
   isSourceCircuitOpen,
+  isSourceEnabled,
   recordSourceFailure,
   recordSourceSuccess,
 } from '../sources/registry';
@@ -35,6 +36,7 @@ import {
   extractSpacePowerFanEpisodeServersEdge,
   fetchEgyDeadDetailsBySlugEdge,
   extractEgyDeadEpisodeServersEdge,
+  extractEgyDeadSubbedEpisodeServersEdge,
   fetchCombinedDubbedCatalogEdge,
   decodeBase64Utf8Edge,
   checkUqloadIsDeadOrPromoEdge,
@@ -54,6 +56,12 @@ import {
   resolveDynamicMangaChapterPages,
   searchDynamicWpAndGlobalMangaChapters,
 } from '../sources/mangaGenericWp';
+import {
+  fetchMangaTimeChapterPages,
+  fetchMangaTukChapterPages,
+  searchMangaTimeChapters,
+  searchMangaTukChapters,
+} from '../sources/arabicApiConnectors';
 import { extractGlobalAnimeEpisodeServers } from '../sources/animeGlobalSubs';
 
 export interface EdgeRuntimeEnv {
@@ -90,6 +98,8 @@ function inferEdgeKnownSourceId(hostname: string): string {
   if (h.includes('egydead')) return 'egydead';
   if (h.includes('witanime')) return 'witanime';
   if (h.includes('anime3rb')) return 'anime3rb';
+  if (h.includes('mangatime')) return 'mangatime';
+  if (h.includes('mangatuk')) return 'mangatuk';
   if (h.includes('azorafly') || h.includes('azoramoon')) return 'azora';
   if (h.includes('fareeqx') || h.includes('olympustaff')) return 'olympus';
   if (h.includes('3asq')) return '3asq';
@@ -2732,7 +2742,7 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
     pushCandidateTitle(t);
   }
 
-  const serversCacheKey = `edge_srv_v2:${isBackupMode ? 'backup' : 'auto'}:${rawInput}:${animeId}:${okanimeSlugInput}:${romajiTitle || englishTitle || animeTitle}:${seasonNumber}:${epNum}`;
+  const serversCacheKey = `edge_srv_v3:${isBackupMode ? 'backup' : 'auto'}:${rawInput}:${animeId}:${okanimeSlugInput}:${romajiTitle || englishTitle || animeTitle}:${seasonNumber}:${epNum}`;
   const cachedServersPayload = edgeRamGet<any>(serversCacheKey);
   if (cachedServersPayload && Array.isArray(cachedServersPayload.data) && cachedServersPayload.data.length > 0) {
     return edgeJson(cachedServersPayload);
@@ -3053,9 +3063,18 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
     const backupSettled = candidateTitles.length > 0
       ? await Promise.race([
           Promise.allSettled([
-            extractShahiidAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber),
-            extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber),
-            extractMySeedEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber),
+            isSourceEnabled('shahiid') && !isSourceCircuitOpen('shahiid')
+              ? extractShahiidAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber)
+              : Promise.resolve([]),
+            isSourceEnabled('anime4up') && !isSourceCircuitOpen('anime4up')
+              ? extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber)
+              : Promise.resolve([]),
+            isSourceEnabled('egydead') && !isSourceCircuitOpen('egydead')
+              ? extractEgyDeadSubbedEpisodeServersEdge(candidateTitles, epNum, seasonNumber)
+              : Promise.resolve([]),
+            isSourceEnabled('myseed') && !isSourceCircuitOpen('myseed')
+              ? extractMySeedEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber)
+              : Promise.resolve([]),
             extractGlobalAnimeEpisodeServers(candidateTitles, epNum, seasonNumber, undefined, {
               includeApkPreferred: false,
               timeoutMs: 3800,
@@ -3065,6 +3084,7 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
             setTimeout(
               () =>
                 resolve([
+                  { status: 'fulfilled', value: [] },
                   { status: 'fulfilled', value: [] },
                   { status: 'fulfilled', value: [] },
                   { status: 'fulfilled', value: [] },
@@ -3133,17 +3153,25 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
     }
   })();
 
-  const a4uParallelPromise = candidateTitles.length > 0
-    ? extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber).catch(() => [])
-    : Promise.resolve([]);
+  const a4uParallelPromise =
+    isSourceEnabled('anime4up') && !isSourceCircuitOpen('anime4up') && candidateTitles.length > 0
+      ? extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber).catch(() => [])
+      : Promise.resolve([]);
 
-  const shahiidParallelPromise = candidateTitles.length > 0
-    ? extractShahiidAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber).catch(() => [])
-    : Promise.resolve([]);
+  const egydeadParallelPromise =
+    isSourceEnabled('egydead') && !isSourceCircuitOpen('egydead') && candidateTitles.length > 0
+      ? extractEgyDeadSubbedEpisodeServersEdge(candidateTitles, epNum, seasonNumber).catch(() => [])
+      : Promise.resolve([]);
 
-  const myseedParallelPromise = candidateTitles.length > 0
-    ? extractMySeedEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber).catch(() => [])
-    : Promise.resolve([]);
+  const shahiidParallelPromise =
+    isSourceEnabled('shahiid') && !isSourceCircuitOpen('shahiid') && candidateTitles.length > 0
+      ? extractShahiidAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber).catch(() => [])
+      : Promise.resolve([]);
+
+  const myseedParallelPromise =
+    isSourceEnabled('myseed') && !isSourceCircuitOpen('myseed') && candidateTitles.length > 0
+      ? extractMySeedEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber).catch(() => [])
+      : Promise.resolve([]);
 
   await okProbePromise;
   const parsedOk = parseOkanimeEpisodeServersHtml(epHtml);
@@ -3153,11 +3181,17 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
     (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || ''),
   );
 
-  const a4uServers = await Promise.race([
-    a4uParallelPromise,
-    new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 3200 : 5200)),
+  const [a4uServers, egydeadServers] = await Promise.all([
+    Promise.race([
+      a4uParallelPromise,
+      new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 3200 : 5200)),
+    ]),
+    Promise.race([
+      egydeadParallelPromise,
+      new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 3200 : 5200)),
+    ]),
   ]);
-  for (const srv of a4uServers) {
+  for (const srv of [...a4uServers, ...egydeadServers]) {
     combinedServers.push({
       serverName: srv.serverName,
       url: srv.url,
@@ -3171,7 +3205,7 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
     (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || ''),
   ).length;
 
-  // Merge pre-started Shahiid-Anime + MySeed results whenever primary+Anime4up returned < 2 reliable hosts
+  // Merge pre-started Shahiid-Anime + MySeed results whenever primary+Anime4up+EgyDead returned < 2 reliable hosts
   if (modernWatchCountAfterParallel < 2) {
     const [shahiidServers, msServers] = await Promise.all([
       Promise.race([
@@ -3299,16 +3333,24 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
         }
       }
 
-      if (candidateTitles.length > prevCount || a4uServers.length === 0 || altEpTargets.length > 0) {
-        const [extraA4uSettled, extraShahiidSettled, extraMySeedSettled] = await Promise.allSettled([
-          extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, altEpTargets),
-          extractShahiidAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, altEpTargets),
-          altEpTargets.length > 0 || candidateTitles.length > prevCount
+      if (candidateTitles.length > prevCount || a4uServers.length === 0 || egydeadServers.length === 0 || altEpTargets.length > 0) {
+        const [extraA4uSettled, extraEgyDeadSettled, extraShahiidSettled, extraMySeedSettled] = await Promise.allSettled([
+          isSourceEnabled('anime4up') && !isSourceCircuitOpen('anime4up')
+            ? extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, altEpTargets)
+            : Promise.resolve([]),
+          isSourceEnabled('egydead') && !isSourceCircuitOpen('egydead')
+            ? extractEgyDeadSubbedEpisodeServersEdge(candidateTitles, epNum, seasonNumber, undefined, altEpTargets)
+            : Promise.resolve([]),
+          isSourceEnabled('shahiid') && !isSourceCircuitOpen('shahiid')
+            ? extractShahiidAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, altEpTargets)
+            : Promise.resolve([]),
+          isSourceEnabled('myseed') && !isSourceCircuitOpen('myseed') && (altEpTargets.length > 0 || candidateTitles.length > prevCount)
             ? extractMySeedEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber)
             : Promise.resolve([]),
         ]);
         for (const extraList of [
           extraA4uSettled.status === 'fulfilled' ? extraA4uSettled.value : [],
+          extraEgyDeadSettled.status === 'fulfilled' ? extraEgyDeadSettled.value : [],
           extraShahiidSettled.status === 'fulfilled' ? extraShahiidSettled.value : [],
           extraMySeedSettled.status === 'fulfilled' ? extraMySeedSettled.value : [],
         ]) {
@@ -7360,7 +7402,7 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
   const edgeChaptersKey = rawId || mdId || (url.searchParams.get('title') || '').trim().toLowerCase();
   if (!bypassEdgeCache && edgeChaptersKey) {
     const cachedChapters = edgeRamGet<{ success: boolean; mangadexId: string | null; chapters: any[] }>(
-      `edge_mch_v2:${edgeChaptersKey}`,
+      `edge_mch_v3:${edgeChaptersKey}`,
     );
     if (cachedChapters && Array.isArray(cachedChapters.chapters) && cachedChapters.chapters.length > 0) {
       return edgeJson(cachedChapters);
@@ -7931,12 +7973,14 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
     return { score: 0, items: [] };
   };
 
-  const [arRaw, azoraRes, olympusRes, onmaRes, asqRes, dynamicWpGroups] = await Promise.all([
+  const [arRaw, mangaTimeRes, olympusRes, azoraRes, asqRes, onmaRes, mangaTukRes, dynamicWpGroups] = await Promise.all([
     fetchMdFeed('ar').catch(() => []),
-    fetchAzoraEdge().catch(() => ({ score: 0, items: [] })),
+    searchMangaTimeChapters(cleanTitles, scoreMatch).catch(() => ({ score: 0, items: [] })),
     fetchOlympusEdge().catch(() => ({ score: 0, items: [] })),
-    fetchOnmaEdge().catch(() => ({ score: 0, items: [] })),
+    fetchAzoraEdge().catch(() => ({ score: 0, items: [] })),
     fetch3asqEdge().catch(() => ({ score: 0, items: [] })),
+    fetchOnmaEdge().catch(() => ({ score: 0, items: [] })),
+    searchMangaTukChapters(cleanTitles, scoreMatch).catch(() => ({ score: 0, items: [] })),
     searchDynamicWpAndGlobalMangaChapters(cleanTitles, {
       includeApkPreferred: false,
       includeEnglishGlobal: false,
@@ -7957,7 +8001,10 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
       const chStr = attr.chapter ? String(attr.chapter).trim() : '';
       const chNum = chStr ? parseFloat(chStr) : 0;
       if (Number.isNaN(chNum) && !chStr) continue;
-      if (lang === 'en' && arBaselineCount >= 5 && (chStr.includes('.') || chNum === 0)) continue;
+      if (lang === 'en' && arBaselineCount >= 5 && chStr.includes('.')) {
+        const kCheck = toCanonKey(chStr, chNum, ch.id);
+        if (byKey.has(kCheck)) continue;
+      }
       const k = toCanonKey(chStr, chNum, ch.id);
       const ex = byKey.get(k);
       if (ex && (ex.language === 'ar' || (ex.language === lang && ex.pagesCount >= pagesCount))) continue;
@@ -7976,8 +8023,24 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
   };
 
   ingestMd(arRaw, 'ar');
-  const arProviders = [azoraRes, olympusRes, onmaRes, asqRes, ...dynamicWpGroups].sort((a, b) => {
+  const edgePriorityRank = (items: any[]): number => {
+    const sampleId = String(items?.[0]?.id || '');
+    if (sampleId.startsWith('mangatime::')) return 1;
+    if (sampleId.startsWith('olympus::')) return 2;
+    if (sampleId.startsWith('azora::')) return 3;
+    if (sampleId.startsWith('3asq::')) return 4;
+    if (sampleId.startsWith('onma::')) return 5;
+    if (sampleId.startsWith('mangatuk::')) return 6;
+    return 7;
+  };
+  const arProviders = [mangaTimeRes, olympusRes, azoraRes, asqRes, onmaRes, mangaTukRes, ...dynamicWpGroups].sort((a, b) => {
     if (Math.abs(b.score - a.score) > 10) return b.score - a.score;
+    const pa = edgePriorityRank(a.items);
+    const pb = edgePriorityRank(b.items);
+    if (pa !== pb && a.items.length > 0 && b.items.length > 0) {
+      if (Math.min(pa, pb) === 1 && Math.max(a.items.length, b.items.length) >= 5) return pa - pb;
+      if (Math.abs(b.items.length - a.items.length) <= 25) return pa - pb;
+    }
     return b.items.length - a.items.length;
   });
   for (const group of arProviders) {
@@ -8008,28 +8071,36 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
     ingestMd(enRaw, 'en', arCount);
   }
 
-  // Fallback for licensed/official works where MangaDex has only externalUrl links or major gaps remain
-  const needsEdgeEnScrape =
-    arCount === 0 ||
-    arCount < 5 ||
-    (expectedChaptersCount >= 15 && byKey.size < Math.floor(expectedChaptersCount * 0.45));
+  const hasRemainingEdgeGaps = (() => {
+    if (byKey.size === 0 || byKey.size < 5) return true;
+    if (expectedChaptersCount >= 10 && byKey.size < Math.floor(expectedChaptersCount * 0.85)) return true;
+    const pos = Array.from(byKey.values()).map((c) => Number(c.chapterNumber)).filter((n) => Number.isFinite(n) && n >= 0);
+    if (pos.length === 0) return true;
+    if (pos.length >= 3 && Math.min(...pos) > 2) return true;
+    const intSet = new Set(pos.filter((n) => n >= 1).map((n) => Math.floor(n)));
+    const maxInt = intSet.size > 0 ? Math.max(...Array.from(intSet)) : 0;
+    if (maxInt >= 10 && maxInt - intSet.size >= 3) return true;
+    return false;
+  })();
 
-  if (needsEdgeEnScrape && cleanTitles.length > 0) {
-    let enFallback = await fetchEdgeWeebCentralChapters(cleanTitles, scoreMatch).catch(() => []);
-    if (enFallback.length === 0) {
-      enFallback = await fetchEdgeMangaPillChapters(cleanTitles, scoreMatch).catch(() => []);
-    }
-    if (enFallback.length === 0) {
-      const mfGroups = await searchDynamicWpAndGlobalMangaChapters(cleanTitles, {
-        includeApkPreferred: false,
-        includeEnglishGlobal: true,
-        skipBuiltInIds: ['azora', 'olympus', '3asq', 'onma', 'mangadex', 'weebcentral', 'mangapill', 'swatmanga', 'aresnovel', 'dilar'],
-        deadlineMs: 5500,
-      }).catch(() => []);
-      enFallback = mfGroups.flatMap((g) => g.items);
-    }
-    for (const ch of enFallback) {
-      if (arCount >= 5 && (String(ch.num || '').includes('.') || Number(ch.chapterNumber) === 0)) continue;
+  if (hasRemainingEdgeGaps && cleanTitles.length > 0) {
+    const [wcList, mpList, mfGroups] = await Promise.race([
+      Promise.all([
+        fetchEdgeWeebCentralChapters(cleanTitles, scoreMatch).catch(() => []),
+        fetchEdgeMangaPillChapters(cleanTitles, scoreMatch).catch(() => []),
+        searchDynamicWpAndGlobalMangaChapters(cleanTitles, {
+          includeApkPreferred: false,
+          includeEnglishGlobal: true,
+          skipBuiltInIds: ['mangatime', 'mangatuk', 'azora', 'olympus', '3asq', 'onma', 'mangadex', 'weebcentral', 'mangapill', 'swatmanga', 'aresnovel', 'dilar'],
+          deadlineMs: 4500,
+        }).catch(() => []),
+      ]),
+      new Promise<[any[], any[], any[]]>((r) => setTimeout(() => r([[], [], []]), 6800)),
+    ]);
+    const bestEn = wcList.length >= mpList.length ? wcList : mpList;
+    const secEn = wcList.length >= mpList.length ? mpList : wcList;
+    const mfEn = (mfGroups || []).flatMap((g) => g.items || []);
+    for (const ch of [...bestEn, ...secEn, ...mfEn]) {
       const k = toCanonKey(ch.num, ch.chapterNumber, ch.id);
       if (!byKey.has(k)) byKey.set(k, ch);
     }
@@ -8042,7 +8113,7 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
     chapters,
   };
   if (edgeChaptersKey && chapters.length > 0) {
-    edgeRamSet(`edge_mch_v2:${edgeChaptersKey}`, payload, 15 * 60 * 1000);
+    edgeRamSet(`edge_mch_v3:${edgeChaptersKey}`, payload, 15 * 60 * 1000);
   }
   return edgeJson(payload);
 }
@@ -8055,7 +8126,31 @@ export async function handleEdgeMangaPages(url: URL): Promise<Response> {
   }
 
   try {
-    if (chapterId.startsWith('olympus::')) {
+    if (chapterId.startsWith('mangatime::')) {
+      const imgs = await fetchMangaTimeChapterPages(chapterId);
+      if (imgs.length > 0) {
+        return edgeJson({
+          success: true,
+          data: {
+            chapterId,
+            totalPages: imgs.length,
+            pages: imgs.map((d, i) => ({ index: i + 1, url: d, fallbackUrl: buildEdgeMangaImageProxyUrl(d) })),
+          },
+        });
+      }
+    } else if (chapterId.startsWith('mangatuk::')) {
+      const imgs = await fetchMangaTukChapterPages(chapterId);
+      if (imgs.length > 0) {
+        return edgeJson({
+          success: true,
+          data: {
+            chapterId,
+            totalPages: imgs.length,
+            pages: imgs.map((d, i) => ({ index: i + 1, url: d, fallbackUrl: buildEdgeMangaImageProxyUrl(d) })),
+          },
+        });
+      }
+    } else if (chapterId.startsWith('olympus::')) {
       const [, slug, chNum] = chapterId.split('::');
       let res: Response | null = null;
       if (slug && chNum) {
