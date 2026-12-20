@@ -170,6 +170,7 @@ export interface CustomStoreItemRecord {
   visibility: 'exclusive_gift' | 'public';
   adTrialEligible?: boolean;
   vipOnly?: boolean;
+  realPriceLabel?: string;
   createdAt?: string;
 }
 
@@ -226,6 +227,7 @@ function hydrateCustomItem(raw: CustomStoreItemRecord): StoreItem {
     customVisibility: raw.visibility || 'exclusive_gift',
     adTrialEligible: Boolean(raw.adTrialEligible),
     vipOnly: Boolean(raw.vipOnly),
+    ...(raw.realPriceLabel ? { realPriceLabel: String(raw.realPriceLabel).trim().slice(0, 40) } : {}),
   };
 }
 
@@ -396,6 +398,7 @@ export async function saveCustomStoreCatalog(items: CustomStoreItemRecord[]): Pr
     visibility: (item.visibility === 'public' ? 'public' : 'exclusive_gift') as CustomStoreItemRecord['visibility'],
     adTrialEligible: Boolean(item.adTrialEligible),
     vipOnly: Boolean(item.vipOnly),
+    ...(item.realPriceLabel ? { realPriceLabel: String(item.realPriceLabel).trim().slice(0, 40) } : {}),
     createdAt: item.createdAt || new Date().toISOString(),
   }));
 
@@ -452,6 +455,7 @@ export function isAdTrialEligibleItem(item: StoreItem): boolean {
   if (!item) return false;
   if (item.type === 'booster' || item.type === 'title' || item.type === 'badge') return false;
   if (item.isCustom && item.customVisibility === 'exclusive_gift') return false;
+  if (item.realPriceLabel && !item.adTrialEligible) return false;
   if (item.adTrialEligible) return true;
   // High-tier or flagship items can be sampled via an optional 30s ad trial
   return (item.minLevel || 1) >= 20 || item.valuationGrade === 'SSS+' || item.valuationGrade === 'SS' || item.valuationGrade === 'S';

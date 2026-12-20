@@ -21,6 +21,7 @@ import {
   Clock,
   ArrowLeftRight,
   Play,
+  CreditCard,
 } from 'lucide-react';
 import {
   doc,
@@ -71,6 +72,7 @@ import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { clientCache } from '../utils/clientCache';
 import PaidOffersTab from '../components/PaidOffersTab';
+import DirectItemOrderModal from '../components/DirectItemOrderModal';
 
 interface StoreViewProps {
   onBack: () => void;
@@ -215,6 +217,8 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
   });
   const [inventorySubTab, setInventorySubTab] = useState<InventorySubTab>('avatar');
   const [commentCardFilter, setCommentCardFilter] = useState<CommentCardFilter>('all');
+  const [accessFilter, setAccessFilter] = useState<'all' | 'vip' | 'paid'>('all');
+  const [directOrderItem, setDirectOrderItem] = useState<StoreItem | null>(null);
   const [purchasing, setPurchasing] = useState<string | null>(null);
   const isPurchasingRef = useRef(false);
 
@@ -522,6 +526,14 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
       baseList = publicBrowseItems.filter((i) => i.type === activeTab);
     }
 
+    if (activeTab !== 'inventory' && activeTab !== 'booster' && activeTab !== 'offers') {
+      if (accessFilter === 'vip') {
+        baseList = baseList.filter((i) => Boolean(i.vipOnly) && !i.realPriceLabel);
+      } else if (accessFilter === 'paid') {
+        baseList = baseList.filter((i) => Boolean(i.realPriceLabel));
+      }
+    }
+
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
       baseList = baseList.filter(
@@ -560,6 +572,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
     publicBrowseItems,
     seasonalSubFilter,
     commentCardFilter,
+    accessFilter,
     inventorySubTab,
     searchQuery,
     sortBy,
@@ -648,11 +661,16 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
       showToast('error', 'الألقاب والشارات تُكتسب بالتفاعل والمستوى ولا تُشترى.');
       return;
     }
+    if (item.realPriceLabel) {
+      setDirectOrderItem(item);
+      return;
+    }
     const { price: effectivePrice } = getEffectivePrice(item);
     if (!user || coins < effectivePrice || isPurchasingRef.current) return;
     if (item.type !== 'booster' && purchasedItems.includes(item.id)) return;
     if (item.vipOnly && !isVip && !isStaffGiftPrivileged) {
-      showToast('error', 'هذا العنصر مخصص لأعضاء VIP أو عبر الإهداء الخاص.');
+      setActiveTab('offers');
+      showToast('error', 'هذا العنصر مخصص لأعضاء VIP — يمكنك الترقية من هنا.');
       return;
     }
     if (item.minLevel && userLevel < item.minLevel && !canBypassLevelLock) return;
@@ -1282,29 +1300,38 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                   >
                     {isItemEquipped(previewItem) ? 'إلغاء' : 'تجهيز'}
                   </button>
+                ) : previewItem.realPriceLabel ? (
+                  <button
+                    onClick={() => setDirectOrderItem(previewItem)}
+                    className="min-h-[34px] px-3 rounded-lg text-xs font-black font-mono flex items-center gap-1.5 transition whitespace-nowrap bg-emerald-400 text-black hover:bg-emerald-300 cursor-pointer"
+                  >
+                    <CreditCard size={12} />
+                    <span>{previewItem.realPriceLabel}</span>
+                  </button>
+                ) : previewItem.vipOnly && !isVip && !isStaffGiftPrivileged ? (
+                  <button
+                    onClick={() => setActiveTab('offers')}
+                    className="min-h-[34px] px-3 rounded-lg text-xs font-bold font-mono tabular-nums flex items-center gap-1.5 transition whitespace-nowrap bg-amber-500/15 border border-amber-400/40 text-amber-300 hover:bg-amber-500/25 cursor-pointer"
+                  >
+                    <Crown size={12} />
+                    <span>VIP · {getEffectivePrice(previewItem).price.toLocaleString()}</span>
+                  </button>
                 ) : (
                   <button
                     disabled={
                       coins < getEffectivePrice(previewItem).price ||
                       Boolean(previewItem.minLevel && userLevel < previewItem.minLevel && !canBypassLevelLock) ||
-                      Boolean(previewItem.vipOnly && !isVip && !isStaffGiftPrivileged) ||
                       purchasing !== null
                     }
                     onClick={() => handlePurchase(previewItem)}
                     className={`min-h-[34px] px-3 rounded-lg text-xs font-bold font-mono tabular-nums flex items-center gap-1.5 transition whitespace-nowrap ${
                       coins >= getEffectivePrice(previewItem).price &&
-                      !(previewItem.minLevel && userLevel < previewItem.minLevel && !canBypassLevelLock) &&
-                      !(previewItem.vipOnly && !isVip && !isStaffGiftPrivileged)
+                      !(previewItem.minLevel && userLevel < previewItem.minLevel && !canBypassLevelLock)
                         ? 'bg-amber-400 text-black hover:bg-amber-300 cursor-pointer'
                         : 'bg-white/[0.06] text-neutral-500 cursor-not-allowed'
                     }`}
                   >
-                    {previewItem.vipOnly && !isVip && !isStaffGiftPrivileged ? (
-                      <>
-                        <Crown size={12} />
-                        <span>VIP</span>
-                      </>
-                    ) : previewItem.minLevel && userLevel < previewItem.minLevel && !canBypassLevelLock ? (
+                    {previewItem.minLevel && userLevel < previewItem.minLevel && !canBypassLevelLock ? (
                       <>
                         <Lock size={12} />
                         <span>LV {previewItem.minLevel}</span>
@@ -1495,6 +1522,35 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
               ))}
             </div>
           )}
+
+          {['seasonal', 'avatar', 'banner', 'frame', 'comment_card'].includes(activeTab) &&
+            (userLevel >= 5 || canBypassLevelLock) && (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+                {[
+                  { id: 'all', label: 'كل الفئات', cls: 'bg-white/15 text-white' },
+                  { id: 'vip', label: 'VIP', icon: Crown, cls: 'bg-amber-500/20 text-amber-300 border border-amber-400/35' },
+                  { id: 'paid', label: 'مدفوع', icon: CreditCard, cls: 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35' },
+                ].map((af) => {
+                  const Icon = af.icon;
+                  const active = accessFilter === af.id;
+                  return (
+                    <button
+                      key={af.id}
+                      type="button"
+                      onClick={() => setAccessFilter(af.id as 'all' | 'vip' | 'paid')}
+                      className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
+                        active
+                          ? af.cls
+                          : 'bg-white/[0.03] text-neutral-400 hover:text-neutral-200 border border-transparent'
+                      }`}
+                    >
+                      {Icon && <Icon size={11} />}
+                      <span>{af.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
           {activeTab === 'inventory' && (
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
@@ -1744,6 +1800,11 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                               <span className="text-[11px] font-bold text-sky-400 shrink-0">
                                 تجربة 24س
                               </span>
+                            ) : item.realPriceLabel ? (
+                              <span className="text-[11px] font-mono font-bold text-emerald-300 flex items-center gap-1 shrink-0">
+                                <CreditCard size={11} />
+                                {item.realPriceLabel}
+                              </span>
                             ) : (
                               <span className="text-[11px] font-mono tabular-nums font-bold text-amber-400 flex items-center gap-1 shrink-0">
                                 <Coins size={11} />
@@ -1908,6 +1969,11 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                               <Clock size={10} />
                               <span>تجربة 24س</span>
                             </span>
+                          ) : item.realPriceLabel ? (
+                            <span className="px-2 py-0.5 rounded-lg bg-black/80 border border-emerald-400/45 text-emerald-300 text-[10px] font-bold flex items-center gap-1 backdrop-blur-md">
+                              <CreditCard size={10} />
+                              <span>مدفوع</span>
+                            </span>
                           ) : vipLocked ? (
                             <span className="px-2 py-0.5 rounded-lg bg-black/80 border border-amber-400/40 text-amber-300 text-[10px] font-bold flex items-center gap-1 backdrop-blur-md">
                               <Crown size={10} />
@@ -1961,15 +2027,38 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                               <Lock size={11} className="shrink-0 text-amber-400" />
                               <span>بالاكتساب</span>
                             </span>
+                          ) : item.realPriceLabel ? (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDirectOrderItem(item);
+                              }}
+                              className="min-h-[30px] px-2.5 rounded-xl text-[11px] font-black font-mono transition whitespace-nowrap shrink-0 flex items-center justify-center gap-1 shadow-md bg-emerald-400 text-black hover:bg-emerald-300 cursor-pointer"
+                            >
+                              <CreditCard size={11} className="shrink-0" />
+                              <span>{item.realPriceLabel}</span>
+                            </button>
+                          ) : vipLocked ? (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPreviewItem(item);
+                                setDetailItem(item);
+                              }}
+                              className="min-h-[30px] px-2.5 rounded-xl text-[11px] font-bold font-mono tabular-nums transition whitespace-nowrap shrink-0 flex items-center justify-center gap-1 shadow-md bg-amber-500/20 border border-amber-400/45 text-amber-300 hover:bg-amber-500/30 backdrop-blur-md cursor-pointer"
+                            >
+                              <Crown size={11} className="shrink-0" />
+                              <span>{effectivePrice.toLocaleString()}</span>
+                            </button>
                           ) : (
                             <button
-                              disabled={coins < effectivePrice || levelLock || vipLocked || purchasing !== null}
+                              disabled={coins < effectivePrice || levelLock || purchasing !== null}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 handlePurchase(item);
                               }}
                               className={`min-h-[30px] px-2.5 rounded-xl text-[11px] font-bold font-mono tabular-nums transition whitespace-nowrap shrink-0 flex items-center justify-center gap-1 shadow-md ${
-                                coins >= effectivePrice && !levelLock && !vipLocked
+                                coins >= effectivePrice && !levelLock
                                   ? 'bg-amber-400 text-black hover:bg-amber-300 cursor-pointer'
                                   : 'bg-black/75 border border-white/10 text-neutral-400 backdrop-blur-md cursor-not-allowed'
                               }`}
@@ -2120,30 +2209,46 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                             : `يُكتسب بالوصول إلى المستوى ${detailItem.minLevel || 1}`}
                         </span>
                       </div>
+                    ) : detailItem.realPriceLabel ? (
+                      <button
+                        onClick={() => {
+                          const target = detailItem;
+                          setDetailItem(null);
+                          setDirectOrderItem(target);
+                        }}
+                        className="flex-1 min-h-[44px] rounded-xl text-sm font-black transition flex items-center justify-center gap-2 bg-emerald-400 text-black hover:bg-emerald-300 cursor-pointer"
+                      >
+                        <CreditCard size={15} />
+                        <span>طلب العنصر ({detailItem.realPriceLabel})</span>
+                      </button>
+                    ) : detailItem.vipOnly && !isVip && !isStaffGiftPrivileged ? (
+                      <button
+                        onClick={() => {
+                          setDetailItem(null);
+                          setActiveTab('offers');
+                        }}
+                        className="flex-1 min-h-[44px] rounded-xl text-xs sm:text-sm font-black transition flex items-center justify-center gap-2 bg-gradient-to-l from-amber-400 to-amber-500 text-black hover:from-amber-300 hover:to-amber-400 cursor-pointer"
+                      >
+                        <Crown size={15} />
+                        <span>VIP · {getEffectivePrice(detailItem).price.toLocaleString()} — اشترك لفتحه</span>
+                      </button>
                     ) : (
                       <button
                         disabled={
                           coins < getEffectivePrice(detailItem).price ||
                           Boolean(detailItem.minLevel && userLevel < detailItem.minLevel && !canBypassLevelLock) ||
-                          Boolean(detailItem.vipOnly && !isVip && !isStaffGiftPrivileged) ||
                           purchasing !== null
                         }
                         onClick={() => handlePurchase(detailItem)}
                         className={`flex-1 min-h-[44px] rounded-xl text-sm font-bold font-mono tabular-nums transition flex items-center justify-center gap-2 ${
                           coins >= getEffectivePrice(detailItem).price &&
-                          !(detailItem.minLevel && userLevel < detailItem.minLevel && !canBypassLevelLock) &&
-                          !(detailItem.vipOnly && !isVip && !isStaffGiftPrivileged)
+                          !(detailItem.minLevel && userLevel < detailItem.minLevel && !canBypassLevelLock)
                             ? 'bg-amber-400 text-black hover:bg-amber-300 cursor-pointer'
                             : 'bg-white/[0.06] text-neutral-500 cursor-not-allowed'
                         }`}
                       >
                         {purchasing === detailItem.id ? (
                           <RefreshCw size={15} className="animate-spin" />
-                        ) : detailItem.vipOnly && !isVip && !isStaffGiftPrivileged ? (
-                          <>
-                            <Crown size={14} />
-                            <span>حصري لأعضاء VIP</span>
-                          </>
                         ) : detailItem.minLevel && userLevel < detailItem.minLevel && !canBypassLevelLock ? (
                           <>
                             <Lock size={14} />
@@ -2178,6 +2283,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                     )}
 
                     {detailItem.type !== 'booster' &&
+                      (!detailItem.realPriceLabel || isItemOwnedOrUnlocked(detailItem) || isStaffGiftPrivileged) &&
                       ((detailItem.type !== 'title' && detailItem.type !== 'badge') ||
                         isStaffGiftPrivileged) && (
                         <button
@@ -2496,6 +2602,16 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
         src={lightboxSrc?.src || null}
         caption={lightboxSrc?.caption}
         onClose={() => setLightboxSrc(null)}
+      />
+
+      <DirectItemOrderModal
+        item={directOrderItem}
+        user={user}
+        userData={userData}
+        onClose={() => setDirectOrderItem(null)}
+        onShowToast={(t, msg) => showToast(t, msg)}
+        onRequireSignIn={() => void signIn()}
+        onNavigate={onNavigate}
       />
     </div>
     </PullToRefresh>

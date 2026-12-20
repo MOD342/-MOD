@@ -260,23 +260,53 @@ export function normalizeStoreOffersConfig(raw: any): StoreOffersConfig {
           paymentMode: (o.paymentMode === 'mod_points' ? 'mod_points' : 'paid_contact') as OfferPaymentMode,
           realPriceLabel: o.realPriceLabel ? String(o.realPriceLabel).trim().slice(0, 48) : undefined,
           originalPriceLabel: o.originalPriceLabel ? String(o.originalPriceLabel).trim().slice(0, 48) : undefined,
-          modPointsPrice: typeof o.modPointsPrice === 'number' ? Math.max(0, Math.round(o.modPointsPrice)) : undefined,
+          modPointsPrice:
+            typeof o.modPointsPrice === 'number' && Number.isFinite(o.modPointsPrice)
+              ? Math.max(0, Math.round(o.modPointsPrice))
+              : undefined,
           discountTag: o.discountTag ? String(o.discountTag).trim().slice(0, 32) : undefined,
           badgeLabel: o.badgeLabel ? String(o.badgeLabel).trim().slice(0, 32) : undefined,
           perks: Array.isArray(o.perks) ? o.perks.map((p: any) => String(p).trim()).filter(Boolean).slice(0, 12) : [],
-          grantVipDays: o.grantVipDays !== undefined && o.grantVipDays !== null && o.grantVipDays !== '' ? Number(o.grantVipDays) : undefined,
+          grantVipDays:
+            o.grantVipDays !== undefined && o.grantVipDays !== null && o.grantVipDays !== '' && Number.isFinite(Number(o.grantVipDays))
+              ? Math.round(Number(o.grantVipDays))
+              : undefined,
           grantVipTier: o.grantVipTier === 'vip_plus' ? 'vip_plus' : o.grantVipTier === 'vip' ? 'vip' : undefined,
-          grantCoins: o.grantCoins ? Math.max(0, Math.round(Number(o.grantCoins))) : undefined,
-          grantModPoints: o.grantModPoints ? Math.max(0, Math.round(Number(o.grantModPoints))) : undefined,
-          grantStreakShields: o.grantStreakShields ? Math.max(0, Math.round(Number(o.grantStreakShields))) : undefined,
-          grantHints: o.grantHints ? Math.max(0, Math.round(Number(o.grantHints))) : undefined,
-          grantDoubleXpHours: o.grantDoubleXpHours ? Math.max(0, Math.round(Number(o.grantDoubleXpHours))) : undefined,
-          grantDoubleCoinsHours: o.grantDoubleCoinsHours ? Math.max(0, Math.round(Number(o.grantDoubleCoinsHours))) : undefined,
+          grantCoins:
+            o.grantCoins && Number.isFinite(Number(o.grantCoins)) && Number(o.grantCoins) > 0
+              ? Math.round(Number(o.grantCoins))
+              : undefined,
+          grantModPoints:
+            o.grantModPoints && Number.isFinite(Number(o.grantModPoints)) && Number(o.grantModPoints) > 0
+              ? Math.round(Number(o.grantModPoints))
+              : undefined,
+          grantStreakShields:
+            o.grantStreakShields && Number.isFinite(Number(o.grantStreakShields)) && Number(o.grantStreakShields) > 0
+              ? Math.round(Number(o.grantStreakShields))
+              : undefined,
+          grantHints:
+            o.grantHints && Number.isFinite(Number(o.grantHints)) && Number(o.grantHints) > 0
+              ? Math.round(Number(o.grantHints))
+              : undefined,
+          grantDoubleXpHours:
+            o.grantDoubleXpHours && Number.isFinite(Number(o.grantDoubleXpHours)) && Number(o.grantDoubleXpHours) > 0
+              ? Math.round(Number(o.grantDoubleXpHours))
+              : undefined,
+          grantDoubleCoinsHours:
+            o.grantDoubleCoinsHours && Number.isFinite(Number(o.grantDoubleCoinsHours)) && Number(o.grantDoubleCoinsHours) > 0
+              ? Math.round(Number(o.grantDoubleCoinsHours))
+              : undefined,
           grantItemIds: Array.isArray(o.grantItemIds)
             ? o.grantItemIds.map((x: any) => String(x).trim()).filter(Boolean).slice(0, 20)
             : undefined,
-          stockLimit: o.stockLimit ? Math.max(1, Math.round(Number(o.stockLimit))) : undefined,
-          soldCount: o.soldCount ? Math.max(0, Math.round(Number(o.soldCount))) : 0,
+          stockLimit:
+            o.stockLimit && Number.isFinite(Number(o.stockLimit)) && Number(o.stockLimit) > 0
+              ? Math.round(Number(o.stockLimit))
+              : undefined,
+          soldCount:
+            o.soldCount && Number.isFinite(Number(o.soldCount)) && Number(o.soldCount) > 0
+              ? Math.round(Number(o.soldCount))
+              : 0,
           expiresAt: o.expiresAt ? String(o.expiresAt).trim() : undefined,
           featured: Boolean(o.featured),
           active: o.active !== false,
@@ -349,11 +379,29 @@ export function useStoreOffersConfig(): StoreOffersConfig {
   return cfg;
 }
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value as Record<string, any>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 export async function saveStoreOffersConfig(next: StoreOffersConfig): Promise<void> {
-  const normalized = normalizeStoreOffersConfig({
-    ...next,
-    updatedAt: new Date().toISOString(),
-  });
+  const normalized = stripUndefinedDeep(
+    normalizeStoreOffersConfig({
+      ...next,
+      updatedAt: new Date().toISOString(),
+    }),
+  );
   try {
     await setDoc(doc(db, 'globalSettings', 'storeOffers'), normalized);
     memoryOffersConfig = normalized;
@@ -632,6 +680,9 @@ export async function deliverStoreOrder(
       updates.purchasedItems = arrayUnion(...offer.grantItemIds);
       grantedSummary.push(`${offer.grantItemIds.length} عنصر`);
     }
+  } else if (order.offerType === 'exclusive_item' && order.offerId) {
+    updates.purchasedItems = arrayUnion(order.offerId);
+    grantedSummary.push(`عنصر "${order.offerTitle}"`);
   }
 
   if (Object.keys(updates).length > 0) {

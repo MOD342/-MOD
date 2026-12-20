@@ -83,6 +83,7 @@ export interface StoreItem {
   iconName?: string;
   adTrialEligible?: boolean;
   vipOnly?: boolean;
+  realPriceLabel?: string;
 }
 
 export function getAvatarShapeClass(
@@ -2259,6 +2260,36 @@ const mappedHonors: StoreItem[] = honorsList.map((item, idx) => {
   };
 });
 
+// Curated small selection of standout VIP-only (coin-priced) and Real-Money ($) collectibles.
+// Keeping 90%+ of the store free-to-earn via normal coins while letting flagship items stand out.
+const CURATED_VIP_ITEMS: Record<string, { price: number; minLevel?: number }> = {
+  // Avatars (2)
+  av_ani_127691: { price: 2400, minLevel: 10 }, // Satoru Gojou
+  av_ani_14: { price: 2100, minLevel: 10 }, // Itachi Uchiha
+  // Banners (2)
+  ban_ani_110277: { price: 2300, minLevel: 10 }, // Shingeki no Kyojin: The Final Season
+  ban_ani_11061: { price: 2000, minLevel: 10 }, // HUNTER×HUNTER (2011)
+  // Frames (2)
+  fr_s_1: { price: 1900, minLevel: 10 }, // أرجوان الرداء (السوسانو)
+  fr_3: { price: 2100, minLevel: 10 }, // غضب الهاكي الملكي
+  // Comment Card (1)
+  cc_unlimited_void: { price: 2200, minLevel: 10 }, // بطاقة مجال اللانهاية الفضائية
+};
+
+const CURATED_REAL_MONEY_ITEMS: Record<string, { realPriceLabel: string }> = {
+  // Avatars (2)
+  av_ani_45627: { realPriceLabel: '$2' }, // Levi
+  av_ani_40: { realPriceLabel: '$2.5' }, // Luffy Monkey
+  // Banners (2)
+  ban_ani_113415: { realPriceLabel: '$2.5' }, // Jujutsu Kaisen
+  ban_ani_21: { realPriceLabel: '$3' }, // ONE PIECE
+  // Frames (2)
+  fr_10: { realPriceLabel: '$2.5' }, // مجد ملك القراصنة الذهبي
+  fr_5: { realPriceLabel: '$3' }, // الغريزة الكونية سداسية الأضلاع
+  // Comment Card (1)
+  cc_gear_fifth: { realPriceLabel: '$3' }, // بطاقة الجير الخامس المتألقة
+};
+
 export const STORE_ITEMS: StoreItem[] = [
   ...mappedAvatars,
   ...mappedBanners,
@@ -2266,7 +2297,26 @@ export const STORE_ITEMS: StoreItem[] = [
   ...mappedCommentCards,
   ...baseBoosters,
   ...mappedHonors,
-];
+].map((item) => {
+  const vipCfg = CURATED_VIP_ITEMS[item.id];
+  const paidCfg = CURATED_REAL_MONEY_ITEMS[item.id];
+  if (paidCfg) {
+    return {
+      ...item,
+      realPriceLabel: paidCfg.realPriceLabel,
+      adTrialEligible: false,
+    };
+  }
+  if (vipCfg) {
+    return {
+      ...item,
+      vipOnly: true,
+      price: vipCfg.price,
+      ...(vipCfg.minLevel ? { minLevel: vipCfg.minLevel } : {}),
+    };
+  }
+  return item;
+});
 
 // Default store order: Starter/accessible progression first, then ascending price & popularity
 export const STORE_ITEMS_SORTED = [...STORE_ITEMS].sort((a, b) => {
@@ -2276,7 +2326,7 @@ export const STORE_ITEMS_SORTED = [...STORE_ITEMS].sort((a, b) => {
   return a.price - b.price;
 });
 
-// Deterministic Daily Flash Deals (modest 15%-25% discounts, never slashing flagship SSS+ icons)
+// Deterministic Daily Flash Deals (modest 15%-25% discounts, never slashing flagship SSS+, VIP, or real-money items)
 export function getDailyFlashDeals(allItems: StoreItem[] = STORE_ITEMS_SORTED): {
   item: StoreItem;
   originalPrice: number;
@@ -2289,10 +2339,12 @@ export function getDailyFlashDeals(allItems: StoreItem[] = STORE_ITEMS_SORTED): 
     seed = (seed * 31 + todayStr.charCodeAt(i)) % 100000;
   }
 
-  // Keep daily deals focused on well-known mid/upper items (S / A+ / SS), protecting SSS+ prestige pricing
+  // Keep daily deals focused on well-known mid/upper items (S / A+ / SS), protecting SSS+ prestige, VIP, and real-money pricing
   const eligible = allItems.filter(
     (i) =>
       i.price >= 400 &&
+      !i.vipOnly &&
+      !i.realPriceLabel &&
       i.valuationGrade !== 'SSS+' &&
       i.type !== 'title' &&
       i.type !== 'badge'

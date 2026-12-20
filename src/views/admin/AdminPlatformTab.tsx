@@ -146,6 +146,7 @@ export const AdminPlatformTab: React.FC = () => {
   const [customColorClass, setCustomColorClass] = useState("text-amber-300");
   const [customAdTrialEligible, setCustomAdTrialEligible] = useState(false);
   const [customVipOnly, setCustomVipOnly] = useState(false);
+  const [customRealPriceLabel, setCustomRealPriceLabel] = useState("");
   const [isSavingCustomItem, setIsSavingCustomItem] = useState(false);
 
   const {
@@ -1917,6 +1918,7 @@ export const AdminPlatformTab: React.FC = () => {
                 visibility: it.customVisibility === "public" ? "public" : "exclusive_gift",
                 adTrialEligible: Boolean(it.adTrialEligible),
                 vipOnly: Boolean(it.vipOnly),
+                ...(it.realPriceLabel ? { realPriceLabel: String(it.realPriceLabel).trim() } : {}),
               }));
 
             const handleCreateCustomItem = async () => {
@@ -1944,6 +1946,9 @@ export const AdminPlatformTab: React.FC = () => {
                 visibility: customVisibility,
                 adTrialEligible: customAdTrialEligible,
                 vipOnly: customVipOnly,
+                ...(customRealPriceLabel.trim()
+                  ? { realPriceLabel: customRealPriceLabel.trim().slice(0, 40) }
+                  : {}),
                 createdAt: new Date().toISOString(),
                 ...(customImg.trim() ? { img: customImg.trim() } : {}),
                 ...(customType === "frame"
@@ -1976,6 +1981,7 @@ export const AdminPlatformTab: React.FC = () => {
                 setCustomName("");
                 setCustomDesc("");
                 setCustomImg("");
+                setCustomRealPriceLabel("");
                 notify(`تمت إضافة "${newRecord.name}" ومزامنته لجميع المستخدمين فوراً دون تحديث التطبيق!`);
               } catch (err: any) {
                 notify(err?.message || "تعذر حفظ العنصر الخاص", "error");
@@ -2051,6 +2057,21 @@ export const AdminPlatformTab: React.FC = () => {
                         value={customMinLevel}
                         onValueChange={setCustomMinLevel}
                         className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold text-center tabular-nums focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs text-emerald-400 font-bold mb-1.5">
+                        سعر بعملة مادية (اختياري — مثل $2.5 أو 10 ر.س)
+                      </label>
+                      <input
+                        type="text"
+                        value={customRealPriceLabel}
+                        onChange={(e) => setCustomRealPriceLabel(e.target.value)}
+                        placeholder="اتركه فارغاً للبيع بالكوينز فقط"
+                        className="w-full min-h-[42px] bg-zinc-950 border border-emerald-500/30 rounded-xl px-3 text-xs text-emerald-300 font-bold focus:outline-none focus:border-emerald-400"
                       />
                     </div>
                   </div>
@@ -2274,6 +2295,16 @@ export const AdminPlatformTab: React.FC = () => {
                                 >
                                   {item.customVisibility === "public" ? "معروض بالمتجر" : "حصري للإهداء/الطلبات"}
                                 </span>
+                                {item.vipOnly && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">
+                                    VIP
+                                  </span>
+                                )}
+                                {item.realPriceLabel && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono font-bold">
+                                    {item.realPriceLabel}
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </div>

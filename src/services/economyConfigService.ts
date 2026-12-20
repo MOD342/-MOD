@@ -215,8 +215,12 @@ export async function saveEconomyConfig(next: Partial<EconomyConfig>): Promise<E
     ...next,
     updatedAt: new Date().toISOString(),
   });
+  const firestorePayload: Record<string, any> = {};
+  for (const [k, v] of Object.entries(normalized)) {
+    if (v !== undefined) firestorePayload[k] = v;
+  }
   try {
-    await setDoc(doc(db, 'globalSettings', 'economyConfig'), normalized, { merge: true });
+    await setDoc(doc(db, 'globalSettings', 'economyConfig'), firestorePayload, { merge: true });
     memoryConfig = normalized;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));

@@ -193,8 +193,13 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
         offers: nextOffers,
       });
       notify('تم حفظ إعدادات التاجر والعروض بنجاح.', 'success');
-    } catch {
-      notify('تعذر حفظ الإعدادات.', 'error');
+    } catch (err: any) {
+      const detail = err?.code === 'permission-denied'
+        ? 'ليس لديك صلاحية الكتابة في إعدادات المنصة.'
+        : err?.message
+          ? `تعذر حفظ الإعدادات: ${String(err.message).slice(0, 140)}`
+          : 'تعذر حفظ الإعدادات.';
+      notify(detail, 'error');
     } finally {
       setSavingOffers(false);
     }
@@ -257,8 +262,13 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
     try {
       await saveEconomyConfig(ecoDraft);
       notify('تم حفظ قواعد الاقتصاد للأنمي والمانجا والإعلانات.', 'success');
-    } catch {
-      notify('تعذر حفظ قواعد الاقتصاد.', 'error');
+    } catch (err: any) {
+      const detail = err?.code === 'permission-denied'
+        ? 'ليس لديك صلاحية الكتابة في قواعد الاقتصاد.'
+        : err?.message
+          ? `تعذر حفظ قواعد الاقتصاد: ${String(err.message).slice(0, 140)}`
+          : 'تعذر حفظ قواعد الاقتصاد.';
+      notify(detail, 'error');
     } finally {
       setSavingEco(false);
     }
