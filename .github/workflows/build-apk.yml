@@ -7,10 +7,18 @@ on:
       - master
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     name: Build Signed Release APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout Code
@@ -23,13 +31,68 @@ jobs:
           cache: 'npm'
 
       - name: Setup Java JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Ensure Android SDK Licenses & Platform 36
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER=""
+          for candidate in \
+            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK_ROOT/cmdline-tools/bin/sdkmanager" \
+            "$SDK_ROOT/tools/bin/sdkmanager"; do
+            if [ -x "$candidate" ]; then
+              SDKMANAGER="$candidate"
+              break
+            fi
+          done
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" >/dev/null
+          else
+            echo "::warning::sdkmanager not found under $SDK_ROOT; relying on preinstalled SDK packages."
+          fi
+
       - name: Install NPM Dependencies
         run: npm ci || npm install
+
+      - name: Restore & Validate google-services.json (before Android sync)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          python3 - << 'PYEOF'
+          import json, os, sys
+
+          raw = os.environ.get("GOOGLE_SERVICES_JSON", "")
+          if not raw or not raw.strip():
+              print("::warning::GOOGLE_SERVICES_JSON secret is empty; building without FCM google-services.json.")
+              sys.exit(0)
+
+          cleaned = raw.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n").strip()
+          try:
+              data = json.loads(cleaned)
+          except Exception as exc:
+              print(f"::error::GOOGLE_SERVICES_JSON is not valid JSON: {exc}")
+              sys.exit(1)
+
+          pkgs = []
+          for client in data.get("client", []) if isinstance(data, dict) else []:
+              pkg = client.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              if pkg:
+                  pkgs.append(pkg)
+          if pkgs and "com.otakumod.app" not in pkgs:
+              print(f"::warning::google-services.json packages {pkgs} do not include com.otakumod.app")
+          elif pkgs:
+              print(f"Verified google-services.json for packages: {pkgs}")
+
+          with open("google-services.json", "w", encoding="utf-8") as f:
+              f.write(cleaned + "\n")
+          PYEOF
 
       - name: Initialize & Sync Android Project
         run: |
@@ -39,58 +102,144 @@ jobs:
             npm run apk:sync
           fi
 
-      - name: Auto-Patch OtakuDownloadForegroundService.java
-        run: |
-          python3 - << 'EOF'
-          path = "android/app/src/main/java/com/otakumod/app/OtakuDownloadForegroundService.java"
-          with open(path, "r", encoding="utf-8") as f:
-              lines = f.readlines()
-
-          patched = []
-          for idx, line in enumerate(lines, start=1):
-              if idx == 495 and "Math.min(remoteTotal - 1" in line:
-                  indent = line[:len(line) - len(line.lstrip())]
-                  patched.append(f"{indent}final long finalRemoteTotal = remoteTotal;\n")
-                  line = line.replace("Math.min(remoteTotal - 1", "Math.min(finalRemoteTotal - 1")
-              elif idx == 569 and "writeMp4PartMeta(metaFile, \"chunks\", remoteTotal," in line:
-                  line = line.replace("writeMp4PartMeta(metaFile, \"chunks\", remoteTotal,", "writeMp4PartMeta(metaFile, \"chunks\", finalRemoteTotal,")
-              patched.append(line)
-
-          with open(path, "w", encoding="utf-8") as f:
-              f.writelines(patched)
-          EOF
-
       - name: Setup Gradle Cache & Build Optimization
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Decode & Restore Keystore & Secrets (from GitHub Secrets)
+      - name: Restore & Validate Release Signing Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PROPERTIES: ${{ secrets.KEYSTORE_PROPERTIES }}
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            python3 -c "import base64, os, re; raw = os.environ['KEYSTORE_BASE64']; data = re.sub(r'[^A-Za-z0-9+/=]', '', raw); pad = len(data) % 4; data += '=' * ((4 - pad) % 4) if pad else ''; open('android/اوتاكو-MOD', 'wb').write(base64.b64decode(data))"
-          fi
-          if [ -n "$KEYSTORE_PROPERTIES" ]; then
-            printf '%s\n' "$KEYSTORE_PROPERTIES" > android/keystore.properties
-          fi
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            printf '%s\n' "$GOOGLE_SERVICES_JSON" > google-services.json
-            printf '%s\n' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
-          fi
+          python3 - << 'PYEOF'
+          import base64, os, re, shutil, sys
 
-      - name: Grant Execute Permission for Gradle Wrapper
-        run: chmod +x android/gradlew
+          repo_root = os.path.realpath(os.getcwd())
+          android_dir = os.path.join(repo_root, "android")
+          android_app_dir = os.path.join(android_dir, "app")
+          os.makedirs(android_app_dir, exist_ok=True)
 
-      - name: Clean & Assemble Release APK
+          # Re-ensure google-services.json sits inside android/app/
+          root_gs = os.path.join(repo_root, "google-services.json")
+          if os.path.isfile(root_gs):
+              shutil.copyfile(root_gs, os.path.join(android_app_dir, "google-services.json"))
+
+          ks_b64 = os.environ.get("KEYSTORE_BASE64", "")
+          ks_props = os.environ.get("KEYSTORE_PROPERTIES", "")
+
+          if not ks_b64 or not ks_b64.strip():
+              print("::error::Missing required GitHub secret: KEYSTORE_BASE64")
+              sys.exit(1)
+          if not ks_props or not ks_props.strip():
+              print("::error::Missing required GitHub secret: KEYSTORE_PROPERTIES")
+              sys.exit(1)
+
+          # Decode Base64 safely (tolerates whitespace/line-breaks)
+          cleaned_b64 = re.sub(r"[^A-Za-z0-9+/=]", "", ks_b64)
+          pad = len(cleaned_b64) % 4
+          if pad:
+              cleaned_b64 += "=" * (4 - pad)
+          try:
+              ks_bytes = base64.b64decode(cleaned_b64)
+          except Exception as exc:
+              print(f"::error::Failed to decode KEYSTORE_BASE64: {exc}")
+              sys.exit(1)
+          if len(ks_bytes) < 64:
+              print(f"::error::Decoded keystore is unexpectedly small ({len(ks_bytes)} bytes).")
+              sys.exit(1)
+
+          # Write default path expected by prior configs
+          default_ks_path = os.path.join(android_dir, "اوتاكو-MOD")
+          with open(default_ks_path, "wb") as f:
+              f.write(ks_bytes)
+
+          # Normalize keystore.properties (strip BOM & CRLF)
+          cleaned_props = ks_props.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n").strip() + "\n"
+          props_path = os.path.join(android_dir, "keystore.properties")
+          with open(props_path, "w", encoding="utf-8") as f:
+              f.write(cleaned_props)
+
+          # Parse storeFile and mirror keystore there if storeFile uses a different name/path inside the repo
+          props_map = {}
+          for line in cleaned_props.splitlines():
+              stripped = line.strip()
+              if not stripped or stripped.startswith("#") or "=" not in stripped:
+                  continue
+              k, v = stripped.split("=", 1)
+              props_map[k.strip()] = v.strip().strip('"').strip("'")
+
+          required_keys = ["storeFile", "storePassword", "keyAlias"]
+          missing = [k for k in required_keys if not props_map.get(k)]
+          if missing:
+              print(f"::error::KEYSTORE_PROPERTIES is missing required keys: {missing}")
+              sys.exit(1)
+
+          raw_store_file = props_map["storeFile"]
+          target_path = None
+          if os.path.isabs(raw_store_file):
+              print("::warning::storeFile in KEYSTORE_PROPERTIES is an absolute path; rewriting to relative 'اوتاكو-MOD'.")
+              new_lines = []
+              for line in cleaned_props.splitlines():
+                  if line.strip().startswith("storeFile="):
+                      new_lines.append("storeFile=اوتاكو-MOD")
+                  else:
+                      new_lines.append(line)
+              with open(props_path, "w", encoding="utf-8") as f:
+                  f.write("\n".join(new_lines) + "\n")
+              target_path = default_ks_path
+          else:
+              candidate_app = os.path.realpath(os.path.join(android_app_dir, raw_store_file))
+              candidate_root = os.path.realpath(os.path.join(android_dir, raw_store_file))
+              # Stay strictly inside repo_root
+              if candidate_root.startswith(repo_root + os.sep):
+                  target_path = candidate_root
+              elif candidate_app.startswith(repo_root + os.sep):
+                  target_path = candidate_app
+              else:
+                  print(f"::error::Refusing to write storeFile outside repository workspace: {raw_store_file}")
+                  sys.exit(1)
+
+          if os.path.realpath(target_path) != os.path.realpath(default_ks_path):
+              os.makedirs(os.path.dirname(target_path), exist_ok=True)
+              with open(target_path, "wb") as f:
+                  f.write(ks_bytes)
+              print(f"Mirrored keystore to match storeFile: {os.path.relpath(target_path, repo_root)}")
+
+          print(f"Keystore restored ({len(ks_bytes)} bytes) and keystore.properties validated.")
+          PYEOF
+
+      - name: Clean & Assemble Signed Release APK
         run: |
+          if [ ! -f "android/gradlew" ]; then
+            echo "::error::android/gradlew not found after sync."
+            exit 1
+          fi
+          chmod +x android/gradlew
           cd android
-          ./gradlew clean assembleRelease --no-daemon
+          ./gradlew clean assembleRelease --no-daemon --stacktrace
+
+      - name: Verify Signed Release APK
+        run: |
+          APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "::error::Signed APK not found at $APK_PATH"
+            ls -la android/app/build/outputs/apk/release/ || true
+            exit 1
+          fi
+          ls -lh "$APK_PATH"
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK_PATH"
+          else
+            echo "::warning::apksigner not found; checking APK zip signature entries via unzip."
+            unzip -l "$APK_PATH" | grep -E "META-INF/.*\.(RSA|DSA|EC|SF)$"
+          fi
 
       - name: Upload Signed APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
           retention-days: 30

@@ -330,9 +330,9 @@ function patchGradleWrapper() {
     content += `\ndistributionUrl=${targetUrl}\n`;
   }
   if (/^networkTimeout=.*$/m.test(content)) {
-    content = content.replace(/^networkTimeout=.*$/m, 'networkTimeout=15000');
+    content = content.replace(/^networkTimeout=.*$/m, 'networkTimeout=60000');
   } else {
-    content += 'networkTimeout=15000\n';
+    content += 'networkTimeout=60000\n';
   }
   if (!/^validateDistributionUrl=/m.test(content)) {
     content += 'validateDistributionUrl=true\n';
@@ -2119,10 +2119,10 @@ public final class OtakuDownloadStorageHelper {
 
   const dlServicePath = path.join(targetDir, 'OtakuDownloadForegroundService.java');
   const existingDlService = fs.existsSync(dlServicePath) ? fs.readFileSync(dlServicePath, 'utf8') : '';
-  if (!existingDlService.includes('OTAKU_DL_FG_V1')) {
+  if (!existingDlService.includes('OTAKU_DL_FG_V2')) {
     const dlServiceJava = `package ${packageName};
 
-// OTAKU_DL_FG_V1
+// OTAKU_DL_FG_V2
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -2531,7 +2531,8 @@ public class OtakuDownloadForegroundService extends Service {
                     }
 
                     if (acceptRanges && remoteTotal >= CHUNK_SIZE) {
-                        final int totalChunks = (int) ((remoteTotal + CHUNK_SIZE - 1) / CHUNK_SIZE);
+                        final long finalRemoteTotal = remoteTotal;
+                        final int totalChunks = (int) ((finalRemoteTotal + CHUNK_SIZE - 1) / CHUNK_SIZE);
                         state.totalChunks = totalChunks;
 
                         final int[] chunkDone = new int[totalChunks];
@@ -2614,7 +2615,7 @@ public class OtakuDownloadForegroundService extends Service {
                                             if (chunkDone[idx] == 1) continue;
 
                                             long startOffset = idx * CHUNK_SIZE;
-                                            long endOffset = Math.min(remoteTotal - 1, startOffset + CHUNK_SIZE - 1);
+                                            long endOffset = Math.min(finalRemoteTotal - 1, startOffset + CHUNK_SIZE - 1);
                                             long expectedLen = endOffset - startOffset + 1;
                                             boolean chunkSuccess = false;
                                             String lastErr = "";
@@ -2688,7 +2689,7 @@ public class OtakuDownloadForegroundService extends Service {
                                             synchronized (metaLock) {
                                                 chunkDone[idx] = 1;
                                                 state.completedChunks = doneCount.incrementAndGet();
-                                                writeMp4PartMeta(metaFile, "chunks", remoteTotal, liveBytes.get(), totalChunks, chunkDone, finalDownloadUrl, effectiveMime, "downloading", "", state.displayPath);
+                                                writeMp4PartMeta(metaFile, "chunks", finalRemoteTotal, liveBytes.get(), totalChunks, chunkDone, finalDownloadUrl, effectiveMime, "downloading", "", state.displayPath);
                                             }
                                         }
                                     } finally {
@@ -5465,16 +5466,24 @@ function patchBuildGradle() {
             if (keystorePropsFile.exists()) {
                 def props = new Properties()
                 keystorePropsFile.withReader('UTF-8') { props.load(it) }
-                def resolvedStoreFile = file(props["storeFile"])
-                if (!resolvedStoreFile.exists()) {
-                    resolvedStoreFile = rootProject.file(props["storeFile"])
+                def rawStoreFile = props["storeFile"]?.toString()?.trim()
+                if (rawStoreFile) {
+                    def resolvedStoreFile = file(rawStoreFile)
+                    if (!resolvedStoreFile.exists()) {
+                        resolvedStoreFile = rootProject.file(rawStoreFile)
+                    }
+                    if (resolvedStoreFile.exists()) {
+                        storeFile resolvedStoreFile
+                    }
                 }
-                storeFile resolvedStoreFile
-                storePassword props["storePassword"]
-                keyAlias props["keyAlias"]
-                keyPassword props["keyPassword"]
-                if (props["storeType"]) {
-                    storeType props["storeType"]
+                def rawStorePassword = props["storePassword"]?.toString()
+                def rawKeyAlias = props["keyAlias"]?.toString()?.trim()
+                def rawKeyPassword = props["keyPassword"]?.toString() ?: rawStorePassword
+                if (rawStorePassword) storePassword rawStorePassword
+                if (rawKeyAlias) keyAlias rawKeyAlias
+                if (rawKeyPassword) keyPassword rawKeyPassword
+                if (props["storeType"]?.toString()?.trim()) {
+                    storeType props["storeType"].toString().trim()
                 }
             } else if (envStoreFile != null && file(envStoreFile).exists()) {
                 storeFile file(envStoreFile)
@@ -5488,7 +5497,7 @@ function patchBuildGradle() {
   const buildTypesBlock = `    buildTypes {
         // ZORYX_RELEASE_BUILD_TYPE
         release {
-            if (signingConfigs.release.storeFile != null) {
+            if (signingConfigs.release.storeFile != null && signingConfigs.release.storeFile.exists()) {
                 signingConfig signingConfigs.release
             }
             minifyEnabled true
@@ -5521,10 +5530,10 @@ function patchBuildGradle() {
 function patchProguardRules() {
   if (!fs.existsSync(proguardRulesPath)) return;
   let content = fs.readFileSync(proguardRulesPath, 'utf8');
-  if (content.includes('ZORYX_PROGUARD_RULES_V1')) return;
+  if (content.includes('ZORYX_PROGUARD_RULES_V2')) return;
 
   const extraRules = `
-# ZORYX_PROGUARD_RULES_V1
+# ZORYX_PROGUARD_RULES_V2
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 -keep class com.otakumod.app.** { *; }
 -keepclassmembers class com.otakumod.app.MainActivity$AndroidNativeBridge {
@@ -5535,6 +5544,8 @@ function patchProguardRules() {
 -keep class com.google.firebase.** { *; }
 -keep class com.google.android.gms.** { *; }
 -dontwarn com.google.errorprone.annotations.**
+-dontwarn com.google.j2objc.annotations.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
 -dontwarn javax.annotation.**
 `;
   fs.writeFileSync(proguardRulesPath, `${content.trimEnd()}\n${extraRules}`, 'utf8');
