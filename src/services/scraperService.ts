@@ -14,6 +14,7 @@ import {
   getSourceOrigins,
   isOriginCircuitOpen,
   isSourceCircuitOpen,
+  isSourceEnabled,
   recordSourceFailure,
   recordSourceSuccess,
 } from '../sources/registry';
@@ -37,6 +38,7 @@ import {
   extractSpacePowerFanEpisodeServersEdge,
   fetchEgyDeadDetailsBySlugEdge,
   extractEgyDeadEpisodeServersEdge,
+  extractEgyDeadSubbedEpisodeServersEdge,
   fetchCombinedDubbedCatalogEdge,
   isMultiQualityWatchHost as isEdgeMultiQualityHost,
   isReliableModernWatchHost,
@@ -1872,7 +1874,7 @@ export class ScraperService {
       }
     }
 
-    const cacheKey = `servers_v20_multi:${sourceMode}:${episodeId}:${jikanId}:${okanimeSlug || ''}:${romajiTitle || animeTitle || englishTitle || ''}:${explicitSeason}:${epNum}`;
+    const cacheKey = `servers_v21_multi:${sourceMode}:${episodeId}:${jikanId}:${okanimeSlug || ''}:${romajiTitle || animeTitle || englishTitle || ''}:${explicitSeason}:${epNum}`;
     const cachedServers = await this.getCached<EpisodeServer[]>(cacheKey);
     if (cachedServers && Array.isArray(cachedServers) && cachedServers.length > 0) {
       return cachedServers;
@@ -2031,9 +2033,18 @@ export class ScraperService {
         const backupSettled = candidateTitles.length > 0
           ? await Promise.race([
               Promise.allSettled([
-                extractShahiidAnimeEpisodeServersEdge('', candidateTitles, epNum, explicitSeason),
-                extractAnime4upEpisodeServersEdge('', candidateTitles, epNum, explicitSeason),
-                extractMySeedEpisodeServersEdge('', candidateTitles, epNum, explicitSeason),
+                isSourceEnabled('shahiid') && !isSourceCircuitOpen('shahiid')
+                  ? extractShahiidAnimeEpisodeServersEdge('', candidateTitles, epNum, explicitSeason)
+                  : Promise.resolve([]),
+                isSourceEnabled('anime4up') && !isSourceCircuitOpen('anime4up')
+                  ? extractAnime4upEpisodeServersEdge('', candidateTitles, epNum, explicitSeason)
+                  : Promise.resolve([]),
+                isSourceEnabled('egydead') && !isSourceCircuitOpen('egydead')
+                  ? extractEgyDeadSubbedEpisodeServersEdge(candidateTitles, epNum, explicitSeason)
+                  : Promise.resolve([]),
+                isSourceEnabled('myseed') && !isSourceCircuitOpen('myseed')
+                  ? extractMySeedEpisodeServersEdge('', candidateTitles, epNum, explicitSeason)
+                  : Promise.resolve([]),
                 extractGlobalAnimeEpisodeServers(candidateTitles, epNum, explicitSeason, undefined, {
                   includeApkPreferred: false,
                   timeoutMs: 3800,
@@ -2043,6 +2054,7 @@ export class ScraperService {
                 setTimeout(
                   () =>
                     resolve([
+                      { status: 'fulfilled', value: [] },
                       { status: 'fulfilled', value: [] },
                       { status: 'fulfilled', value: [] },
                       { status: 'fulfilled', value: [] },
@@ -2072,22 +2084,30 @@ export class ScraperService {
               ).catch(() => ({ watch: [] as EpisodeServer[], download: [] as EpisodeServer[], seriesExistsMissingEp: false }))
             : Promise.resolve({ watch: [] as EpisodeServer[], download: [] as EpisodeServer[], seriesExistsMissingEp: false });
 
-          const anime4upPromise = candidateTitles.length > 0
-            ? extractAnime4upEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
-            : Promise.resolve([]);
+          const anime4upPromise =
+            isSourceEnabled('anime4up') && !isSourceCircuitOpen('anime4up') && candidateTitles.length > 0
+              ? extractAnime4upEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
+              : Promise.resolve([]);
 
-          const shahiidPromise = candidateTitles.length > 0
-            ? extractShahiidAnimeEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
-            : Promise.resolve([]);
+          const egydeadPromise =
+            isSourceEnabled('egydead') && !isSourceCircuitOpen('egydead') && candidateTitles.length > 0
+              ? extractEgyDeadSubbedEpisodeServersEdge(candidateTitles, epNum, explicitSeason).catch(() => [])
+              : Promise.resolve([]);
 
-          const myseedPromise = candidateTitles.length > 0
-            ? extractMySeedEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
-            : Promise.resolve([]);
+          const shahiidPromise =
+            isSourceEnabled('shahiid') && !isSourceCircuitOpen('shahiid') && candidateTitles.length > 0
+              ? extractShahiidAnimeEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
+              : Promise.resolve([]);
+
+          const myseedPromise =
+            isSourceEnabled('myseed') && !isSourceCircuitOpen('myseed') && candidateTitles.length > 0
+              ? extractMySeedEpisodeServersEdge('', candidateTitles, epNum, explicitSeason).catch(() => [])
+              : Promise.resolve([]);
 
           let okanimeMissingEpFlag = false;
           let a4uCount = 0;
 
-          // Race all 4 sources concurrently; once >= 2 reliable modern servers resolve, give siblings just 900ms grace
+          // Race all 5 sources concurrently; once >= 2 reliable modern servers resolve, give siblings just 1200ms grace
           await new Promise<void>((resolve) => {
             let settled = 0;
             let done = false;
@@ -2103,7 +2123,7 @@ export class ScraperService {
 
             const checkEarlyReady = () => {
               settled += 1;
-              if (settled >= 4) {
+              if (settled >= 5) {
                 finish();
                 return;
               }
@@ -2128,6 +2148,11 @@ export class ScraperService {
 
             void anime4upPromise.then((res) => {
               a4uCount = Array.isArray(res) ? res.length : 0;
+              mergeEdgeServers(res);
+              checkEarlyReady();
+            });
+
+            void egydeadPromise.then((res) => {
               mergeEdgeServers(res);
               checkEarlyReady();
             });
@@ -2196,19 +2221,24 @@ export class ScraperService {
                 : [];
               globalAltEpTargets = altEpTargets;
               const retryA4uPromise =
-                gotNewTitles || a4uCount === 0 || altEpTargets.length > 0
+                isSourceEnabled('anime4up') && !isSourceCircuitOpen('anime4up') && (gotNewTitles || a4uCount === 0 || altEpTargets.length > 0)
                   ? extractAnime4upEpisodeServersEdge('', candidateTitles, epNum, explicitSeason, undefined, altEpTargets).catch(() => [])
                   : Promise.resolve([]);
 
+              const retryEgyDeadPromise =
+                isSourceEnabled('egydead') && !isSourceCircuitOpen('egydead') && (gotNewTitles || altEpTargets.length > 0)
+                  ? extractEgyDeadSubbedEpisodeServersEdge(candidateTitles, epNum, explicitSeason, undefined, altEpTargets).catch(() => [])
+                  : Promise.resolve([]);
+
               const retryShahiidPromise =
-                gotNewTitles || altEpTargets.length > 0
+                isSourceEnabled('shahiid') && !isSourceCircuitOpen('shahiid') && (gotNewTitles || altEpTargets.length > 0)
                   ? extractShahiidAnimeEpisodeServersEdge('', candidateTitles, epNum, explicitSeason, undefined, altEpTargets).catch(() => [])
                   : Promise.resolve([]);
 
-              const [secondOk, secondA4u, secondShahiid] = await Promise.race([
-                Promise.all([retryOkPromise, retryA4uPromise, retryShahiidPromise]),
-                new Promise<[{ watch: any[]; download: any[]; seriesExistsMissingEp: boolean }, any[], any[]]>((resolve) =>
-                  setTimeout(() => resolve([{ watch: [], download: [], seriesExistsMissingEp: false }, [], []]), 2600)
+              const [secondOk, secondA4u, secondEgyDead, secondShahiid] = await Promise.race([
+                Promise.all([retryOkPromise, retryA4uPromise, retryEgyDeadPromise, retryShahiidPromise]),
+                new Promise<[{ watch: any[]; download: any[]; seriesExistsMissingEp: boolean }, any[], any[], any[]]>((resolve) =>
+                  setTimeout(() => resolve([{ watch: [], download: [], seriesExistsMissingEp: false }, [], [], []]), 2600)
                 ),
               ]);
 
@@ -2219,6 +2249,7 @@ export class ScraperService {
                 if (!downloadServers.some(s => s.url === d.url && s.quality === d.quality)) downloadServers.push(d);
               }
               mergeEdgeServers(secondA4u);
+              mergeEdgeServers(secondEgyDead);
               mergeEdgeServers(secondShahiid);
             } catch {}
           }

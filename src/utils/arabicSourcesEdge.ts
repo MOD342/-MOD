@@ -95,9 +95,9 @@ export type EdgeSourceFetcher = (
 
 export const ANIME4UP_ORIGIN = 'https://animee4up.com';
 export const SHAHIID_ORIGIN = 'https://shahiid-anime.net';
-export const MYSEED_ORIGIN = 'https://m.myseed.tv';
+export const MYSEED_ORIGIN = 'https://myseed.sbs';
 export const SPACEPOWERFAN_ORIGIN = 'https://spacepowerfan.com';
-export const EGYDEAD_ORIGIN = 'https://tv11.egydead.live';
+export const EGYDEAD_ORIGIN = 'https://tv10.egydead.live';
 
 export const getAnime4upOrigin = () => getPrimarySourceOrigin('anime4up', ANIME4UP_ORIGIN);
 export const getShahiidOrigin = () => getPrimarySourceOrigin('shahiid', SHAHIID_ORIGIN);
@@ -240,12 +240,18 @@ async function defaultEdgeFetcher(
   }
   const startedAt = Date.now();
   const timeoutMs = Math.max(1200, Math.min(20000, init.timeoutMs || 3200));
-  const headers: Record<string, string> = {
-    'User-Agent': DEFAULT_BROWSER_UA,
-    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8',
-    'Accept-Language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
-    ...(init.headers || {}),
-  };
+  const isMinimalHeaderHost = sourceId === 'anime4up';
+  const headers: Record<string, string> = isMinimalHeaderHost
+    ? {
+        'User-Agent': DEFAULT_BROWSER_UA,
+        ...(init.headers || {}),
+      }
+    : {
+        'User-Agent': DEFAULT_BROWSER_UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8',
+        'Accept-Language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
+        ...(init.headers || {}),
+      };
   const edgeTimerCtrl = new AbortController();
   const edgeTimerId = setTimeout(() => edgeTimerCtrl.abort(), timeoutMs);
   try {
@@ -507,14 +513,19 @@ export function getArabicServerReliabilityScore(serverName: string, url: string)
     case 'Vidoza':
       return 50;
     case 'Vidmoly':
-      return 30;
+      return 22;
     case 'Uqload':
       return 15;
     case 'Sibnet':
       return 10;
-    default:
+    default: {
+      const lowerUrl = String(url || '').toLowerCase();
+      if (lowerUrl.includes('bysezejataos.') || lowerUrl.includes('byse.')) return 86;
+      if (lowerUrl.includes('up4fun.')) return 12;
+      if (lowerUrl.includes('watchadsontape.') || lowerUrl.includes('adstape.')) return 10;
       if (/\.mp4|\.m3u8|stream-proxy/i.test(url)) return 112;
       return 25;
+    }
   }
 }
 
@@ -3142,6 +3153,132 @@ export async function extractEgyDeadEpisodeServersEdge(
   } catch {
     return [];
   }
+}
+
+export async function extractEgyDeadSubbedEpisodeServersEdge(
+  candidateTitles: string[],
+  epNum: string | number = '1',
+  preferredSeasonNum = 1,
+  fetcher: EdgeSourceFetcher = defaultEdgeFetcher,
+  alternateEpNums: string[] = [],
+): Promise<EdgeSourceServer[]> {
+  if (!Array.isArray(candidateTitles) || candidateTitles.length === 0) return [];
+  const origin = getEgyDeadOrigin();
+  const cleanEp = String(parseInt(String(epNum), 10) || epNum || '1').trim();
+  const epInt = parseInt(cleanEp, 10) || 1;
+  const epTargets = Array.from(
+    new Set([cleanEp, ...(Array.isArray(alternateEpNums) ? alternateEpNums : [])].map((e) => String(e).trim()).filter(Boolean)),
+  );
+  const seasonInt = Math.max(1, Number(preferredSeasonNum) || 1);
+  const norm = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const queryNorms = candidateTitles
+    .map((t) => norm(t.replace(/season\s*\d+|part\s*\d+|s\d+|الموسم\s+\S+/gi, ' ')))
+    .filter((t) => t.length >= 2);
+  const primaryNorm = queryNorms[0] || '';
+  if (!primaryNorm) return [];
+
+  const isDubbedText = (txt: string) => /مدبلج|dubbed/i.test(txt);
+  const extractSeasonNumFromSlug = (decodedUrl: string): number => {
+    const sMatch = decodedUrl.match(/(?:s0*(\d+)|season[- ]?(\d+))/i);
+    if (sMatch) return parseInt(sMatch[1] || sMatch[2], 10) || 1;
+    if (/الموسم[- ]?(?:الثاني|2)/i.test(decodedUrl)) return 2;
+    if (/الموسم[- ]?(?:الثالث|3)/i.test(decodedUrl)) return 3;
+    if (/الموسم[- ]?(?:الرابع|4)/i.test(decodedUrl)) return 4;
+    if (/الموسم[- ]?(?:الخامس|5)/i.test(decodedUrl)) return 5;
+    return 1;
+  };
+  const extractEpNumFromUrl = (decodedUrl: string): number | null => {
+    const m =
+      decodedUrl.match(/s\d+e0*(\d+)/i) ||
+      decodedUrl.match(/الحلقة[- ]?0*(\d+)/i) ||
+      decodedUrl.match(/episode[- ]?0*(\d+)/i) ||
+      decodedUrl.match(/[-/]e0*(\d+)\/?$/i);
+    if (!m?.[1]) return null;
+    const n = parseInt(m[1], 10);
+    return Number.isFinite(n) ? n : null;
+  };
+
+  const uniqueSearchQueries = Array.from(
+    new Set(
+      candidateTitles
+        .map((t) => t.replace(/:\s.*$/, '').replace(/\s*\(?\s*season\s*\d+.*$/i, '').trim())
+        .filter((t) => t.length >= 3),
+    ),
+  ).slice(0, 3);
+
+  const episodeCandidates: { url: string; score: number }[] = [];
+  const seasonCandidates: { url: string; score: number }[] = [];
+  const seenUrls = new Set<string>();
+
+  for (const q of uniqueSearchQueries) {
+    const res = await fetcher(`${origin}/?s=${encodeURIComponent(q)}`, { timeoutMs: 5500 });
+    if (!res.ok || !res.text) continue;
+    const hrefRe = /href=["'](https?:\/\/[^"']*egydead\.live\/(?:episode|season|serie)\/[^"'#?]+)["']/gi;
+    let m: RegExpExecArray | null;
+    while ((m = hrefRe.exec(res.text)) !== null) {
+      const url = m[1];
+      if (seenUrls.has(url)) continue;
+      seenUrls.add(url);
+      let decoded = url;
+      try {
+        decoded = decodeURIComponent(url);
+      } catch {}
+      // Exclude dubbed, lego, live-action, and movie noise when looking for subbed anime episodes
+      if (isDubbedText(decoded) || /lego-|live-action|فيلم|movie/i.test(decoded)) continue;
+      const dNorm = norm(decoded.replace(/^https?:\/\/[^/]+\/(?:episode|season|serie)\//i, ''));
+      const matchedQuery = queryNorms.some((qn) => qn.length >= 3 && dNorm.includes(qn));
+      if (!matchedQuery) continue;
+      const foundSeason = extractSeasonNumFromSlug(decoded);
+      const seasonScore = foundSeason === seasonInt ? 50 : foundSeason === 1 && seasonInt > 1 ? -40 : -25;
+      if (/\/episode\//i.test(url)) {
+        const foundEp = extractEpNumFromUrl(decoded);
+        if (foundEp !== null && (foundEp === epInt || epTargets.includes(String(foundEp)))) {
+          episodeCandidates.push({
+            url,
+            score: 120 + seasonScore + (foundEp === epInt ? 20 : 0) + (dNorm.includes('انمي') || /s\d+e\d+/i.test(decoded) ? 10 : 0),
+          });
+        }
+      } else if (/\/(?:season|serie)\//i.test(url)) {
+        let sc = 60 + seasonScore;
+        if (dNorm.includes('shippuden') && !queryNorms.some((qn) => qn.includes('shippuden'))) sc -= 80;
+        if (dNorm.includes('boruto') && !queryNorms.some((qn) => qn.includes('boruto'))) sc -= 80;
+        seasonCandidates.push({ url, score: sc });
+      }
+    }
+    if (episodeCandidates.some((c) => c.score >= 160)) break;
+  }
+
+  episodeCandidates.sort((a, b) => b.score - a.score);
+  if (episodeCandidates.length > 0 && episodeCandidates[0].score >= 120) {
+    const servers = await extractEgyDeadEpisodeServersEdge(episodeCandidates[0].url, fetcher);
+    if (servers.length > 0) return servers;
+  }
+
+  seasonCandidates.sort((a, b) => b.score - a.score);
+  for (const sCand of seasonCandidates.slice(0, 2)) {
+    const sRes = await fetcher(sCand.url, { timeoutMs: 5500 });
+    if (!sRes.ok || !sRes.text) continue;
+    const epRe = /href=["'](https?:\/\/[^"']*egydead\.live\/episode\/[^"'#?]+)["']/gi;
+    let em: RegExpExecArray | null;
+    while ((em = epRe.exec(sRes.text)) !== null) {
+      const eUrl = em[1];
+      let decoded = eUrl;
+      try {
+        decoded = decodeURIComponent(eUrl);
+      } catch {}
+      const foundEp = extractEpNumFromUrl(decoded);
+      if (foundEp !== null && (foundEp === epInt || epTargets.includes(String(foundEp)))) {
+        const servers = await extractEgyDeadEpisodeServersEdge(eUrl, fetcher);
+        if (servers.length > 0) return servers;
+      }
+    }
+  }
+  return [];
 }
 
 // ============================================================================
