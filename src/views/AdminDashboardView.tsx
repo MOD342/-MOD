@@ -101,7 +101,7 @@ import {
 type MainWorkspace = 'overview' | 'moderation' | 'community' | 'broadcast' | 'platform';
 type ModerationSubTab = 'live_content' | 'reports' | 'recommendations' | 'suggestions' | 'audit';
 type CommunitySubTab = 'members' | 'roles' | 'bans' | 'promos';
-type PlatformSubTab = 'slider' | 'homes' | 'curation' | 'links_ads' | 'custom_store' | 'sources' | 'queue' | 'maintenance';
+type PlatformSubTab = 'slider' | 'homes' | 'curation' | 'links_ads' | 'custom_store' | 'orders_economy' | 'sources' | 'queue' | 'maintenance';
 
 export default function AdminDashboardView({
   onBack,

@@ -178,9 +178,9 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
     requireClickVerification: false,
     cooldownSeconds: 20,
     stayTime: 30,
-    rewardCoins: 35,
-    rewardXp: 120,
-    dailyLimit: 20,
+    rewardCoins: 15,
+    rewardXp: 40,
+    dailyLimit: 8,
     customAds: []
   });
   const [enableVipShowcase, setEnableVipShowcase] = useState(true);
@@ -188,16 +188,21 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
   const isVip = isUserVipActive(userData);
   const vipRemainingLabel = getVipRemainingLabel(userData);
 
-  const DAILY_LIMIT = monetization.dailyLimit || 20;
-  const STREAK_STEP = 5;
-  const STREAK_BONUS_COINS = 100;
+  const DAILY_LIMIT = Math.min(monetization.dailyLimit || 8, 25);
+  const STREAK_STEP = 4;
+  const STREAK_BONUS_COINS = 50;
   const adDurationSeconds = Math.max(30, Number(monetization.stayTime) || 30);
 
   // Load settings
   useEffect(() => {
     const fetchSettings = async () => {
       try {
-        const linkDoc = await getDoc(doc(db, 'globalSettings', 'telegramLinks'));
+        const [linkDoc, monetizationDoc, ecoDoc] = await Promise.all([
+          getDoc(doc(db, 'globalSettings', 'telegramLinks')),
+          getDoc(doc(db, 'globalSettings', 'monetization')),
+          getDoc(doc(db, 'globalSettings', 'economyConfig')).catch(() => null),
+        ]);
+        const ecoData = ecoDoc && ecoDoc.exists() ? ecoDoc.data() : null;
         if (linkDoc.exists()) {
           const data = linkDoc.data();
           if (data.helpTelegramUrl) setHelpTelegramUrl(data.helpTelegramUrl);
@@ -205,7 +210,6 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
           if (data.donateTelegramUrl) setDonateTelegramUrl(data.donateTelegramUrl);
         }
 
-        const monetizationDoc = await getDoc(doc(db, 'globalSettings', 'monetization'));
         if (monetizationDoc.exists()) {
           const data = monetizationDoc.data();
           const rawPrimary = String(data.directLinkUrl || '').trim();
@@ -224,14 +228,21 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
             requireClickVerification: data.requireClickVerification ?? false,
             cooldownSeconds: Number(data.cooldownSeconds) || 20,
             stayTime: Math.max(30, Number(data.stayTime) || 30),
-            rewardCoins: Number(data.rewardCoins) || 35,
-            rewardXp: Number(data.rewardXp) || 120,
-            dailyLimit: Number(data.dailyLimit) || 20,
+            rewardCoins: Number(ecoData?.adRewardCoins ?? data.rewardCoins ?? 15),
+            rewardXp: Number(ecoData?.adRewardXp ?? data.rewardXp ?? 40),
+            dailyLimit: Number(ecoData?.adDailyLimit ?? data.dailyLimit ?? 8),
             customAds: Array.isArray(data.customAds) ? data.customAds : []
           });
           if (typeof data.enableVipShowcase === 'boolean') {
             setEnableVipShowcase(data.enableVipShowcase);
           }
+        } else if (ecoData) {
+          setMonetization(prev => ({
+            ...prev,
+            rewardCoins: Number(ecoData.adRewardCoins ?? prev.rewardCoins),
+            rewardXp: Number(ecoData.adRewardXp ?? prev.rewardXp),
+            dailyLimit: Number(ecoData.adDailyLimit ?? prev.dailyLimit),
+          }));
         }
       } catch (err) {
         console.warn('Could not load support settings:', err);
@@ -303,9 +314,9 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
 
     const isStreakMilestone = newCount > 0 && newCount % STREAK_STEP === 0;
     const bonusCoins = isStreakMilestone ? STREAK_BONUS_COINS : 0;
-    const baseCoins = monetization.rewardCoins || 35;
+    const baseCoins = monetization.rewardCoins ?? 15;
     const totalCoinsReward = baseCoins + bonusCoins;
-    const xpReward = monetization.rewardXp || 120;
+    const xpReward = monetization.rewardXp ?? 40;
 
     setRewardBanner({ coins: totalCoinsReward, xp: xpReward, bonusCoins });
 

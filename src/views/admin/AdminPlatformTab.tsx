@@ -30,6 +30,8 @@ import {
 import { useAdminDashboard } from "./AdminDashboardContext";
 import { useDeviceDisplay } from "../../hooks/useDeviceDisplay";
 import RewardedVideoAdModal from "../../components/RewardedVideoAdModal";
+import AdminOrdersAndEconomyPanel from "../../components/AdminOrdersAndEconomyPanel";
+import { auth } from "../../firebase";
 import { EditableNumberInput } from "../../components/EditableNumberInput";
 import type { BannerStyle, DualHomeConfig } from "../../types/platformConfig";
 import {
@@ -375,6 +377,17 @@ export const AdminPlatformTab: React.FC = () => {
                 >
                   <Sparkles size={15} className="text-amber-400" />
                   <span>عناصر المتجر الخاصة</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPlatformSubTab("orders_economy")}
+                  className={`min-h-[44px] flex items-center gap-2 px-4 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                    platformSubTab === "orders_economy" ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  <Crown size={15} className="text-amber-300" />
+                  <span>الطلبات والعروض والاقتصاد</span>
                 </button>
 
                 <button
@@ -2322,6 +2335,18 @@ export const AdminPlatformTab: React.FC = () => {
           {/* ============================================================
               SUB-TAB 4.5: DYNAMIC SOURCES REGISTRY & CIRCUIT BREAKER
              ============================================================ */}
+          {/* ============================================================
+              SUB-TAB 3.6: PAID ORDERS, OFFERS & ECONOMY CONFIG
+             ============================================================ */}
+          {platformSubTab === "orders_economy" && (role === "owner" || role === "admin") && (
+            <div className="bg-zinc-950/60 border border-zinc-800/80 rounded-2xl p-4 sm:p-5">
+              <AdminOrdersAndEconomyPanel
+                adminUid={auth.currentUser?.uid || ""}
+                notify={(msg, type) => notify(msg, type === "error" ? "error" : "success")}
+              />
+            </div>
+          )}
+
           {platformSubTab === "sources" && (role === "owner" || role === "admin") && (() => {
             const allSources: SourceConfig[] = Array.isArray(sourcesRegistryDraft?.sources)
               ? [...sourcesRegistryDraft.sources].sort((a, b) => a.priority - b.priority)

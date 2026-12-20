@@ -2,6 +2,7 @@ import { db, auth } from '../firebase';
 import { collection, doc, getDocs, getDocsFromServer, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp, increment } from 'firebase/firestore';
 import { handleFirestoreError, OperationType } from '../firebaseUtils';
 import { clientCache } from '../utils/clientCache';
+import { computeManualCompletionReward, getEconomyConfig } from './economyConfigService';
 
 function isAuthenticatedOwner(id: string): boolean {
   return Boolean(auth.currentUser && auth.currentUser.uid === id);
@@ -131,31 +132,7 @@ export interface AnimeEntry {
 }
 
 export function getAnimeRewards(episodesCount: number) {
-  const eps = episodesCount > 0 ? episodesCount : 12;
-  let xp = 250;
-  let coins = 50;
-
-  if (eps <= 1) {
-    xp = 80;
-    coins = 15;
-  } else if (eps <= 5) {
-    xp = 130;
-    coins = 25;
-  } else if (eps <= 13) {
-    xp = 250;
-    coins = 50;
-  } else if (eps <= 26) {
-    xp = 450;
-    coins = 90;
-  } else {
-    const extraEps = eps - 26;
-    xp = 450 + extraEps * 10;
-    coins = 90 + Math.floor(extraEps * 1.5);
-    
-    if (xp > 5000) xp = 5000;
-    if (coins > 1000) coins = 1000;
-  }
-
+  const { xp, coins } = computeManualCompletionReward('anime', episodesCount);
   return { xp, coins };
 }
 
@@ -568,7 +545,8 @@ export const listService = {
       episodesCount?: number,
       progress?: number,
       extraXp?: number,
-      extraCoins?: number
+      extraCoins?: number,
+      skipCompletionReward?: boolean
     }
   ): Promise<void> => {
     if (!isAuthenticatedOwner(id)) {
@@ -699,20 +677,47 @@ export const listService = {
 
       let customXpGranted = 0;
       let customCoinsGranted = 0;
+      let shouldCountManualReward = false;
 
-      if (newlyCompleted) {
-        const rewards = getAnimeRewards(finalEpisodesCount);
-        customXpGranted = rewards.xp;
-        customCoinsGranted = rewards.coins;
+      if (newlyCompleted && !data.skipCompletionReward) {
+        const eco = getEconomyConfig();
+        const userSnap = await getDoc(doc(db, 'users', id)).catch(() => null);
+        const rawDaily = userSnap?.exists() ? userSnap.data()?.dailyStats : null;
+        const todayStr = new Date().toDateString();
+        const priorManualToday =
+          rawDaily && rawDaily.date === todayStr
+            ? Number(rawDaily.manualCompletionsRewarded || 0)
+            : 0;
+        if (priorManualToday < eco.manualCompleteDailyCap) {
+          const rewards = getAnimeRewards(finalEpisodesCount);
+          customXpGranted = rewards.xp;
+          customCoinsGranted = rewards.coins;
+          shouldCountManualReward = true;
+          const { normalizeDailyStats } = await import('./gamificationService');
+          const nextDaily = normalizeDailyStats(rawDaily, todayStr);
+          nextDaily.manualCompletionsRewarded = priorManualToday + 1;
+          userProfileUpdates.dailyStats = nextDaily;
+        }
       }
 
-      const finalAwardAmount = (data.extraXp || 0) + customXpGranted + (!snap.exists() && nextActive ? 20 : 0);
+      const finalAwardAmount = (data.extraXp || 0) + customXpGranted + (!snap.exists() && nextActive && !data.skipCompletionReward ? 15 : 0);
       const finalCoinsAmount = (data.extraCoins || 0) + customCoinsGranted;
 
       if (finalAwardAmount > 0) {
         const { awardXP } = await import('./gamificationService');
         const coinsParam = finalCoinsAmount > 0 ? finalCoinsAmount : true;
-        await awardXP(id, finalAwardAmount, coinsParam, userProfileUpdates);
+        await awardXP(
+          id,
+          finalAwardAmount,
+          coinsParam,
+          userProfileUpdates,
+          shouldCountManualReward
+            ? {
+                bannerTitle: 'تم إكمال الأنمي وحصد المكافأة',
+                bannerBody: `+${finalAwardAmount} XP و +${finalCoinsAmount} كوينز (ضمن الحصة اليومية)`,
+              }
+            : undefined,
+        );
       } else if (Object.keys(userProfileUpdates).length > 0) {
         try {
           const userRef = doc(db, 'users', id);

@@ -43,6 +43,12 @@ import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import ThemeModeSelector from '../components/ThemeModeSelector';
 import DefaultHomeSelector from '../components/DefaultHomeSelector';
 import {
+  cleanTransientStorageNow,
+  formatStorageBytes,
+  getClientStorageBreakdown,
+  type ClientStorageBreakdown,
+} from '../utils/clientCacheBudget';
+import {
   getDataSaverEnabled,
   setDataSaverEnabled,
   reopenOnboarding,
@@ -125,6 +131,8 @@ export default function AccountSecurityView({
 
   const [clearingCache, setClearingCache] = useState(false);
   const [cacheMessage, setCacheMessage] = useState<string | null>(null);
+  const [storageStats, setStorageStats] = useState<ClientStorageBreakdown | null>(null);
+  const [loadingStorageStats, setLoadingStorageStats] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMsg, setBackupMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const backupFileInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -405,6 +413,23 @@ export default function AccountSecurityView({
     }
   };
 
+  const refreshStorageStats = React.useCallback(async () => {
+    setLoadingStorageStats(true);
+    try {
+      const next = await getClientStorageBreakdown();
+      setStorageStats(next);
+    } catch {
+    } finally {
+      setLoadingStorageStats(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (settingsTab === 'app') {
+      void refreshStorageStats();
+    }
+  }, [settingsTab, refreshStorageStats]);
+
   const handleClearCache = async () => {
     if (clearingCache) return;
     setClearingCache(true);
@@ -414,10 +439,10 @@ export default function AccountSecurityView({
       clientCache.clear();
       sessionStorage.clear();
       localStorage.removeItem('animeHistory');
-      if ('caches' in window) {
-        const names = await caches.keys();
-        await Promise.all(names.map((n) => caches.delete(n)));
-      }
+
+      const cleanupRes = await cleanTransientStorageNow();
+      setStorageStats(cleanupRes.after);
+
       const isStaff =
         Boolean(auth.currentUser) &&
         (isStaffEmail(auth.currentUser?.email) ||
@@ -433,7 +458,13 @@ export default function AccountSecurityView({
           }).catch(() => {});
         }
       }
-      setCacheMessage('تم تفريغ الملفات المؤقتة بنجاح.');
+      const freedText =
+        cleanupRes.freedBytes > 1024
+          ? ` (تم تحرير ${formatStorageBytes(cleanupRes.freedBytes)})`
+          : '';
+      setCacheMessage(
+        `تم تنظيف الكاش والأجزاء المؤقتة بنجاح${freedText} دون المساس بحسابك أو تنزيلاتك المكتملة.`,
+      );
     } catch {
       setCacheMessage('تعذر تفريغ بعض البيانات المؤقتة.');
     } finally {
@@ -652,22 +683,60 @@ export default function AccountSecurityView({
                 </div>
               </button>
 
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#08080c] border border-white/[0.06] rounded-xl px-4 py-3">
-                <div className="min-w-0">
-                  <div className="text-xs font-black text-white">مسح الذاكرة المؤقتة (الكاش)</div>
-                  <div className="text-[11px] text-neutral-400 mt-0.5">
-                    إزالة البيانات المخزنة مؤقتاً لتحديث القوائم وحل بطء التحميل
+              <div className="bg-[#08080c] border border-white/[0.06] rounded-xl px-4 py-3.5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-black text-white">إدارة التخزين المحلي والكاش</span>
+                      {storageStats ? (
+                        <span className="text-[11px] font-black text-amber-300 tabular-nums">
+                          {formatStorageBytes(storageStats.totalBytes)}
+                        </span>
+                      ) : loadingStorageStats ? (
+                        <Loader2 size={12} className="animate-spin text-neutral-400" />
+                      ) : null}
+                    </div>
+                    <div className="text-[11px] text-neutral-400 mt-0.5 leading-snug">
+                      يمسح الكاش وأجزاء التنزيلات المتوقفة أو التالفة فقط — لا يلمس حسابك أو قوائمك أو تنزيلاتك المكتملة
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={handleClearCache}
+                    disabled={clearingCache}
+                    className="min-h-[42px] px-4 bg-amber-500/12 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    {clearingCache ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
+                    <span>تنظيف المؤقت</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleClearCache}
-                  disabled={clearingCache}
-                  className="min-h-[42px] px-4 bg-amber-500/12 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50 shrink-0"
-                >
-                  {clearingCache ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
-                  <span>تفريغ الكاش</span>
-                </button>
+
+                {storageStats && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-white/[0.05]">
+                    <div className="bg-white/[0.025] rounded-lg px-3 py-2 flex items-center justify-between sm:block">
+                      <div className="text-[10px] font-bold text-neutral-400">كاش التصفح والصور</div>
+                      <div className="text-xs font-black text-white tabular-nums mt-0.5">
+                        {formatStorageBytes(storageStats.transientCacheBytes)}
+                      </div>
+                    </div>
+                    <div className="bg-white/[0.025] rounded-lg px-3 py-2 flex items-center justify-between sm:block">
+                      <div className="text-[10px] font-bold text-neutral-400">أجزاء تنزيلات مؤقتة</div>
+                      <div
+                        className={`text-xs font-black tabular-nums mt-0.5 ${
+                          storageStats.partialChunksBytes > 50 * 1024 * 1024 ? 'text-rose-400' : 'text-sky-300'
+                        }`}
+                      >
+                        {formatStorageBytes(storageStats.partialChunksBytes)}
+                      </div>
+                    </div>
+                    <div className="bg-white/[0.025] rounded-lg px-3 py-2 flex items-center justify-between sm:block">
+                      <div className="text-[10px] font-bold text-neutral-400">التنزيلات المحفوظة (محمية)</div>
+                      <div className="text-xs font-black text-emerald-300 tabular-nums mt-0.5">
+                        {formatStorageBytes(storageStats.offlineMediaBytes)}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Local/Cloud JSON Library Backup & Restore */}

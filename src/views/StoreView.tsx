@@ -70,14 +70,17 @@ import { CommentCardDecorLayer } from '../components/CommentCardVisual';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { clientCache } from '../utils/clientCache';
+import PaidOffersTab from '../components/PaidOffersTab';
 
 interface StoreViewProps {
   onBack: () => void;
+  onNavigate?: (view: any, params?: any) => void;
   initialTab?: MainTab;
   initialSearch?: string;
 }
 
 type MainTab =
+  | 'offers'
   | 'seasonal'
   | 'avatar'
   | 'banner'
@@ -184,8 +187,8 @@ export const GeometricAvatar = ({
   );
 };
 
-export default function StoreView({ onBack, initialTab, initialSearch }: StoreViewProps) {
-  const { user, userData, userRole } = useAuth();
+export default function StoreView({ onBack, onNavigate, initialTab, initialSearch }: StoreViewProps) {
+  const { user, userData, userRole, signIn } = useAuth();
   const display = useDeviceDisplay();
   const { customItems } = useStoreCatalog();
 
@@ -207,7 +210,7 @@ export default function StoreView({ onBack, initialTab, initialSearch }: StoreVi
   const equippedBadgeId = userData?.equippedBadge || null;
 
   const [activeTab, setActiveTab] = useState<MainTab>(() => {
-    const allowed: MainTab[] = ['seasonal', 'avatar', 'banner', 'frame', 'comment_card', 'booster', 'inventory'];
+    const allowed: MainTab[] = ['offers', 'seasonal', 'avatar', 'banner', 'frame', 'comment_card', 'booster', 'inventory'];
     return initialTab && allowed.includes(initialTab) ? initialTab : 'seasonal';
   });
   const [inventorySubTab, setInventorySubTab] = useState<InventorySubTab>('avatar');
@@ -1073,6 +1076,7 @@ export default function StoreView({ onBack, initialTab, initialSearch }: StoreVi
 
   const TABS: { id: MainTab; label: string }[] = [
     { id: 'seasonal', label: 'الموسم' },
+    { id: 'offers', label: 'VIP والعروض' },
     { id: 'avatar', label: 'الصور' },
     { id: 'banner', label: 'الأغلفة' },
     { id: 'frame', label: 'الإطارات' },
@@ -1511,8 +1515,16 @@ export default function StoreView({ onBack, initialTab, initialSearch }: StoreVi
           )}
         </section>
 
-        {/* Locked State for Level < 5 (Non-inventory tabs, unless VIP/Staff) */}
-        {userLevel < 5 && !canBypassLevelLock && activeTab !== 'inventory' ? (
+        {/* Paid Offers, VIP Plans, ModPoints Prestige Shop & User Orders (Always accessible!) */}
+        {activeTab === 'offers' ? (
+          <PaidOffersTab
+            user={user}
+            userData={userData}
+            onShowToast={(t, msg) => showToast(t === 'error' ? 'error' : 'success', msg)}
+            onRequireSignIn={() => void signIn()}
+            onNavigate={onNavigate}
+          />
+        ) : userLevel < 5 && !canBypassLevelLock && activeTab !== 'inventory' ? (
           <section className="rounded-2xl border border-white/[0.08] bg-[#101015] p-8 text-center space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center mx-auto">
               <Lock size={22} />

@@ -10,6 +10,11 @@ import {
   getCurrentWeekKey,
 } from '../utils/progressionEngine';
 
+import {
+  getEconomyConfig,
+  computeScaledDailyReward,
+} from './economyConfigService';
+
 export interface GamificationBannerOptions {
   suppressToast?: boolean;
   bannerTitle?: string;
@@ -35,6 +40,7 @@ export function normalizeDailyStats(rawStats: any, dateStr: string = new Date().
       ratingsAdded: Number(rawStats.ratingsAdded || 0),
       episodesWatched: Number(rawStats.episodesWatched || 0),
       chaptersRead: Number(rawStats.chaptersRead || 0),
+      manualCompletionsRewarded: Number(rawStats.manualCompletionsRewarded || 0),
       questWatchClaimed: Boolean(rawStats.questWatchClaimed),
       questChapterClaimed: Boolean(rawStats.questChapterClaimed),
       questCommentClaimed: Boolean(rawStats.questCommentClaimed),
@@ -54,6 +60,7 @@ export function normalizeDailyStats(rawStats: any, dateStr: string = new Date().
     ratingsAdded: 0,
     episodesWatched: 0,
     chaptersRead: 0,
+    manualCompletionsRewarded: 0,
     questWatchClaimed: false,
     questChapterClaimed: false,
     questCommentClaimed: false,
@@ -558,14 +565,23 @@ export const recordEpisodeWatch = async (
       }
 
       await updateDoc(userRef, userUpdate);
-      const epRes = await awardXP(userId, 15, 5, undefined, { suppressToast: true });
+      const eco = getEconomyConfig();
+      const priorEpisodesToday = Math.max(0, Number(normalizeDailyStats(userData.dailyStats).episodesWatched || 0));
+      const epScaled = computeScaledDailyReward(
+        eco.episodeXp,
+        eco.episodeCoins,
+        priorEpisodesToday,
+        eco.episodeFullCapPerDay,
+        eco.episodeOverflowFactor,
+      );
+      const epRes = await awardXP(userId, epScaled.xp, epScaled.coins, undefined, { suppressToast: true });
 
       if (anime) {
-        const gainedXp = epRes?.awardedXp ?? 15;
-        const gainedCoins = epRes?.awardedCoins ?? 5;
+        const gainedXp = epRes?.awardedXp ?? epScaled.xp;
+        const gainedCoins = epRes?.awardedCoins ?? epScaled.coins;
         emitInstantBanner({
           title: 'تم تسجيل مشاهدة الحلقة',
-          body: `الحلقة ${episodeNum} من ${anime.title} · +${gainedXp} XP و +${gainedCoins} كوينز`,
+          body: `الحلقة ${episodeNum} من ${anime.title} · +${gainedXp} XP و +${gainedCoins} كوينز${epScaled.isReduced ? ' (معدل مخفف بعد الحد اليومي)' : ''}`,
           type: 'activity',
           imageUrl: anime.posterUrl,
           linkTo: `anime_details:${anime._id}`,
@@ -573,10 +589,10 @@ export const recordEpisodeWatch = async (
       }
 
       if (newlyCompleted && anime) {
-        const compRes = await awardXP(userId, 100, 30, undefined, { suppressToast: true });
+        const compRes = await awardXP(userId, eco.animeCompleteXp, eco.animeCompleteCoins, undefined, { suppressToast: true });
         emitInstantBanner({
           title: 'أكملت الأنمي بالكامل!',
-          body: `${anime.title} · مكافأة الإتمام: +${compRes?.awardedXp ?? 100} XP و +${compRes?.awardedCoins ?? 30} كوينز`,
+          body: `${anime.title} · مكافأة الإتمام: +${compRes?.awardedXp ?? eco.animeCompleteXp} XP و +${compRes?.awardedCoins ?? eco.animeCompleteCoins} كوينز`,
           type: 'reward',
           imageUrl: anime.posterUrl,
           linkTo: `anime_details:${anime._id}`,
@@ -678,20 +694,29 @@ export const recordChapterRead = async (
         boosters,
       }).catch(() => {});
 
-      const chRes = await awardXP(userId, 10, 3, undefined, { suppressToast: true });
+      const eco = getEconomyConfig();
+      const priorChaptersToday = Math.max(0, Number(normalizeDailyStats(userData.dailyStats).chaptersRead || 0));
+      const chScaled = computeScaledDailyReward(
+        eco.chapterXp,
+        eco.chapterCoins,
+        priorChaptersToday,
+        eco.chapterFullCapPerDay,
+        eco.chapterOverflowFactor,
+      );
+      const chRes = await awardXP(userId, chScaled.xp, chScaled.coins, undefined, { suppressToast: true });
       emitInstantBanner({
         title: 'تم تسجيل قراءة الفصل',
-        body: `الفصل ${chapterNum} من ${manga.title} · +${chRes?.awardedXp ?? 10} XP و +${chRes?.awardedCoins ?? 3} كوينز`,
+        body: `الفصل ${chapterNum} من ${manga.title} · +${chRes?.awardedXp ?? chScaled.xp} XP و +${chRes?.awardedCoins ?? chScaled.coins} كوينز${chScaled.isReduced ? ' (معدل مخفف بعد الحد اليومي)' : ''}`,
         type: 'activity',
         imageUrl: manga.posterUrl,
         linkTo: `manga_details:${manga._id}`,
       });
 
       if (isNewlyCompleted) {
-        const compRes = await awardXP(userId, 80, 25, undefined, { suppressToast: true });
+        const compRes = await awardXP(userId, eco.mangaCompleteXp, eco.mangaCompleteCoins, undefined, { suppressToast: true });
         emitInstantBanner({
           title: 'أكملت العمل بالكامل!',
-          body: `${manga.title} · مكافأة الإتمام: +${compRes?.awardedXp ?? 80} XP و +${compRes?.awardedCoins ?? 25} كوينز`,
+          body: `${manga.title} · مكافأة الإتمام: +${compRes?.awardedXp ?? eco.mangaCompleteXp} XP و +${compRes?.awardedCoins ?? eco.mangaCompleteCoins} كوينز`,
           type: 'reward',
           imageUrl: manga.posterUrl,
           linkTo: `manga_details:${manga._id}`,

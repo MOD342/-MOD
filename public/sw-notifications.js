@@ -219,7 +219,7 @@ async function runBackgroundNotificationCheck() {
 
     const apiBase = String(cfg.apiBaseUrl || self.location.origin).replace(/\/+$/, '');
     const defaultIconUrl = new URL('./app_icon.png', self.location.origin).toString();
-    const defaultBadgeUrl = new URL('./notif_badge.png?v=2', self.location.origin).toString();
+    const defaultBadgeUrl = new URL('./notif_badge.png?v=3', self.location.origin).toString();
     const skipHeavyImages = Boolean(cfg.dataSaver);
     const trackedAnimeIds = new Set(Array.isArray(cfg.trackedAnimeIds) ? cfg.trackedAnimeIds : []);
     const trackedAnimeTitles = new Set(
@@ -331,7 +331,12 @@ async function runBackgroundNotificationCheck() {
         const res = await fetchWithTimeout(`${apiBase}/api/manga/hub?origin=all&page=1`, { cache: 'no-store' });
         if (res.ok) {
           const json = await res.json();
-          const latest = Array.isArray(json?.data?.latest) ? json.data.latest.slice(0, 18) : [];
+          const rawLatest = Array.isArray(json?.data?.latest)
+            ? json.data.latest
+            : Array.isArray(json?.data)
+              ? json.data
+              : [];
+          const latest = rawLatest.slice(0, 18);
           const candidates = [];
           for (const item of latest) {
             const mangaId = String(item?._id || item?.id || '').trim();
@@ -411,11 +416,23 @@ async function runBackgroundNotificationCheck() {
     // 3. Check public global system notifications via Firestore REST
     if (cfg.systemBroadcasts !== false && cfg.firebaseProjectId && cfg.firebaseDbId && cfg.firebaseApiKey) {
       try {
-        const fsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.firebaseProjectId)}/databases/${encodeURIComponent(cfg.firebaseDbId)}/documents/globalNotifications?pageSize=5&orderBy=createdAt%20desc&key=${encodeURIComponent(cfg.firebaseApiKey)}`;
-        const res = await fetchWithTimeout(fsUrl, { cache: 'no-store' });
+        const fsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.firebaseProjectId)}/databases/${encodeURIComponent(cfg.firebaseDbId)}/documents:runQuery?key=${encodeURIComponent(cfg.firebaseApiKey)}`;
+        const res = await fetchWithTimeout(fsUrl, {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            structuredQuery: {
+              from: [{ collectionId: 'globalNotifications' }],
+              orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }],
+              limit: 5,
+            },
+          }),
+        });
         if (res.ok) {
           const json = await res.json();
-          const docs = Array.isArray(json?.documents) ? json.documents : [];
+          const rows = Array.isArray(json) ? json : [];
+          const docs = rows.map((row) => row?.document).filter(Boolean);
           const docItems = docs.map((d) => {
             const nameParts = String(d?.name || '').split('/');
             const docId = nameParts[nameParts.length - 1] || '';
@@ -515,7 +532,7 @@ self.addEventListener('push', (event) => {
   }
 
   const defaultIconUrl = new URL('./app_icon.png', self.location.origin).toString();
-  const defaultBadgeUrl = new URL('./notif_badge.png?v=2', self.location.origin).toString();
+  const defaultBadgeUrl = new URL('./notif_badge.png?v=3', self.location.origin).toString();
   const title = payload.title || 'اوتاكو MOD';
   const resolvedImage = resolveSwAssetUrl(payload.imageUrl || payload.image, undefined, undefined, true);
   const options = {
@@ -636,7 +653,7 @@ self.addEventListener('backgroundfetchsuccess', (event) => {
           await self.registration.showNotification('📥 اكتمل التنزيل بالخلفية', {
             body: 'الحلقة جاهزة الآن في مدير التنزيلات للمشاهدة أو الحفظ.',
             icon: new URL('./app_icon.png', self.location.origin).toString(),
-            badge: new URL('./notif_badge.png?v=2', self.location.origin).toString(),
+            badge: new URL('./notif_badge.png?v=3', self.location.origin).toString(),
             dir: 'rtl',
             tag: `dl_live_${itemId}`,
             data: { linkTo: 'downloads', notifId: `dl_${itemId}` },

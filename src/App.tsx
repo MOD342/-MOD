@@ -1385,6 +1385,7 @@ export default function App() {
         return (
           <StoreView
             onBack={goBack}
+            onNavigate={navigateTo}
             initialTab={entry.props?.initialTab}
             initialSearch={entry.props?.initialSearch}
           />

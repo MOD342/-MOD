@@ -91,7 +91,8 @@
         "readChapters": { "type": "array" },
         "customLists": { "type": "object" },
         "score": { "type": "number" },
-        "isFavorite": { "type": "boolean" }
+        "isFavorite": { "type": "boolean" },
+        "completedXpClaimed": { "type": "boolean" }
       },
       "required": ["title", "posterUrl", "status", "addedAt", "updatedAt"]
     },
@@ -348,6 +349,30 @@
       },
       "required": ["senderId", "recipientId", "itemId", "itemName", "price", "createdAt"]
     },
+    "StoreOrder": {
+      "title": "StoreOrder",
+      "description": "Merchant-fulfilled paid store order requests (VIP plans, bundles, custom items)",
+      "type": "object",
+      "properties": {
+        "orderCode": { "type": "string", "maxLength": 24, "pattern": "^ORD-[A-Z0-9]{4,12}$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userDisplayName": { "type": "string", "maxLength": 100 },
+        "userEmail": { "type": "string", "maxLength": 128 },
+        "offerId": { "type": "string", "maxLength": 128 },
+        "offerTitle": { "type": "string", "maxLength": 120 },
+        "offerType": { "type": "string", "enum": ["vip_plan", "bundle", "custom_service", "coins_pack", "exclusive_item"] },
+        "priceLabel": { "type": "string", "maxLength": 64 },
+        "contactChannel": { "type": "string", "enum": ["telegram", "whatsapp", "support"] },
+        "userNote": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "delivered", "rejected", "cancelled"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "deliveredBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "deliveredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderCode", "userId", "userDisplayName", "offerId", "offerTitle", "offerType", "priceLabel", "contactChannel", "status", "createdAt", "updatedAt"]
+    },
     "CatalogBundle": {
       "title": "CatalogBundle",
       "description": "Bundled shared catalog lists (dashboard without recentEpisodes, schedule, movies, top anime, season, manga hub)",
@@ -582,6 +607,10 @@
     "/storeGiftLogs/{logId}": {
       "schema": "StoreGiftLog",
       "description": "Audit logs of store item gifts sent between users"
+    },
+    "/storeOrders/{orderId}": {
+      "schema": "StoreOrder",
+      "description": "Paid store order requests routed to merchant/support and delivered by admins"
     }
   }
 }

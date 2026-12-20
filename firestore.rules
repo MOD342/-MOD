@@ -219,6 +219,7 @@ service cloud.firestore {
         && (!data.keys().hasAny(['lastReadPage']) || data.lastReadPage is number || data.lastReadPage == null)
         && (!data.keys().hasAny(['chaptersCount']) || data.chaptersCount is number || data.chaptersCount == null)
         && (!data.keys().hasAny(['progress']) || data.progress is number || data.progress == null)
+        && (!data.keys().hasAny(['completedXpClaimed']) || data.completedXpClaimed is bool || data.completedXpClaimed == null)
         && (!data.keys().hasAny(['addedAt']) || data.addedAt == null || data.addedAt is string || data.addedAt is timestamp);
     }
 
@@ -794,7 +795,7 @@ service cloud.firestore {
             !incoming().diff(existing()).affectedKeys().hasAny(['addedAt']) ||
             (incoming().addedAt is string || incoming().addedAt is timestamp)
           )
-          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'customLists', 'score', 'isFavorite', 'mangaId', 'updatedAt', 'title', 'posterUrl', 'mediaFormat', 'countryOfOrigin', 'releaseYear', 'readChapters', 'lastReadChapter', 'lastReadPage', 'chaptersCount', 'progress', 'addedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'customLists', 'score', 'isFavorite', 'mangaId', 'updatedAt', 'title', 'posterUrl', 'mediaFormat', 'countryOfOrigin', 'releaseYear', 'readChapters', 'lastReadChapter', 'lastReadPage', 'chaptersCount', 'progress', 'completedXpClaimed', 'addedAt']);
         allow delete: if isAdminAuth() || (isOwner(userId) && isValidId(mangaId));
       }
 
@@ -940,6 +941,40 @@ service cloud.firestore {
         && incoming().price is number && incoming().price >= 0
         && incoming().createdAt == request.time;
       allow update, delete: if isAdminAuth();
+    }
+
+    function isValidStoreOrderCreate(data) {
+      return data.keys().hasAll(['orderCode', 'userId', 'userDisplayName', 'offerId', 'offerTitle', 'offerType', 'priceLabel', 'contactChannel', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['orderCode', 'userId', 'userDisplayName', 'userEmail', 'offerId', 'offerTitle', 'offerType', 'priceLabel', 'contactChannel', 'userNote', 'status', 'createdAt', 'updatedAt'])
+        && data.orderCode is string && data.orderCode.size() <= 24 && data.orderCode.matches('^ORD-[A-Z0-9]{4,12}$')
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.userDisplayName is string && data.userDisplayName.size() <= 100
+        && (!data.keys().hasAny(['userEmail']) || (data.userEmail is string && data.userEmail.size() <= 128))
+        && data.offerId is string && data.offerId.size() > 0 && data.offerId.size() <= 128
+        && data.offerTitle is string && data.offerTitle.size() > 0 && data.offerTitle.size() <= 120
+        && data.offerType is string && data.offerType in ['vip_plan', 'bundle', 'custom_service', 'coins_pack', 'exclusive_item']
+        && data.priceLabel is string && data.priceLabel.size() > 0 && data.priceLabel.size() <= 64
+        && data.contactChannel is string && data.contactChannel in ['telegram', 'whatsapp', 'support']
+        && (!data.keys().hasAny(['userNote']) || (data.userNote is string && data.userNote.size() <= 500))
+        && data.status == 'pending'
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    match /storeOrders/{orderId} {
+      allow read: if isSignedIn() && (isModeratorAuth() || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && isNotBanned() && isValidId(orderId) && isValidStoreOrderCreate(incoming());
+      allow update: if isSignedIn() && isValidId(orderId) && (
+        isAdminAuth()
+        || (
+          existing().userId == request.auth.uid
+          && existing().status == 'pending'
+          && incoming().status == 'cancelled'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          && incoming().updatedAt == request.time
+        )
+      );
+      allow delete: if isAdminAuth();
     }
   }
 }

@@ -490,10 +490,10 @@ function findMainActivityJava(dir) {
 function generateBackgroundSyncJobServiceJava(packageName, targetDir) {
   const jobServicePath = path.join(targetDir, 'OtakuBackgroundSyncJobService.java');
   const existingJob = fs.existsSync(jobServicePath) ? fs.readFileSync(jobServicePath, 'utf8') : '';
-  if (!existingJob.includes('OTAKU_BG_JOB_V6')) {
+  if (!existingJob.includes('OTAKU_BG_JOB_V7')) {
     const jobServiceJava = `package ${packageName};
 
-// OTAKU_BG_JOB_V6
+// OTAKU_BG_JOB_V7
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -516,6 +516,7 @@ import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
@@ -902,8 +903,7 @@ public class OtakuBackgroundSyncJobService extends JobService {
             if (body == null) return 0;
             JSONObject root = new JSONObject(body);
             JSONObject dataObj = root.optJSONObject("data");
-            if (dataObj == null) return 0;
-            JSONArray latest = dataObj.optJSONArray("latest");
+            JSONArray latest = dataObj != null ? dataObj.optJSONArray("latest") : root.optJSONArray("data");
             if (latest == null || latest.length() == 0) return 0;
 
             boolean wasEmpty = knownSet.isEmpty();
@@ -1006,16 +1006,25 @@ public class OtakuBackgroundSyncJobService extends JobService {
         try {
             String url = "https://firestore.googleapis.com/v1/projects/" + URLEncoder.encode(proj, "UTF-8")
                 + "/databases/" + URLEncoder.encode(db, "UTF-8")
-                + "/documents/globalNotifications?pageSize=5&orderBy=createdAt%20desc&key=" + URLEncoder.encode(apiKey, "UTF-8");
-            String body = httpGetString(url);
+                + "/documents:runQuery?key=" + URLEncoder.encode(apiKey, "UTF-8");
+            JSONObject fromEntry = new JSONObject().put("collectionId", "globalNotifications");
+            JSONObject orderEntry = new JSONObject()
+                .put("field", new JSONObject().put("fieldPath", "createdAt"))
+                .put("direction", "DESCENDING");
+            JSONObject structuredQuery = new JSONObject()
+                .put("from", new JSONArray().put(fromEntry))
+                .put("orderBy", new JSONArray().put(orderEntry))
+                .put("limit", 5);
+            String reqPayload = new JSONObject().put("structuredQuery", structuredQuery).toString();
+            String body = httpPostJson(url, reqPayload);
             if (body == null) return 0;
-            JSONObject root = new JSONObject(body);
-            JSONArray docs = root.optJSONArray("documents");
-            if (docs == null || docs.length() == 0) return 0;
+            JSONArray rows = new JSONArray(body);
+            if (rows.length() == 0) return 0;
 
             boolean wasEmpty = knownSet.isEmpty();
-            for (int i = 0; i < docs.length(); i++) {
-                JSONObject doc = docs.optJSONObject(i);
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                JSONObject doc = row != null ? row.optJSONObject("document") : null;
                 if (doc == null) continue;
                 String name = doc.optString("name", "");
                 int slash = name.lastIndexOf('/');
@@ -1165,6 +1174,45 @@ public class OtakuBackgroundSyncJobService extends JobService {
             conn.setReadTimeout(9000);
             conn.setRequestProperty("User-Agent", "OtakuMOD-BackgroundSync/1.0");
             conn.setRequestProperty("Accept", "application/json");
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) return null;
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
+                StringBuilder sb = new StringBuilder();
+                String line;
+                int totalChars = 0;
+                while ((line = br.readLine()) != null) {
+                    totalChars += line.length();
+                    if (totalChars > 1048576) break;
+                    sb.append(line).append('\\n');
+                }
+                return sb.toString();
+            }
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static String httpPostJson(String rawUrl, String jsonBody) {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(rawUrl);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(7000);
+            conn.setReadTimeout(9000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("User-Agent", "OtakuMOD-BackgroundSync/1.0");
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            conn.setRequestProperty("Accept", "application/json");
+            byte[] payload = (jsonBody != null ? jsonBody : "{}").getBytes("UTF-8");
+            conn.setFixedLengthStreamingMode(payload.length);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(payload);
+            }
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) return null;
             try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
@@ -1344,7 +1392,7 @@ public class OtakuBackgroundSyncJobService extends JobService {
 `;
 
     fs.writeFileSync(jobServicePath, jobServiceJava, 'utf8');
-    console.log('✅ OtakuBackgroundSyncJobService.java تم تحديثه إلى OTAKU_BG_JOB_V6.');
+    console.log('✅ OtakuBackgroundSyncJobService.java تم تحديثه إلى OTAKU_BG_JOB_V7.');
   }
 
   const alarmReceiverPath = path.join(targetDir, 'OtakuBackgroundAlarmReceiver.java');
@@ -2124,10 +2172,10 @@ public final class OtakuDownloadStorageHelper {
 
   const dlServicePath = path.join(targetDir, 'OtakuDownloadForegroundService.java');
   const existingDlService = fs.existsSync(dlServicePath) ? fs.readFileSync(dlServicePath, 'utf8') : '';
-  if (!existingDlService.includes('OTAKU_DL_FG_V2')) {
+  if (!existingDlService.includes('OTAKU_DL_FG_V3')) {
     const dlServiceJava = `package ${packageName};
 
-// OTAKU_DL_FG_V2
+// OTAKU_DL_FG_V3
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -3410,6 +3458,86 @@ public class OtakuDownloadForegroundService extends Service {
         }
     }
 
+    private static long computeSizeRecursive(File target) {
+        if (target == null || !target.exists()) return 0L;
+        if (target.isFile()) return Math.max(0L, target.length());
+        long sum = 0L;
+        File[] children = target.listFiles();
+        if (children != null) {
+            for (File c : children) {
+                sum += computeSizeRecursive(c);
+            }
+        }
+        return sum;
+    }
+
+    private static long deleteChildrenOlderThan(File dir, long cutoffMs, boolean skipActiveJobs) {
+        if (dir == null || !dir.exists() || !dir.isDirectory()) return 0L;
+        long freed = 0L;
+        File[] children = dir.listFiles();
+        if (children == null) return 0L;
+        for (File c : children) {
+            try {
+                if (skipActiveJobs) {
+                    String name = c.getName();
+                    boolean isActive = false;
+                    for (String activeKey : JOBS_BY_KEY.keySet()) {
+                        if (activeKey != null && !activeKey.isEmpty() && name.startsWith(activeKey)) {
+                            isActive = true;
+                            break;
+                        }
+                    }
+                    if (isActive) continue;
+                }
+                if (cutoffMs <= 0L || c.lastModified() <= cutoffMs) {
+                    long sz = computeSizeRecursive(c);
+                    if (c.isDirectory()) {
+                        deleteDirRecursive(c);
+                    } else {
+                        c.delete();
+                    }
+                    if (!c.exists()) freed += sz;
+                }
+            } catch (Throwable ignored) {}
+        }
+        return freed;
+    }
+
+    public static String getStorageBreakdownJson(Context ctx) {
+        try {
+            File partsDir = OtakuDownloadStorageHelper.getNativePartsDirectory(ctx);
+            long tempPartsBytes = computeSizeRecursive(partsDir);
+            long cacheDirBytes = computeSizeRecursive(ctx.getCacheDir());
+            File extCache = ctx.getExternalCacheDir();
+            if (extCache != null) cacheDirBytes += computeSizeRecursive(extCache);
+            return new JSONObject()
+                .put("tempPartsBytes", tempPartsBytes)
+                .put("cacheDirBytes", cacheDirBytes)
+                .toString();
+        } catch (Throwable ignored) {
+            return "{\\"tempPartsBytes\\":0,\\"cacheDirBytes\\":0}";
+        }
+    }
+
+    public static String sweepOrphanPartFiles(Context ctx, long maxAgeMs, boolean clearCacheDir) {
+        long freed = 0L;
+        try {
+            File partsDir = OtakuDownloadStorageHelper.getNativePartsDirectory(ctx);
+            long cutoff = maxAgeMs > 0L ? (System.currentTimeMillis() - maxAgeMs) : 0L;
+            freed += deleteChildrenOlderThan(partsDir, cutoff, true);
+            if (clearCacheDir) {
+                freed += deleteChildrenOlderThan(ctx.getCacheDir(), 0L, false);
+                File extCache = ctx.getExternalCacheDir();
+                if (extCache != null) {
+                    freed += deleteChildrenOlderThan(extCache, 0L, false);
+                }
+            }
+            return new JSONObject().put("ok", true).put("freedBytes", freed).toString();
+        } catch (Throwable ignored) {
+            return "{\\"ok\\":false,\\"freedBytes\\":0}";
+        }
+    }
+
     private void acquireLocks() {
         try {
             if (wakeLock == null) {
@@ -3633,14 +3761,14 @@ public class OtakuDownloadForegroundService extends Service {
     console.log('✅ OtakuDownloadForegroundService.java تم إنشاؤه لدعم التنزيل بالخلفية والاستئناف التلقائي.');
   }
 
-  if (current.includes('MOD_NATIVE_BRIDGE_V16')) {
-    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V16.');
+  if (current.includes('MOD_NATIVE_BRIDGE_V17')) {
+    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V17.');
     return;
   }
 
   const upgradedJava = `package ${packageName};
 
-// MOD_NATIVE_BRIDGE_V16
+// MOD_NATIVE_BRIDGE_V17
 import android.app.DownloadManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -3995,6 +4123,12 @@ public class MainActivity extends BridgeActivity {
                 });
 
                 webView.addJavascriptInterface(new AndroidNativeBridge(), "AndroidNativeBridge");
+                new Thread(() -> {
+                    try {
+                        Thread.sleep(6000);
+                        OtakuDownloadForegroundService.sweepOrphanPartFiles(getApplicationContext(), 72L * 3600L * 1000L, false);
+                    } catch (Throwable ignored) {}
+                }).start();
                 webView.setDownloadListener(new DownloadListener() {
                     @Override
                     public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimetype, long contentLength) {
@@ -4639,6 +4773,29 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public boolean deleteNativePart(String jobKey) {
             return OtakuDownloadForegroundService.deletePartFiles(MainActivity.this, jobKey);
+        }
+
+        @JavascriptInterface
+        public String getNativeStorageBreakdown() {
+            return OtakuDownloadForegroundService.getStorageBreakdownJson(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String sweepNativeOrphanParts() {
+            return OtakuDownloadForegroundService.sweepOrphanPartFiles(MainActivity.this, 48L * 3600L * 1000L, false);
+        }
+
+        @JavascriptInterface
+        public String clearNativeTransientStorage() {
+            String res = OtakuDownloadForegroundService.sweepOrphanPartFiles(MainActivity.this, 0L, true);
+            runOnUiThread(() -> {
+                try {
+                    if (getBridge() != null && getBridge().getWebView() != null) {
+                        getBridge().getWebView().clearCache(true);
+                    }
+                } catch (Throwable ignored) {}
+            });
+            return res;
         }
 
         @JavascriptInterface
@@ -5352,7 +5509,7 @@ public class MainActivity extends BridgeActivity {
 `;
 
   fs.writeFileSync(mainActivityPath, upgradedJava, 'utf8');
-  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V16 (خدمة الخلفية للتنزيل + استئناف MP4 و HLS بالكامل).');
+  console.log('✅ MainActivity.java تم ترقيته إلى MOD_NATIVE_BRIDGE_V17 (إدارة التخزين وتنظيف الأجزاء المؤقتة + التنزيل بالخلفية).');
 }
 
 function findMatchingBraceEnd(source, openBraceIndex) {
@@ -5748,15 +5905,21 @@ function patchAppIcons() {
   fs.copyFileSync(sourceIcon, path.join(resDrawableDir, 'ic_notification_large.png'));
 
   const sourceStatBadge = path.join(rootDir, 'public/notif_badge.png');
-  const legacyXmlPath = path.join(resDrawableDir, 'ic_stat_otakumod.xml');
-  const legacyPngPath = path.join(resDrawableDir, 'ic_stat_otakumod.png');
-  try { fs.rmSync(legacyXmlPath, { force: true }); } catch {}
-  try { fs.rmSync(legacyPngPath, { force: true }); } catch {}
-  if (fs.existsSync(sourceStatBadge)) {
-    fs.copyFileSync(sourceStatBadge, path.join(resDrawableXxhdpiDir, 'ic_stat_otakumod.png'));
-  } else {
-    fs.copyFileSync(sourceIcon, path.join(resDrawableXxhdpiDir, 'ic_stat_otakumod.png'));
+  const resDrawableXxxhdpiDir = path.join(androidMainDir, 'res/drawable-xxxhdpi');
+  fs.mkdirSync(resDrawableXxxhdpiDir, { recursive: true });
+  const staleStatPaths = [
+    path.join(resDrawableDir, 'ic_stat_otakumod.xml'),
+    path.join(resDrawableDir, 'ic_stat_otakumod.png'),
+    path.join(androidMainDir, 'res/drawable-mdpi/ic_stat_otakumod.png'),
+    path.join(androidMainDir, 'res/drawable-hdpi/ic_stat_otakumod.png'),
+    path.join(androidMainDir, 'res/drawable-xhdpi/ic_stat_otakumod.png'),
+  ];
+  for (const stalePath of staleStatPaths) {
+    try { fs.rmSync(stalePath, { force: true }); } catch {}
   }
+  const badgeSrc = fs.existsSync(sourceStatBadge) ? sourceStatBadge : sourceIcon;
+  fs.copyFileSync(badgeSrc, path.join(resDrawableXxhdpiDir, 'ic_stat_otakumod.png'));
+  fs.copyFileSync(badgeSrc, path.join(resDrawableXxxhdpiDir, 'ic_stat_otakumod.png'));
 
   const bgColorXmlPath = path.join(resValuesDir, 'ic_launcher_background.xml');
   fs.mkdirSync(resValuesDir, { recursive: true });

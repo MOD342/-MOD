@@ -1517,7 +1517,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     }
   };
 
-  const executeStatusUpdate = async (updateData: {status?: MainListStatus, watchedEpisodes?: number[], extraXp?: number, extraCoins?: number}) => {
+  const executeStatusUpdate = async (updateData: {status?: MainListStatus, watchedEpisodes?: number[], extraXp?: number, extraCoins?: number, skipCompletionReward?: boolean}) => {
     if (!user || !anime) return;
     
     const animeTotalEpisodes = anime.episodesCount || anime.episodes?.length || 0;
@@ -1570,7 +1570,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         episodesCount: animeTotalEpisodes,
         progress: progressToSave,
         extraXp: updateData.extraXp,
-        extraCoins: updateData.extraCoins
+        extraCoins: updateData.extraCoins,
+        skipCompletionReward: updateData.skipCompletionReward
       });
       loadUserData();
     } catch (e) {
@@ -3933,6 +3934,23 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                       </div>
                    </div>
                  )}
+                 <div className="mt-4 pt-3 border-t border-white/5 text-center">
+                   <button
+                     type="button"
+                     onClick={() => {
+                       setShowQuizModal(false);
+                       if (pendingUpdate) {
+                         executeStatusUpdate({ ...pendingUpdate, extraXp: 0, extraCoins: 0, skipCompletionReward: true });
+                       } else {
+                         executeStatusUpdate({ status: 'completed', extraXp: 0, extraCoins: 0, skipCompletionReward: true });
+                       }
+                       setPendingUpdate(null);
+                     }}
+                     className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-bold text-neutral-300 hover:text-white transition cursor-pointer"
+                   >
+                     شاهدته سابقاً / إضافة سريعة للقائمة بدون مكافأة
+                   </button>
+                 </div>
               </div>
             </div>
           </motion.div>

@@ -44,10 +44,49 @@ export const FCM_TOPICS = {
 } as const;
 
 const TRACKED_TOPIC_PREFIX = 'otaku_trk_';
-const CRON_CACHE_URL = 'https://otaku-internal.cache/fcm-cron-state-v1';
+const CRON_CACHE_URL = 'https://otaku-internal.cache/fcm-cron-state-v2';
+const CRON_MIN_INTERVAL_MS = 60_000;
+
+interface CronStateData {
+  knownEpisodes: string[];
+  knownManga: string[];
+  sentKeys: string[];
+  lastRunAtMs: number;
+  initialized: boolean;
+}
 
 let cachedOAuthToken: { token: string; expiresAt: number; cacheKey: string } | null = null;
-let cachedCronMemoryState: { knownEpisodes: string[]; knownManga: string[]; initialized: boolean } | null = null;
+let cachedCronMemoryState: CronStateData | null = null;
+
+function hashShortKey(raw: string): string {
+  const clean = String(raw || '').trim();
+  let h1 = 2166136261;
+  let h2 = 5381;
+  for (let i = 0; i < clean.length; i++) {
+    const c = clean.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 16777619);
+    h2 = (h2 * 33) ^ c;
+  }
+  return `${(h1 >>> 0).toString(16)}${(h2 >>> 0).toString(16)}`;
+}
+
+function normalizeDedupeTitle(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/\s*\(?\s*الحلقة\s*\d+[\d.]*\s*\)?\s*/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, '')
+    .trim();
+}
+
+function buildCollapseIdentifiers(notifId?: string): { collapseKey?: string; tag?: string } {
+  const clean = String(notifId || '').trim();
+  if (!clean) return {};
+  const rawTag = `otaku_${clean}`;
+  const tag = rawTag.length <= 96 ? rawTag : `otaku_h_${hashShortKey(clean)}`;
+  const collapseKey = rawTag.length <= 64 ? rawTag : `otaku_h_${hashShortKey(clean)}`;
+  return { collapseKey, tag };
+}
 
 function utf8ToBytes(str: string): Uint8Array {
   return new TextEncoder().encode(str);
@@ -244,9 +283,7 @@ export async function sendFcmV1Message(
   const publicOrigin = (env.PUBLIC_APP_URL || 'https://mod.z-mod342.workers.dev').replace(/\/+$/, '');
   const cleanImage = sanitizeFcmImageUrl(payload.imageUrl, publicOrigin);
   const channelId = payload.channelId || 'animemod_alerts';
-  const collapseTag = payload.notifId
-    ? `otaku_${String(payload.notifId).trim().slice(0, 96)}`
-    : undefined;
+  const { collapseKey, tag: collapseTag } = buildCollapseIdentifiers(payload.notifId);
 
   const message: Record<string, any> = {
     ...(payload.token ? { token: payload.token } : { topic: payload.topic }),
@@ -258,17 +295,18 @@ export async function sendFcmV1Message(
     android: {
       priority: 'HIGH',
       ttl: '86400s',
-      ...(collapseTag ? { collapse_key: collapseTag.slice(0, 64) } : {}),
+      ...(collapseKey ? { collapse_key: collapseKey } : {}),
       notification: {
         channel_id: channelId,
         icon: 'ic_stat_otakumod',
         color: '#FF1744',
-        click_action: 'FCM_PLUGIN_ACTIVITY',
+        notification_priority: 'PRIORITY_HIGH',
+        visibility: 'PUBLIC',
         ...(collapseTag ? { tag: collapseTag } : {}),
         ...(cleanImage ? { image: cleanImage } : {}),
         ...(payload.soundAndVibrate === false
           ? { default_sound: false, default_vibrate_timings: false }
-          : { default_sound: true }),
+          : { default_sound: true, default_vibrate_timings: true }),
       },
     },
     data: {
@@ -409,45 +447,45 @@ export async function deleteStaleFirestoreDoc(docName: string, accessToken: stri
   } catch {}
 }
 
+function toCleanStringArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const s = String(item || '').trim();
+    if (s) seen.add(s);
+  }
+  return Array.from(seen).slice(-300);
+}
+
+function normalizeCronState(raw: any): CronStateData {
+  return {
+    knownEpisodes: toCleanStringArray(raw?.knownEpisodes),
+    knownManga: toCleanStringArray(raw?.knownManga),
+    sentKeys: toCleanStringArray(raw?.sentKeys),
+    lastRunAtMs: Math.max(0, Number(raw?.lastRunAtMs || 0) || 0),
+    initialized: Boolean(raw?.initialized),
+  };
+}
+
 async function loadCronState(
   env: EdgeFcmEnv,
   authCtx?: { accessToken: string; projectId: string; databaseId: string },
-): Promise<{ knownEpisodes: string[]; knownManga: string[]; initialized: boolean }> {
+): Promise<CronStateData> {
+  // 1. Cloudflare KV (global across all colos) if bound
   if (env.OTAKU_KV) {
     try {
-      const raw = await env.OTAKU_KV.get('fcm_cron_state_v1');
+      const raw = await env.OTAKU_KV.get('fcm_cron_state_v2');
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.knownEpisodes) && Array.isArray(parsed.knownManga)) {
-          cachedCronMemoryState = {
-            knownEpisodes: parsed.knownEpisodes.slice(-160),
-            knownManga: parsed.knownManga.slice(-160),
-            initialized: Boolean(parsed.initialized),
-          };
+        if (parsed && (Array.isArray(parsed.knownEpisodes) || Array.isArray(parsed.knownManga))) {
+          cachedCronMemoryState = normalizeCronState(parsed);
           return cachedCronMemoryState;
         }
       }
     } catch {}
   }
 
-  try {
-    const cache = (caches as any)?.default;
-    if (cache) {
-      const hit = await cache.match(CRON_CACHE_URL);
-      if (hit) {
-        const parsed = await hit.json();
-        if (parsed && Array.isArray(parsed.knownEpisodes) && Array.isArray(parsed.knownManga)) {
-          cachedCronMemoryState = {
-            knownEpisodes: parsed.knownEpisodes.slice(-160),
-            knownManga: parsed.knownManga.slice(-160),
-            initialized: Boolean(parsed.initialized),
-          };
-          return cachedCronMemoryState;
-        }
-      }
-    }
-  } catch {}
-
+  // 2. Firestore globalSettings/fcmCronState (SINGLE GLOBAL SOURCE OF TRUTH across all Cloudflare colos!)
   if (authCtx) {
     try {
       const fsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
@@ -465,39 +503,93 @@ async function loadCronState(
         const mgs = (f.knownManga?.arrayValue?.values || [])
           .map((v: any) => String(v?.stringValue || ''))
           .filter(Boolean);
+        const sent = (f.sentKeys?.arrayValue?.values || [])
+          .map((v: any) => String(v?.stringValue || ''))
+          .filter(Boolean);
+        const lastRunAtMs = Number(f.lastRunAtMs?.integerValue || f.updatedAtMs?.integerValue || 0) || 0;
         const initialized = Boolean(f.initialized?.booleanValue);
-        if (eps.length > 0 || mgs.length > 0 || initialized) {
-          cachedCronMemoryState = {
-            knownEpisodes: eps.slice(-160),
-            knownManga: mgs.slice(-160),
+        if (eps.length > 0 || mgs.length > 0 || sent.length > 0 || initialized) {
+          cachedCronMemoryState = normalizeCronState({
+            knownEpisodes: eps,
+            knownManga: mgs,
+            sentKeys: sent,
+            lastRunAtMs,
             initialized,
-          };
+          });
           return cachedCronMemoryState;
         }
       }
     } catch {}
   }
 
+  // 3. Per-colo cache fallback (only if KV & Firestore unavailable)
+  try {
+    const cache = (caches as any)?.default;
+    if (cache) {
+      const hit = await cache.match(CRON_CACHE_URL);
+      if (hit) {
+        const parsed = await hit.json();
+        if (parsed && (Array.isArray(parsed.knownEpisodes) || Array.isArray(parsed.knownManga))) {
+          cachedCronMemoryState = normalizeCronState(parsed);
+          return cachedCronMemoryState;
+        }
+      }
+    }
+  } catch {}
+
   if (cachedCronMemoryState) return cachedCronMemoryState;
-  return { knownEpisodes: [], knownManga: [], initialized: false };
+  return { knownEpisodes: [], knownManga: [], sentKeys: [], lastRunAtMs: 0, initialized: false };
 }
 
 async function saveCronState(
   env: EdgeFcmEnv,
-  state: { knownEpisodes: string[]; knownManga: string[]; initialized: boolean },
+  state: CronStateData,
   authCtx?: { accessToken: string; projectId: string; databaseId: string },
 ): Promise<void> {
-  const normalized = {
-    knownEpisodes: state.knownEpisodes.slice(-160),
-    knownManga: state.knownManga.slice(-160),
-    initialized: state.initialized,
-  };
+  const normalized = normalizeCronState(state);
   cachedCronMemoryState = normalized;
 
   if (env.OTAKU_KV) {
     try {
-      await env.OTAKU_KV.put('fcm_cron_state_v1', JSON.stringify(normalized), {
+      await env.OTAKU_KV.put('fcm_cron_state_v2', JSON.stringify(normalized), {
         expirationTtl: 60 * 60 * 24 * 14,
+      });
+    } catch {}
+  }
+
+  if (authCtx) {
+    try {
+      const fsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        authCtx.projectId,
+      )}/databases/${encodeURIComponent(authCtx.databaseId)}/documents/globalSettings/fcmCronState`;
+      await fetch(fsUrl, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${authCtx.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          fields: {
+            initialized: { booleanValue: normalized.initialized },
+            updatedAtMs: { integerValue: String(Date.now()) },
+            lastRunAtMs: { integerValue: String(normalized.lastRunAtMs) },
+            knownEpisodes: {
+              arrayValue: {
+                values: normalized.knownEpisodes.map((s) => ({ stringValue: s })),
+              },
+            },
+            knownManga: {
+              arrayValue: {
+                values: normalized.knownManga.map((s) => ({ stringValue: s })),
+              },
+            },
+            sentKeys: {
+              arrayValue: {
+                values: normalized.sentKeys.map((s) => ({ stringValue: s })),
+              },
+            },
+          },
+        }),
       });
     } catch {}
   }
@@ -516,40 +608,12 @@ async function saveCronState(
       );
     }
   } catch {}
-
-  if (authCtx) {
-    try {
-      const fsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-        authCtx.projectId,
-      )}/databases/${encodeURIComponent(authCtx.databaseId)}/documents/globalSettings/fcmCronState`;
-      await fetch(fsUrl, {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${authCtx.accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          fields: {
-            initialized: { booleanValue: normalized.initialized },
-            updatedAtMs: { integerValue: String(Date.now()) },
-            knownEpisodes: {
-              arrayValue: {
-                values: normalized.knownEpisodes.map((s) => ({ stringValue: s })),
-              },
-            },
-            knownManga: {
-              arrayValue: {
-                values: normalized.knownManga.map((s) => ({ stringValue: s })),
-              },
-            },
-          },
-        }),
-      });
-    } catch {}
-  }
 }
 
-export async function runEdgePushCron(env: EdgeFcmEnv): Promise<{
+export async function runEdgePushCron(
+  env: EdgeFcmEnv,
+  options?: { force?: boolean },
+): Promise<{
   skipped?: boolean;
   reason?: string;
   seeded?: boolean;
@@ -562,21 +626,29 @@ export async function runEdgePushCron(env: EdgeFcmEnv): Promise<{
 
   const authCtx = await getGoogleServiceAccessToken(env);
   const state = await loadCronState(env, authCtx);
+  const nowMs = Date.now();
+  if (!options?.force && state.initialized && state.lastRunAtMs > 0 && nowMs - state.lastRunAtMs < CRON_MIN_INTERVAL_MS) {
+    return { skipped: true, reason: 'cooldown_active', episodesPosted: 0, mangaPosted: 0 };
+  }
+
   const wasUninitialized = !state.initialized || (state.knownEpisodes.length === 0 && state.knownManga.length === 0);
 
   const knownEpSet = new Set(state.knownEpisodes);
   const knownMangaSet = new Set(state.knownManga);
+  const sentKeysSet = new Set(state.sentKeys);
   const publicOrigin = (env.PUBLIC_APP_URL || 'https://mod.z-mod342.workers.dev').replace(/\/+$/, '');
 
   const [epRespResult, mgRespResult] = await Promise.allSettled([
     handleEdgeAnimeRecent(new URL(`${publicOrigin}/api/anime/recent?page=1`)),
-    handleEdgeMangaHub(new URL(`${publicOrigin}/api/manga/hub?origin=all&page=1`), 'latest'),
+    handleEdgeMangaHub(new URL(`${publicOrigin}/api/manga/hub?origin=all&page=1`), 'hub'),
   ]);
 
   const newEpisodePushes: Array<{
     key: string;
+    normKey: string;
     animeId: string;
     title: string;
+    titleVariants: string[];
     epStr: string;
     poster?: string;
     linkTo: string;
@@ -601,16 +673,44 @@ export async function runEdgePushCron(env: EdgeFcmEnv): Promise<{
       const epStr = String(item?.episode ?? item?.episodeNumber ?? item?.num ?? item?.ep ?? '').trim();
       if (!animeId || !cleanTitle || animeId === '[object Object]') continue;
       const key = `ep:${animeId}:${epStr || 'latest'}`;
-      if (!knownEpSet.has(key)) {
+      const normTitle = normalizeDedupeTitle(cleanTitle);
+      const normKey = normTitle ? `epnorm:${normTitle}:${epStr || 'latest'}` : key;
+      const alreadySeen =
+        knownEpSet.has(key) ||
+        knownEpSet.has(normKey) ||
+        sentKeysSet.has(key) ||
+        sentKeysSet.has(normKey);
+      if (!alreadySeen) {
         knownEpSet.add(key);
+        knownEpSet.add(normKey);
         state.knownEpisodes.push(key);
+        if (normKey !== key) state.knownEpisodes.push(normKey);
         if (!wasUninitialized) {
           const poster =
             animeObj?.posterUrl || item?.posterUrl || item?.thumbnailUrl || animeObj?.thumbnailUrl || item?.image;
+          const titleVariants = Array.from(
+            new Set(
+              [
+                cleanTitle,
+                rawTitle,
+                animeObj?.titleAr,
+                animeObj?.title,
+                animeObj?.englishTitle,
+                animeObj?.romajiTitle,
+                item?.title,
+                item?.englishTitle,
+                item?.romajiTitle,
+              ]
+                .map((v) => String(v || '').trim())
+                .filter(Boolean),
+            ),
+          );
           newEpisodePushes.push({
             key,
+            normKey,
             animeId,
             title: cleanTitle,
+            titleVariants,
             epStr,
             poster: sanitizeFcmImageUrl(poster, publicOrigin),
             linkTo: epStr ? `watch_episode:${animeId}:${epStr}` : `anime_details:${animeId}`,
@@ -630,8 +730,10 @@ export async function runEdgePushCron(env: EdgeFcmEnv): Promise<{
 
   const newMangaPushes: Array<{
     key: string;
+    normKey: string;
     mangaId: string;
     title: string;
+    titleVariants: string[];
     kindWord: string;
     chStr: string;
     poster?: string;
@@ -642,7 +744,12 @@ export async function runEdgePushCron(env: EdgeFcmEnv): Promise<{
   try {
     const mgResp = mgRespResult.status === 'fulfilled' ? mgRespResult.value : null;
     const mgJson: any = mgResp ? await mgResp.json().catch(() => null) : null;
-    const items = Array.isArray(mgJson?.data?.latest) ? mgJson.data.latest.slice(0, 18) : [];
+    const rawItems = Array.isArray(mgJson?.data?.latest)
+      ? mgJson.data.latest
+      : Array.isArray(mgJson?.data)
+      ? mgJson.data
+      : [];
+    const items = rawItems.slice(0, 18);
     for (const item of items) {
       const mangaId = String(item?._id || item?.id || '').trim();
       const title = String(item?.titleAr || item?.title || '').trim();
@@ -657,15 +764,33 @@ export async function runEdgePushCron(env: EdgeFcmEnv): Promise<{
           : 'مانجا';
       const chStr = String(item?.latestChapterNum ?? item?.chaptersCount ?? '').trim();
       const key = `manga:${mangaId}:${chStr || 'hot'}`;
-      if (!knownMangaSet.has(key)) {
+      const normTitle = normalizeDedupeTitle(title);
+      const normKey = normTitle ? `mgnorm:${normTitle}:${chStr || 'hot'}` : key;
+      const alreadySeen =
+        knownMangaSet.has(key) ||
+        knownMangaSet.has(normKey) ||
+        sentKeysSet.has(key) ||
+        sentKeysSet.has(normKey);
+      if (!alreadySeen) {
         knownMangaSet.add(key);
+        knownMangaSet.add(normKey);
         state.knownManga.push(key);
+        if (normKey !== key) state.knownManga.push(normKey);
         if (!wasUninitialized) {
           const poster = item?.posterUrl || item?.coverImage || item?.image;
+          const titleVariants = Array.from(
+            new Set(
+              [item?.titleAr, item?.title, item?.englishTitle, item?.romajiTitle]
+                .map((v) => String(v || '').trim())
+                .filter(Boolean),
+            ),
+          );
           newMangaPushes.push({
             key,
+            normKey,
             mangaId,
             title,
+            titleVariants,
             kindWord,
             chStr,
             poster: sanitizeFcmImageUrl(poster, publicOrigin),
@@ -681,11 +806,31 @@ export async function runEdgePushCron(env: EdgeFcmEnv): Promise<{
     }
   } catch {}
 
+  const episodesToSend = wasUninitialized ? [] : newEpisodePushes.slice(0, 2);
+  const mangaToSend = wasUninitialized ? [] : newMangaPushes.slice(0, 2);
+
+  // Claim keys BEFORE sending so concurrent/retried Cloudflare Cron runs never duplicate pushes
+  for (const ep of episodesToSend) {
+    sentKeysSet.add(ep.key);
+    sentKeysSet.add(ep.normKey);
+    state.sentKeys.push(ep.key);
+    if (ep.normKey !== ep.key) state.sentKeys.push(ep.normKey);
+  }
+  for (const mg of mangaToSend) {
+    sentKeysSet.add(mg.key);
+    sentKeysSet.add(mg.normKey);
+    state.sentKeys.push(mg.key);
+    if (mg.normKey !== mg.key) state.sentKeys.push(mg.normKey);
+  }
+  state.lastRunAtMs = Date.now();
+  state.initialized = true;
+  await saveCronState(env, state, authCtx);
+
   let episodesPosted = 0;
   let mangaPosted = 0;
 
   if (!wasUninitialized) {
-    for (const ep of newEpisodePushes.slice(0, 2)) {
+    for (const ep of episodesToSend) {
       const notifTitle = ep.epStr ? `🔥 حلقة جديدة: ${ep.title}` : `🎬 حلقة متاحة الآن: ${ep.title}`;
       const notifBody = ep.epStr
         ? `نزلت الحلقة ${ep.epStr} الآن بجودة عالية — لا تفوّت الأحداث وافتح المشاهدة!`
@@ -707,8 +852,14 @@ export async function runEdgePushCron(env: EdgeFcmEnv): Promise<{
       );
       if (res.ok) episodesPosted++;
 
-      const trackedTopic = computeTrackedMediaTopic(ep.title);
-      if (trackedTopic) {
+      const epTrackedTopics = Array.from(
+        new Set(
+          ep.titleVariants
+            .map((v) => computeTrackedMediaTopic(v))
+            .filter((t): t is string => Boolean(t)),
+        ),
+      );
+      for (const trackedTopic of epTrackedTopics) {
         await sendFcmV1Message(
           env,
           {
@@ -726,7 +877,7 @@ export async function runEdgePushCron(env: EdgeFcmEnv): Promise<{
       }
     }
 
-    for (const mg of newMangaPushes.slice(0, 2)) {
+    for (const mg of mangaToSend) {
       const notifTitle = mg.chStr
         ? `📖 فصل جديد (${mg.kindWord}): ${mg.title}`
         : `📖 ${mg.kindWord} محدثة: ${mg.title}`;
@@ -750,8 +901,14 @@ export async function runEdgePushCron(env: EdgeFcmEnv): Promise<{
       );
       if (res.ok) mangaPosted++;
 
-      const trackedTopic = computeTrackedMediaTopic(mg.title);
-      if (trackedTopic) {
+      const mgTrackedTopics = Array.from(
+        new Set(
+          mg.titleVariants
+            .map((v) => computeTrackedMediaTopic(v))
+            .filter((t): t is string => Boolean(t)),
+        ),
+      );
+      for (const trackedTopic of mgTrackedTopics) {
         await sendFcmV1Message(
           env,
           {
@@ -769,9 +926,6 @@ export async function runEdgePushCron(env: EdgeFcmEnv): Promise<{
       }
     }
   }
-
-  state.initialized = true;
-  await saveCronState(env, state, authCtx);
 
   return {
     seeded: wasUninitialized,

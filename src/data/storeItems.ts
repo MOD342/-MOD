@@ -2350,18 +2350,21 @@ export function isBadgeUnlocked(badgeId: string, userData: any): boolean {
   const likesReceived = userData.likesReceived || 0;
   const approvedRecommendationsCount = userData.approvedRecommendationsCount || 0;
   const completedAnimeCount = userData.completedAnimeCount || 0;
+  const completedMangaCount = userData.completedMangaCount || 0;
+  const totalCompletedWorks = completedAnimeCount + completedMangaCount;
   const totalEpisodesWatched = userData.totalEpisodesWatched || 0;
+  const totalChaptersRead = userData.totalChaptersRead || 0;
   const listCount = userData.listCount || 0;
 
   switch (badgeId) {
     case 'badge_common_1':
       return commentsCount >= 1;
     case 'badge_good_1':
-      return ratingsCount >= 1 || listCount >= 3;
+      return ratingsCount >= 1 || listCount >= 3 || totalChaptersRead >= 5;
     case 'badge_1':
       return commentsCount >= 5;
     case 'badge_rare_2':
-      return listCount >= 5;
+      return listCount >= 5 || totalChaptersRead >= 15;
     case 'badge_2':
       return streakDays >= 7;
     case 'badge_3':
@@ -2375,9 +2378,9 @@ export function isBadgeUnlocked(badgeId: string, userData: any): boolean {
     case 'badge_leg_3':
       return likesReceived >= 15 || commentsCount >= 30;
     case 'badge_6':
-      return completedAnimeCount >= 5 || totalEpisodesWatched >= 40;
+      return totalCompletedWorks >= 5 || totalEpisodesWatched >= 40 || totalChaptersRead >= 80;
     case 'badge_cos_2':
-      return completedAnimeCount >= 15 || totalEpisodesWatched >= 120;
+      return totalCompletedWorks >= 15 || totalEpisodesWatched >= 120 || totalChaptersRead >= 250;
     default:
       return true;
   }
@@ -2392,11 +2395,11 @@ export function getBadgeRequirementDesc(badgeId: string): string {
       case 'badge_common_1':
         return 'كتابة تعليق واحد على الأقل';
       case 'badge_good_1':
-        return 'إرسال تقييم واحد فما فوق، أو وجود 3 عناصر في قائمتك';
+        return 'إرسال تقييم واحد، وجود 3 أعمال بالقائمة، أو قراءة 5 فصول مانجا';
       case 'badge_1':
-        return 'نشر 5 تعليقات أو ردود نقاشية في الأنمي';
+        return 'نشر 5 تعليقات أو ردود نقاشية في الأنمي أو المانجا';
       case 'badge_rare_2':
-        return 'إضافة 5 أعمال على الأقل إلى مكتبتك';
+        return 'إضافة 5 أعمال لمكتبتك أو قراءة 15 فصلاً';
       case 'badge_2':
         return 'تحقيق سلسلة دخول يومية متتالية لـ 7 أيام بلا انقطاع';
       case 'badge_3':
@@ -2410,9 +2413,9 @@ export function getBadgeRequirementDesc(badgeId: string): string {
       case 'badge_leg_3':
         return 'نيل 15 إعجاباً أو نشر 30 تعليقاً';
       case 'badge_6':
-        return 'إنهاء مشاهدة 5 أنميات، أو تخطي 40 حلقة';
+        return 'إنهاء 5 أعمال (أنمي/مانجا)، مشاهدة 40 حلقة، أو قراءة 80 فصلاً';
       case 'badge_cos_2':
-        return 'إنهاء مشاهدة 15 أنمي، أو تخطي 120 حلقة';
+        return 'إنهاء 15 عملاً (أنمي/مانجا)، مشاهدة 120 حلقة، أو قراءة 250 فصلاً';
       default:
         return 'تتطلب تفاعلاً مستمراً وإثبات جدارة في مجتمع الأوتاكو';
     }

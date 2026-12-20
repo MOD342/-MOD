@@ -13,6 +13,11 @@ import {
 } from 'firebase/firestore';
 import { handleFirestoreError, OperationType } from '../firebaseUtils';
 import { clientCache } from '../utils/clientCache';
+import { computeManualCompletionReward, getEconomyConfig } from './economyConfigService';
+
+export function getMangaRewards(chaptersCount: number) {
+  return computeManualCompletionReward('manga', chaptersCount);
+}
 import { MainListStatus, ACTIVE_LIST_STATUSES } from './listService';
 
 function isAuthenticatedOwner(id: string): boolean {
@@ -53,6 +58,7 @@ export interface MangaEntry {
   lastReadPage?: number;
   chaptersCount?: number;
   progress?: number;
+  completedXpClaimed?: boolean;
   addedAt: any;
   updatedAt: any;
 }
@@ -122,6 +128,7 @@ function normalizeMangaEntry(docId: string, raw: any): MangaEntry {
     lastReadPage: typeof raw?.lastReadPage === 'number' ? raw.lastReadPage : undefined,
     chaptersCount,
     progress,
+    completedXpClaimed: Boolean(raw?.completedXpClaimed),
     addedAt: raw?.addedAt || null,
     updatedAt: raw?.updatedAt || null,
   };
@@ -487,6 +494,8 @@ export const mangaListService = {
       lastReadPage?: number;
       chaptersCount?: number;
       progress?: number;
+      skipCompletionReward?: boolean;
+      awardCompletionReward?: boolean;
     },
   ): Promise<void> => {
     if (!isAuthenticatedOwner(userId)) {
@@ -573,6 +582,12 @@ export const mangaListService = {
         payload.progress = 0;
       }
 
+      let newlyCompletedManual = false;
+      if (nextStatus === 'completed' && prevStatus !== 'completed' && !existingData?.completedXpClaimed) {
+        newlyCompletedManual = true;
+        payload.completedXpClaimed = true;
+      }
+
       if (!existingData) {
         payload.addedAt = serverTimestamp();
       }
@@ -585,7 +600,36 @@ export const mangaListService = {
       } else if (prevStatus === 'completed' && nextStatus !== 'completed') {
         userProfileUpdates.completedMangaCount = increment(-1);
       }
-      if (Object.keys(userProfileUpdates).length > 0) {
+
+      if (newlyCompletedManual && data.awardCompletionReward && !data.skipCompletionReward) {
+        try {
+          const eco = getEconomyConfig();
+          const userSnap = await getDoc(doc(db, 'users', userId)).catch(() => null);
+          const rawDaily = userSnap?.exists() ? userSnap.data()?.dailyStats : null;
+          const todayStr = new Date().toDateString();
+          const priorManualToday =
+            rawDaily && rawDaily.date === todayStr
+              ? Number(rawDaily.manualCompletionsRewarded || 0)
+              : 0;
+          if (priorManualToday < eco.manualCompleteDailyCap) {
+            const rewards = getMangaRewards(chCount);
+            const { awardXP, normalizeDailyStats } = await import('./gamificationService');
+            const nextDaily = normalizeDailyStats(rawDaily, todayStr);
+            nextDaily.manualCompletionsRewarded = priorManualToday + 1;
+            userProfileUpdates.dailyStats = nextDaily;
+            await awardXP(userId, rewards.xp, rewards.coins, userProfileUpdates, {
+              bannerTitle: 'تم إكمال العمل وحصد المكافأة',
+              bannerBody: `+${rewards.xp} XP و +${rewards.coins} كوينز (ضمن الحصة اليومية)`,
+            });
+          } else if (Object.keys(userProfileUpdates).length > 0) {
+            updateDoc(doc(db, 'users', userId), userProfileUpdates).catch(() => {});
+          }
+        } catch {
+          if (Object.keys(userProfileUpdates).length > 0) {
+            updateDoc(doc(db, 'users', userId), userProfileUpdates).catch(() => {});
+          }
+        }
+      } else if (Object.keys(userProfileUpdates).length > 0) {
         updateDoc(doc(db, 'users', userId), userProfileUpdates).catch(() => {});
       }
 

@@ -56,24 +56,36 @@ function hashTokenDocId(token: string): string {
 
 async function fetchEdgePushApi(path: string, init?: RequestInit): Promise<Response | null> {
   const candidates = new Set<string>();
-  const resolvedHost = resolveApiBaseHost();
   const permanentHost = getEffectivePermanentApiUrl();
-  if (resolvedHost) candidates.add(resolvedHost.replace(/\/+$/, ''));
+  const resolvedHost = resolveApiBaseHost();
   if (permanentHost) candidates.add(permanentHost.replace(/\/+$/, ''));
+  if (resolvedHost) candidates.add(resolvedHost.replace(/\/+$/, ''));
   if (!Capacitor.isNativePlatform() && typeof window !== 'undefined' && window.location.origin.startsWith('http')) {
     candidates.add(window.location.origin.replace(/\/+$/, ''));
   }
 
+  let fallbackRes: Response | null = null;
   for (const cleanBase of candidates) {
     try {
       if (!cleanBase) continue;
       const res = await fetch(`${cleanBase}${path}`, init);
-      if (res.ok || res.status === 400 || res.status === 401 || res.status === 403) {
+      if (res.ok) {
+        if (path !== '/api/push/status') {
+          const clone: any = await res.clone().json().catch(() => null);
+          if (clone?.fcmUnconfigured) {
+            fallbackRes = res;
+            continue;
+          }
+        }
         return res;
+      }
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        fallbackRes = res;
+        continue;
       }
     } catch {}
   }
-  return null;
+  return fallbackRes;
 }
 
 export async function refreshFcmServerStatus(): Promise<boolean> {
@@ -107,17 +119,48 @@ export function getFcmClientStatus(): FcmClientStatus {
   };
 }
 
-function collectTrackedTitlesForUser(uid: string | null): {
+const TRACKED_TOPIC_PREFIX = 'otaku_trk_';
+
+function computeLocalTrackedMediaTopic(titleOrId: string): string | null {
+  const clean = String(titleOrId || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+  if (!clean) return null;
+  let h = 2166136261;
+  for (let i = 0; i < clean.length; i++) {
+    h ^= clean.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `${TRACKED_TOPIC_PREFIX}${(h >>> 0).toString(16)}`;
+}
+
+async function collectTrackedTitlesForUser(uid: string | null): Promise<{
   trackedAnimeTitles: string[];
   trackedMangaTitles: string[];
-} {
-  if (!uid) return { trackedAnimeTitles: [], trackedMangaTitles: [] };
+  animeLoaded: boolean;
+  mangaLoaded: boolean;
+}> {
+  if (!uid) {
+    return {
+      trackedAnimeTitles: [],
+      trackedMangaTitles: [],
+      animeLoaded: true,
+      mangaLoaded: true,
+    };
+  }
   const animeTitles: string[] = [];
   const mangaTitles: string[] = [];
+  let animeLoaded = false;
+  let mangaLoaded = false;
 
   try {
-    const animeEntries = listService.peekAnimeEntries(uid) || [];
-    for (const e of animeEntries) {
+    let animeEntries = listService.peekAnimeEntries(uid);
+    if (animeEntries === null) {
+      animeEntries = await listService.getAnimeEntries(uid);
+    }
+    animeLoaded = Array.isArray(animeEntries);
+    for (const e of animeEntries || []) {
       if (e.status === 'watching' || e.status === 'plan_to_watch' || e.isFavorite) {
         if (e.title) animeTitles.push(e.title);
       }
@@ -125,8 +168,12 @@ function collectTrackedTitlesForUser(uid: string | null): {
   } catch {}
 
   try {
-    const mangaEntries = mangaListService.peekMangaEntries(uid) || [];
-    for (const e of mangaEntries) {
+    let mangaEntries = mangaListService.peekMangaEntries(uid);
+    if (mangaEntries === null) {
+      mangaEntries = await mangaListService.getMangaEntries(uid);
+    }
+    mangaLoaded = Array.isArray(mangaEntries);
+    for (const e of mangaEntries || []) {
       if (e.status === 'watching' || e.status === 'plan_to_watch' || e.isFavorite) {
         if (e.title) mangaTitles.push(e.title);
       }
@@ -136,6 +183,8 @@ function collectTrackedTitlesForUser(uid: string | null): {
   return {
     trackedAnimeTitles: Array.from(new Set(animeTitles)).slice(0, 10),
     trackedMangaTitles: Array.from(new Set(mangaTitles)).slice(0, 10),
+    animeLoaded,
+    mangaLoaded,
   };
 }
 
@@ -185,7 +234,8 @@ export async function syncFcmTokenAndTopics(overrideToken?: string): Promise<voi
       }
 
       // 2. Register topic subscriptions via Cloudflare Worker FCM engine
-      const { trackedAnimeTitles, trackedMangaTitles } = collectTrackedTitlesForUser(uid);
+      const { trackedAnimeTitles, trackedMangaTitles, animeLoaded, mangaLoaded } =
+        await collectTrackedTitlesForUser(uid);
       let prevTopics: string[] = [];
       try {
         prevTopics = JSON.parse(localStorage.getItem(FCM_TRACKED_TOPICS_KEY) || '[]');
@@ -193,6 +243,21 @@ export async function syncFcmTokenAndTopics(overrideToken?: string): Promise<voi
       } catch {
         prevTopics = [];
       }
+
+      const activeTrackedTopics = new Set(
+        [
+          ...(prefs.systemEnabled && prefs.episodes === 'tracked' ? trackedAnimeTitles : []),
+          ...(prefs.systemEnabled && prefs.manga === 'tracked' ? trackedMangaTitles : []),
+        ]
+          .map((t) => computeLocalTrackedMediaTopic(t))
+          .filter((t): t is string => Boolean(t)),
+      );
+      const canPruneTracked =
+        (!prefs.systemEnabled || prefs.episodes !== 'tracked' || animeLoaded) &&
+        (!prefs.systemEnabled || prefs.manga !== 'tracked' || mangaLoaded);
+      const untrackedTopics = canPruneTracked
+        ? prevTopics.filter((t) => typeof t === 'string' && t.startsWith(TRACKED_TOPIC_PREFIX) && !activeTrackedTopics.has(t))
+        : [];
 
       const res = await fetchEdgePushApi('/api/push/register-device', {
         method: 'POST',
@@ -206,7 +271,7 @@ export async function syncFcmTokenAndTopics(overrideToken?: string): Promise<voi
           systemBroadcasts: prefs.systemBroadcasts,
           trackedAnimeTitles,
           trackedMangaTitles,
-          untrackedTopics: prevTopics,
+          untrackedTopics,
         }),
       });
 
@@ -219,9 +284,12 @@ export async function syncFcmTokenAndTopics(overrideToken?: string): Promise<voi
           cachedServerConfigured = true;
           localStorage.setItem(FCM_SERVER_STATUS_KEY, '1');
           if (Array.isArray(json.subscribedTrackedTopics)) {
+            const mergedTopics = canPruneTracked
+              ? json.subscribedTrackedTopics
+              : Array.from(new Set([...prevTopics, ...json.subscribedTrackedTopics]));
             localStorage.setItem(
               FCM_TRACKED_TOPICS_KEY,
-              JSON.stringify(json.subscribedTrackedTopics),
+              JSON.stringify(mergedTopics),
             );
           }
         }

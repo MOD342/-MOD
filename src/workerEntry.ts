@@ -1522,7 +1522,7 @@ async function handleEdgePushRoutes(
       success: true,
       configured: isFcmConfigured(env),
       runtime: 'cloudflare-workers',
-      cronSchedule: '*/15 * * * *',
+      cronSchedule: '0 */3 * * *',
       topics: FCM_TOPICS,
     });
   }
@@ -1596,16 +1596,22 @@ async function handleEdgePushRoutes(
             .filter((t): t is string => Boolean(t)),
         ),
       ).slice(0, 15);
+      const trackedTopicSet = new Set(trackedTopics);
       for (const topic of trackedTopics) {
         jobs.push(updateFcmTopicSubscription(authCtx.accessToken, fcmToken, topic, true));
       }
 
       if (Array.isArray(body?.untrackedTopics)) {
-        for (const oldTopic of body.untrackedTopics.slice(0, 10)) {
-          const t = String(oldTopic || '').trim();
-          if (t.startsWith('otaku_trk_')) {
-            jobs.push(updateFcmTopicSubscription(authCtx.accessToken, fcmToken, t, false));
-          }
+        const toUnsubscribe: string[] = Array.from(
+          new Set(
+            (body.untrackedTopics as unknown[])
+              .slice(0, 25)
+              .map((oldTopic) => String(oldTopic || '').trim())
+              .filter((t) => t.startsWith('otaku_trk_') && !trackedTopicSet.has(t)),
+          ),
+        );
+        for (const t of toUnsubscribe) {
+          jobs.push(updateFcmTopicSubscription(authCtx.accessToken, fcmToken, t, false));
         }
       }
 
@@ -1708,29 +1714,32 @@ async function handleEdgePushRoutes(
           ? 'animemod_episodes'
           : 'animemod_social';
 
-      let delivered = 0;
-      for (const entry of tokens.slice(0, 5)) {
-        const sendRes = await sendFcmV1Message(
-          env,
-          {
-            token: entry.token,
-            title,
-            body: msgBody,
-            imageUrl: typeof body?.imageUrl === 'string' ? body.imageUrl : undefined,
-            channelId,
-            linkTo: String(body?.linkTo || 'notifications'),
-            notifId: body?.notifId ? String(body.notifId) : undefined,
-            soundAndVibrate: entry.soundAndVibrate,
-            metadata: body?.metadata && typeof body.metadata === 'object' ? body.metadata : undefined,
-          },
-          authCtx,
-        );
-        if (sendRes.ok) {
-          delivered++;
-        } else if (sendRes.unregistered && entry.docPath) {
-          await deleteStaleFirestoreDoc(entry.docPath, authCtx.accessToken);
-        }
-      }
+      const deliveryResults = await Promise.allSettled(
+        tokens.slice(0, 5).map(async (entry) => {
+          const sendRes = await sendFcmV1Message(
+            env,
+            {
+              token: entry.token,
+              title,
+              body: msgBody,
+              imageUrl: typeof body?.imageUrl === 'string' ? body.imageUrl : undefined,
+              channelId,
+              linkTo: String(body?.linkTo || 'notifications'),
+              notifId: body?.notifId ? String(body.notifId) : undefined,
+              soundAndVibrate: entry.soundAndVibrate,
+              metadata: body?.metadata && typeof body.metadata === 'object' ? body.metadata : undefined,
+            },
+            authCtx,
+          );
+          if (!sendRes.ok && sendRes.unregistered && entry.docPath) {
+            await deleteStaleFirestoreDoc(entry.docPath, authCtx.accessToken);
+          }
+          return sendRes.ok;
+        }),
+      );
+      const delivered = deliveryResults.filter(
+        (r) => r.status === 'fulfilled' && r.value,
+      ).length;
 
       return jsonResponse({ success: true, delivered, totalDevices: tokens.length });
     } catch (err: any) {
@@ -1895,7 +1904,8 @@ export default {
 
       const edgeAnimeResp = await handleEdgeAnimeRoutes(request, url, env);
       if (edgeAnimeResp) {
-        if (cfCache && cacheKeyReq && edgeCacheTtl > 0 && edgeAnimeResp.status === 200) {
+        const isHybridFallback = edgeAnimeResp.headers.get('X-Hybrid-Fallback') === '1';
+        if (cfCache && cacheKeyReq && edgeCacheTtl > 0 && edgeAnimeResp.status === 200 && !isHybridFallback) {
           try {
             const respToServe = edgeAnimeResp;
             const cacheHeaders = new Headers(respToServe.headers);

@@ -23,7 +23,8 @@ import {
 } from 'lucide-react';
 import { shareContent, buildMangaSharePayload } from '../utils/shareHelper';
 import { useAuth } from '../contexts/AuthContext';
-import { mangaListService, type MangaEntry } from '../services/mangaListService';
+import { mangaListService, getMangaRewards, type MangaEntry } from '../services/mangaListService';
+import { getEconomyConfig } from '../services/economyConfigService';
 import { listService, type CustomList, type MainListStatus, isActiveLibraryEntry, getCustomListColorOption } from '../services/listService';
 import { getComments, addComment, type Comment } from '../services/animeInteractionService';
 import { downloadManagerService, useDownloadQueue } from '../services/downloadManagerService';
@@ -157,6 +158,8 @@ export default function MangaDetailsView({
   const [hoverRating, setHoverRating] = useState(0);
 
   const [showListModal, setShowListModal] = useState(false);
+  const [showCompleteConfirm, setShowCompleteConfirm] = useState(false);
+  const [completionNotice, setCompletionNotice] = useState<string | null>(null);
   const [newListName, setNewListName] = useState('');
   const [showBatchModal, setShowBatchModal] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; caption?: string } | null>(null);
@@ -508,11 +511,61 @@ export default function MangaDetailsView({
     });
   };
 
+  const isMangaOngoing = useMemo(() => {
+    const st = String(manga?.status || '').toLowerCase();
+    return (
+      st.includes('releasing') ||
+      st.includes('ongoing') ||
+      st.includes('مستمر') ||
+      st.includes('جاري')
+    );
+  }, [manga?.status]);
+
+  const showTempNotice = useCallback((msg: string) => {
+    setCompletionNotice(msg);
+    window.setTimeout(() => {
+      setCompletionNotice((curr) => (curr === msg ? null : curr));
+    }, 3500);
+  }, []);
+
+  const executeCompleteStatus = async (claimReward: boolean) => {
+    if (!user || !manga) return;
+    setShowCompleteConfirm(false);
+    await mangaListService.saveMangaEntry(user.id, String(manga._id), {
+      title: manga.title,
+      posterUrl: manga.posterUrl,
+      mediaFormat: manga.mediaFormat,
+      countryOfOrigin: manga.countryOfOrigin,
+      releaseYear: String(manga.releaseYear || ''),
+      chaptersCount: manga.chaptersCount || chapters.length || undefined,
+      status: 'completed',
+      customLists: userEntry?.customLists || {},
+      awardCompletionReward: claimReward,
+      skipCompletionReward: !claimReward,
+    });
+    if (!claimReward) {
+      showTempNotice('تمت إضافة العمل إلى المكتملين بدون مكافأة');
+    }
+    void loadUserState();
+  };
+
   const handleSelectListStatus = async (status: MainListStatus) => {
     if (!user) return signIn();
     if (!manga) return;
     const nextStatus = userEntry?.status === status ? 'none' : status;
     setShowListModal(false);
+
+    if (nextStatus === 'completed') {
+      if (isMangaOngoing) {
+        showTempNotice('لا يمكن نقل عمل مستمر إلى قائمة مكتمل حالياً');
+        return;
+      }
+      if (!userEntry?.completedXpClaimed) {
+        setShowCompleteConfirm(true);
+        return;
+      }
+    }
+
     await mangaListService.saveMangaEntry(user.id, String(manga._id), {
       title: manga.title,
       posterUrl: manga.posterUrl,
@@ -1777,6 +1830,103 @@ export default function MangaDetailsView({
                   </form>
                 </motion.div>
               </div>
+            )}
+          </AnimatePresence>
+
+          <AnimatePresence>
+            {showCompleteConfirm && (() => {
+              const totalCh = Number(manga.chaptersCount || chapters.length || 0);
+              const reward = getMangaRewards(totalCh);
+              const eco = getEconomyConfig();
+              return (
+                <div
+                  className="fixed inset-0 z-[135] flex items-center justify-center p-4 font-sans"
+                  style={{ height: 'var(--vv-height, 100dvh)' }}
+                  dir="rtl"
+                >
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    onClick={() => setShowCompleteConfirm(false)}
+                    className="absolute inset-0 bg-black/85 backdrop-blur-sm"
+                  />
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.94, y: 12 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.94, y: 12 }}
+                    className="relative w-full max-w-md bg-[#0f0f13] border border-amber-500/30 rounded-3xl p-5 space-y-4 z-10 shadow-2xl"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
+                          <CheckCircle2 size={20} />
+                        </div>
+                        <div>
+                          <h3 className="text-base font-black text-white">تأكيد إكمال العمل</h3>
+                          <p className="text-[11px] font-bold text-neutral-400">
+                            {totalCh > 0 ? `${totalCh} فصل مسجل` : 'إكمال يدوي للمكتبة'}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowCompleteConfirm(false)}
+                        aria-label="إغلاق"
+                        className="w-9 h-9 rounded-xl bg-neutral-900 flex items-center justify-center text-neutral-400 hover:text-white cursor-pointer"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+
+                    <div className="bg-amber-500/10 border border-amber-500/20 rounded-2xl p-3.5 space-y-1.5">
+                      <p className="text-xs font-bold text-neutral-200 leading-relaxed">
+                        اختر طريقة إضافة <span className="text-amber-300">{getUnifiedWorkTitle(manga, 'هذا العمل')}</span> إلى قائمة المكتملين:
+                      </p>
+                      <div className="flex items-center gap-3 pt-1 text-xs font-black">
+                        <span className="text-amber-300">+{reward.xp} XP</span>
+                        <span className="text-neutral-600">•</span>
+                        <span className="text-emerald-300">+{reward.coins} كوينز</span>
+                      </div>
+                      <p className="text-[10px] font-bold text-neutral-400">
+                        المكافآت اليدوية موحدة ومحدودة بـ {eco.manualCompleteDailyCap} أعمال يومياً للأنمي والمانجا معاً.
+                      </p>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={() => void executeCompleteStatus(true)}
+                        className="w-full min-h-[46px] px-4 rounded-2xl bg-gradient-to-l from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-black text-xs font-black transition cursor-pointer"
+                      >
+                        تأكيد الإكمال وحصد المكافأة
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void executeCompleteStatus(false)}
+                        className="w-full min-h-[44px] px-4 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-200 text-xs font-bold transition cursor-pointer"
+                      >
+                        قرأته سابقاً / إضافة سريعة للقائمة بدون مكافأة
+                      </button>
+                    </div>
+                  </motion.div>
+                </div>
+              );
+            })()}
+          </AnimatePresence>
+
+          <AnimatePresence>
+            {completionNotice && (
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 16 }}
+                dir="rtl"
+                className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[140] max-w-[90vw] px-4 py-2.5 rounded-2xl bg-[#111116]/95 border border-amber-500/35 text-xs font-bold text-amber-200 shadow-2xl flex items-center gap-2 backdrop-blur-md"
+              >
+                <AlertCircle size={15} className="text-amber-400 shrink-0" />
+                <span>{completionNotice}</span>
+              </motion.div>
             )}
           </AnimatePresence>
         </ViewportPortal>
