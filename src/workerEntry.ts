@@ -1852,15 +1852,15 @@ export default {
         } catch {}
       }
 
-      // Keep isolate sources registry hydrated from Firestore (returns instantly from 5m cache when warm)
-      await Promise.race([
-        syncSourcesRegistryFromFirestoreRest(
-          env.FIREBASE_PROJECT_ID || firebaseConfig.projectId,
-          env.FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId,
-          { ttlMs: 5 * 60 * 1000, timeoutMs: 1600 },
-        ).catch(() => null),
-        new Promise((r) => setTimeout(r, 1600)),
-      ]);
+      // Keep isolate sources registry hydrated from Firestore without blocking cold API requests.
+      // Admin endpoints explicitly await fresh sync before mutating/reading config.
+      const sourcesSyncPromise = syncSourcesRegistryFromFirestoreRest(
+        env.FIREBASE_PROJECT_ID || firebaseConfig.projectId,
+        env.FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId,
+        { ttlMs: 5 * 60 * 1000, timeoutMs: 1600 },
+      ).catch(() => null);
+      if (ctx?.waitUntil) ctx.waitUntil(sourcesSyncPromise);
+      else void sourcesSyncPromise;
 
       // Admin authentication & moderation action authorization run natively on Edge
       // even when BACKEND_API_URL is unset or cold-sleeping.

@@ -835,15 +835,15 @@ async function queryAniListEdge(query: string, variables: Record<string, any> = 
           headers: {
             'Content-Type': 'application/json',
             Accept: 'application/json',
-            'User-Agent': EDGE_STREAM_UA,
+            'User-Agent': EDGE_API_UA,
           },
           body: JSON.stringify({ query, variables }),
         },
-        7000,
+        4500,
       );
-      if (res.status === 429 || res.status >= 500) {
-        if (attempt < 2) {
-          await new Promise((r) => setTimeout(r, 350 * attempt));
+      if (res.status === 403 || res.status === 429 || res.status >= 500) {
+        if (attempt < 2 && res.status !== 403) {
+          await new Promise((r) => setTimeout(r, 250 * attempt));
           continue;
         }
         throw new Error(`AniList HTTP ${res.status}`);
@@ -852,14 +852,14 @@ async function queryAniListEdge(query: string, variables: Record<string, any> = 
       const json: any = await res.json();
       if (json?.data) return json.data;
       if (attempt < 2) {
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 200));
         continue;
       }
       return null;
     } catch (err) {
       lastErr = err;
       if (attempt < 2) {
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => setTimeout(r, 200));
         continue;
       }
     }
@@ -5728,6 +5728,52 @@ export async function handleEdgeAnimeSearch(url: URL): Promise<Response> {
   );
 }
 
+async function fetchJikanEdgeList(jikanUrl: string): Promise<{ items: any[]; hasNext: boolean }> {
+  try {
+    const res = await fetchEdgeTimeout(
+      jikanUrl,
+      { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
+      4500,
+    );
+    if (!res.ok) return { items: [], hasNext: false };
+    const json: any = await res.json();
+    const raw: any[] = Array.isArray(json?.data) ? json.data : [];
+    const items = raw
+      .map((j) => mapJikanToEdgeMedia(j))
+      .filter(Boolean)
+      .map((m) => mapAniListCardEdge(m));
+    return {
+      items,
+      hasNext: Boolean(json?.pagination?.has_next_page),
+    };
+  } catch {
+    return { items: [], hasNext: false };
+  }
+}
+
+async function fetchKitsuEdgeList(kitsuUrl: string): Promise<{ items: any[]; hasNext: boolean }> {
+  try {
+    const res = await fetchEdgeTimeout(
+      kitsuUrl,
+      { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/vnd.api+json' } },
+      4500,
+    );
+    if (!res.ok) return { items: [], hasNext: false };
+    const json: any = await res.json();
+    const raw: any[] = Array.isArray(json?.data) ? json.data : [];
+    const items = raw
+      .map((k) => mapKitsuToEdgeMedia(k))
+      .filter(Boolean)
+      .map((m) => mapAniListCardEdge(m));
+    return {
+      items,
+      hasNext: Boolean(json?.links?.next),
+    };
+  } catch {
+    return { items: [], hasNext: false };
+  }
+}
+
 export async function handleEdgeAnimeSeason(url: URL): Promise<Response> {
   const rawSeason = (url.searchParams.get('season') || '').trim();
   const rawYear = parseInt(url.searchParams.get('year') || '0', 10) || 0;
@@ -5749,6 +5795,21 @@ export async function handleEdgeAnimeSeason(url: URL): Promise<Response> {
       return edgeJson({ success: true, data: list.map(mapAniListCardEdge) });
     }
   } catch {}
+
+  const seasonLower = String(win.season || '').toLowerCase();
+  const jikanUrl = rawSeason && rawSeason !== 'auto' && rawSeason !== 'now'
+    ? `https://api.jikan.moe/v4/seasons/${win.year}/${seasonLower}?limit=24&sfw=true`
+    : `https://api.jikan.moe/v4/seasons/now?limit=24&sfw=true`;
+  const jikanFb = await fetchJikanEdgeList(jikanUrl);
+  if (jikanFb.items.length > 0) {
+    return edgeJson({ success: true, source: 'jikan-fallback', data: jikanFb.items });
+  }
+  const kitsuFb = await fetchKitsuEdgeList(
+    `https://kitsu.io/api/edge/anime?filter[status]=current&sort=-userCount&page[limit]=20`,
+  );
+  if (kitsuFb.items.length > 0) {
+    return edgeJson({ success: true, source: 'kitsu-fallback', data: kitsuFb.items });
+  }
 
   return edgeJson({ success: false, hybridFallback: true, data: [] }, 200, { 'X-Hybrid-Fallback': '1' });
 }
@@ -5784,6 +5845,38 @@ export async function handleEdgeAnimeCollection(kind: 'top' | 'movies' | 'dubbed
       });
     }
   } catch {}
+
+  const jikanUrl =
+    kind === 'movies'
+      ? `https://api.jikan.moe/v4/top/anime?type=movie&page=${page}&limit=25&sfw=true`
+      : `https://api.jikan.moe/v4/top/anime?page=${page}&limit=25&sfw=true`;
+  const jikanFb = await fetchJikanEdgeList(jikanUrl);
+  if (jikanFb.items.length > 0) {
+    return edgeJson({
+      success: true,
+      source: 'jikan-fallback',
+      page,
+      hasNext: jikanFb.hasNext,
+      hasPrev: page > 1,
+      data: jikanFb.items,
+    });
+  }
+  const offset = (page - 1) * 20;
+  const kitsuUrl =
+    kind === 'movies'
+      ? `https://kitsu.io/api/edge/anime?filter[subtype]=movie&sort=-averageRating&page[limit]=20&page[offset]=${offset}`
+      : `https://kitsu.io/api/edge/anime?sort=-averageRating&page[limit]=20&page[offset]=${offset}`;
+  const kitsuFb = await fetchKitsuEdgeList(kitsuUrl);
+  if (kitsuFb.items.length > 0) {
+    return edgeJson({
+      success: true,
+      source: 'kitsu-fallback',
+      page,
+      hasNext: kitsuFb.hasNext,
+      hasPrev: page > 1,
+      data: kitsuFb.items,
+    });
+  }
 
   return edgeJson(
     { success: false, hybridFallback: true, page, hasNext: false, hasPrev: page > 1, data: [] },
@@ -5835,6 +5928,36 @@ async function fetchEdgeScheduleForDay(dayParam: string): Promise<any[]> {
       });
     if (matched.length > 0) return matched;
   } catch {}
+
+  try {
+    const res = await fetchEdgeTimeout(
+      `https://api.jikan.moe/v4/schedules?filter=${encodeURIComponent(day)}&limit=24&sfw=true`,
+      { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
+      4500,
+    );
+    if (res.ok) {
+      const json: any = await res.json();
+      const raw: any[] = Array.isArray(json?.data) ? json.data : [];
+      const mapped = raw
+        .map((j) => {
+          const media = mapJikanToEdgeMedia(j);
+          if (!media) return null;
+          const card = mapAniListCardEdge(media);
+          return {
+            ...card,
+            images: j.images || { jpg: { large_image_url: card.posterUrl, image_url: card.posterUrl } },
+            score: card.rating,
+            episodes: card.episodesCount || j.episodes || undefined,
+            year: Number(card.releaseYear) || new Date().getFullYear(),
+            broadcast: { time: j.broadcast?.time || '00:00', day },
+            genres: card.genres.map((g: string) => ({ name: g })),
+          };
+        })
+        .filter(Boolean);
+      if (mapped.length > 0) return mapped;
+    }
+  } catch {}
+
   return [];
 }
 
@@ -5897,19 +6020,55 @@ export async function handleEdgeDashboard(url: URL): Promise<Response> {
     fetchCombinedDubbedCatalogEdge(1, '').catch(() => ({ items: [], hasNext: false })),
   ]);
 
-  if (!aniBundle && recentEpisodes.length === 0) {
-    return edgeJson({ success: false, hybridFallback: true }, 200, { 'X-Hybrid-Fallback': '1' });
-  }
-
-  const top5 = (aniBundle?.slider?.media || []).slice(0, 12).map(mapAniListCardEdge);
-  const popular = (aniBundle?.trending?.media || []).slice(0, 14).map((m: any) => ({
+  let top5 = (aniBundle?.slider?.media || []).slice(0, 12).map(mapAniListCardEdge);
+  let popular = (aniBundle?.trending?.media || []).slice(0, 14).map((m: any) => ({
     ...mapAniListCardEdge(m),
     isDailyTrending: true,
   }));
-  const currentSeason = (aniBundle?.season?.media || []).map(mapAniListCardEdge);
-  const movies = (aniBundle?.movies?.media || []).map(mapAniListCardEdge);
-  const topAnime = (aniBundle?.topAnime?.media || []).map(mapAniListCardEdge);
+  let currentSeason = (aniBundle?.season?.media || []).map(mapAniListCardEdge);
+  let movies = (aniBundle?.movies?.media || []).map(mapAniListCardEdge);
+  let topAnime = (aniBundle?.topAnime?.media || []).map(mapAniListCardEdge);
   const dubbedAnime = (dubbedBundle?.items || []).slice(0, 18);
+
+  if (!aniBundle) {
+    const [fbSeason, fbTop, fbMovies] = await Promise.all([
+      fetchJikanEdgeList('https://api.jikan.moe/v4/seasons/now?limit=20&sfw=true'),
+      fetchJikanEdgeList('https://api.jikan.moe/v4/top/anime?limit=18&sfw=true'),
+      fetchJikanEdgeList('https://api.jikan.moe/v4/top/anime?type=movie&limit=16&sfw=true'),
+    ]);
+    currentSeason = fbSeason.items;
+    topAnime = fbTop.items;
+    movies = fbMovies.items;
+    if (currentSeason.length === 0) {
+      const kitsuCur = await fetchKitsuEdgeList(
+        'https://kitsu.io/api/edge/anime?filter[status]=current&sort=-userCount&page[limit]=18',
+      );
+      currentSeason = kitsuCur.items;
+    }
+    if (topAnime.length === 0) {
+      const kitsuTop = await fetchKitsuEdgeList(
+        'https://kitsu.io/api/edge/anime?sort=-averageRating&page[limit]=18',
+      );
+      topAnime = kitsuTop.items;
+    }
+    popular = (currentSeason.length > 0 ? currentSeason : topAnime).slice(0, 14).map((m: any) => ({
+      ...m,
+      isDailyTrending: true,
+    }));
+    top5 =
+      sliderMode === 'all_time_best' || sliderMode === 'classic_historical'
+        ? topAnime.slice(0, 12)
+        : (currentSeason.length > 0 ? currentSeason : topAnime).slice(0, 12);
+  }
+
+  if (
+    top5.length === 0 &&
+    popular.length === 0 &&
+    currentSeason.length === 0 &&
+    recentEpisodes.length === 0
+  ) {
+    return edgeJson({ success: false, hybridFallback: true }, 200, { 'X-Hybrid-Fallback': '1' });
+  }
 
   return edgeJson({
     success: true,
@@ -6332,6 +6491,111 @@ export async function handleEdgeMangaHub(url: URL, mode: 'hub' | 'trending' | 'l
       },
     });
   } catch {
+    try {
+      const fetchMdList = async (params: string) => {
+        const mdRes = await fetchEdgeTimeout(
+          `${EDGE_MANGADEX_API}/manga?includes[]=cover_art&contentRating[]=safe&contentRating[]=suggestive&${params}`,
+          { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
+          4500,
+        );
+        if (!mdRes.ok) return { items: [] as any[], hasNext: false };
+        const mdJson: any = await mdRes.json();
+        const rows: any[] = Array.isArray(mdJson?.data) ? mdJson.data : [];
+        const items = rows
+          .map((row) => {
+            const attr = row?.attributes || {};
+            const titleObj = attr.title || {};
+            const engTitle = titleObj.en || titleObj['ja-ro'] || Object.values(titleObj)[0] || 'Manga';
+            const coverRel = (row?.relationships || []).find((r: any) => r?.type === 'cover_art');
+            const coverFile = coverRel?.attributes?.fileName;
+            const coverUrl = coverFile
+              ? buildEdgeMangaImageProxyUrl(`https://uploads.mangadex.org/covers/${row.id}/${coverFile}.256.jpg`)
+              : '';
+            const origLang = String(attr.originalLanguage || 'ja').toLowerCase();
+            const countryCode = origLang === 'ko' ? 'KR' : origLang === 'zh' || origLang === 'zh-hk' ? 'CN' : 'JP';
+            const meta = getEdgeMangaOriginMeta(countryCode, null);
+            const alId = Number(attr.links?.al || 0) || null;
+            const malId = Number(attr.links?.mal || 0) || null;
+            const idStr = alId ? String(alId) : `md-${row.id}`;
+            return {
+              _id: idStr,
+              anilistId: alId,
+              malId,
+              mangadexId: String(row.id),
+              mediaType: 'manga' as const,
+              title: String(engTitle),
+              englishTitle: String(engTitle),
+              romajiTitle: String(titleObj['ja-ro'] || engTitle),
+              nativeTitle: String(titleObj.ja || titleObj.ko || titleObj.zh || ''),
+              synonyms: [],
+              posterUrl: coverUrl,
+              bannerUrl: '',
+              rating: 8.2,
+              status: normalizeEdgeMangaStatus(String(attr.status || 'ongoing').toUpperCase()),
+              ...meta,
+              genres: (Array.isArray(attr.tags) ? attr.tags : [])
+                .map((t: any) => t?.attributes?.name?.en)
+                .filter(Boolean)
+                .slice(0, 5)
+                .map((g: string) => translateGenreToArabic(g)),
+              chaptersCount: attr.lastChapter ? Number(attr.lastChapter) || null : null,
+              volumesCount: attr.lastVolume ? Number(attr.lastVolume) || null : null,
+              releaseYear: attr.year || null,
+            };
+          })
+          .filter(Boolean);
+        return { items, hasNext: Number(mdJson?.total || 0) > (page * 20) };
+      };
+
+      const langFilter =
+        countryVar === 'KR'
+          ? '&originalLanguage[]=ko'
+          : countryVar === 'CN'
+          ? '&originalLanguage[]=zh&originalLanguage[]=zh-hk'
+          : countryVar === 'JP'
+          ? '&originalLanguage[]=ja'
+          : '';
+      const offset = (page - 1) * 20;
+      const [mdTrending, mdLatest, mdTop, mdKr, mdJp, mdCn] = await Promise.all([
+        fetchMdList(`limit=16&order[followedCount]=desc${langFilter}`),
+        fetchMdList(`limit=20&offset=${offset}&order[latestUploadedChapter]=desc${langFilter}`),
+        mode === 'hub' ? fetchMdList(`limit=16&order[rating]=desc${langFilter}`) : Promise.resolve({ items: [], hasNext: false }),
+        mode === 'hub' && !countryVar ? fetchMdList(`limit=12&order[followedCount]=desc&originalLanguage[]=ko`) : Promise.resolve({ items: [], hasNext: false }),
+        mode === 'hub' && !countryVar ? fetchMdList(`limit=12&order[followedCount]=desc&originalLanguage[]=ja`) : Promise.resolve({ items: [], hasNext: false }),
+        mode === 'hub' && !countryVar ? fetchMdList(`limit=12&order[followedCount]=desc&originalLanguage[]=zh&originalLanguage[]=zh-hk`) : Promise.resolve({ items: [], hasNext: false }),
+      ]);
+
+      if (mode === 'trending' && mdTrending.items.length > 0) {
+        return edgeJson({ success: true, source: 'mangadex-fallback', data: mdTrending.items });
+      }
+      if (mode === 'latest' && mdLatest.items.length > 0) {
+        return edgeJson({
+          success: true,
+          source: 'mangadex-fallback',
+          data: mdLatest.items,
+          pagination: { has_next_page: mdLatest.hasNext, current_page: page },
+        });
+      }
+      if (mdTrending.items.length > 0 || mdLatest.items.length > 0) {
+        return edgeJson({
+          success: true,
+          source: 'mangadex-fallback',
+          data: {
+            trending: mdTrending.items,
+            latest: mdLatest.items,
+            topRated: mdTop.items.length > 0 ? mdTop.items : mdTrending.items,
+            completed: [],
+            actionFantasy: mdTrending.items.slice(0, 12),
+            romanceDrama: [],
+            manhwaKr: mdKr.items,
+            mangaJp: mdJp.items,
+            manhuaCn: mdCn.items,
+            hasNextPage: mdLatest.hasNext,
+            currentPage: page,
+          },
+        });
+      }
+    } catch {}
     return edgeJson({ success: false, hybridFallback: true, data: [] }, 200, { 'X-Hybrid-Fallback': '1' });
   }
 }

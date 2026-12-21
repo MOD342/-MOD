@@ -3319,10 +3319,10 @@ const mappedHonors: StoreItem[] = honorsList.map((item, idx) => {
   };
 });
 
-// Curated small selection of standout VIP-only (coin-priced) and Real-Money ($) collectibles.
-// Keeping 90%+ of the store free-to-earn via normal coins while letting flagship items stand out.
+// Curated standout VIP-only (coin-priced) and Real-Money ($) collectibles.
+// Strictly mutually exclusive: 50 VIP-only total (49 here + boost_shield_pack5) & 50 Real-Money-only total.
 const CURATED_VIP_ITEMS: Record<string, { price: number; minLevel?: number }> = {
-  // Avatars (10 iconic fan favorites)
+  // Avatars (19 iconic fan favorites)
   av_ani_127691: { price: 2400, minLevel: 10 }, // Satoru Gojou
   av_ani_14: { price: 2100, minLevel: 10 }, // Itachi Uchiha
   av_ani_27: { price: 2000, minLevel: 10 }, // Killua Zoldyck
@@ -3333,7 +3333,16 @@ const CURATED_VIP_ITEMS: Record<string, { price: number; minLevel?: number }> = 
   av_ani_85: { price: 2100, minLevel: 10 }, // Kakashi Hatake
   av_ani_176754: { price: 2200, minLevel: 10 }, // Frieren
   av_ani_127222: { price: 1900, minLevel: 10 }, // Mai Sakurajima
-  // Banners (10 cinematic masterpieces)
+  av_ani_88572: { price: 1950, minLevel: 10 }, // Emilia
+  av_ani_89334: { price: 1900, minLevel: 10 }, // Arataka Reigen
+  av_ani_34470: { price: 2050, minLevel: 10 }, // Kurisu Makise
+  av_ani_35252: { price: 2100, minLevel: 10 }, // Rintarou Okabe
+  av_ani_120649: { price: 1950, minLevel: 10 }, // Kaguya Shinomiya
+  av_ani_28: { price: 2050, minLevel: 10 }, // Kurapika
+  av_ani_126824: { price: 2000, minLevel: 10 }, // Maomao
+  av_ani_90169: { price: 2150, minLevel: 10 }, // Violet Evergarden
+  av_ani_89198: { price: 2100, minLevel: 10 }, // Osamu Dazai
+  // Banners (18 cinematic masterpieces)
   ban_ani_110277: { price: 2300, minLevel: 10 }, // Shingeki no Kyojin: The Final Season
   ban_ani_11061: { price: 2000, minLevel: 10 }, // HUNTER×HUNTER (2011)
   ban_ani_1535: { price: 2100, minLevel: 10 }, // DEATH NOTE
@@ -3344,20 +3353,32 @@ const CURATED_VIP_ITEMS: Record<string, { price: number; minLevel?: number }> = 
   ban_ani_21507: { price: 1950, minLevel: 10 }, // Mob Psycho 100
   ban_ani_104578: { price: 2250, minLevel: 10 }, // Shingeki no Kyojin S3 Part 2
   ban_ani_140960: { price: 1950, minLevel: 10 }, // SPY×FAMILY
-  // Frames (4 — flagship animated SVG crests)
+  ban_ani_20954: { price: 2000, minLevel: 10 }, // Koe no Katachi
+  ban_ani_20665: { price: 1950, minLevel: 10 }, // Your Lie in April
+  ban_ani_21234: { price: 1900, minLevel: 10 }, // Erased
+  ban_ani_101291: { price: 1950, minLevel: 10 }, // Bunny Girl Senpai
+  ban_ani_101921: { price: 1950, minLevel: 10 }, // Kaguya-sama
+  ban_ani_19815: { price: 2000, minLevel: 10 }, // No Game No Life
+  ban_ani_20447: { price: 1900, minLevel: 10 }, // Noragami
+  ban_ani_124080: { price: 1900, minLevel: 10 }, // Horimiya
+  // Frames (6 — flagship animated SVG crests)
   fr_vip_obsidian_sovereign: { price: 2500, minLevel: 1 }, // عرش الأوبسيديان والذهب
   fr_s_1: { price: 1900, minLevel: 10 }, // أرجوان الرداء (السوسانو)
   fr_3: { price: 2100, minLevel: 10 }, // غضب الهاكي الملكي
   fr_orv_constellation: { price: 2050, minLevel: 10 }, // عقد الكوكبة الفضية
-  // Comment Cards (4 — ornate collectible cards)
+  fr_egypt_gold: { price: 2000, minLevel: 10 }, // فرعون الذهب
+  fr_octagon_gold: { price: 1950, minLevel: 10 }, // المثمّن الذهبي
+  // Comment Cards (6 — ornate collectible cards)
   cc_vip_obsidian_royal: { price: 2400, minLevel: 1 }, // بطاقة العرش الملكي
   cc_unlimited_void: { price: 2200, minLevel: 10 }, // بطاقة مجال اللانهاية الفضائية
   cc_eclipse_horizon: { price: 2100, minLevel: 10 }, // لوحة أفق الكسوف الأسود
   cc_steins_matrix: { price: 1950, minLevel: 10 }, // بطاقة عدّاد خط الزمن
+  cc_shinigami_seal: { price: 1950, minLevel: 10 }, // ختم الشينيغامي
+  cc_blood_moon: { price: 2000, minLevel: 10 }, // قمر الدم القرمزي
 };
 
 const CURATED_REAL_MONEY_ITEMS: Record<string, { realPriceLabel: string }> = {
-  // Avatars (10 mega-icons)
+  // Avatars (19 mega-icons)
   av_ani_45627: { realPriceLabel: '$2' }, // Levi
   av_ani_40: { realPriceLabel: '$2.5' }, // Luffy Monkey
   av_ani_40882: { realPriceLabel: '$2.5' }, // Eren Yeager
@@ -3368,7 +3389,16 @@ const CURATED_REAL_MONEY_ITEMS: Record<string, { realPriceLabel: string }> = {
   av_ani_17: { realPriceLabel: '$2.5' }, // Naruto Uzumaki
   av_ani_126071: { realPriceLabel: '$2' }, // Tanjirou Kamado
   av_ani_80: { realPriceLabel: '$2' }, // Light Yagami
-  // Banners (10 blockbuster covers)
+  av_ani_127212: { realPriceLabel: '$2' }, // Yuuji Itadori
+  av_ani_130102: { realPriceLabel: '$2' }, // Denji
+  av_ani_137079: { realPriceLabel: '$2' }, // Power
+  av_ani_89616: { realPriceLabel: '$2' }, // Shigeo Kageyama
+  av_ani_11: { realPriceLabel: '$2.5' }, // Edward Elric
+  av_ani_89220: { realPriceLabel: '$2' }, // Shouto Todoroki
+  av_ani_88892: { realPriceLabel: '$2' }, // Katsuki Bakugou
+  av_ani_126635: { realPriceLabel: '$2' }, // Megumi Fushiguro
+  av_ani_88575: { realPriceLabel: '$2' }, // Rem
+  // Banners (18 blockbuster covers)
   ban_ani_113415: { realPriceLabel: '$2.5' }, // Jujutsu Kaisen
   ban_ani_21: { realPriceLabel: '$3' }, // ONE PIECE
   ban_ani_16498: { realPriceLabel: '$2.5' }, // Shingeki no Kyojin
@@ -3379,18 +3409,29 @@ const CURATED_REAL_MONEY_ITEMS: Record<string, { realPriceLabel: string }> = {
   ban_ani_21519: { realPriceLabel: '$2' }, // Kimi no Na wa.
   ban_ani_20: { realPriceLabel: '$2' }, // NARUTO
   ban_ani_21459: { realPriceLabel: '$2' }, // Boku no Hero Academia
-  // Frames (5 — flagship animated SVG crests)
+  ban_ani_20958: { realPriceLabel: '$2' }, // Shingeki no Kyojin S2
+  ban_ani_11757: { realPriceLabel: '$2' }, // Sword Art Online
+  ban_ani_99147: { realPriceLabel: '$2.5' }, // Shingeki no Kyojin S3
+  ban_ani_21856: { realPriceLabel: '$1.5' }, // Boku no Hero Academia 2
+  ban_ani_101759: { realPriceLabel: '$2' }, // Yakusoku no Neverland
+  ban_ani_20464: { realPriceLabel: '$2' }, // Haikyuu!!
+  ban_ani_97940: { realPriceLabel: '$2' }, // Black Clover
+  ban_ani_101348: { realPriceLabel: '$2.5' }, // Vinland Saga
+  // Frames (7 — flagship animated SVG crests)
   fr_paid_cosmic_phoenix: { realPriceLabel: '$3.5' }, // أجنحة العنقاء الكونية
   fr_paid_abyss_leviathan: { realPriceLabel: '$3.5' }, // تاج ليفياثان الأعماق
   fr_10: { realPriceLabel: '$2.5' }, // مجد ملك القراصنة الذهبي
   fr_5: { realPriceLabel: '$3' }, // الغريزة الكونية سداسية الأضلاع
   fr_berserk_eclipse: { realPriceLabel: '$2.5' }, // وشم الكسوف الحديدي
-  // Comment Cards (5 — ornate collectible cards)
+  fr_new_plasma_hex: { realPriceLabel: '$2.5' }, // السداسي البلازمي
+  fr_hexagon_ruby: { realPriceLabel: '$2' }, // السداسي الياقوتي
+  // Comment Cards (6 — ornate collectible cards)
   cc_paid_phoenix_scroll: { realPriceLabel: '$3.5' }, // مخطوطة العنقاء الذهبية
   cc_paid_leviathan_tide: { realPriceLabel: '$3.5' }, // لوحة ليفياثان الأعماق
   cc_gear_fifth: { realPriceLabel: '$3' }, // بطاقة الجير الخامس المتألقة
   cc_sukuna_ember: { realPriceLabel: '$2.5' }, // بطاقة الضريح الخبيث
   cc_orv_starstream: { realPriceLabel: '$2.5' }, // بطاقة تيار النجوم
+  cc_cyber_prism_fx: { realPriceLabel: '$2.5' }, // منشور السايبر
 };
 
 export const STORE_ITEMS: StoreItem[] = [
