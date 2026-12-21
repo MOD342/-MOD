@@ -6,9 +6,6 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "keep_vars": true,
-  "placement": {
-    "mode": "smart"
-  },
   "observability": {
     "enabled": true,
     "logs": {
