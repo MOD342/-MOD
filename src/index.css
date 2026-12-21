@@ -732,3 +732,59 @@ html[data-resolved-theme="light"] .customize-scroll::-webkit-scrollbar-track {
 html[data-resolved-theme="light"] .customize-scroll::-webkit-scrollbar-thumb {
   background: rgba(15, 23, 42, 0.22);
 }
+
+/* Ornate Frame & Comment Card Compositor Animations (5s entrance then settle cleanly) */
+@keyframes frameSpinSettle {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+@keyframes frameSpinReverseSettle {
+  0% { transform: rotate(360deg); }
+  100% { transform: rotate(0deg); }
+}
+@keyframes frameFloatSettle {
+  0% { transform: translateY(0px); }
+  25% { transform: translateY(-2.4px); }
+  50% { transform: translateY(0px); }
+  75% { transform: translateY(-2px); }
+  100% { transform: translateY(0px); }
+}
+@keyframes frameBreatheSettle {
+  0% { opacity: 0.9; transform: scale(1); }
+  30% { opacity: 1; transform: scale(1.035); }
+  60% { opacity: 0.95; transform: scale(1.01); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes cardShimmerSettle {
+  0% { opacity: 0.72; }
+  40% { opacity: 1; }
+  75% { opacity: 0.85; }
+  100% { opacity: 0.92; }
+}
+
+.frame-anim-spin-slow {
+  animation: frameSpinSettle 5s cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
+}
+.frame-anim-spin-reverse {
+  animation: frameSpinReverseSettle 5s cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
+}
+.frame-anim-float {
+  animation: frameFloatSettle 5s ease-in-out 1 forwards;
+}
+.frame-anim-breathe {
+  animation: frameBreatheSettle 5s ease-in-out 1 forwards;
+}
+.card-anim-settle {
+  animation: cardShimmerSettle 5s ease-in-out 1 forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame-anim-spin-slow,
+  .frame-anim-spin-reverse,
+  .frame-anim-float,
+  .frame-anim-breathe,
+  .card-anim-settle {
+    animation: none !important;
+  }
+}
+

@@ -324,7 +324,24 @@ export function getCustomStoreItems(): StoreItem[] {
 export function getAllKnownStoreItems(seasonalItems: StoreItem[] = []): StoreItem[] {
   ensureStoreCatalogSubscribed();
   const map = new Map<string, StoreItem>(memoryItemMap);
-  seasonalItems.forEach((item) => map.set(item.id, item));
+  const canonicalImgs = new Set<string>();
+  map.forEach((item) => {
+    if (item.img) {
+      canonicalImgs.add(item.img.split('?')[0].trim().toLowerCase());
+    }
+  });
+  seasonalItems.forEach((item) => {
+    if (map.has(item.id)) {
+      map.set(item.id, item);
+      return;
+    }
+    const imgKey = item.img ? item.img.split('?')[0].trim().toLowerCase() : '';
+    if (imgKey && canonicalImgs.has(imgKey)) {
+      return;
+    }
+    if (imgKey) canonicalImgs.add(imgKey);
+    map.set(item.id, item);
+  });
   return Array.from(map.values());
 }
 
@@ -340,6 +357,16 @@ export function resolveStoreItemById(
   }
   const direct = memoryItemMap.get(id);
   if (direct) return direct;
+
+  // Backward compatibility for previously purchased seasonal SKUs merged into canonical items
+  if (id.startsWith('season_ban_')) {
+    const canonical = memoryItemMap.get(`ban_ani_${id.slice('season_ban_'.length)}`);
+    if (canonical) return canonical;
+  } else if (id.startsWith('season_av_')) {
+    const canonical = memoryItemMap.get(`av_ani_${id.slice('season_av_'.length)}`);
+    if (canonical) return canonical;
+  }
+
   // Re-check seasonal cache in case it updated after module init
   try {
     const cachedSeasonal = clientCache.get<any>('client_store_seasonal_v2');
@@ -455,8 +482,9 @@ export function isAdTrialEligibleItem(item: StoreItem): boolean {
   if (!item) return false;
   if (item.type === 'booster' || item.type === 'title' || item.type === 'badge') return false;
   if (item.isCustom && item.customVisibility === 'exclusive_gift') return false;
-  if (item.realPriceLabel && !item.adTrialEligible) return false;
+  // Strictly NO ad-trial bypass for exclusive VIP-only or real-money-only items
+  if (item.vipOnly || item.realPriceLabel) return false;
   if (item.adTrialEligible) return true;
-  // High-tier or flagship items can be sampled via an optional 30s ad trial
+  // High-tier or flagship regular coin items can be sampled via an optional 30s ad trial
   return (item.minLevel || 1) >= 20 || item.valuationGrade === 'SSS+' || item.valuationGrade === 'SS' || item.valuationGrade === 'S';
 }

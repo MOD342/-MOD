@@ -45,7 +45,6 @@ import { notificationsService } from '../services/notificationsService';
 import {
   StoreItem,
   GRADE_META,
-  getAvatarShapeClass,
   cleanTitleName,
   isBadgeUnlocked,
   isTitleUnlocked,
@@ -73,6 +72,7 @@ import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { clientCache } from '../utils/clientCache';
 import PaidOffersTab from '../components/PaidOffersTab';
 import DirectItemOrderModal from '../components/DirectItemOrderModal';
+import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
 
 interface StoreViewProps {
   onBack: () => void;
@@ -104,14 +104,14 @@ type CommentCardFilter = 'all' | 'emoji' | 'symbol' | 'art' | 'fx';
 const CATEGORY_LABELS: Partial<Record<StoreItem['type'], string>> = {
   avatar: 'صورة حساب',
   banner: 'غلاف ملف',
-  frame: 'إطار هندسي',
+  frame: 'إطار فني',
   comment_card: 'بطاقة نقاش',
   booster: 'معزز تكتيكي',
   title: 'لقب',
   badge: 'شارة',
 };
 
-// Standardized geometric avatar frame component with layered gradient bezel
+// Standardized ornate SVG avatar frame component (delegates to shared UserAvatarWithFrame)
 export const GeometricAvatar = ({
   avatarUrl,
   frame,
@@ -121,71 +121,14 @@ export const GeometricAvatar = ({
   frame?: StoreItem | null;
   size?: string;
 }) => {
-  const shapeClass = getAvatarShapeClass(frame?.avatarShape);
-  const isPolygon = ['hexagon', 'octagon', 'triangle', 'rhombus'].includes(
-    frame?.avatarShape || ''
-  );
-  const isTriangle = frame?.avatarShape === 'triangle';
-
   return (
-    <div className={`relative ${size} flex items-center justify-center select-none shrink-0`}>
-      {!frame ? (
-        <div className="relative z-10 w-full h-full rounded-full overflow-hidden border-2 border-neutral-800 bg-neutral-950 shadow-inner">
-          <img
-            src={avatarUrl}
-            alt="صورة الحساب"
-            className="w-full h-full object-cover object-[center_18%]"
-            referrerPolicy="no-referrer"
-          />
-        </div>
-      ) : isPolygon ? (
-        <div className={`relative z-10 w-full h-full ${frame.frameGlow || ''}`}>
-          <div
-            className={`w-full h-full ${shapeClass} ${frame.frameGradient || 'bg-gradient-to-br from-amber-300 via-purple-500 to-indigo-600'} relative flex items-center justify-center`}
-          >
-            <div
-              className={`w-full h-full ${shapeClass} bg-[#06060a] flex items-center justify-center ${
-                isTriangle
-                  ? 'scale-[0.86] origin-[50%_66.7%]'
-                  : 'scale-[0.89] origin-center'
-              }`}
-            >
-              <div
-                className={`w-full h-full ${shapeClass} overflow-hidden bg-neutral-950 ${
-                  isTriangle
-                    ? 'scale-[0.93] origin-[50%_66.7%]'
-                    : 'scale-[0.94] origin-center'
-                }`}
-              >
-                <img
-                  src={avatarUrl}
-                  alt="صورة الحساب"
-                  className="w-full h-full object-cover object-[center_18%]"
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className={`relative z-10 w-full h-full ${frame.frameGlow || ''}`}>
-          <div
-            className={`w-full h-full ${shapeClass} ${frame.frameGradient || 'bg-gradient-to-br from-amber-300 via-purple-500 to-indigo-600'} p-[3.5px] shadow-lg`}
-          >
-            <div className={`w-full h-full ${shapeClass} bg-[#06060a] p-[2px]`}>
-              <div className={`w-full h-full ${shapeClass} overflow-hidden bg-neutral-950`}>
-                <img
-                  src={avatarUrl}
-                  alt="صورة الحساب"
-                  className="w-full h-full object-cover object-[center_18%]"
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+    <UserAvatarWithFrame
+      avatarUrl={avatarUrl}
+      frame={frame}
+      sizeClass={size}
+      backdropClass="bg-[#06060a]"
+      fallbackBorderClass="border-2 border-neutral-800"
+    />
   );
 };
 
@@ -741,10 +684,14 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
     }
   };
 
-  // Activate 24h cosmetic trial (either instant via VIP or after rewarded ad)
+  // Activate 24h cosmetic trial (strictly blocked for VIP-only & real-money-only items)
   const activateTrialForItem = useCallback(
     async (item: StoreItem) => {
       if (!user || !item) return;
+      if (item.vipOnly || item.realPriceLabel) {
+        showToast('error', 'العناصر الحصرية غير متاحة للتجربة المؤقتة.');
+        return;
+      }
       setActivatingTrial(true);
       try {
         const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
@@ -845,10 +792,17 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
       return;
     }
 
+    const isExclusiveLocked = Boolean(giftModalItem.vipOnly || giftModalItem.realPriceLabel);
+    if (isExclusiveLocked && !isStaffGiftPrivileged) {
+      showToast('error', 'العناصر الحصرية (VIP أو المدفوعة) غير قابلة للإهداء أو النقل.');
+      return;
+    }
+
     const activeMode =
       giftMode === 'admin_free' && isStaffGiftPrivileged
         ? 'admin_free'
         : giftMode === 'transfer_owned' &&
+            !isExclusiveLocked &&
             purchasedItems.includes(giftModalItem.id) &&
             giftModalItem.type !== 'title' &&
             giftModalItem.type !== 'badge'
@@ -858,6 +812,10 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
     if (activeMode === 'buy_gift') {
       if (giftModalItem.type === 'title' || giftModalItem.type === 'badge') {
         showToast('error', 'الألقاب والشارات تُكتسب بالنشاط والمستوى ولا تُشترى.');
+        return;
+      }
+      if (isExclusiveLocked) {
+        showToast('error', 'لا يمكن شراء العناصر الحصرية بالكوينز كهدية.');
         return;
       }
       if (!canBypassLevelLock && giftModalItem.minLevel && userLevel < giftModalItem.minLevel) {
@@ -957,13 +915,13 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
       const stageAvatarUrl = previewData.avatarUrl;
       return (
         <div
-          className={`w-full ${large ? 'h-56 p-6' : 'h-48 px-4 pt-5 pb-12'} bg-[#08080e] flex items-center justify-center relative overflow-hidden`}
+          className={`w-full ${large ? 'h-64 p-8' : 'h-52 px-4 pt-6 pb-14'} bg-[#08080e] flex items-center justify-center relative overflow-hidden`}
         >
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06)_0%,transparent_65%)] pointer-events-none" />
           <GeometricAvatar
             avatarUrl={stageAvatarUrl}
             frame={item}
-            size={large ? 'w-32 h-32' : 'w-24 h-24'}
+            size={large ? 'w-28 h-28' : 'w-[82px] h-[82px]'}
           />
         </div>
       );
@@ -1311,10 +1269,10 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                 ) : previewItem.vipOnly && !isVip && !isStaffGiftPrivileged ? (
                   <button
                     onClick={() => setActiveTab('offers')}
-                    className="min-h-[34px] px-3 rounded-lg text-xs font-bold font-mono tabular-nums flex items-center gap-1.5 transition whitespace-nowrap bg-amber-500/15 border border-amber-400/40 text-amber-300 hover:bg-amber-500/25 cursor-pointer"
+                    className="min-h-[34px] px-3 rounded-lg text-xs font-black flex items-center gap-1.5 transition whitespace-nowrap bg-amber-500/20 border border-amber-400/50 text-amber-300 hover:bg-amber-500/30 cursor-pointer"
                   >
                     <Crown size={12} />
-                    <span>VIP · {getEffectivePrice(previewItem).price.toLocaleString()}</span>
+                    <span>VIP فقط</span>
                   </button>
                 ) : (
                   <button
@@ -1776,18 +1734,6 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                               referrerPolicy="no-referrer"
                             />
                           )}
-                          {item.minLevel && (
-                            <span
-                              className={`absolute top-2 right-2 z-20 px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold tabular-nums backdrop-blur-md border flex items-center gap-1 ${
-                                levelLock
-                                  ? 'bg-black/80 border-rose-500/35 text-rose-300'
-                                  : 'bg-black/75 border-white/15 text-neutral-200'
-                              }`}
-                            >
-                              {levelLock && <Lock size={9} />}
-                              <span>LV {item.minLevel}</span>
-                            </span>
-                          )}
                           <div className="absolute inset-x-0 bottom-0 z-20 pt-9 pb-2 px-2.5 bg-gradient-to-t from-black/95 via-black/70 to-transparent flex items-end justify-between gap-2">
                             <h3 className="text-xs font-bold text-white truncate min-w-0 drop-shadow">
                               {item.name}
@@ -1798,12 +1744,22 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                               </span>
                             ) : trialActive ? (
                               <span className="text-[11px] font-bold text-sky-400 shrink-0">
-                                تجربة 24س
+                                تجربة
                               </span>
                             ) : item.realPriceLabel ? (
                               <span className="text-[11px] font-mono font-bold text-emerald-300 flex items-center gap-1 shrink-0">
                                 <CreditCard size={11} />
                                 {item.realPriceLabel}
+                              </span>
+                            ) : item.vipOnly && !isVip && !isStaffGiftPrivileged ? (
+                              <span className="text-[11px] font-bold text-amber-300 flex items-center gap-1 shrink-0">
+                                <Crown size={11} />
+                                VIP
+                              </span>
+                            ) : levelLock ? (
+                              <span className="text-[11px] font-mono font-bold text-rose-300 flex items-center gap-1 shrink-0">
+                                <Lock size={11} />
+                                LV {item.minLevel}
                               </span>
                             ) : (
                               <span className="text-[11px] font-mono tabular-nums font-bold text-amber-400 flex items-center gap-1 shrink-0">
@@ -1939,64 +1895,23 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                       >
                         {renderItemVisual(item)}
 
-                        {/* Top-right corner: Required Level / Custom / VIP badge */}
-                        {item.minLevel ? (
-                          <span
-                            className={`absolute top-2.5 right-2.5 z-20 px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold tabular-nums backdrop-blur-md border flex items-center gap-1 ${
-                              levelLock
-                                ? 'bg-black/80 border-rose-500/40 text-rose-300'
-                                : 'bg-black/75 border-white/15 text-neutral-200'
-                            }`}
-                          >
-                            {levelLock && <Lock size={9} />}
-                            <span>LV {item.minLevel}</span>
-                          </span>
-                        ) : item.isCustom ? (
-                          <span className="absolute top-2.5 right-2.5 z-20 px-2 py-0.5 rounded-lg text-[10px] font-bold backdrop-blur-md border bg-amber-500/20 border-amber-400/40 text-amber-300">
-                            خاص
-                          </span>
-                        ) : null}
-
-                        {/* Top-left corner: Quick Preview + Equipped / Trial status */}
-                        <div className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5">
-                          {equipped ? (
-                            <span className="px-2 py-0.5 rounded-lg bg-black/80 border border-emerald-500/35 text-emerald-400 text-[10px] font-bold flex items-center gap-1 backdrop-blur-md">
-                              <Check size={10} />
-                              <span>مجهّز</span>
-                            </span>
-                          ) : trialActive ? (
-                            <span className="px-2 py-0.5 rounded-lg bg-black/80 border border-sky-400/35 text-sky-300 text-[10px] font-bold flex items-center gap-1 backdrop-blur-md">
-                              <Clock size={10} />
-                              <span>تجربة 24س</span>
-                            </span>
-                          ) : item.realPriceLabel ? (
-                            <span className="px-2 py-0.5 rounded-lg bg-black/80 border border-emerald-400/45 text-emerald-300 text-[10px] font-bold flex items-center gap-1 backdrop-blur-md">
-                              <CreditCard size={10} />
-                              <span>مدفوع</span>
-                            </span>
-                          ) : vipLocked ? (
-                            <span className="px-2 py-0.5 rounded-lg bg-black/80 border border-amber-400/40 text-amber-300 text-[10px] font-bold flex items-center gap-1 backdrop-blur-md">
-                              <Crown size={10} />
-                              <span>VIP</span>
-                            </span>
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setPreviewItem(item);
-                              previewSectionRef.current?.scrollIntoView({
-                                behavior: 'smooth',
-                                block: 'nearest',
-                              });
-                            }}
-                            aria-label={`معاينة ${item.name}`}
-                            title="معاينة على حسابك"
-                            className="w-8 h-8 rounded-full bg-black/70 hover:bg-black text-white/85 hover:text-amber-300 border border-white/15 flex items-center justify-center backdrop-blur-md transition cursor-pointer opacity-90 sm:opacity-0 sm:group-hover:opacity-100"
-                          >
-                            <Eye size={13} />
-                          </button>
-                        </div>
+                        {/* Clean artwork — zero redundant tag pills; access type is distinguished solely by the action button */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewItem(item);
+                            previewSectionRef.current?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'nearest',
+                            });
+                          }}
+                          aria-label={`معاينة ${item.name}`}
+                          title="معاينة على حسابك"
+                          className="absolute top-2.5 left-2.5 z-20 w-8 h-8 rounded-full bg-black/70 hover:bg-black text-white/85 hover:text-amber-300 border border-white/15 flex items-center justify-center backdrop-blur-md transition cursor-pointer opacity-85 sm:opacity-0 sm:group-hover:opacity-100"
+                        >
+                          <Eye size={13} />
+                        </button>
 
                         {/* Bottom gradient overlay: Name only on right + Unified Price/Action button on left */}
                         <div className="absolute inset-x-0 bottom-0 z-20 pt-10 pb-2.5 px-2.5 bg-gradient-to-t from-black/95 via-black/75 to-transparent flex items-end justify-between gap-2">
@@ -2020,7 +1935,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                                   : 'bg-white text-black hover:bg-neutral-200 shadow-md'
                               }`}
                             >
-                              {equipped ? 'إلغاء' : 'تجهيز'}
+                              {equipped ? 'إلغاء' : trialActive ? 'تجربة · تجهيز' : 'تجهيز'}
                             </button>
                           ) : item.type === 'title' || item.type === 'badge' ? (
                             <span className="min-h-[30px] px-2.5 rounded-xl text-[11px] font-bold bg-black/75 border border-white/10 text-neutral-300 backdrop-blur-md flex items-center gap-1 whitespace-nowrap shrink-0">
@@ -2045,10 +1960,32 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                                 setPreviewItem(item);
                                 setDetailItem(item);
                               }}
-                              className="min-h-[30px] px-2.5 rounded-xl text-[11px] font-bold font-mono tabular-nums transition whitespace-nowrap shrink-0 flex items-center justify-center gap-1 shadow-md bg-amber-500/20 border border-amber-400/45 text-amber-300 hover:bg-amber-500/30 backdrop-blur-md cursor-pointer"
+                              className="min-h-[30px] px-2.5 rounded-xl text-[11px] font-black transition whitespace-nowrap shrink-0 flex items-center justify-center gap-1 shadow-md bg-gradient-to-l from-amber-400 to-amber-500 text-black hover:from-amber-300 hover:to-amber-400 cursor-pointer"
                             >
                               <Crown size={11} className="shrink-0" />
-                              <span>{effectivePrice.toLocaleString()}</span>
+                              <span>VIP فقط</span>
+                            </button>
+                          ) : item.vipOnly && isVip ? (
+                            <button
+                              disabled={coins < effectivePrice || levelLock || purchasing !== null}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handlePurchase(item);
+                              }}
+                              className={`min-h-[30px] px-2.5 rounded-xl text-[11px] font-black font-mono tabular-nums transition whitespace-nowrap shrink-0 flex items-center justify-center gap-1 shadow-md ${
+                                coins >= effectivePrice && !levelLock
+                                  ? 'bg-gradient-to-l from-amber-300 to-yellow-500 text-black hover:from-amber-200 hover:to-yellow-400 cursor-pointer'
+                                  : 'bg-amber-950/75 border border-amber-400/30 text-amber-300/70 backdrop-blur-md cursor-not-allowed'
+                              }`}
+                            >
+                              {purchasing === item.id ? (
+                                <RefreshCw size={11} className="animate-spin" />
+                              ) : (
+                                <>
+                                  <Crown size={11} className="shrink-0" />
+                                  <span>{effectivePrice.toLocaleString()}</span>
+                                </>
+                              )}
                             </button>
                           ) : (
                             <button
@@ -2065,6 +2002,11 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                             >
                               {purchasing === item.id ? (
                                 <RefreshCw size={11} className="animate-spin" />
+                              ) : levelLock ? (
+                                <>
+                                  <Lock size={11} className="shrink-0" />
+                                  <span>LV {item.minLevel}</span>
+                                </>
                               ) : (
                                 <>
                                   <Coins size={11} className="shrink-0" />
@@ -2132,17 +2074,28 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                     <h3 className="text-base font-bold text-white">{detailItem.name}</h3>
                     {!isItemOwnedOrUnlocked(detailItem) &&
                       detailItem.type !== 'title' &&
-                      detailItem.type !== 'badge' && (
-                      <div className="flex items-center gap-1 text-amber-400 font-mono tabular-nums font-bold text-sm shrink-0">
-                        <Coins size={14} />
-                        <span>{getEffectivePrice(detailItem).price.toLocaleString()}</span>
-                        {getEffectivePrice(detailItem).originalPrice && (
-                          <span className="text-neutral-500 line-through text-xs">
-                            {getEffectivePrice(detailItem).originalPrice?.toLocaleString()}
-                          </span>
-                        )}
-                      </div>
-                    )}
+                      detailItem.type !== 'badge' &&
+                      (detailItem.realPriceLabel ? (
+                        <div className="flex items-center gap-1 text-emerald-400 font-mono font-black text-sm shrink-0">
+                          <CreditCard size={14} />
+                          <span>{detailItem.realPriceLabel}</span>
+                        </div>
+                      ) : detailItem.vipOnly && !isVip && !isStaffGiftPrivileged ? (
+                        <div className="flex items-center gap-1 text-amber-400 font-black text-xs shrink-0">
+                          <Crown size={14} />
+                          <span>VIP فقط</span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1 text-amber-400 font-mono tabular-nums font-bold text-sm shrink-0">
+                          {detailItem.vipOnly ? <Crown size={14} /> : <Coins size={14} />}
+                          <span>{getEffectivePrice(detailItem).price.toLocaleString()}</span>
+                          {getEffectivePrice(detailItem).originalPrice && (
+                            <span className="text-neutral-500 line-through text-xs">
+                              {getEffectivePrice(detailItem).originalPrice?.toLocaleString()}
+                            </span>
+                          )}
+                        </div>
+                      ))}
                   </div>
                   <p className="text-xs text-neutral-400">
                     <span>{CATEGORY_LABELS[detailItem.type]}</span>
@@ -2219,7 +2172,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                         className="flex-1 min-h-[44px] rounded-xl text-sm font-black transition flex items-center justify-center gap-2 bg-emerald-400 text-black hover:bg-emerald-300 cursor-pointer"
                       >
                         <CreditCard size={15} />
-                        <span>طلب العنصر ({detailItem.realPriceLabel})</span>
+                        <span>شراء مباشر فقط ({detailItem.realPriceLabel})</span>
                       </button>
                     ) : detailItem.vipOnly && !isVip && !isStaffGiftPrivileged ? (
                       <button
@@ -2230,7 +2183,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                         className="flex-1 min-h-[44px] rounded-xl text-xs sm:text-sm font-black transition flex items-center justify-center gap-2 bg-gradient-to-l from-amber-400 to-amber-500 text-black hover:from-amber-300 hover:to-amber-400 cursor-pointer"
                       >
                         <Crown size={15} />
-                        <span>VIP · {getEffectivePrice(detailItem).price.toLocaleString()} — اشترك لفتحه</span>
+                        <span>حصري لأعضاء VIP فقط — اشترك الآن</span>
                       </button>
                     ) : (
                       <button
@@ -2283,7 +2236,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                     )}
 
                     {detailItem.type !== 'booster' &&
-                      (!detailItem.realPriceLabel || isItemOwnedOrUnlocked(detailItem) || isStaffGiftPrivileged) &&
+                      ((!detailItem.realPriceLabel && !detailItem.vipOnly) || isStaffGiftPrivileged) &&
                       ((detailItem.type !== 'title' && detailItem.type !== 'badge') ||
                         isStaffGiftPrivileged) && (
                         <button
@@ -2407,6 +2360,8 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                     </button>
                   )}
                   {purchasedItems.includes(giftModalItem.id) &&
+                    !giftModalItem.vipOnly &&
+                    !giftModalItem.realPriceLabel &&
                     giftModalItem.type !== 'title' &&
                     giftModalItem.type !== 'badge' && (
                       <button
@@ -2421,19 +2376,22 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                         نقل من حقيبتي (مجاني)
                       </button>
                     )}
-                  {giftModalItem.type !== 'title' && giftModalItem.type !== 'badge' && (
-                    <button
-                      type="button"
-                      onClick={() => setGiftMode('buy_gift')}
-                      className={`flex-1 min-h-[36px] px-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                        giftMode === 'buy_gift'
-                          ? 'bg-white text-black border-white'
-                          : 'bg-black/40 text-neutral-300 border-white/10 hover:border-white/25'
-                      }`}
-                    >
-                      شراء وإهداء بالكوينز
-                    </button>
-                  )}
+                  {giftModalItem.type !== 'title' &&
+                    giftModalItem.type !== 'badge' &&
+                    !giftModalItem.vipOnly &&
+                    !giftModalItem.realPriceLabel && (
+                      <button
+                        type="button"
+                        onClick={() => setGiftMode('buy_gift')}
+                        className={`flex-1 min-h-[36px] px-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                          giftMode === 'buy_gift'
+                            ? 'bg-white text-black border-white'
+                            : 'bg-black/40 text-neutral-300 border-white/10 hover:border-white/25'
+                        }`}
+                      >
+                        شراء وإهداء بالكوينز
+                      </button>
+                    )}
                 </div>
               )}
 

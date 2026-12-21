@@ -1,5 +1,6 @@
 import React from 'react';
 import { StoreItem, getAvatarShapeClass } from '../data/storeItems';
+import { FrameArtworkLayer } from './FrameArtworkLayer';
 
 interface UserAvatarWithFrameProps {
   avatarUrl: string;
@@ -26,13 +27,9 @@ export default function UserAvatarWithFrame({
   className = '',
   compact = false,
 }: UserAvatarWithFrameProps) {
-  const shape = frame?.avatarShape || 'circle';
-  const shapeClass = getAvatarShapeClass(shape);
-  const isPolygon = ['hexagon', 'octagon', 'triangle', 'rhombus'].includes(shape);
-  const isTriangle = shape === 'triangle';
-
-  const outerPad = compact ? 'p-[2px]' : 'p-[3.5px]';
-  const innerPad = compact ? 'p-[1.5px]' : 'p-[2px]';
+  // Preserve every frame's true silhouette (circle, squircle, square, hexagon, octagon, triangle, rhombus)
+  const effectiveShape = frame?.avatarShape || 'circle';
+  const shapeClass = getAvatarShapeClass(effectiveShape);
 
   return (
     <div className={`relative ${sizeClass} flex items-center justify-center select-none shrink-0 ${className}`}>
@@ -57,57 +54,21 @@ export default function UserAvatarWithFrame({
             referrerPolicy="no-referrer"
           />
         </div>
-      ) : isPolygon ? (
-        <div className={`relative z-10 w-full h-full ${frame.frameGlow || ''}`}>
-          <div
-            className={`w-full h-full ${shapeClass} ${
-              frame.frameGradient || 'bg-gradient-to-br from-amber-300 via-purple-500 to-indigo-600'
-            } relative flex items-center justify-center`}
-          >
-            <div
-              className={`w-full h-full ${shapeClass} ${backdropClass} flex items-center justify-center ${
-                isTriangle
-                  ? compact
-                    ? 'scale-[0.84] origin-[50%_66.7%]'
-                    : 'scale-[0.86] origin-[50%_66.7%]'
-                  : compact
-                  ? 'scale-[0.87] origin-center'
-                  : 'scale-[0.89] origin-center'
-              }`}
-            >
-              <div
-                className={`w-full h-full ${shapeClass} overflow-hidden bg-neutral-950 ${
-                  isTriangle ? 'scale-[0.93] origin-[50%_66.7%]' : 'scale-[0.94] origin-center'
-                }`}
-              >
-                <img
-                  src={avatarUrl}
-                  alt={alt}
-                  className={`w-full h-full object-cover object-[center_18%] ${imageStyle}`}
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
       ) : (
-        <div className={`relative z-10 w-full h-full ${frame.frameGlow || ''}`}>
+        <div className="relative z-10 w-full h-full flex items-center justify-center">
+          {/* Avatar clipped strictly to its real silhouette shape so SVG rim aligns flush */}
           <div
-            className={`w-full h-full ${shapeClass} ${
-              frame.frameGradient || 'bg-gradient-to-br from-amber-300 via-purple-500 to-indigo-600'
-            } ${outerPad} shadow-lg`}
+            className={`relative z-10 w-full h-full ${shapeClass} ${backdropClass} overflow-hidden shadow-inner`}
           >
-            <div className={`w-full h-full ${shapeClass} ${backdropClass} ${innerPad}`}>
-              <div className={`w-full h-full ${shapeClass} overflow-hidden bg-neutral-950`}>
-                <img
-                  src={avatarUrl}
-                  alt={alt}
-                  className={`w-full h-full object-cover object-[center_18%] ${imageStyle}`}
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-            </div>
+            <img
+              src={avatarUrl}
+              alt={alt}
+              className={`w-full h-full object-cover object-[center_18%] ${imageStyle}`}
+              referrerPolicy="no-referrer"
+            />
           </div>
+          {/* Shape-matched ornate vector crest / wings / crown / filigree */}
+          <FrameArtworkLayer frame={frame} compact={compact} />
         </div>
       )}
     </div>

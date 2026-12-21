@@ -51,6 +51,7 @@ export interface StoreItem {
   frameStyle?: string;
   frameGradient?: string;
   frameGlow?: string;
+  frameDesign?: string;
   imageStyle?: string;
   auraStyle?: string;
   auraGradient?: string;
@@ -59,6 +60,7 @@ export interface StoreItem {
   commentCardKind?: 'emoji' | 'symbol' | 'art' | 'fx';
   commentCardDecor?: string;
   commentCardAccent?: string;
+  commentCardDesign?: string;
   boosterKey?:
     | 'doubleXpUntil'
     | 'doubleCoinsUntil'
@@ -779,9 +781,41 @@ export function evaluateSeasonalStoreItems(seasonalFeed: {
   const results: StoreItem[] = [];
   const seasonTag = seasonalFeed.seasonLabel || 'الموسم الحالي';
 
+  // Build canonical lookup lazily from static catalog to prevent duplicate SKUs
+  // where seasonal feed emits season_ban_*/season_av_* for an item already in STORE_ITEMS.
+  const canonicalById = new Map<string, StoreItem>();
+  const canonicalByImg = new Map<string, StoreItem>();
+  try {
+    if (typeof STORE_ITEMS !== 'undefined' && Array.isArray(STORE_ITEMS)) {
+      for (const ci of STORE_ITEMS) {
+        canonicalById.set(ci.id, ci);
+        if (ci.img) {
+          canonicalByImg.set(ci.img.split('?')[0].trim().toLowerCase(), ci);
+        }
+      }
+    }
+  } catch {}
+  const seenResultIds = new Set<string>();
+  const seenResultImgs = new Set<string>();
+
   // 1. Evaluate Seasonal Anime Banners
   const banners = seasonalFeed.banners || [];
   banners.forEach((b, idx) => {
+    const imgKey = String(b.img || '').split('?')[0].trim().toLowerCase();
+    const numericId = String(b.id || '').replace(/^season_ban_/, '');
+    const canonicalHit =
+      canonicalById.get(`ban_ani_${numericId}`) || (imgKey ? canonicalByImg.get(imgKey) : undefined);
+
+    if (canonicalHit) {
+      if (!seenResultIds.has(canonicalHit.id)) {
+        seenResultIds.add(canonicalHit.id);
+        if (imgKey) seenResultImgs.add(imgKey);
+        results.push({ ...canonicalHit, isSeasonal: true, seasonTag });
+      }
+      return;
+    }
+    if (seenResultIds.has(b.id) || (imgKey && seenResultImgs.has(imgKey))) return;
+
     const score = Number(b.animeScore || 7.8);
     const popCount = Number(b.popularityCount || 25000);
     const favCount = Number(b.favoritesCount || 1200);
@@ -837,6 +871,8 @@ export function evaluateSeasonalStoreItems(seasonalFeed: {
       Math.min(100, Math.round(effectiveMinLvl + effectiveRatio * (effectiveMaxLvl - effectiveMinLvl)))
     );
 
+    seenResultIds.add(b.id);
+    if (imgKey) seenResultImgs.add(imgKey);
     results.push({
       id: b.id,
       name: `غلاف موسمي: ${b.name}`,
@@ -860,6 +896,21 @@ export function evaluateSeasonalStoreItems(seasonalFeed: {
   // 2. Evaluate Seasonal Character Avatars
   const avatars = seasonalFeed.avatars || [];
   avatars.forEach((av, idx) => {
+    const imgKey = String(av.img || '').split('?')[0].trim().toLowerCase();
+    const numericId = String(av.id || '').replace(/^season_av_/, '');
+    const canonicalHit =
+      canonicalById.get(`av_ani_${numericId}`) || (imgKey ? canonicalByImg.get(imgKey) : undefined);
+
+    if (canonicalHit) {
+      if (!seenResultIds.has(canonicalHit.id)) {
+        seenResultIds.add(canonicalHit.id);
+        if (imgKey) seenResultImgs.add(imgKey);
+        results.push({ ...canonicalHit, isSeasonal: true, seasonTag });
+      }
+      return;
+    }
+    if (seenResultIds.has(av.id) || (imgKey && seenResultImgs.has(imgKey))) return;
+
     const score = Number(av.animeScore || 7.8);
     const charFavs = Number(av.favoritesCount || 400);
     const rankWeight = Math.max(0, Math.min(1, 1 - idx / Math.max(1, avatars.length)));
@@ -907,6 +958,8 @@ export function evaluateSeasonalStoreItems(seasonalFeed: {
       Math.min(100, Math.round(effectiveMinLvl + effectiveRatio * (effectiveMaxLvl - effectiveMinLvl)))
     );
 
+    seenResultIds.add(av.id);
+    if (imgKey) seenResultImgs.add(imgKey);
     results.push({
       id: av.id,
       name: `${av.name}`,
@@ -1407,6 +1460,336 @@ const baseFrames: Partial<StoreItem>[] = [
     frameGlow: 'drop-shadow-[0_0_16px_rgba(226,232,240,0.9)]',
     animeOrigin: 'Dragon Ball Ultra Instinct',
   },
+  // --- 22 Brand-New Unique Geometric Frames (Total: 52 unique frames) ---
+  {
+    id: 'fr_berserk_eclipse',
+    name: 'وشم الكسوف الحديدي',
+    desc: 'إطار قاتم ومخضب بقرمزية الكسوف لمن يسيرون ضد القدر.',
+    price: 0,
+    type: 'frame',
+    rarity: 'cosmic',
+    avatarShape: 'hexagon',
+    frameStyle: 'ring-[3px] ring-red-600 shadow-[0_0_22px_rgba(220,38,38,0.8)]',
+    frameGradient: 'bg-gradient-to-br from-zinc-900 via-red-700 to-black',
+    frameGlow: 'drop-shadow-[0_0_13px_rgba(220,38,38,0.85)]',
+    animeOrigin: 'Berserk',
+  },
+  {
+    id: 'fr_ghoul_kagune',
+    name: 'كاجوني طوكيو القرمزي',
+    desc: 'وميض أسود وأحمر دموي مستوحى من أجنحة الكاجوني.',
+    price: 0,
+    type: 'frame',
+    rarity: 'legendary',
+    avatarShape: 'rhombus',
+    frameStyle: 'ring-[3px] ring-rose-600 shadow-[0_0_20px_rgba(225,29,72,0.75)]',
+    frameGradient: 'bg-gradient-to-tr from-black via-rose-600 to-zinc-300',
+    frameGlow: 'drop-shadow-[0_0_12px_rgba(225,29,72,0.75)]',
+    animeOrigin: 'Tokyo Ghoul',
+  },
+  {
+    id: 'fr_mob_100',
+    name: 'انفجار المئة النفسي',
+    desc: 'طيف قوس قزح نفسي متفجر بطاقة المئة بالمئة.',
+    price: 0,
+    type: 'frame',
+    rarity: 'legendary',
+    avatarShape: 'octagon',
+    frameStyle: 'ring-[3px] ring-fuchsia-400 shadow-[0_0_22px_rgba(232,121,249,0.75)]',
+    frameGradient: 'bg-gradient-to-r from-cyan-300 via-pink-500 to-yellow-300',
+    frameGlow: 'drop-shadow-[0_0_12px_rgba(232,121,249,0.8)]',
+    animeOrigin: 'Mob Psycho 100',
+  },
+  {
+    id: 'fr_chainsaw_rip',
+    name: 'نصل المنشار المتأجج',
+    desc: 'معدن مسنن وبرتقالي صناعي مشتعل بطاقة دنجي.',
+    price: 0,
+    type: 'frame',
+    rarity: 'epic',
+    avatarShape: 'square',
+    frameStyle: 'ring-[3px] ring-orange-500 shadow-[0_0_20px_rgba(249,115,22,0.7)]',
+    frameGradient: 'bg-gradient-to-br from-orange-400 via-zinc-700 to-red-600',
+    frameGlow: 'drop-shadow-[0_0_11px_rgba(249,115,22,0.72)]',
+    animeOrigin: 'Chainsaw Man',
+  },
+  {
+    id: 'fr_vinland_fjord',
+    name: 'شمال الفايكينج الهادئ',
+    desc: 'رمادي بارد وزُرقة المضائق الشمالية لرحلة السلام.',
+    price: 0,
+    type: 'frame',
+    rarity: 'legendary',
+    avatarShape: 'squircle',
+    frameStyle: 'ring-[3px] ring-slate-300 shadow-[0_0_18px_rgba(148,163,184,0.65)]',
+    frameGradient: 'bg-gradient-to-b from-sky-200 via-slate-500 to-stone-900',
+    frameGlow: 'drop-shadow-[0_0_11px_rgba(148,163,184,0.68)]',
+    animeOrigin: 'Vinland Saga',
+  },
+  {
+    id: 'fr_geass_sigil',
+    name: 'ختم الجياس الإمبراطوري',
+    desc: 'مثلث أرجواني قرمزي يحمل قوة الأمر المطلق.',
+    price: 0,
+    type: 'frame',
+    rarity: 'legendary',
+    avatarShape: 'triangle',
+    frameStyle: 'ring-[3px] ring-fuchsia-500 shadow-[0_0_22px_rgba(217,70,239,0.78)]',
+    frameGradient: 'bg-gradient-to-tr from-black via-fuchsia-600 to-rose-400',
+    frameGlow: 'drop-shadow-[0_0_12px_rgba(217,70,239,0.8)]',
+    animeOrigin: 'Code Geass',
+  },
+  {
+    id: 'fr_jojo_menacing',
+    name: 'هالة ستاند الذهبية',
+    desc: 'إطار صاخب بدرجات البنفسجي والذهبي بأسلوب جوجو.',
+    price: 0,
+    type: 'frame',
+    rarity: 'epic',
+    avatarShape: 'octagon',
+    frameStyle: 'ring-[3px] ring-amber-300 shadow-[0_0_22px_rgba(168,85,247,0.75)]',
+    frameGradient: 'bg-gradient-to-bl from-yellow-300 via-purple-600 to-pink-500',
+    frameGlow: 'drop-shadow-[0_0_12px_rgba(168,85,247,0.78)]',
+    animeOrigin: 'JoJo Bizarre Adventure',
+  },
+  {
+    id: 'fr_bleach_bankai',
+    name: 'تنسا زانجيتسو المظلم',
+    desc: 'نصل أسود حاد يقطعه خط أزرق روحي ساطع.',
+    price: 0,
+    type: 'frame',
+    rarity: 'legendary',
+    avatarShape: 'rhombus',
+    frameStyle: 'ring-[3px] ring-sky-400 shadow-[0_0_22px_rgba(56,189,248,0.75)]',
+    frameGradient: 'bg-gradient-to-r from-black via-sky-500 to-zinc-900',
+    frameGlow: 'drop-shadow-[0_0_12px_rgba(56,189,248,0.8)]',
+    animeOrigin: 'Bleach',
+  },
+  {
+    id: 'fr_eva_unit01',
+    name: 'درع الوحدة 01',
+    desc: 'بنفسجي ونيون أخضر مستوحى من إيفانجيليون الكلاسيكي.',
+    price: 0,
+    type: 'frame',
+    rarity: 'epic',
+    avatarShape: 'hexagon',
+    frameStyle: 'ring-[3px] ring-lime-400 shadow-[0_0_20px_rgba(163,230,53,0.7)]',
+    frameGradient: 'bg-gradient-to-br from-purple-700 via-violet-900 to-lime-400',
+    frameGlow: 'drop-shadow-[0_0_12px_rgba(163,230,53,0.72)]',
+    animeOrigin: 'Evangelion',
+  },
+  {
+    id: 'fr_opm_serious',
+    name: 'لكمة الجدية الصفراء',
+    desc: 'إطار صريح بصفار البطل والأحمر الداكن الناري.',
+    price: 0,
+    type: 'frame',
+    rarity: 'epic',
+    avatarShape: 'circle',
+    frameStyle: 'ring-[3px] ring-yellow-400 shadow-[0_0_20px_rgba(250,204,21,0.75)]',
+    frameGradient: 'bg-gradient-to-br from-yellow-300 via-amber-500 to-red-600',
+    frameGlow: 'drop-shadow-[0_0_12px_rgba(250,204,21,0.75)]',
+    animeOrigin: 'One Punch Man',
+  },
+  {
+    id: 'fr_bluelock_ego',
+    name: 'هالة الأنانية الزرقاء',
+    desc: 'زُرقة كهربائية حادة مستوحاة من ملاعب بلو لوك.',
+    price: 0,
+    type: 'frame',
+    rarity: 'epic',
+    avatarShape: 'octagon',
+    frameStyle: 'ring-[3px] ring-blue-400 shadow-[0_0_22px_rgba(59,130,246,0.75)]',
+    frameGradient: 'bg-gradient-to-tr from-blue-900 via-blue-500 to-cyan-200',
+    frameGlow: 'drop-shadow-[0_0_12px_rgba(59,130,246,0.78)]',
+    animeOrigin: 'Blue Lock',
+  },
+  {
+    id: 'fr_haikyuu_court',
+    name: 'أجنحة الغراب البرتقالية',
+    desc: 'برتقالي متقد مع أسود أنيق مستوحى من فريق كاراسونو.',
+    price: 0,
+    type: 'frame',
+    rarity: 'rare',
+    avatarShape: 'squircle',
+    frameStyle: 'ring-[3px] ring-orange-400 shadow-[0_0_18px_rgba(251,146,60,0.65)]',
+    frameGradient: 'bg-gradient-to-tr from-zinc-900 via-orange-500 to-amber-300',
+    frameGlow: 'drop-shadow-[0_0_10px_rgba(251,146,60,0.68)]',
+    animeOrigin: 'Haikyuu!!',
+  },
+  {
+    id: 'fr_oshinoko_star',
+    name: 'عين النجم اللامعة',
+    desc: 'بريق نجمي متدرج بين البنفسجي والوردي والسيان.',
+    price: 0,
+    type: 'frame',
+    rarity: 'epic',
+    avatarShape: 'rhombus',
+    frameStyle: 'ring-[3px] ring-pink-300 shadow-[0_0_22px_rgba(244,114,182,0.78)]',
+    frameGradient: 'bg-gradient-to-br from-fuchsia-400 via-purple-400 to-cyan-300',
+    frameGlow: 'drop-shadow-[0_0_12px_rgba(244,114,182,0.8)]',
+    animeOrigin: 'Oshi no Ko',
+  },
+  {
+    id: 'fr_dandadan_turbo',
+    name: 'طاقة توربو الخارقة',
+    desc: 'إطار سريع التباين بالأحمر النيون والتركواز الكهربائي.',
+    price: 0,
+    type: 'frame',
+    rarity: 'rare',
+    avatarShape: 'triangle',
+    frameStyle: 'ring-[3px] ring-teal-300 shadow-[0_0_20px_rgba(45,212,191,0.72)]',
+    frameGradient: 'bg-gradient-to-br from-rose-500 via-black to-teal-300',
+    frameGlow: 'drop-shadow-[0_0_11px_rgba(45,212,191,0.75)]',
+    animeOrigin: 'Dandadan',
+  },
+  {
+    id: 'fr_kaiju_no8',
+    name: 'نواة الكايجو الفيروزية',
+    desc: 'سواد مصفح يتخلله خط طاقة أزرق فيروزي مشع.',
+    price: 0,
+    type: 'frame',
+    rarity: 'rare',
+    avatarShape: 'hexagon',
+    frameStyle: 'ring-[3px] ring-cyan-400 shadow-[0_0_20px_rgba(34,211,238,0.7)]',
+    frameGradient: 'bg-gradient-to-b from-zinc-800 via-teal-500 to-slate-950',
+    frameGlow: 'drop-shadow-[0_0_11px_rgba(34,211,238,0.72)]',
+    animeOrigin: 'Kaiju No. 8',
+  },
+  {
+    id: 'fr_tog_shinsu',
+    name: 'تيار الشينسو الذهبي',
+    desc: 'أمواج مائية ذهبية مستوحاة من طوابق برج الإله.',
+    price: 0,
+    type: 'frame',
+    rarity: 'epic',
+    avatarShape: 'circle',
+    frameStyle: 'ring-[3px] ring-sky-300 shadow-[0_0_20px_rgba(125,211,252,0.72)]',
+    frameGradient: 'bg-gradient-to-tr from-blue-700 via-sky-300 to-amber-300',
+    frameGlow: 'drop-shadow-[0_0_12px_rgba(125,211,252,0.75)]',
+    animeOrigin: 'Tower of God',
+  },
+  {
+    id: 'fr_orv_constellation',
+    name: 'عقد الكوكبة الفضية',
+    desc: 'حواف بيضاء ليلية متلألئة لعشاق المانهوا الأسطورية.',
+    price: 0,
+    type: 'frame',
+    rarity: 'legendary',
+    avatarShape: 'octagon',
+    frameStyle: 'ring-[3px] ring-indigo-200 shadow-[0_0_22px_rgba(199,210,254,0.78)]',
+    frameGradient: 'bg-gradient-to-br from-slate-950 via-indigo-400 to-white',
+    frameGlow: 'drop-shadow-[0_0_13px_rgba(199,210,254,0.82)]',
+    animeOrigin: 'Omniscient Reader',
+  },
+  {
+    id: 'fr_vagabond_ink',
+    name: 'حبر الساموراي الحر',
+    desc: 'إطار فني بالأبيض والأسود والحبر الرمادي المتدرج.',
+    price: 0,
+    type: 'frame',
+    rarity: 'legendary',
+    avatarShape: 'square',
+    frameStyle: 'ring-[3px] ring-neutral-200 shadow-[0_0_18px_rgba(229,229,229,0.55)]',
+    frameGradient: 'bg-gradient-to-tr from-neutral-950 via-neutral-500 to-stone-100',
+    frameGlow: 'drop-shadow-[0_0_10px_rgba(229,229,229,0.6)]',
+    animeOrigin: 'Vagabond',
+  },
+  {
+    id: 'fr_fma_transmute',
+    name: 'دائرة الخيمياء القرمزية',
+    desc: 'تدرج قرمزي ذهبي يحاكي حجر الفيلسوف المتقد.',
+    price: 0,
+    type: 'frame',
+    rarity: 'epic',
+    avatarShape: 'circle',
+    frameStyle: 'ring-[3px] ring-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.72)]',
+    frameGradient: 'bg-gradient-to-r from-red-800 via-rose-500 to-amber-300',
+    frameGlow: 'drop-shadow-[0_0_12px_rgba(245,158,11,0.75)]',
+    animeOrigin: 'Fullmetal Alchemist',
+  },
+  {
+    id: 'fr_jade_lotus',
+    name: 'زهرة اليشم المضيئة',
+    desc: 'يشم أخضر ناعم يتلاقى مع لمعان اللؤلؤ الهادئ.',
+    price: 0,
+    type: 'frame',
+    rarity: 'good',
+    avatarShape: 'squircle',
+    frameStyle: 'ring-[3px] ring-emerald-300 shadow-[0_0_16px_rgba(110,231,183,0.55)]',
+    frameGradient: 'bg-gradient-to-br from-emerald-100 via-emerald-400 to-green-800',
+    frameGlow: 'drop-shadow-[0_0_9px_rgba(110,231,183,0.58)]',
+    animeOrigin: 'تصميم أصلي',
+  },
+  {
+    id: 'fr_copper_steampunk',
+    name: 'تروس البخار النحاسية',
+    desc: 'نحاس عتيق مع بريق دافئ مستوحى من عالم البخار.',
+    price: 0,
+    type: 'frame',
+    rarity: 'common',
+    avatarShape: 'octagon',
+    frameStyle: 'ring-2 ring-orange-700 shadow-[0_0_12px_rgba(194,65,12,0.4)]',
+    frameGradient: 'bg-gradient-to-br from-amber-500 via-orange-700 to-stone-800',
+    frameGlow: 'drop-shadow-[0_0_8px_rgba(194,65,12,0.45)]',
+    animeOrigin: 'تصميم أصلي',
+  },
+  {
+    id: 'fr_midnight_opal',
+    name: 'أوبال منتصف الليل',
+    desc: 'انعكاس هادئ للأزرق الليلي والأرجواني المخملي.',
+    price: 0,
+    type: 'frame',
+    rarity: 'rare',
+    avatarShape: 'triangle',
+    frameStyle: 'ring-[3px] ring-indigo-300 shadow-[0_0_16px_rgba(129,140,248,0.65)]',
+    frameGradient: 'bg-gradient-to-b from-indigo-300 via-slate-700 to-purple-900',
+    frameGlow: 'drop-shadow-[0_0_10px_rgba(129,140,248,0.68)]',
+    animeOrigin: 'تصميم أصلي',
+  },
+  // --- 3 Ultra-Exclusive Animated Showcase Frames (VIP-Only & Real-Money-Only) ---
+  {
+    id: 'fr_vip_obsidian_sovereign',
+    name: 'عرش الأوبسيديان والذهب',
+    desc: 'إطار ملكي متحرك بنقوش الأوبسيديان الأسود والذهب المنصهر مع تاج عائم وأنصال جانبية — حصري لأعضاء VIP فقط.',
+    price: 0,
+    type: 'frame',
+    rarity: 'cosmic',
+    avatarShape: 'circle',
+    frameDesign: 'obsidian_sovereign',
+    frameStyle: 'ring-[3px] ring-amber-300 shadow-[0_0_28px_rgba(251,191,36,0.9)]',
+    frameGradient: 'bg-gradient-to-br from-amber-200 via-amber-600 to-zinc-950',
+    frameGlow: 'drop-shadow-[0_0_18px_rgba(251,191,36,0.9)]',
+    animeOrigin: 'مجموعة VIP الملكية',
+  },
+  {
+    id: 'fr_paid_cosmic_phoenix',
+    name: 'أجنحة العنقاء الكونية',
+    desc: 'أجنحة لهب ذهبية متحركة وتاج ريش سماوي متوهج يحلق حول صورتك — شراء مباشر حصري فقط.',
+    price: 0,
+    type: 'frame',
+    rarity: 'cosmic',
+    avatarShape: 'circle',
+    frameDesign: 'cosmic_phoenix',
+    frameStyle: 'ring-[3px] ring-orange-400 shadow-[0_0_30px_rgba(249,115,22,0.95)]',
+    frameGradient: 'bg-gradient-to-tr from-rose-600 via-orange-400 to-yellow-200',
+    frameGlow: 'drop-shadow-[0_0_18px_rgba(249,115,22,0.95)]',
+    animeOrigin: 'إصدار الأساطير',
+  },
+  {
+    id: 'fr_paid_abyss_leviathan',
+    name: 'تاج ليفياثان الأعماق',
+    desc: 'زعانف تنين بحري مضيئة وتيارات أعماق دوّارة مع لؤلؤة سماوية — شراء مباشر حصري فقط.',
+    price: 0,
+    type: 'frame',
+    rarity: 'cosmic',
+    avatarShape: 'circle',
+    frameDesign: 'abyss_leviathan',
+    frameStyle: 'ring-[3px] ring-cyan-300 shadow-[0_0_30px_rgba(34,211,238,0.95)]',
+    frameGradient: 'bg-gradient-to-br from-cyan-100 via-cyan-500 to-blue-900',
+    frameGlow: 'drop-shadow-[0_0_18px_rgba(34,211,238,0.95)]',
+    animeOrigin: 'إصدار الأساطير',
+  },
 ];
 
 // Comment & Discussion Cards (Emoji, Symbols, Illustrations, and Animated FX)
@@ -1586,6 +1969,548 @@ const baseCommentCards: Partial<StoreItem>[] = [
     commentCardBadge: '☀ Nika Gear 5',
     animeOrigin: 'One Piece',
   },
+  // --- 38 Brand-New Unique Comment Cards (Total: 50 unique cards) ---
+  // Emoji (9 new)
+  {
+    id: 'cc_coffee_break',
+    name: 'بطاقة قهوة أنتيكو',
+    desc: 'أجواء مقهى دافئة وهادئة لنقاشات منتصف الليل.',
+    type: 'comment_card',
+    rarity: 'common',
+    commentCardKind: 'emoji',
+    commentCardDecor: '☕ 🍪 🌙',
+    commentCardAccent: 'text-amber-200',
+    commentCardStyle: 'bg-gradient-to-l from-stone-900/90 via-[#14100d] to-amber-950/40 border border-amber-700/35',
+    commentCardBadge: '☕ أنتيـكو',
+    animeOrigin: 'Tokyo Ghoul',
+  },
+  {
+    id: 'cc_peanuts_spy',
+    name: 'بطاقة الفول السوداني السرية',
+    desc: 'بطاقة لطيفة مستوحاة من آنيا والمهام العائلية السرية.',
+    type: 'comment_card',
+    rarity: 'good',
+    commentCardKind: 'emoji',
+    commentCardDecor: '🥜 ⭐ 🕵️',
+    commentCardAccent: 'text-pink-300',
+    commentCardStyle: 'bg-gradient-to-l from-pink-950/45 via-[#120d10] to-rose-950/35 border border-pink-400/35',
+    commentCardBadge: '🥜 واكو واكو',
+    animeOrigin: 'SPY×FAMILY',
+  },
+  {
+    id: 'cc_straw_hat_feast',
+    name: 'بطاقة وليمة طاقم القراصنة',
+    desc: 'حيوية البحر ومغامرات الجراند لاين بطابع مرح.',
+    type: 'comment_card',
+    rarity: 'rare',
+    commentCardKind: 'emoji',
+    commentCardDecor: '🍖 ☠️ 🌊',
+    commentCardAccent: 'text-orange-300',
+    commentCardStyle: 'bg-gradient-to-l from-orange-950/50 via-[#120c09] to-sky-950/40 border border-orange-400/40',
+    commentCardBadge: '🍖 ناكامـا',
+    animeOrigin: 'One Piece',
+  },
+  {
+    id: 'cc_strawberry_milk',
+    name: 'بطاقة حليب الفراولة',
+    desc: 'لمسة ساخرة خفيفة لعشاق الكوميديا اليابانية.',
+    type: 'comment_card',
+    rarity: 'good',
+    commentCardKind: 'emoji',
+    commentCardDecor: '🍓 🥛 🍡',
+    commentCardAccent: 'text-rose-200',
+    commentCardStyle: 'bg-gradient-to-l from-rose-900/40 via-[#150c12] to-sky-950/30 border border-rose-300/30',
+    commentCardBadge: '🍓 يوروزويا',
+    animeOrigin: 'Gintama',
+  },
+  {
+    id: 'cc_dragon_balls_7',
+    name: 'بطاقة كرات التنين السبع',
+    desc: 'سبع كرات مضيئة تستدعي شينرون في كل نقاش.',
+    type: 'comment_card',
+    rarity: 'epic',
+    commentCardKind: 'emoji',
+    commentCardDecor: '🟠 🐉 ✨',
+    commentCardAccent: 'text-amber-300',
+    commentCardStyle: 'bg-gradient-to-l from-orange-950/60 via-[#140e07] to-amber-950/45 border border-amber-400/45',
+    commentCardBadge: '🐉 شينرون',
+    animeOrigin: 'Dragon Ball',
+  },
+  {
+    id: 'cc_apothecary_tea',
+    name: 'بطاقة أعشاب القصر الإمبراطوري',
+    desc: 'أجواء الغموض والطب الشرقي بإيموجي هادئة.',
+    type: 'comment_card',
+    rarity: 'rare',
+    commentCardKind: 'emoji',
+    commentCardDecor: '🍵 🌿 🏮',
+    commentCardAccent: 'text-emerald-300',
+    commentCardStyle: 'bg-gradient-to-l from-emerald-950/50 via-[#09120f] to-lime-950/35 border border-emerald-400/35',
+    commentCardBadge: '🍵 القصر الداخلي',
+    animeOrigin: 'Kusuriya no Hitorigoto',
+  },
+  {
+    id: 'cc_soccer_fire',
+    name: 'بطاقة الهدف الحاسم',
+    desc: 'حماس الملاعب وركلات المرمى الخارقة.',
+    type: 'comment_card',
+    rarity: 'rare',
+    commentCardKind: 'emoji',
+    commentCardDecor: '⚽ 🔥 🎯',
+    commentCardAccent: 'text-sky-300',
+    commentCardStyle: 'bg-gradient-to-l from-blue-950/55 via-[#070d18] to-cyan-950/40 border border-blue-400/40',
+    commentCardBadge: '⚽ هداف',
+    animeOrigin: 'Blue Lock',
+  },
+  {
+    id: 'cc_volleyball_spike',
+    name: 'بطاقة الضربة السريعة',
+    desc: 'طيران الغراب فوق الشبكة بلمسة رياضية دافئة.',
+    type: 'comment_card',
+    rarity: 'good',
+    commentCardKind: 'emoji',
+    commentCardDecor: '🏐 🦅 ⚡',
+    commentCardAccent: 'text-orange-300',
+    commentCardStyle: 'bg-gradient-to-l from-amber-950/50 via-[#120e0a] to-zinc-900/60 border border-orange-500/35',
+    commentCardBadge: '🏐 كاراسونو',
+    animeOrigin: 'Haikyuu!!',
+  },
+  {
+    id: 'cc_ghost_gamer',
+    name: 'بطاقة تحدي الليل',
+    desc: 'بطاقة لعشاق الألعاب والخيال العلمي.',
+    type: 'comment_card',
+    rarity: 'common',
+    commentCardKind: 'emoji',
+    commentCardDecor: '🎮 👾 🔮',
+    commentCardAccent: 'text-purple-300',
+    commentCardStyle: 'bg-gradient-to-l from-purple-950/50 via-[#0d0a16] to-indigo-950/40 border border-purple-400/30',
+    commentCardBadge: '🎮 لاعب',
+    animeOrigin: 'تصميم أصلي',
+  },
+  // Symbol (10 new)
+  {
+    id: 'cc_berserk_brand',
+    name: 'بطاقة وسم المقاتل',
+    desc: 'رموز حديدية قاتمة وسيوف ثقيلة لمن لا يستسلم.',
+    type: 'comment_card',
+    rarity: 'cosmic',
+    commentCardKind: 'symbol',
+    commentCardDecor: 'swords',
+    commentCardAccent: 'text-red-400',
+    commentCardStyle: 'bg-gradient-to-l from-red-950/60 via-[#0c0607] to-zinc-950 border border-red-600/45',
+    commentCardBadge: '⚔ السياف الأسود',
+    animeOrigin: 'Berserk',
+  },
+  {
+    id: 'cc_geass_eye',
+    name: 'بطاقة عين الجياس',
+    desc: 'رمز العين البنفسجية لمن يخطط لكل خطوة بدقة.',
+    type: 'comment_card',
+    rarity: 'legendary',
+    commentCardKind: 'symbol',
+    commentCardDecor: 'eye',
+    commentCardAccent: 'text-fuchsia-300',
+    commentCardStyle: 'bg-gradient-to-l from-fuchsia-950/55 via-[#100814] to-rose-950/40 border border-fuchsia-400/45',
+    commentCardBadge: '◈ زيرو',
+    animeOrigin: 'Code Geass',
+  },
+  {
+    id: 'cc_hunter_crown',
+    name: 'بطاقة رخصة الصياد الذهبية',
+    desc: 'تاج الفخامة لعشاق المغامرات والتحليل العميق.',
+    type: 'comment_card',
+    rarity: 'epic',
+    commentCardKind: 'symbol',
+    commentCardDecor: 'crown',
+    commentCardAccent: 'text-amber-300',
+    commentCardStyle: 'bg-gradient-to-l from-emerald-950/55 via-[#0a120d] to-amber-950/40 border border-amber-400/45',
+    commentCardBadge: '♛ صياد',
+    animeOrigin: 'Hunter × Hunter',
+  },
+  {
+    id: 'cc_flame_hashira',
+    name: 'بطاقة إرادة اللهب',
+    desc: 'أشعل قلبك بلهب متقد في كل رد ومراجعة.',
+    type: 'comment_card',
+    rarity: 'legendary',
+    commentCardKind: 'symbol',
+    commentCardDecor: 'flame',
+    commentCardAccent: 'text-orange-400',
+    commentCardStyle: 'bg-gradient-to-l from-orange-950/60 via-[#160906] to-red-950/50 border border-orange-500/50',
+    commentCardBadge: '🔥 هاشيرا اللهب',
+    animeOrigin: 'Kimetsu no Yaiba',
+  },
+  {
+    id: 'cc_moon_breathing',
+    name: 'بطاقة سكون القمر',
+    desc: 'هلال فضي هادئ على خلفية كحلية عميقة.',
+    type: 'comment_card',
+    rarity: 'rare',
+    commentCardKind: 'symbol',
+    commentCardDecor: 'moon',
+    commentCardAccent: 'text-indigo-200',
+    commentCardStyle: 'bg-gradient-to-l from-indigo-950/55 via-[#090915] to-slate-900/70 border border-indigo-400/35',
+    commentCardBadge: '☾ ليلي',
+    animeOrigin: 'تصميم أصلي',
+  },
+  {
+    id: 'cc_alchemist_shield',
+    name: 'بطاقة قانون التبادل المتكافئ',
+    desc: 'درع خيميائي ذهبي لعشاق الأعمال المتقنة.',
+    type: 'comment_card',
+    rarity: 'epic',
+    commentCardKind: 'symbol',
+    commentCardDecor: 'shield',
+    commentCardAccent: 'text-yellow-300',
+    commentCardStyle: 'bg-gradient-to-l from-amber-950/50 via-[#110e0a] to-red-950/35 border border-amber-500/40',
+    commentCardBadge: '⛨ الكيميائي',
+    animeOrigin: 'Fullmetal Alchemist',
+  },
+  {
+    id: 'cc_volt_pikachu',
+    name: 'بطاقة الصدمة الكهربائية',
+    desc: 'خطوط برق حادة لمناقشات حماسية وسريعة.',
+    type: 'comment_card',
+    rarity: 'good',
+    commentCardKind: 'symbol',
+    commentCardDecor: 'zap',
+    commentCardAccent: 'text-yellow-300',
+    commentCardStyle: 'bg-gradient-to-l from-yellow-950/45 via-[#12110a] to-zinc-900/60 border border-yellow-400/35',
+    commentCardBadge: '⚡ برق',
+    animeOrigin: 'تصميم أصلي',
+  },
+  {
+    id: 'cc_angel_feather',
+    name: 'بطاقة ريشة المسافر',
+    desc: 'هدوء أبيض سماوي مستوحى من الرسائل والذكريات.',
+    type: 'comment_card',
+    rarity: 'rare',
+    commentCardKind: 'symbol',
+    commentCardDecor: 'feather',
+    commentCardAccent: 'text-sky-200',
+    commentCardStyle: 'bg-gradient-to-l from-sky-950/50 via-[#0a1017] to-indigo-950/35 border border-sky-300/35',
+    commentCardBadge: '✦ ذكريات',
+    animeOrigin: 'Violet Evergarden',
+  },
+  {
+    id: 'cc_sun_knight',
+    name: 'بطاقة شمس الظهيرة',
+    desc: 'شمس ساطعة تعكس القوة والفخر في التعليقات.',
+    type: 'comment_card',
+    rarity: 'epic',
+    commentCardKind: 'symbol',
+    commentCardDecor: 'sun',
+    commentCardAccent: 'text-amber-300',
+    commentCardStyle: 'bg-gradient-to-l from-amber-900/50 via-[#150f06] to-yellow-950/45 border border-amber-300/45',
+    commentCardBadge: '☀ الفخر',
+    animeOrigin: 'Nanatsu no Taizai',
+  },
+  {
+    id: 'cc_rose_heart',
+    name: 'بطاقة نبض الشوجو',
+    desc: 'رمز قلب ناعم بدرجات الكرز والوردي الدافئ.',
+    type: 'comment_card',
+    rarity: 'common',
+    commentCardKind: 'symbol',
+    commentCardDecor: 'heart',
+    commentCardAccent: 'text-pink-300',
+    commentCardStyle: 'bg-gradient-to-l from-pink-950/45 via-[#140a10] to-fuchsia-950/30 border border-pink-400/30',
+    commentCardBadge: '♥ رومانس',
+    animeOrigin: 'تصميم أصلي',
+  },
+  // Art (10 new using our new SVG layers!)
+  {
+    id: 'cc_kyoto_torii',
+    name: 'لوحة بوابة توري القرمزية',
+    desc: 'بوابة معبد ياباني أحمر أمام قرص شمس غاربة.',
+    type: 'comment_card',
+    rarity: 'legendary',
+    commentCardKind: 'art',
+    commentCardDecor: 'torii_gate',
+    commentCardAccent: 'text-red-300',
+    commentCardStyle: 'bg-gradient-to-l from-red-950/60 via-[#120808] to-orange-950/40 border border-red-400/45',
+    commentCardBadge: '⛩ كيوتو',
+    animeOrigin: 'تصميم ياباني',
+  },
+  {
+    id: 'cc_eclipse_horizon',
+    name: 'لوحة أفق الكسوف الأسود',
+    desc: 'حلقة كسوف قرمزية معلقة فوق سماء مظلمة.',
+    type: 'comment_card',
+    rarity: 'cosmic',
+    commentCardKind: 'art',
+    commentCardDecor: 'eclipse_ring',
+    commentCardAccent: 'text-rose-300',
+    commentCardStyle: 'bg-gradient-to-l from-rose-950/65 via-[#070507] to-zinc-950 border border-rose-500/50',
+    commentCardBadge: '◉ الكسوف',
+    animeOrigin: 'Berserk',
+  },
+  {
+    id: 'cc_nordic_aurora',
+    name: 'لوحة شفق الشمال الساحر',
+    desc: 'جبال صامتة يزينها شفق زمردي سماوي.',
+    type: 'comment_card',
+    rarity: 'legendary',
+    commentCardKind: 'art',
+    commentCardDecor: 'aurora_peaks',
+    commentCardAccent: 'text-teal-300',
+    commentCardStyle: 'bg-gradient-to-l from-teal-950/60 via-[#071115] to-sky-950/45 border border-teal-400/45',
+    commentCardBadge: '✦ فينلاند',
+    animeOrigin: 'Vinland Saga',
+  },
+  {
+    id: 'cc_bamboo_zen',
+    name: 'لوحة غابة الخيزران الهادئة',
+    desc: 'سيقان خيزران خضراء تعكس روح الساموراي المتزن.',
+    type: 'comment_card',
+    rarity: 'rare',
+    commentCardKind: 'art',
+    commentCardDecor: 'bamboo_grove',
+    commentCardAccent: 'text-emerald-300',
+    commentCardStyle: 'bg-gradient-to-l from-emerald-950/55 via-[#07100c] to-teal-950/35 border border-emerald-400/35',
+    commentCardBadge: '✧ زِن',
+    animeOrigin: 'Vagabond',
+  },
+  {
+    id: 'cc_lotus_serenity',
+    name: 'لوحة بركة اللوتس الوردية',
+    desc: 'زهرة لوتس متفتحة فوق ماء سماوي ناعم.',
+    type: 'comment_card',
+    rarity: 'rare',
+    commentCardKind: 'art',
+    commentCardDecor: 'lotus_pond',
+    commentCardAccent: 'text-pink-200',
+    commentCardStyle: 'bg-gradient-to-l from-pink-950/45 via-[#0b0e17] to-sky-950/40 border border-pink-300/35',
+    commentCardBadge: '❀ لوتس',
+    animeOrigin: 'تصميم أصلي',
+  },
+  {
+    id: 'cc_imperial_torii',
+    name: 'لوحة الضريح الذهبي',
+    desc: 'تباين دافئ لبوابة توري مع توهج العنبر الذهبي.',
+    type: 'comment_card',
+    rarity: 'epic',
+    commentCardKind: 'art',
+    commentCardDecor: 'torii_gate',
+    commentCardAccent: 'text-amber-300',
+    commentCardStyle: 'bg-gradient-to-l from-amber-950/60 via-[#140e06] to-red-950/40 border border-amber-400/45',
+    commentCardBadge: '⛩ معبد',
+    animeOrigin: 'Jujutsu Kaisen',
+  },
+  {
+    id: 'cc_midnight_wave',
+    name: 'لوحة أمواج الليل الكحلي',
+    desc: 'تيار بحري عميق مستوحى من هدوء ما بعد المعركة.',
+    type: 'comment_card',
+    rarity: 'epic',
+    commentCardKind: 'art',
+    commentCardDecor: 'ukiyo_wave',
+    commentCardAccent: 'text-blue-200',
+    commentCardStyle: 'bg-gradient-to-l from-blue-950/65 via-[#050914] to-indigo-950/50 border border-blue-400/40',
+    commentCardBadge: '≈ المد الهادئ',
+    animeOrigin: 'One Piece',
+  },
+  {
+    id: 'cc_blood_spires',
+    name: 'لوحة أبراج الدماء القرمزية',
+    desc: 'أبراج شاهقة تحت سماء أرجوانية قانية.',
+    type: 'comment_card',
+    rarity: 'legendary',
+    commentCardKind: 'art',
+    commentCardDecor: 'shadow_spires',
+    commentCardAccent: 'text-rose-300',
+    commentCardStyle: 'bg-gradient-to-l from-rose-950/60 via-[#12060c] to-purple-950/50 border border-rose-400/45',
+    commentCardBadge: '⛫ القلعة',
+    animeOrigin: 'Castlevania',
+  },
+  {
+    id: 'cc_frost_aurora',
+    name: 'لوحة قمم الجليد النقية',
+    desc: 'أفق أزرق ثلجي ناصع بإيحاء السحر القديم.',
+    type: 'comment_card',
+    rarity: 'epic',
+    commentCardKind: 'art',
+    commentCardDecor: 'aurora_peaks',
+    commentCardAccent: 'text-sky-200',
+    commentCardStyle: 'bg-gradient-to-l from-sky-950/60 via-[#08101a] to-indigo-950/40 border border-sky-300/40',
+    commentCardBadge: '❄ فريرن',
+    animeOrigin: 'Sousou no Frieren',
+  },
+  {
+    id: 'cc_silver_eclipse',
+    name: 'لوحة الخسوف الفضي',
+    desc: 'هالة بيضاء فضية تحيط بقمر مظلم فاخر.',
+    type: 'comment_card',
+    rarity: 'legendary',
+    commentCardKind: 'art',
+    commentCardDecor: 'eclipse_ring',
+    commentCardAccent: 'text-slate-200',
+    commentCardStyle: 'bg-gradient-to-l from-slate-800/70 via-[#08090d] to-zinc-900 border border-slate-300/45',
+    commentCardBadge: '○ خسوف',
+    animeOrigin: 'تصميم أصلي',
+  },
+  // Animated FX (9 new using our new FX layers!)
+  {
+    id: 'cc_steins_matrix',
+    name: 'بطاقة عدّاد خط الزمن',
+    desc: 'شبكة خضراء رقمية تنبض بتقلبات الخط الزمني.',
+    type: 'comment_card',
+    rarity: 'legendary',
+    commentCardKind: 'fx',
+    commentCardDecor: 'emerald_matrix',
+    commentCardAccent: 'text-emerald-300',
+    commentCardStyle: 'bg-gradient-to-l from-emerald-950/60 via-[#06110c] to-lime-950/40 border border-emerald-400/45 shadow-[0_0_20px_rgba(16,185,129,0.2)]',
+    commentCardBadge: '1.048596',
+    animeOrigin: 'Steins;Gate',
+  },
+  {
+    id: 'cc_kaiju_matrix',
+    name: 'بطاقة شبكة الدفاع الثامن',
+    desc: 'تأثير مسح زمردي سماوي بطابع الخيال العلمي العسكري.',
+    type: 'comment_card',
+    rarity: 'epic',
+    commentCardKind: 'fx',
+    commentCardDecor: 'emerald_matrix',
+    commentCardAccent: 'text-cyan-300',
+    commentCardStyle: 'bg-gradient-to-l from-teal-950/60 via-[#061012] to-cyan-950/45 border border-cyan-400/40',
+    commentCardBadge: '◈ الكايجو 8',
+    animeOrigin: 'Kaiju No. 8',
+  },
+  {
+    id: 'cc_hellfire_ember',
+    name: 'بطاقة جمر الجحيم المتطاير',
+    desc: 'شرارات نار متوهجة تطفو خلف تعليقك.',
+    type: 'comment_card',
+    rarity: 'legendary',
+    commentCardKind: 'fx',
+    commentCardDecor: 'crimson_ember',
+    commentCardAccent: 'text-orange-300',
+    commentCardStyle: 'bg-gradient-to-l from-orange-950/65 via-[#160806] to-rose-950/50 border border-orange-400/50 shadow-[0_0_22px_rgba(249,115,22,0.24)]',
+    commentCardBadge: '✦ جمر',
+    animeOrigin: 'Fire Force',
+  },
+  {
+    id: 'cc_sukuna_ember',
+    name: 'بطاقة الضريح الخبيث',
+    desc: 'تأثير جمر قرمزي داكن يجسد هيبة ملك اللعنات.',
+    type: 'comment_card',
+    rarity: 'cosmic',
+    commentCardKind: 'fx',
+    commentCardDecor: 'crimson_ember',
+    commentCardAccent: 'text-rose-300',
+    commentCardStyle: 'bg-gradient-to-l from-red-950/75 via-[#110407] to-zinc-950 border border-red-500/55 shadow-[0_0_24px_rgba(225,29,72,0.28)]',
+    commentCardBadge: '⛩ الضريح',
+    animeOrigin: 'Jujutsu Kaisen',
+  },
+  {
+    id: 'cc_absolute_frost',
+    name: 'بطاقة الصقيع المطلق',
+    desc: 'بلورات ثلجية تلمع بهالة سماوية ناصعة.',
+    type: 'comment_card',
+    rarity: 'epic',
+    commentCardKind: 'fx',
+    commentCardDecor: 'frost_crystals',
+    commentCardAccent: 'text-cyan-200',
+    commentCardStyle: 'bg-gradient-to-l from-sky-950/65 via-[#07111a] to-cyan-950/50 border border-cyan-300/45 shadow-[0_0_20px_rgba(56,189,248,0.2)]',
+    commentCardBadge: '❄ صقيع',
+    animeOrigin: 'تصميم أصلي',
+  },
+  {
+    id: 'cc_winter_monarch',
+    name: 'بطاقة بلورات الشتاء الملكي',
+    desc: 'انهمار ثلجي بارد وأناقة فضية زرقاء.',
+    type: 'comment_card',
+    rarity: 'legendary',
+    commentCardKind: 'fx',
+    commentCardDecor: 'frost_crystals',
+    commentCardAccent: 'text-sky-200',
+    commentCardStyle: 'bg-gradient-to-l from-indigo-950/65 via-[#080e1a] to-sky-900/50 border border-sky-300/50 shadow-[0_0_22px_rgba(125,211,252,0.22)]',
+    commentCardBadge: '✧ جليد',
+    animeOrigin: 'Bleach - Rukia',
+  },
+  {
+    id: 'cc_starlight_idol',
+    name: 'بطاقة نجوم المسرح',
+    desc: 'تأثير بريق نجمي متلألئ بدرجات البنفسجي والوردي.',
+    type: 'comment_card',
+    rarity: 'epic',
+    commentCardKind: 'fx',
+    commentCardDecor: 'starfield',
+    commentCardAccent: 'text-pink-200',
+    commentCardStyle: 'bg-gradient-to-l from-fuchsia-950/60 via-[#120818] to-purple-950/50 border border-pink-400/45 shadow-[0_0_20px_rgba(244,114,182,0.2)]',
+    commentCardBadge: '★ نجمة',
+    animeOrigin: 'Oshi no Ko',
+  },
+  {
+    id: 'cc_orv_starstream',
+    name: 'بطاقة تيار النجوم',
+    desc: 'هالة سديم فضي ليلي من عالم القارئ العليم.',
+    type: 'comment_card',
+    rarity: 'cosmic',
+    commentCardKind: 'fx',
+    commentCardDecor: 'nebula_glow',
+    commentCardAccent: 'text-slate-200',
+    commentCardStyle: 'bg-gradient-to-l from-slate-900 via-[#080b14] to-indigo-950/60 border border-slate-200/45 shadow-[0_0_24px_rgba(226,232,240,0.2)]',
+    commentCardBadge: '✦ الكوكبة',
+    animeOrigin: 'Omniscient Reader',
+  },
+  {
+    id: 'cc_neon_arcade',
+    name: 'بطاقة الأركيد الليلية',
+    desc: 'أضواء مسح كهربائية بطابع الثمانينات المستقبلي.',
+    type: 'comment_card',
+    rarity: 'rare',
+    commentCardKind: 'fx',
+    commentCardDecor: 'cyber_scan',
+    commentCardAccent: 'text-cyan-300',
+    commentCardStyle: 'bg-gradient-to-l from-cyan-950/55 via-[#070a14] to-violet-950/50 border border-cyan-400/40',
+    commentCardBadge: '◈ أركيد',
+    animeOrigin: 'تصميم أصلي',
+  },
+  // --- 3 Ultra-Exclusive Collectible Showcase Comment Cards (VIP-Only & Real-Money-Only) ---
+  {
+    id: 'cc_vip_obsidian_royal',
+    name: 'بطاقة العرش الملكي',
+    desc: 'تصميم الأوبسيديان الأسود والذهب المنصهر مع تاج ملكي وزوايا مذهبة — حصرية لأعضاء VIP فقط.',
+    type: 'comment_card',
+    rarity: 'cosmic',
+    commentCardKind: 'fx',
+    commentCardDecor: 'golden_shimmer',
+    commentCardDesign: 'obsidian_royal',
+    commentCardAccent: 'text-amber-300',
+    commentCardStyle: 'bg-gradient-to-l from-amber-950/55 via-[#070609] to-zinc-950 border border-amber-400/55 shadow-[0_0_24px_rgba(251,191,36,0.22)]',
+    commentCardBadge: '♛ عرش',
+    animeOrigin: 'مجموعة VIP الملكية',
+  },
+  {
+    id: 'cc_paid_phoenix_scroll',
+    name: 'مخطوطة العنقاء الذهبية',
+    desc: 'أجنحة لهب العنقاء المنسابة وزخارف نارية ذهبية تؤطر تعليقك بفخامة — شراء مباشر حصري فقط.',
+    type: 'comment_card',
+    rarity: 'cosmic',
+    commentCardKind: 'fx',
+    commentCardDecor: 'crimson_ember',
+    commentCardDesign: 'phoenix_scroll',
+    commentCardAccent: 'text-orange-300',
+    commentCardStyle: 'bg-gradient-to-l from-rose-950/60 via-[#120605] to-orange-950/55 border border-orange-400/55 shadow-[0_0_24px_rgba(249,115,22,0.24)]',
+    commentCardBadge: '✦ عنقاء',
+    animeOrigin: 'إصدار الأساطير',
+  },
+  {
+    id: 'cc_paid_leviathan_tide',
+    name: 'لوحة ليفياثان الأعماق',
+    desc: 'أمواج تنين بحري مضيئة وختم رمح ثلاثي ولآلئ سماوية — شراء مباشر حصري فقط.',
+    type: 'comment_card',
+    rarity: 'cosmic',
+    commentCardKind: 'fx',
+    commentCardDecor: 'nebula_glow',
+    commentCardDesign: 'leviathan_tide',
+    commentCardAccent: 'text-cyan-300',
+    commentCardStyle: 'bg-gradient-to-l from-cyan-950/65 via-[#040c18] to-blue-950/60 border border-cyan-400/55 shadow-[0_0_24px_rgba(34,211,238,0.24)]',
+    commentCardBadge: '❖ أعماق',
+    animeOrigin: 'إصدار الأساطير',
+  },
 ];
 
 // Tactical Boosters & Consumables (kept accessible and fairly calibrated)
@@ -1684,6 +2609,140 @@ const baseBoosters: StoreItem[] = [
     valuationGrade: 'SSS+',
     marketDemand: 'مرتفع جداً 🔥',
     animeOrigin: 'Dragon Ball Z - Senzu Bean',
+  },
+  {
+    id: 'boost_xp_6h',
+    name: 'جرعة خبرة سريعة (6 ساعات)',
+    desc: 'مضاعفة خبرة سريعة مثالية لجلسة مشاهدة أو قراءة واحدة.',
+    price: 180,
+    minLevel: 5,
+    type: 'booster',
+    rarity: 'common',
+    icon: Zap,
+    color: 'text-cyan-300',
+    boosterKey: 'doubleXpUntil',
+    boosterDurationHours: 6,
+    popularityIndex: 74.5,
+    animeScore: 8.1,
+    favoritesCount: 8400,
+    valuationGrade: 'A',
+    marketDemand: 'مستقر ✨',
+    animeOrigin: 'معززات سريعة',
+  },
+  {
+    id: 'boost_xp_72h',
+    name: 'إكسير الخبرة الملكي (72 ساعة)',
+    desc: 'مضاعفة XP لمدة 3 أيام متواصلة للأنمي والمانجا معاً.',
+    price: 980,
+    minLevel: 12,
+    type: 'booster',
+    rarity: 'legendary',
+    icon: Zap,
+    color: 'text-indigo-300',
+    boosterKey: 'doubleXpUntil',
+    boosterDurationHours: 72,
+    popularityIndex: 92.2,
+    animeScore: 9.2,
+    favoritesCount: 41000,
+    valuationGrade: 'SS',
+    marketDemand: 'مرتفع جداً 🔥',
+    animeOrigin: 'معززات النخبة',
+  },
+  {
+    id: 'boost_coins_6h',
+    name: 'تعويذة الكوينز السريعة (6 ساعات)',
+    desc: 'مضاعفة كوينز الحلقات والفصول لجلسة مركّزة.',
+    price: 260,
+    minLevel: 5,
+    type: 'booster',
+    rarity: 'good',
+    icon: Gem,
+    color: 'text-amber-300',
+    boosterKey: 'doubleCoinsUntil',
+    boosterDurationHours: 6,
+    popularityIndex: 79.0,
+    animeScore: 8.4,
+    favoritesCount: 11200,
+    valuationGrade: 'A+',
+    marketDemand: 'رائج ⚡',
+    animeOrigin: 'خزانة الكنوز',
+  },
+  {
+    id: 'boost_coins_72h',
+    name: 'ختم الثروة الإمبراطوري (72 ساعة)',
+    desc: 'مضاعفة الكوينز لثلاثة أيام كاملة — مثالي لعطلة نهاية الأسبوع.',
+    price: 1450,
+    minLevel: 15,
+    type: 'booster',
+    rarity: 'cosmic',
+    icon: Gem,
+    color: 'text-yellow-300',
+    boosterKey: 'doubleCoinsUntil',
+    boosterDurationHours: 72,
+    popularityIndex: 95.8,
+    animeScore: 9.4,
+    favoritesCount: 52000,
+    valuationGrade: 'SSS+',
+    marketDemand: 'مرتفع جداً 🔥',
+    animeOrigin: 'خزانة الكنوز',
+  },
+  {
+    id: 'boost_shield_pack3',
+    name: 'حزمة 3 دروع لحماية الستريك',
+    desc: 'ثلاثة دروع اقتصادية تحمي سلسلتك اليومية طوال الشهر.',
+    price: 1250,
+    minLevel: 8,
+    type: 'booster',
+    rarity: 'epic',
+    icon: Shield,
+    color: 'text-emerald-300',
+    boosterKey: 'streakShieldCount',
+    boosterAmount: 3,
+    popularityIndex: 88.6,
+    animeScore: 8.9,
+    favoritesCount: 28400,
+    valuationGrade: 'S',
+    marketDemand: 'نادر 💎',
+    animeOrigin: 'ترس الحماية اليومي',
+  },
+  {
+    id: 'boost_hint_pack10',
+    name: 'حقيبة 10 تلميحات بصيرة',
+    desc: 'عشرة تلميحات لاختبارات التحقق بسعر موفّر مقارنة بالشراء الفردي.',
+    price: 890,
+    minLevel: 8,
+    type: 'booster',
+    rarity: 'epic',
+    icon: Eye,
+    color: 'text-pink-300',
+    boosterKey: 'antiCheatHintCount',
+    boosterAmount: 10,
+    popularityIndex: 84.9,
+    animeScore: 8.6,
+    favoritesCount: 19300,
+    valuationGrade: 'S',
+    marketDemand: 'رائج ⚡',
+    animeOrigin: 'أدوات الاختبار',
+  },
+  {
+    id: 'boost_shield_pack5',
+    name: 'خزنة 5 دروع ستريك (VIP)',
+    desc: 'أفضل صفقة لحماية الستريك لمدة طويلة — مخصصة لأعضاء VIP.',
+    price: 1850,
+    minLevel: 10,
+    type: 'booster',
+    rarity: 'cosmic',
+    icon: Shield,
+    color: 'text-amber-300',
+    boosterKey: 'streakShieldCount',
+    boosterAmount: 5,
+    vipOnly: true,
+    popularityIndex: 94.1,
+    animeScore: 9.3,
+    favoritesCount: 44800,
+    valuationGrade: 'SS',
+    marketDemand: 'نادر 💎',
+    animeOrigin: 'مزايا VIP',
   },
 ];
 
@@ -2263,31 +3322,75 @@ const mappedHonors: StoreItem[] = honorsList.map((item, idx) => {
 // Curated small selection of standout VIP-only (coin-priced) and Real-Money ($) collectibles.
 // Keeping 90%+ of the store free-to-earn via normal coins while letting flagship items stand out.
 const CURATED_VIP_ITEMS: Record<string, { price: number; minLevel?: number }> = {
-  // Avatars (2)
+  // Avatars (10 iconic fan favorites)
   av_ani_127691: { price: 2400, minLevel: 10 }, // Satoru Gojou
   av_ani_14: { price: 2100, minLevel: 10 }, // Itachi Uchiha
-  // Banners (2)
+  av_ani_27: { price: 2000, minLevel: 10 }, // Killua Zoldyck
+  av_ani_417: { price: 2150, minLevel: 10 }, // Lelouch Lamperouge
+  av_ani_71: { price: 2050, minLevel: 10 }, // L Lawliet
+  av_ani_40881: { price: 2000, minLevel: 10 }, // Mikasa Ackerman
+  av_ani_87275: { price: 1950, minLevel: 10 }, // Ken Kaneki
+  av_ani_85: { price: 2100, minLevel: 10 }, // Kakashi Hatake
+  av_ani_176754: { price: 2200, minLevel: 10 }, // Frieren
+  av_ani_127222: { price: 1900, minLevel: 10 }, // Mai Sakurajima
+  // Banners (10 cinematic masterpieces)
   ban_ani_110277: { price: 2300, minLevel: 10 }, // Shingeki no Kyojin: The Final Season
   ban_ani_11061: { price: 2000, minLevel: 10 }, // HUNTER×HUNTER (2011)
-  // Frames (2)
+  ban_ani_1535: { price: 2100, minLevel: 10 }, // DEATH NOTE
+  ban_ani_5114: { price: 2150, minLevel: 10 }, // Fullmetal Alchemist: Brotherhood
+  ban_ani_1735: { price: 2200, minLevel: 10 }, // NARUTO: Shippuuden
+  ban_ani_9253: { price: 2000, minLevel: 10 }, // Steins;Gate
+  ban_ani_21827: { price: 2100, minLevel: 10 }, // Violet Evergarden
+  ban_ani_21507: { price: 1950, minLevel: 10 }, // Mob Psycho 100
+  ban_ani_104578: { price: 2250, minLevel: 10 }, // Shingeki no Kyojin S3 Part 2
+  ban_ani_140960: { price: 1950, minLevel: 10 }, // SPY×FAMILY
+  // Frames (4 — flagship animated SVG crests)
+  fr_vip_obsidian_sovereign: { price: 2500, minLevel: 1 }, // عرش الأوبسيديان والذهب
   fr_s_1: { price: 1900, minLevel: 10 }, // أرجوان الرداء (السوسانو)
   fr_3: { price: 2100, minLevel: 10 }, // غضب الهاكي الملكي
-  // Comment Card (1)
+  fr_orv_constellation: { price: 2050, minLevel: 10 }, // عقد الكوكبة الفضية
+  // Comment Cards (4 — ornate collectible cards)
+  cc_vip_obsidian_royal: { price: 2400, minLevel: 1 }, // بطاقة العرش الملكي
   cc_unlimited_void: { price: 2200, minLevel: 10 }, // بطاقة مجال اللانهاية الفضائية
+  cc_eclipse_horizon: { price: 2100, minLevel: 10 }, // لوحة أفق الكسوف الأسود
+  cc_steins_matrix: { price: 1950, minLevel: 10 }, // بطاقة عدّاد خط الزمن
 };
 
 const CURATED_REAL_MONEY_ITEMS: Record<string, { realPriceLabel: string }> = {
-  // Avatars (2)
+  // Avatars (10 mega-icons)
   av_ani_45627: { realPriceLabel: '$2' }, // Levi
   av_ani_40: { realPriceLabel: '$2.5' }, // Luffy Monkey
-  // Banners (2)
+  av_ani_40882: { realPriceLabel: '$2.5' }, // Eren Yeager
+  av_ani_62: { realPriceLabel: '$2.5' }, // Zoro Roronoa
+  av_ani_422: { realPriceLabel: '$3' }, // Guts
+  av_ani_137080: { realPriceLabel: '$2.5' }, // Makima
+  av_ani_10138: { realPriceLabel: '$2' }, // Thorfinn Karlsefni
+  av_ani_17: { realPriceLabel: '$2.5' }, // Naruto Uzumaki
+  av_ani_126071: { realPriceLabel: '$2' }, // Tanjirou Kamado
+  av_ani_80: { realPriceLabel: '$2' }, // Light Yagami
+  // Banners (10 blockbuster covers)
   ban_ani_113415: { realPriceLabel: '$2.5' }, // Jujutsu Kaisen
   ban_ani_21: { realPriceLabel: '$3' }, // ONE PIECE
-  // Frames (2)
+  ban_ani_16498: { realPriceLabel: '$2.5' }, // Shingeki no Kyojin
+  ban_ani_101922: { realPriceLabel: '$2.5' }, // Kimetsu no Yaiba
+  ban_ani_127230: { realPriceLabel: '$2.5' }, // Chainsaw Man
+  ban_ani_20605: { realPriceLabel: '$2' }, // Tokyo Ghoul
+  ban_ani_21087: { realPriceLabel: '$2' }, // One Punch Man
+  ban_ani_21519: { realPriceLabel: '$2' }, // Kimi no Na wa.
+  ban_ani_20: { realPriceLabel: '$2' }, // NARUTO
+  ban_ani_21459: { realPriceLabel: '$2' }, // Boku no Hero Academia
+  // Frames (5 — flagship animated SVG crests)
+  fr_paid_cosmic_phoenix: { realPriceLabel: '$3.5' }, // أجنحة العنقاء الكونية
+  fr_paid_abyss_leviathan: { realPriceLabel: '$3.5' }, // تاج ليفياثان الأعماق
   fr_10: { realPriceLabel: '$2.5' }, // مجد ملك القراصنة الذهبي
   fr_5: { realPriceLabel: '$3' }, // الغريزة الكونية سداسية الأضلاع
-  // Comment Card (1)
+  fr_berserk_eclipse: { realPriceLabel: '$2.5' }, // وشم الكسوف الحديدي
+  // Comment Cards (5 — ornate collectible cards)
+  cc_paid_phoenix_scroll: { realPriceLabel: '$3.5' }, // مخطوطة العنقاء الذهبية
+  cc_paid_leviathan_tide: { realPriceLabel: '$3.5' }, // لوحة ليفياثان الأعماق
   cc_gear_fifth: { realPriceLabel: '$3' }, // بطاقة الجير الخامس المتألقة
+  cc_sukuna_ember: { realPriceLabel: '$2.5' }, // بطاقة الضريح الخبيث
+  cc_orv_starstream: { realPriceLabel: '$2.5' }, // بطاقة تيار النجوم
 };
 
 export const STORE_ITEMS: StoreItem[] = [
@@ -2300,17 +3403,23 @@ export const STORE_ITEMS: StoreItem[] = [
 ].map((item) => {
   const vipCfg = CURATED_VIP_ITEMS[item.id];
   const paidCfg = CURATED_REAL_MONEY_ITEMS[item.id];
+  // Strictly mutually exclusive: Real-Money-only items never carry vipOnly or adTrialEligible.
   if (paidCfg) {
     return {
       ...item,
+      vipOnly: false,
+      price: 0,
       realPriceLabel: paidCfg.realPriceLabel,
       adTrialEligible: false,
     };
   }
+  // Strictly mutually exclusive: VIP-only items never carry realPriceLabel or adTrialEligible.
   if (vipCfg) {
     return {
       ...item,
       vipOnly: true,
+      realPriceLabel: undefined,
+      adTrialEligible: false,
       price: vipCfg.price,
       ...(vipCfg.minLevel ? { minLevel: vipCfg.minLevel } : {}),
     };

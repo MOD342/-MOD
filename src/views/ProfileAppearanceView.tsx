@@ -30,6 +30,7 @@ import {
 } from '../services/storeCatalogService';
 import { CommentCardDecorLayer } from '../components/CommentCardVisual';
 import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
+import FrameArtworkLayer from '../components/FrameArtworkLayer';
 
 interface ProfileAppearanceViewProps {
   onBack: () => void;
@@ -436,23 +437,19 @@ export default function ProfileAppearanceView({
                 </button>
                 {ownedFrames.map((item) => {
                   const active = userData?.equippedFrame === item.id;
-                  const frameShapeCls = getAvatarShapeClass(item.avatarShape);
                   return (
                     <button
                       key={item.id}
                       onClick={() => updateField({ equippedFrame: item.id }, 'equippedFrame')}
-                      className={`min-h-[76px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1.5 cursor-pointer transition ${
+                      className={`min-h-[92px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-2 cursor-pointer transition ${
                         active
                           ? 'border-amber-500 bg-amber-500/15 text-white'
                           : 'border-white/[0.08] bg-[#08080c] text-neutral-300'
                       }`}
                     >
-                      <div
-                        className={`w-7 h-7 ${frameShapeCls} p-[3px] ${
-                          item.frameGradient || 'bg-gradient-to-br from-amber-300 to-purple-600'
-                        } ${item.frameGlow || ''}`}
-                      >
-                        <div className={`w-full h-full ${frameShapeCls} bg-[#08080c]`} />
+                      <div className="relative w-10 h-10 flex items-center justify-center">
+                        <div className={`w-full h-full ${getAvatarShapeClass(item.avatarShape)} bg-[#12121a] border border-white/10`} />
+                        <FrameArtworkLayer frame={item} compact />
                       </div>
                       <span className="text-[11px] font-bold truncate max-w-full">{item.name}</span>
                     </button>
