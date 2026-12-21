@@ -824,7 +824,14 @@ const EDGE_CHARACTER_PAGE_SELECTION = `{
   }
 }`;
 
+let anilistBlockedUntil = 0;
+let jikanBlockedUntil = 0;
+const EDGE_PROVIDER_COOLDOWN_MS = 5 * 60 * 1000;
+
 async function queryAniListEdge(query: string, variables: Record<string, any> = {}): Promise<any> {
+  if (Date.now() < anilistBlockedUntil) {
+    throw new Error('AniList circuit open (edge cooldown)');
+  }
   let lastErr: any = null;
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
@@ -839,27 +846,32 @@ async function queryAniListEdge(query: string, variables: Record<string, any> = 
           },
           body: JSON.stringify({ query, variables }),
         },
-        4500,
+        3200,
       );
       if (res.status === 403 || res.status === 429 || res.status >= 500) {
-        if (attempt < 2 && res.status !== 403) {
-          await new Promise((r) => setTimeout(r, 250 * attempt));
-          continue;
-        }
+        anilistBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
         throw new Error(`AniList HTTP ${res.status}`);
       }
       if (!res.ok) throw new Error(`AniList HTTP ${res.status}`);
       const json: any = await res.json();
-      if (json?.data) return json.data;
+      if (json?.data) {
+        anilistBlockedUntil = 0;
+        return json.data;
+      }
       if (attempt < 2) {
-        await new Promise((r) => setTimeout(r, 200));
+        await new Promise((r) => setTimeout(r, 150));
         continue;
       }
       return null;
-    } catch (err) {
+    } catch (err: any) {
       lastErr = err;
+      const msg = String(err?.message || err || '').toLowerCase();
+      if (msg.includes('abort') || msg.includes('timeout') || msg.includes('403') || msg.includes('429')) {
+        anilistBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
+        break;
+      }
       if (attempt < 2) {
-        await new Promise((r) => setTimeout(r, 200));
+        await new Promise((r) => setTimeout(r, 150));
         continue;
       }
     }
@@ -5729,12 +5741,19 @@ export async function handleEdgeAnimeSearch(url: URL): Promise<Response> {
 }
 
 async function fetchJikanEdgeList(jikanUrl: string): Promise<{ items: any[]; hasNext: boolean }> {
+  if (Date.now() < jikanBlockedUntil) {
+    return { items: [], hasNext: false };
+  }
   try {
     const res = await fetchEdgeTimeout(
       jikanUrl,
       { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
-      4500,
+      2800,
     );
+    if (res.status === 403 || res.status === 429 || res.status >= 500) {
+      jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
+      return { items: [], hasNext: false };
+    }
     if (!res.ok) return { items: [], hasNext: false };
     const json: any = await res.json();
     const raw: any[] = Array.isArray(json?.data) ? json.data : [];
@@ -5742,11 +5761,13 @@ async function fetchJikanEdgeList(jikanUrl: string): Promise<{ items: any[]; has
       .map((j) => mapJikanToEdgeMedia(j))
       .filter(Boolean)
       .map((m) => mapAniListCardEdge(m));
+    if (items.length > 0) jikanBlockedUntil = 0;
     return {
       items,
       hasNext: Boolean(json?.pagination?.has_next_page),
     };
   } catch {
+    jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
     return { items: [], hasNext: false };
   }
 }
@@ -5929,34 +5950,55 @@ async function fetchEdgeScheduleForDay(dayParam: string): Promise<any[]> {
     if (matched.length > 0) return matched;
   } catch {}
 
-  try {
-    const res = await fetchEdgeTimeout(
-      `https://api.jikan.moe/v4/schedules?filter=${encodeURIComponent(day)}&limit=24&sfw=true`,
-      { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
-      4500,
-    );
-    if (res.ok) {
-      const json: any = await res.json();
-      const raw: any[] = Array.isArray(json?.data) ? json.data : [];
-      const mapped = raw
-        .map((j) => {
-          const media = mapJikanToEdgeMedia(j);
-          if (!media) return null;
-          const card = mapAniListCardEdge(media);
-          return {
-            ...card,
-            images: j.images || { jpg: { large_image_url: card.posterUrl, image_url: card.posterUrl } },
-            score: card.rating,
-            episodes: card.episodesCount || j.episodes || undefined,
-            year: Number(card.releaseYear) || new Date().getFullYear(),
-            broadcast: { time: j.broadcast?.time || '00:00', day },
-            genres: card.genres.map((g: string) => ({ name: g })),
-          };
-        })
-        .filter(Boolean);
-      if (mapped.length > 0) return mapped;
+  if (Date.now() >= jikanBlockedUntil) {
+    try {
+      const res = await fetchEdgeTimeout(
+        `https://api.jikan.moe/v4/schedules?filter=${encodeURIComponent(day)}&limit=24&sfw=true`,
+        { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
+        2800,
+      );
+      if (res.status === 403 || res.status === 429 || res.status >= 500) {
+        jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
+      } else if (res.ok) {
+        const json: any = await res.json();
+        const raw: any[] = Array.isArray(json?.data) ? json.data : [];
+        const mapped = raw
+          .map((j) => {
+            const media = mapJikanToEdgeMedia(j);
+            if (!media) return null;
+            const card = mapAniListCardEdge(media);
+            return {
+              ...card,
+              images: j.images || { jpg: { large_image_url: card.posterUrl, image_url: card.posterUrl } },
+              score: card.rating,
+              episodes: card.episodesCount || j.episodes || undefined,
+              year: Number(card.releaseYear) || new Date().getFullYear(),
+              broadcast: { time: j.broadcast?.time || '00:00', day },
+              genres: card.genres.map((g: string) => ({ name: g })),
+            };
+          })
+          .filter(Boolean);
+        if (mapped.length > 0) return mapped;
+      }
+    } catch {
+      jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
     }
-  } catch {}
+  }
+
+  const kitsuSched = await fetchKitsuEdgeList(
+    'https://kitsu.io/api/edge/anime?filter[status]=current&sort=-userCount&page[limit]=16',
+  );
+  if (kitsuSched.items.length > 0) {
+    return kitsuSched.items.map((card: any) => ({
+      ...card,
+      images: { jpg: { large_image_url: card.posterUrl, image_url: card.posterUrl } },
+      score: card.rating,
+      episodes: card.episodesCount || undefined,
+      year: Number(card.releaseYear) || new Date().getFullYear(),
+      broadcast: { time: '00:00', day },
+      genres: (Array.isArray(card.genres) ? card.genres : []).map((g: string) => ({ name: g })),
+    }));
+  }
 
   return [];
 }
@@ -6039,17 +6081,21 @@ export async function handleEdgeDashboard(url: URL): Promise<Response> {
     currentSeason = fbSeason.items;
     topAnime = fbTop.items;
     movies = fbMovies.items;
-    if (currentSeason.length === 0) {
-      const kitsuCur = await fetchKitsuEdgeList(
-        'https://kitsu.io/api/edge/anime?filter[status]=current&sort=-userCount&page[limit]=18',
-      );
+    if (currentSeason.length === 0 || topAnime.length === 0 || movies.length === 0) {
+      const [kitsuCur, kitsuTop, kitsuMovies] = await Promise.all([
+        currentSeason.length === 0
+          ? fetchKitsuEdgeList('https://kitsu.io/api/edge/anime?filter[status]=current&sort=-userCount&page[limit]=18')
+          : Promise.resolve({ items: currentSeason, hasNext: false }),
+        topAnime.length === 0
+          ? fetchKitsuEdgeList('https://kitsu.io/api/edge/anime?sort=-averageRating&page[limit]=18')
+          : Promise.resolve({ items: topAnime, hasNext: false }),
+        movies.length === 0
+          ? fetchKitsuEdgeList('https://kitsu.io/api/edge/anime?filter[subtype]=movie&sort=-averageRating&page[limit]=16')
+          : Promise.resolve({ items: movies, hasNext: false }),
+      ]);
       currentSeason = kitsuCur.items;
-    }
-    if (topAnime.length === 0) {
-      const kitsuTop = await fetchKitsuEdgeList(
-        'https://kitsu.io/api/edge/anime?sort=-averageRating&page[limit]=18',
-      );
       topAnime = kitsuTop.items;
+      movies = kitsuMovies.items;
     }
     popular = (currentSeason.length > 0 ? currentSeason : topAnime).slice(0, 14).map((m: any) => ({
       ...m,
