@@ -1098,13 +1098,15 @@ export default function DiagnosticsView({
     setActiveTab('ai-report');
 
     let latestTestsForFallback = tests;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 22000);
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
 
     try {
       const latestTests = tests.some((t) => t.status === 'idle') ? await runAllTests() : tests;
       latestTestsForFallback = latestTests;
       const liveTelemetry = getTelemetryEvents();
+
+      const controller = new AbortController();
+      timeoutId = setTimeout(() => controller.abort(), 28000);
 
       const targetUrl = resolveRawTargetUrl('/api/ai/analyze-diagnostics');
       const res = await rawNativeFetch(targetUrl, {
@@ -1122,9 +1124,30 @@ export default function DiagnosticsView({
       if (res.ok && contentType.includes('application/json')) {
         const json = await res.json();
         if (json?.success && json.data) {
+          const rawData = json.data;
+          const normStatus = (() => {
+            const s = String(rawData.overallStatus || '').toLowerCase();
+            if (s === 'healthy' || s.includes('سليم')) return 'healthy';
+            if (s === 'critical' || s.includes('حرج')) return 'critical';
+            return 'degraded';
+          })() as 'healthy' | 'degraded' | 'critical';
+          const normAnomalies = Array.isArray(rawData.anomalies)
+            ? rawData.anomalies.map((a: any) => {
+                const sv = String(a?.severity || '').toLowerCase();
+                const severity =
+                  sv === 'critical' || sv.includes('حرج')
+                    ? 'critical'
+                    : sv === 'info' || sv.includes('منخفض') || sv.includes('معلومة')
+                    ? 'info'
+                    : 'warning';
+                return { ...a, severity };
+              })
+            : [];
           setAiReport({
-            ...json.data,
-            engineLabel: `Gemini AI (${json.engine || 'gemini-2.5-flash'})`,
+            ...rawData,
+            overallStatus: normStatus,
+            anomalies: normAnomalies,
+            engineLabel: `Gemini AI (${json.engine || 'gemini-3.5-flash-lite'})`,
             generatedAt: new Date().toLocaleString('ar-EG'),
           });
           return;
@@ -1140,11 +1163,11 @@ export default function DiagnosticsView({
       setAiErrorMsg(`تعذر التحليل السحابي عبر Gemini (${serverMsg}) — تم توليد تحليل آلي محلي بديل.`);
       setAiReport(buildLocalFallbackAnalysis(latestTests));
     } catch (err: any) {
-      const msg = err?.name === 'AbortError' ? 'انتهت مهلة انتظار الخادم (22 ثانية)' : err?.message || String(err);
+      const msg = err?.name === 'AbortError' ? 'انتهت مهلة انتظار الخادم (28 ثانية)' : err?.message || String(err);
       setAiErrorMsg(`فشل الاتصال بمحرك الذكاء الاصطناعي (${msg}) — تم توليد تحليل آلي محلي.`);
       setAiReport(buildLocalFallbackAnalysis(latestTestsForFallback));
     } finally {
-      clearTimeout(timeoutId);
+      if (timeoutId) clearTimeout(timeoutId);
       setAiAnalyzing(false);
     }
   };

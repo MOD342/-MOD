@@ -5512,7 +5512,12 @@ async function enrichRecentEpisodesPostersEdge(items: any[]): Promise<any[]> {
   }
 }
 
-async function fetchEdgeRecentEpisodesList(page = 1): Promise<any[]> {
+type EdgeRecentResult = {
+  items: any[];
+  source: 'primary' | 'anilist-fallback' | 'kitsu-fallback' | 'empty';
+};
+
+async function fetchEdgeRecentEpisodesWithMeta(page = 1): Promise<EdgeRecentResult> {
   const tryOkRecent = async (): Promise<any[]> => {
     if (isSourceCircuitOpen('okanime')) return [];
     const okBase = getOkanimeOrigin();
@@ -5591,18 +5596,18 @@ async function fetchEdgeRecentEpisodesList(page = 1): Promise<any[]> {
   const okPriority = getSourceConfig('okanime')?.priority ?? 9;
   if (!isSourceCircuitOpen('okanime') && okPriority < a4uPriority) {
     const okItems = await tryOkRecent();
-    if (okItems.length > 0) return enrichRecentEpisodesPostersEdge(okItems);
+    if (okItems.length > 0) return { items: await enrichRecentEpisodesPostersEdge(okItems), source: 'primary' };
     const a4uItems = await tryA4uRecent();
-    if (a4uItems.length > 0) return enrichRecentEpisodesPostersEdge(a4uItems);
+    if (a4uItems.length > 0) return { items: await enrichRecentEpisodesPostersEdge(a4uItems), source: 'primary' };
     const shahiidItems = await tryShahiidRecent();
-    if (shahiidItems.length > 0) return enrichRecentEpisodesPostersEdge(shahiidItems);
+    if (shahiidItems.length > 0) return { items: await enrichRecentEpisodesPostersEdge(shahiidItems), source: 'primary' };
   } else {
     const a4uItems = await tryA4uRecent();
-    if (a4uItems.length > 0) return enrichRecentEpisodesPostersEdge(a4uItems);
+    if (a4uItems.length > 0) return { items: await enrichRecentEpisodesPostersEdge(a4uItems), source: 'primary' };
     const shahiidItems = await tryShahiidRecent();
-    if (shahiidItems.length > 0) return enrichRecentEpisodesPostersEdge(shahiidItems);
+    if (shahiidItems.length > 0) return { items: await enrichRecentEpisodesPostersEdge(shahiidItems), source: 'primary' };
     const okItems = await tryOkRecent();
-    if (okItems.length > 0) return enrichRecentEpisodesPostersEdge(okItems);
+    if (okItems.length > 0) return { items: await enrichRecentEpisodesPostersEdge(okItems), source: 'primary' };
   }
 
   try {
@@ -5611,29 +5616,34 @@ async function fetchEdgeRecentEpisodesList(page = 1): Promise<any[]> {
       { p: page },
     );
     const list: any[] = aniData?.Page?.media || [];
-    return list.map((m) => {
-      const card = mapAniListCardEdge(m);
-      const epNum = String(card.episodeNumber || Math.max(1, Number(m.nextAiringEpisode?.episode || 2) - 1));
+    if (list.length > 0) {
       return {
-        _id: `${card._id}-ep-${epNum}`,
-        id: `${card._id}-episode-${epNum}`,
-        title: card.title,
-        episode: epNum,
-        episodeNumber: epNum,
-        imageUrl: card.posterUrl,
-        posterUrl: card.posterUrl,
-        thumbnailUrl: card.posterUrl,
-        link: `/anime/${card._id}`,
-        animeId: {
-          _id: card._id,
-          title: card.title,
-          titleAr: card.title,
-          posterUrl: card.posterUrl,
-          thumbnailUrl: card.posterUrl,
-          episodeLink: `${card._id}-episode-${epNum}`,
-        },
+        source: 'anilist-fallback',
+        items: list.map((m) => {
+          const card = mapAniListCardEdge(m);
+          const epNum = String(card.episodeNumber || Math.max(1, Number(m.nextAiringEpisode?.episode || 2) - 1));
+          return {
+            _id: `${card._id}-ep-${epNum}`,
+            id: `${card._id}-episode-${epNum}`,
+            title: card.title,
+            episode: epNum,
+            episodeNumber: epNum,
+            imageUrl: card.posterUrl,
+            posterUrl: card.posterUrl,
+            thumbnailUrl: card.posterUrl,
+            link: `/anime/${card._id}`,
+            animeId: {
+              _id: card._id,
+              title: card.title,
+              titleAr: card.title,
+              posterUrl: card.posterUrl,
+              thumbnailUrl: card.posterUrl,
+              episodeLink: `${card._id}-episode-${epNum}`,
+            },
+          };
+        }),
       };
-    });
+    }
   } catch {}
 
   // Kitsu fallback if Arabic scrapers & AniList both fail on Cloudflare Worker IPs
@@ -5673,37 +5683,52 @@ async function fetchEdgeRecentEpisodesList(page = 1): Promise<any[]> {
           };
         })
         .filter(Boolean);
-      if (mapped.length > 0) return mapped;
+      if (mapped.length > 0) return { items: mapped, source: 'kitsu-fallback' };
     }
   } catch {}
 
-  return [];
+  return { items: [], source: 'empty' };
+}
+
+async function fetchEdgeRecentEpisodesList(page = 1): Promise<any[]> {
+  const res = await fetchEdgeRecentEpisodesWithMeta(page);
+  return res.items;
 }
 
 export async function handleEdgeAnimeRecent(url: URL): Promise<Response> {
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
-  const data = await fetchEdgeRecentEpisodesList(page);
+  const { items: data, source } = await fetchEdgeRecentEpisodesWithMeta(page);
   if (data.length === 0) {
     return edgeJson(
       {
         success: false,
         hybridFallback: true,
+        source,
         page,
         hasNext: false,
         hasPrev: page > 1,
         data: [],
       },
       200,
-      { 'X-Hybrid-Fallback': '1' },
+      { 'X-Hybrid-Fallback': '1', 'X-Skip-Edge-Cache': '1', 'Cache-Control': 'no-store' },
     );
   }
-  return edgeJson({
-    success: true,
-    page,
-    hasNext: data.length >= 10,
-    hasPrev: page > 1,
-    data,
-  });
+  const extraHeaders: Record<string, string> =
+    source === 'kitsu-fallback'
+      ? { 'X-Skip-Edge-Cache': '1', 'Cache-Control': 'no-store' }
+      : {};
+  return edgeJson(
+    {
+      success: true,
+      source,
+      page,
+      hasNext: data.length >= 10,
+      hasPrev: page > 1,
+      data,
+    },
+    200,
+    extraHeaders,
+  );
 }
 
 export async function handleEdgeAnimeGenres(): Promise<Response> {
@@ -6106,7 +6131,7 @@ export async function handleEdgeDashboard(url: URL): Promise<Response> {
       ? 'type: ANIME, isAdult: false'
       : `type: ANIME, season: ${win.season}, seasonYear: ${win.year}, isAdult: false`;
 
-  const [aniBundle, recentEpisodes, schedule, dubbedBundle] = await Promise.all([
+  const [aniBundle, recentRes, schedule, dubbedBundle] = await Promise.all([
     queryAniListEdge(
       `query ($season: MediaSeason, $year: Int) {
         slider: Page(page: 1, perPage: 14) {
@@ -6127,10 +6152,17 @@ export async function handleEdgeDashboard(url: URL): Promise<Response> {
       }`,
       { season: win.season, year: win.year },
     ).catch(() => null),
-    excludeRecent ? Promise.resolve([]) : fetchEdgeRecentEpisodesList(1).catch(() => []),
+    excludeRecent
+      ? Promise.resolve({ items: [] as any[], source: 'primary' as const })
+      : fetchEdgeRecentEpisodesWithMeta(1).catch(() => ({ items: [] as any[], source: 'empty' as const })),
     fetchEdgeScheduleForDay(currentDay).catch(() => []),
     fetchCombinedDubbedCatalogEdge(1, '').catch(() => ({ items: [], hasNext: false })),
   ]);
+  const recentEpisodes = recentRes.items;
+  const recentFallbackHeaders: Record<string, string> =
+    !excludeRecent && (recentRes.source === 'kitsu-fallback' || recentRes.source === 'empty')
+      ? { 'X-Skip-Edge-Cache': '1', 'Cache-Control': 'no-store' }
+      : {};
 
   let top5 = (aniBundle?.slider?.media || []).slice(0, 12).map(mapAniListCardEdge);
   let popular = (aniBundle?.trending?.media || []).slice(0, 14).map((m: any) => ({
@@ -6183,22 +6215,24 @@ export async function handleEdgeDashboard(url: URL): Promise<Response> {
     currentSeason.length === 0 &&
     recentEpisodes.length === 0
   ) {
-    return edgeJson({ success: false, hybridFallback: true }, 200, { 'X-Hybrid-Fallback': '1' });
+    return edgeJson({ success: false, hybridFallback: true }, 200, { 'X-Hybrid-Fallback': '1', 'X-Skip-Edge-Cache': '1' });
   }
 
-  return edgeJson({
-    success: true,
-    data: {
-      top5: top5.length > 0 ? top5 : currentSeason.slice(0, 10),
-      recentEpisodes: excludeRecent ? [] : recentEpisodes,
-      popular: popular.length > 0 ? popular : currentSeason.slice(0, 12),
-      currentSeason,
+  return edgeJson(
+    {
+      success: true,
+      recentSource: excludeRecent ? 'excluded' : recentRes.source,
+      data: {
+        top5: top5.length > 0 ? top5 : currentSeason.slice(0, 10),
+        recentEpisodes: excludeRecent ? [] : recentEpisodes,
+        popular: popular.length > 0 ? popular : currentSeason.slice(0, 12),
+        currentSeason,
       schedule: schedule.length > 0 ? schedule : popular.slice(0, 10),
       movies,
       topAnime,
       dubbedAnime,
     },
-  });
+  }, 200, recentFallbackHeaders);
 }
 
 // ============================================================================
@@ -6672,13 +6706,15 @@ export async function handleEdgeMangaHub(url: URL, mode: 'hub' | 'trending' | 'l
           ? '&originalLanguage[]=ja'
           : '';
       const offset = (page - 1) * 20;
-      const [mdTrending, mdLatest, mdTop, mdKr, mdJp, mdCn] = await Promise.all([
+      const [mdTrending, mdLatest, mdTop, mdKr, mdJp, mdCn, mdCompleted, mdRomance] = await Promise.all([
         fetchMdList(`limit=16&order[followedCount]=desc${langFilter}`),
         fetchMdList(`limit=20&offset=${offset}&order[latestUploadedChapter]=desc${langFilter}`),
         mode === 'hub' ? fetchMdList(`limit=16&order[rating]=desc${langFilter}`) : Promise.resolve({ items: [], hasNext: false }),
         mode === 'hub' && !countryVar ? fetchMdList(`limit=12&order[followedCount]=desc&originalLanguage[]=ko`) : Promise.resolve({ items: [], hasNext: false }),
         mode === 'hub' && !countryVar ? fetchMdList(`limit=12&order[followedCount]=desc&originalLanguage[]=ja`) : Promise.resolve({ items: [], hasNext: false }),
         mode === 'hub' && !countryVar ? fetchMdList(`limit=12&order[followedCount]=desc&originalLanguage[]=zh&originalLanguage[]=zh-hk`) : Promise.resolve({ items: [], hasNext: false }),
+        mode === 'hub' ? fetchMdList(`limit=14&status[]=completed&order[followedCount]=desc${langFilter}`) : Promise.resolve({ items: [], hasNext: false }),
+        mode === 'hub' ? fetchMdList(`limit=14&includedTags[]=423e2eae-a7a2-4a8b-ac03-a8351462d71d&order[followedCount]=desc${langFilter}`) : Promise.resolve({ items: [], hasNext: false }),
       ]);
 
       if (mode === 'trending' && mdTrending.items.length > 0) {
@@ -6700,9 +6736,9 @@ export async function handleEdgeMangaHub(url: URL, mode: 'hub' | 'trending' | 'l
             trending: mdTrending.items,
             latest: mdLatest.items,
             topRated: mdTop.items.length > 0 ? mdTop.items : mdTrending.items,
-            completed: [],
+            completed: mdCompleted.items,
             actionFantasy: mdTrending.items.slice(0, 12),
-            romanceDrama: [],
+            romanceDrama: mdRomance.items,
             manhwaKr: mdKr.items,
             mangaJp: mdJp.items,
             manhuaCn: mdCn.items,

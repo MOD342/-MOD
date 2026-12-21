@@ -1020,7 +1020,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         `;
 
         const queryAniList = async (q: string, vars: any) => {
-          const t = createTimeoutSignal(4500);
+          const t = createTimeoutSignal(7500);
           try {
             const resp = await fetch('https://graphql.anilist.co', {
               method: 'POST',

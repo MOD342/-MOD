@@ -1004,10 +1004,10 @@ async function handleEdgeAiChat(request: Request, env: WorkerEnv): Promise<Respo
     .join('\n');
 
   const EDGE_GEMINI_MODELS = [
-    'gemini-helium',
     'gemini-3.5-flash-lite',
-    'gemini-2.5-flash-lite',
     'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-helium',
   ];
 
   const attemptErrors: string[] = [];
@@ -1132,7 +1132,7 @@ ${JSON.stringify(sanitizedErrors)}
   const responseSchema = {
     type: 'OBJECT',
     properties: {
-      overallStatus: { type: 'STRING' },
+      overallStatus: { type: 'STRING', enum: ['healthy', 'degraded', 'critical'] },
       healthScore: { type: 'INTEGER' },
       summary: { type: 'STRING' },
       vercelDiagnosis: { type: 'STRING' },
@@ -1143,7 +1143,7 @@ ${JSON.stringify(sanitizedErrors)}
           type: 'OBJECT',
           properties: {
             title: { type: 'STRING' },
-            severity: { type: 'STRING' },
+            severity: { type: 'STRING', enum: ['critical', 'warning', 'info'] },
             affectedArea: { type: 'STRING' },
             rootCause: { type: 'STRING' },
             fixSteps: { type: 'ARRAY', items: { type: 'STRING' } },
@@ -1165,10 +1165,10 @@ ${JSON.stringify(sanitizedErrors)}
   };
 
   const diagModels = [
-    'gemini-helium',
     'gemini-3.5-flash-lite',
-    'gemini-2.5-flash-lite',
     'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-helium',
   ];
 
   const attemptErrors: string[] = [];
@@ -2087,7 +2087,7 @@ export default {
           success: true,
           data: {
             aiConfigured: Boolean((env.GEMINI_API_KEY || '').trim()),
-            model: 'gemini-helium (with fallback)',
+            model: 'gemini-3.5-flash-lite (with fallback)',
             runtime: 'cloudflare-workers',
             nodeVersion: 'edge',
           },
@@ -2114,7 +2114,10 @@ export default {
       const edgeAnimeResp = await handleEdgeAnimeRoutes(request, url, env);
       if (edgeAnimeResp) {
         const isHybridFallback = edgeAnimeResp.headers.get('X-Hybrid-Fallback') === '1';
-        if (cfCache && cacheKeyReq && edgeCacheTtl > 0 && edgeAnimeResp.status === 200 && !isHybridFallback) {
+        const skipEdgeCache =
+          edgeAnimeResp.headers.get('X-Skip-Edge-Cache') === '1' ||
+          String(edgeAnimeResp.headers.get('Cache-Control') || '').toLowerCase().includes('no-store');
+        if (cfCache && cacheKeyReq && edgeCacheTtl > 0 && edgeAnimeResp.status === 200 && !isHybridFallback && !skipEdgeCache) {
           try {
             const respToServe = edgeAnimeResp;
             const cacheHeaders = new Headers(respToServe.headers);
