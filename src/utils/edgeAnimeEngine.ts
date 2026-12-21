@@ -1046,22 +1046,28 @@ async function fetchFallbackAnimeMetadataEdge(idOrQuery: string): Promise<any | 
   let targetMalId = isNum ? clean : '';
   let mapped: any = null;
 
-  try {
-    const jikanUrl = isNum
-      ? `https://api.jikan.moe/v4/anime/${clean}/full`
-      : `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(clean)}&limit=1&sfw=true`;
-    const res = await fetchEdgeTimeout(
-      jikanUrl,
-      { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
-      3800,
-    );
-    if (res.ok) {
-      const json: any = await res.json();
-      const raw = isNum ? json?.data : json?.data?.[0];
-      mapped = mapJikanToEdgeMedia(raw);
-      if (mapped?.idMal) targetMalId = String(mapped.idMal);
+  if (Date.now() >= jikanBlockedUntil) {
+    try {
+      const jikanUrl = isNum
+        ? `https://api.jikan.moe/v4/anime/${clean}/full`
+        : `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(clean)}&limit=1&sfw=true`;
+      const res = await fetchEdgeTimeout(
+        jikanUrl,
+        { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
+        2800,
+      );
+      if (res.status === 403 || res.status === 429 || res.status >= 500) {
+        jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
+      } else if (res.ok) {
+        const json: any = await res.json();
+        const raw = isNum ? json?.data : json?.data?.[0];
+        mapped = mapJikanToEdgeMedia(raw);
+        if (mapped?.idMal) targetMalId = String(mapped.idMal);
+      }
+    } catch {
+      jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
     }
-  } catch {}
+  }
 
   if (mapped && targetMalId) {
     const [charsRes, relRes, recsRes] = await Promise.allSettled([
@@ -1170,14 +1176,14 @@ async function fetchFallbackAnimeMetadataEdge(idOrQuery: string): Promise<any | 
             if (site === 'anilist/anime' && extId > 0) alMappedId = extId;
           }
         }
-        if (alMappedId) {
+        if (alMappedId && Date.now() >= anilistBlockedUntil) {
           const aniByKit = await queryAniListEdge(
             `query ($id: Int) { Media(id: $id, type: ANIME) { ${EDGE_MEDIA_DETAILS_FRAGMENT} } }`,
             { id: alMappedId },
           ).catch(() => null);
           if (aniByKit?.Media) return aniByKit.Media;
         }
-        if (malMappedId) {
+        if (malMappedId && Date.now() >= jikanBlockedUntil) {
           const jFromKit = await fetchFallbackAnimeMetadataEdge(String(malMappedId)).catch(() => null);
           if (jFromKit) {
             if (!jFromKit.bannerImage && item?.attributes?.coverImage?.original) {
@@ -1199,8 +1205,8 @@ async function fetchFallbackAnimeMetadataEdge(idOrQuery: string): Promise<any | 
       const kitMapUrl = `https://kitsu.io/api/edge/mappings?filter[externalSite]=myanimelist/anime&filter[externalId]=${clean}&include=item`;
       const res = await fetchEdgeTimeout(
         kitMapUrl,
-        { headers: { 'User-Agent': EDGE_STREAM_UA, Accept: 'application/vnd.api+json' } },
-        3800,
+        { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/vnd.api+json' } },
+        3200,
       );
       if (res.ok) {
         const json: any = await res.json();
@@ -1714,14 +1720,16 @@ async function expandEdgeRelatedAnime(media: any, posterUrl: string, resolvedMal
   }
 
   // Fallback to Jikan /relations if AniList yielded 0 related seasons
-  if (related.length === 0 && resolvedMalId && /^\d+$/.test(String(resolvedMalId))) {
+  if (related.length === 0 && resolvedMalId && /^\d+$/.test(String(resolvedMalId)) && Date.now() >= jikanBlockedUntil) {
     try {
       const jr = await fetchEdgeTimeout(
         `https://api.jikan.moe/v4/anime/${resolvedMalId}/relations`,
         { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
-        3200,
+        2800,
       );
-      if (jr.ok) {
+      if (jr.status === 403 || jr.status === 429 || jr.status >= 500) {
+        jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
+      } else if (jr.ok) {
         const rj: any = await jr.json();
         for (const grp of Array.isArray(rj?.data) ? rj.data : []) {
           const rLabel = String(grp?.relation || 'Related');
@@ -2372,13 +2380,17 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
   const relatedPromise = expandEdgeRelatedAnime(media || franchiseMedia, posterUrl, resolvedMalId).catch(() => []);
 
   const jikanCharsPromise =
-    characters.length === 0 && resolvedMalId && /^\d+$/.test(String(resolvedMalId))
+    characters.length === 0 && resolvedMalId && /^\d+$/.test(String(resolvedMalId)) && Date.now() >= jikanBlockedUntil
       ? fetchEdgeTimeout(
           `https://api.jikan.moe/v4/anime/${resolvedMalId}/characters`,
-          { headers: { 'User-Agent': EDGE_STREAM_UA, Accept: 'application/json' } },
-          3000,
+          { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
+          2600,
         )
           .then(async (r) => {
+            if (r.status === 403 || r.status === 429 || r.status >= 500) {
+              jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
+              return null;
+            }
             if (!r.ok) return null;
             const cj: any = await r.json();
             return (Array.isArray(cj?.data) ? cj.data.slice(0, 100) : []).map((c: any) => {
@@ -2393,17 +2405,24 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
               };
             });
           })
-          .catch(() => null)
+          .catch(() => {
+            jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
+            return null;
+          })
       : Promise.resolve(null);
 
   const jikanRecsPromise =
-    jikanRecommendations.length === 0 && resolvedMalId && /^\d+$/.test(String(resolvedMalId))
+    jikanRecommendations.length === 0 && resolvedMalId && /^\d+$/.test(String(resolvedMalId)) && Date.now() >= jikanBlockedUntil
       ? fetchEdgeTimeout(
           `https://api.jikan.moe/v4/anime/${resolvedMalId}/recommendations`,
-          { headers: { 'User-Agent': EDGE_STREAM_UA, Accept: 'application/json' } },
-          3000,
+          { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
+          2600,
         )
           .then(async (r) => {
+            if (r.status === 403 || r.status === 429 || r.status >= 500) {
+              jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
+              return null;
+            }
             if (!r.ok) return null;
             const jRecJson: any = await r.json();
             return (Array.isArray(jRecJson?.data) ? jRecJson.data : [])
@@ -2415,24 +2434,34 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
               }))
               .filter((rec: any) => rec.id);
           })
-          .catch(() => null)
+          .catch(() => {
+            jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
+            return null;
+          })
       : Promise.resolve(null);
 
   const jikanPicsPromise =
-    resolvedMalId && /^\d+$/.test(String(resolvedMalId))
+    resolvedMalId && /^\d+$/.test(String(resolvedMalId)) && Date.now() >= jikanBlockedUntil
       ? fetchEdgeTimeout(
           `https://api.jikan.moe/v4/anime/${resolvedMalId}/pictures`,
-          { headers: { 'User-Agent': EDGE_STREAM_UA, Accept: 'application/json' } },
-          2800,
+          { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
+          2400,
         )
           .then(async (r) => {
+            if (r.status === 403 || r.status === 429 || r.status >= 500) {
+              jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
+              return [] as string[];
+            }
             if (!r.ok) return [] as string[];
             const jp: any = await r.json();
             return (Array.isArray(jp?.data) ? jp.data : [])
               .map((p: any) => p?.webp?.large_image_url || p?.jpg?.large_image_url || p?.jpg?.image_url || p?.large_image_url)
               .filter(Boolean) as string[];
           })
-          .catch(() => [] as string[])
+          .catch(() => {
+            jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
+            return [] as string[];
+          })
       : Promise.resolve([] as string[]);
 
   const sourceMangaPromise = (() => {
