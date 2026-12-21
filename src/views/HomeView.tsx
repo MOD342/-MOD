@@ -316,7 +316,7 @@ export default function HomeView({
       const clientDay = daysMap[new Date().getDay()];
       const activeSeason = customSeason || sliderSettings.season || 'auto';
       const activeMode = customSliderMode || sliderSettings.sliderMode || 'best_season';
-      const bundleId = `dash_v11_${clientDay}_${activeSeason}_${activeMode}`;
+      const bundleId = `dash_v12_${clientDay}_${activeSeason}_${activeMode}`;
 
       const applyDashboardData = (data: any): boolean => {
         if (!data || !hasValidDashboardCore(data)) return false;
@@ -342,13 +342,52 @@ export default function HomeView({
 
       const fetchLiveDashboardOnce = async (bypassFlag: boolean) => {
         const ts = bypassFlag ? `&_t=${Date.now()}` : '';
+        const dashPath = `/api/dashboard?day=${clientDay}&season=${activeSeason}&sliderMode=${activeMode}&excludeRecent=1`;
         const res = await fetch(
-          `/api/dashboard?day=${clientDay}&season=${activeSeason}&sliderMode=${activeMode}&excludeRecent=1${bypassFlag ? '&bypass=true' : ''}${ts}`,
+          `${dashPath}${bypassFlag ? '&bypass=true' : ''}${ts}`,
           bypassFlag ? { cache: 'no-store' } : undefined,
         );
         if (!res.ok) return null;
         const json = await res.json();
-        return json?.success && json?.data && hasValidDashboardCore(json.data) ? json.data : null;
+        const serverData = json?.success && json?.data && hasValidDashboardCore(json.data) ? json.data : null;
+
+        // When Cloudflare Workers is blocked by AniList (catalogSource === 'kitsu-fallback'),
+        // transparently fetch live AniList catalog directly from the client/APK (works in ~500ms)
+        if (json?.catalogSource === 'kitsu-fallback') {
+          try {
+            const { handleFrontendFallback } = await import('../utils/frontendFallback');
+            const fbRes = await handleFrontendFallback(dashPath);
+            if (fbRes && fbRes.ok) {
+              const fbJson = await fbRes.json().catch(() => null);
+              const fb = fbJson?.success && fbJson?.data ? fbJson.data : null;
+              if (fb && hasValidDashboardCore(fb)) {
+                return {
+                  ...(serverData || {}),
+                  ...fb,
+                  top5: Array.isArray(fb.top5) && fb.top5.length > 0 ? fb.top5 : serverData?.top5 || [],
+                  popular: Array.isArray(fb.popular) && fb.popular.length > 0 ? fb.popular : serverData?.popular || [],
+                  currentSeason:
+                    Array.isArray(fb.currentSeason) && fb.currentSeason.length > 0
+                      ? fb.currentSeason
+                      : serverData?.currentSeason || [],
+                  movies: Array.isArray(fb.movies) && fb.movies.length > 0 ? fb.movies : serverData?.movies || [],
+                  topAnime:
+                    Array.isArray(fb.topAnime) && fb.topAnime.length > 0 ? fb.topAnime : serverData?.topAnime || [],
+                  schedule:
+                    Array.isArray(serverData?.schedule) && serverData.schedule.length > 0
+                      ? serverData.schedule
+                      : fb.schedule || [],
+                  dubbedAnime:
+                    Array.isArray(serverData?.dubbedAnime) && serverData.dubbedAnime.length > 0
+                      ? serverData.dubbedAnime
+                      : fb.dubbedAnime || [],
+                };
+              }
+            }
+          } catch {}
+        }
+
+        return serverData;
       };
 
       const freshData = await cloudCatalogService.getBundleWithCloud<any>({

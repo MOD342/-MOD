@@ -3301,12 +3301,16 @@ export const recentEpisodesLocal = {
       qs.set('_t', String(ts));
     }
 
-    const validateAndFormat = (json: any): RecentEpisodesDeviceState | null => {
+    const validateAndFormat = (json: any, rejectKitsuFallback = true): RecentEpisodesDeviceState | null => {
       if (!json?.success || !Array.isArray(json.data) || json.data.length === 0) return null;
+      if (rejectKitsuFallback && json?.source === 'kitsu-fallback') return null;
       if (isCorruptedRecentState(json.data)) return null;
       const formatted = normalizeRecentList(json.data, `recent-p${safePage}-${ts}`);
       if (isCorruptedRecentState(formatted)) return null;
       const hasNext = typeof json.hasNext === 'boolean' ? json.hasNext : formatted.length >= 10;
+      if (json?.source === 'kitsu-fallback') {
+        return { items: formatted, hasNext, fetchedAt: Date.now() };
+      }
       return this.saveCached(safePage, formatted, hasNext);
     };
 

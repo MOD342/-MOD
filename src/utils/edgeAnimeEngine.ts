@@ -5924,7 +5924,7 @@ export async function handleEdgeAnimeSeason(url: URL): Promise<Response> {
     return edgeJson({ success: true, source: 'jikan-fallback', data: jikanFb.items });
   }
   const kitsuFb = await fetchKitsuEdgeList(
-    `https://kitsu.io/api/edge/anime?filter[status]=current&sort=-userCount&page[limit]=20`,
+    `https://kitsu.io/api/edge/anime?filter[season]=${win.season.toLowerCase()}&filter[seasonYear]=${win.year}&sort=-userCount&page[limit]=20`,
   );
   if (kitsuFb.items.length > 0) {
     return edgeJson({ success: true, source: 'kitsu-fallback', data: kitsuFb.items });
@@ -6178,6 +6178,7 @@ export async function handleEdgeDashboard(url: URL): Promise<Response> {
   const dubbedAnime = (dubbedBundle?.items || []).slice(0, 18);
 
   if (!aniBundle) {
+    const sLow = win.season.toLowerCase();
     const [fbSeason, fbTop, fbMovies] = await Promise.all([
       fetchJikanEdgeList('https://api.jikan.moe/v4/seasons/now?limit=20&sfw=true'),
       fetchJikanEdgeList('https://api.jikan.moe/v4/top/anime?limit=18&sfw=true'),
@@ -6186,11 +6187,22 @@ export async function handleEdgeDashboard(url: URL): Promise<Response> {
     currentSeason = fbSeason.items;
     topAnime = fbTop.items;
     movies = fbMovies.items;
+
+    let kitsuPopular: any[] = [];
+    let kitsuSlider: any[] = [];
     if (currentSeason.length === 0 || topAnime.length === 0 || movies.length === 0) {
-      const [kitsuCur, kitsuTop, kitsuMovies] = await Promise.all([
+      const [kitsuCur, kitsuPop, kitsuTopSea, kitsuTop, kitsuMovies] = await Promise.all([
         currentSeason.length === 0
-          ? fetchKitsuEdgeList('https://kitsu.io/api/edge/anime?filter[status]=current&sort=-userCount&page[limit]=18')
+          ? fetchKitsuEdgeList(
+              `https://kitsu.io/api/edge/anime?filter[season]=${sLow}&filter[seasonYear]=${win.year}&sort=-userCount&page[limit]=20`,
+            )
           : Promise.resolve({ items: currentSeason, hasNext: false }),
+        fetchKitsuEdgeList(
+          `https://kitsu.io/api/edge/anime?filter[status]=current&filter[seasonYear]=${win.year}&sort=-favoritesCount&page[limit]=16`,
+        ),
+        fetchKitsuEdgeList(
+          `https://kitsu.io/api/edge/anime?filter[season]=${sLow}&filter[seasonYear]=${win.year}&sort=-averageRating&page[limit]=14`,
+        ),
         topAnime.length === 0
           ? fetchKitsuEdgeList('https://kitsu.io/api/edge/anime?sort=-averageRating&page[limit]=18')
           : Promise.resolve({ items: topAnime, hasNext: false }),
@@ -6198,18 +6210,22 @@ export async function handleEdgeDashboard(url: URL): Promise<Response> {
           ? fetchKitsuEdgeList('https://kitsu.io/api/edge/anime?filter[subtype]=movie&sort=-averageRating&page[limit]=16')
           : Promise.resolve({ items: movies, hasNext: false }),
       ]);
-      currentSeason = kitsuCur.items;
+      currentSeason = kitsuCur.items.length > 0 ? kitsuCur.items : kitsuPop.items;
+      kitsuPopular = kitsuPop.items;
+      kitsuSlider = kitsuTopSea.items;
       topAnime = kitsuTop.items;
       movies = kitsuMovies.items;
     }
-    popular = (currentSeason.length > 0 ? currentSeason : topAnime).slice(0, 14).map((m: any) => ({
+    const popSource =
+      kitsuPopular.length > 0 ? kitsuPopular : currentSeason.length > 0 ? currentSeason : topAnime;
+    popular = popSource.slice(0, 14).map((m: any) => ({
       ...m,
       isDailyTrending: true,
     }));
     top5 =
       sliderMode === 'all_time_best' || sliderMode === 'classic_historical'
         ? topAnime.slice(0, 12)
-        : (currentSeason.length > 0 ? currentSeason : topAnime).slice(0, 12);
+        : (kitsuSlider.length > 0 ? kitsuSlider : currentSeason.length > 0 ? currentSeason : topAnime).slice(0, 12);
   }
 
   if (
@@ -6224,6 +6240,7 @@ export async function handleEdgeDashboard(url: URL): Promise<Response> {
   return edgeJson(
     {
       success: true,
+      catalogSource: aniBundle ? 'anilist' : 'kitsu-fallback',
       recentSource: excludeRecent ? 'excluded' : recentRes.source,
       data: {
         top5: top5.length > 0 ? top5 : currentSeason.slice(0, 10),
