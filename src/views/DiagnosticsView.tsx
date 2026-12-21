@@ -27,6 +27,7 @@ import { collection, getDocs, limit, query } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { isStaffEmail } from '../services/moderationService';
 import { clientCache } from '../utils/clientCache';
+import { STORE_ITEMS } from '../data/storeItems';
 import { rawNativeFetch, isRunningInAPKOrExternalShell } from '../main';
 import {
   clearCustomApiHostOverride,
@@ -51,7 +52,18 @@ import {
 interface TestResult {
   id: string;
   name: string;
-  category: 'system' | 'routing' | 'api' | 'scraping' | 'fallback' | 'firebase' | 'ai' | 'storage' | 'telemetry';
+  category:
+    | 'system'
+    | 'routing'
+    | 'api'
+    | 'manga'
+    | 'scraping'
+    | 'fallback'
+    | 'firebase'
+    | 'ai'
+    | 'store'
+    | 'storage'
+    | 'telemetry';
   status: 'idle' | 'running' | 'success' | 'failed' | 'warning';
   latency?: number;
   details?: string;
@@ -81,73 +93,129 @@ interface AiDiagnosticReport {
 const INITIAL_TESTS: TestResult[] = [
   {
     id: 'env',
-    name: 'بيئة الاستضافة واكتشاف Vercel / APK',
+    name: '1. بيئة التشغيل والاستضافة (Cloudflare / Node / APK)',
     category: 'system',
     status: 'idle',
-    desc: 'فحص النطاق الحالي، البروتوكول، إعدادات الخادم المخصص، ومتغيرات البيئة.',
+    desc: 'فحص النطاق الحالي، المنصة، المتغير VITE_API_URL، الخادم المخصص، وحالة الاتصال.',
   },
   {
     id: 'vercel_trap',
-    name: 'سلامة مسارات الـ API (فحص فخ HTML في Vercel)',
+    name: '2. سلامة مسارات الـ API وترويسات Edge (JSON / HTML)',
     category: 'routing',
     status: 'idle',
-    desc: 'اتصال خام مباشر بالخادم للتحقق من إرجاع JSON حقيقي وعدم استبداله بصفحة HTML.',
+    desc: 'التحقق من إرجاع JSON حقيقي وعدم استبداله بصفحة HTML مع قراءة ترويسات Cloudflare (cf-placement / cf-ray).',
+  },
+  {
+    id: 'edge_cache_probe',
+    name: '3. كفاءة الكاش السحابي (Cloudflare Edge Cache HIT/MISS)',
+    category: 'routing',
+    status: 'idle',
+    desc: 'إرسال طلبين متتاليين إلى /api/anime/top للتحقق من تفعيل X-Edge-Cache وتسارع الاستجابة.',
   },
   {
     id: 'dashboard_recent',
-    name: 'فحص الرئيسية وأحدث الحلقات وتطابقها',
+    name: '4. الرئيسية (/api/dashboard) وأحدث الحلقات وتطابقهما',
     category: 'api',
     status: 'idle',
-    desc: 'مقارنة مخرجات /api/dashboard مع /api/anime/recent للتحقق من تطابق الحلقات الحية.',
+    desc: 'فحص امتلاء جميع أقسام الرئيسية الـ 8 (بما فيها الأفلام والجدول) ومطابقتها مع /api/anime/recent.',
+  },
+  {
+    id: 'anime_catalog_suite',
+    name: '5. مسارات كتالوج الأنمي (Top / Season / Movies / Schedule / Dubbed)',
+    category: 'api',
+    status: 'idle',
+    desc: 'اختبار متوازٍ لخمسة مسارات أنمي مع إظهار المصدر (AniList / Jikan / Kitsu) وزمن كل مسار.',
+  },
+  {
+    id: 'anime_search_probe',
+    name: '6. محرك بحث الأنمي (/api/anime/search)',
+    category: 'api',
+    status: 'idle',
+    desc: 'فحص استجابة البحث المباشر عن "naruto" والتحقق من عدد النتائج وسرعتها.',
+  },
+  {
+    id: 'details_benchmark',
+    name: '7. تفاصيل الأنمي القياسية (AoT / Death Note)',
+    category: 'scraping',
+    status: 'idle',
+    desc: 'قياس سرعة فتح صفحة تفاصيل أنمي كامل (حلقات، شخصيات، مواسم مرتبطة، توصيات، صور).',
   },
   {
     id: 'scraping_servers',
-    name: 'كشط تفاصيل الأنمي وسيرفرات المشاهدة والتحميل',
+    name: '8. كشط أحدث حلقة وسيرفرات المشاهدة والتحميل',
     category: 'scraping',
     status: 'idle',
-    desc: 'اختبار حقيقي لمساري التفاصيل والسيرفرات لأحدث حلقة من المصدر.',
+    desc: 'اختبار حي لمساري التفاصيل والسيرفرات لأحدث حلقة منشورة من المصدر.',
+  },
+  {
+    id: 'manga_engine_suite',
+    name: '9. محرك المانجا والمانهوا (Hub / Trending / Latest / Chapters / Search)',
+    category: 'manga',
+    status: 'idle',
+    desc: 'اختبار شامل لكل مسارات المانجا والتحقق من امتلاء رفوف KR / JP / CN وسرعتها.',
+  },
+  {
+    id: 'manga_image_proxy',
+    name: '10. وكيل صور المانجا (/api/manga/image-proxy)',
+    category: 'manga',
+    status: 'idle',
+    desc: 'التحقق من قدرة الخادم على جلب صور MangaDex بدون حظر 403 أو أخطاء CORS.',
   },
   {
     id: 'fallback_engine',
-    name: 'محرك الجلب البديل (AniList + Jikan + CORS Proxy)',
+    name: '11. المصادر العالمية مباشرة من المتصفح (AniList / Jikan / Kitsu / MangaDex)',
     category: 'fallback',
     status: 'idle',
-    desc: 'التحقق من جاهزية المصادر البديلة عند غياب الخادم في Vercel Static أو APK.',
+    desc: 'فحص مباشر من جهازك للتمييز بين حظر كلاودفلاير وبين مشكلة في اتصال الإنترنت لديك.',
+  },
+  {
+    id: 'sources_health_admin',
+    name: '12. صحة مصادر الكشط والقواطع (/api/system/sources-health)',
+    category: 'scraping',
+    status: 'idle',
+    desc: 'قراءة حالة المصادر العربية الحية والقواطع المفتوحة (يتطلب حساب مشرف).',
   },
   {
     id: 'firebase_rules',
-    name: 'قاعدة بيانات Firebase Auth و Firestore Rules',
+    name: '13. Firebase Auth و Firestore Rules وزمن الاستجابة',
     category: 'firebase',
     status: 'idle',
-    desc: 'اختبار قراءة فعلي لـ Firestore ورصد أخطاء الصلاحيات أو الدومين غير المصرح به.',
+    desc: 'اختبار قراءة فعلي لـ globalNotifications وبيانات المستخدم وحالة الدومين المصرح به.',
   },
   {
     id: 'ai_engine',
-    name: 'جاهزية خادم الذكاء الاصطناعي (Gemini AI)',
+    name: '14. جاهزية خادم الذكاء الاصطناعي (Gemini AI)',
     category: 'ai',
     status: 'idle',
-    desc: 'التحقق من توفر GEMINI_API_KEY ونموذج التحليل على الخادم المنشور.',
+    desc: 'التحقق من توفر GEMINI_API_KEY على الخادم ونقطة /api/ai/diagnostics/health.',
   },
   {
     id: 'cache_cron',
-    name: 'حالة الكاش السحابي والمجدول (node-cache / node-cron)',
+    name: '15. صحة الخادم والكاش والمجدول (/api/system/health)',
     category: 'system',
     status: 'idle',
-    desc: 'قياس أداء كاش الخادم والتحقق من قيود Serverless في Vercel.',
+    desc: 'فحص بيئة التشغيل (Cloudflare Workers أو Node.js)، وربط BACKEND_API_URL، والمهام المجدولة.',
+  },
+  {
+    id: 'store_integrity',
+    name: '16. تدقيق المتجر (التكرار، VIP، المدفوع، والتداخل)',
+    category: 'store',
+    status: 'idle',
+    desc: 'فحص فعلي لكتالوج المتجر للتأكد من عدم وجود عناصر مكررة أو تداخل بين VIP والمدفوع أو معرفات تالفة.',
+  },
+  {
+    id: 'legal_pwa_probe',
+    name: '17. الصفحات القانونية و Service Worker والإشعارات',
+    category: 'system',
+    status: 'idle',
+    desc: 'التحقق من عمل /privacy-policy و/terms و/account-deletion وحالة إشعارات المتصفح.',
   },
   {
     id: 'client_storage',
-    name: 'التخزين المحلي والمتصفح (Storage / IndexedDB)',
+    name: '18. التخزين المحلي (Storage / IndexedDB) وجرد أخطاء الجلسة',
     category: 'storage',
     status: 'idle',
-    desc: 'فحص سلامة localStorage و sessionStorage و IndexedDB والاتصال بالشبكة.',
-  },
-  {
-    id: 'telemetry_audit',
-    name: 'جرد الأخطاء والشذوذات المسجلة في الجلسة',
-    category: 'telemetry',
-    status: 'idle',
-    desc: 'حصر كل أخطاء JS والـ Network و Firestore التي تم توجيهها تلقائياً.',
+    desc: 'فحص localStorage وsessionStorage وIndexedDB وحصر كل الأخطاء الملتقطة في الجلسة.',
   },
 ];
 
@@ -175,6 +243,7 @@ export default function DiagnosticsView({
 
   const [telemetryEvents, setTelemetryEvents] = useState<TelemetryEvent[]>([]);
   const [errorFilter, setErrorFilter] = useState<'all' | TelemetrySource>('all');
+  const [testFilter, setTestFilter] = useState<'all' | 'failed' | 'warning' | 'success'>('all');
   const [tests, setTests] = useState<TestResult[]>(INITIAL_TESTS);
 
   const [aiAnalyzing, setAiAnalyzing] = useState(false);
@@ -262,7 +331,12 @@ export default function DiagnosticsView({
     return {};
   };
 
-  const safeRawFetchJson = async (apiPath: string, init?: RequestInit, timeoutMs = 12000) => {
+  const safeRawFetchJson = async (
+    apiPath: string,
+    init?: RequestInit,
+    timeoutMs = 12000,
+    allowCache = false,
+  ) => {
     const targetUrl = resolveRawTargetUrl(apiPath);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -270,11 +344,16 @@ export default function DiagnosticsView({
     try {
       const res = await rawNativeFetch(targetUrl, {
         ...(init || {}),
-        cache: 'no-store',
+        cache: allowCache ? 'default' : 'no-store',
         signal: controller.signal,
       });
       const latency = Date.now() - t0;
       const contentType = res.headers.get('content-type') || '';
+      const edgeCache = res.headers.get('x-edge-cache') || '';
+      const hybridFallback = res.headers.get('x-hybrid-fallback') || '';
+      const cfPlacement = res.headers.get('cf-placement') || '';
+      const cfRay = res.headers.get('cf-ray') || '';
+      const serverHeader = res.headers.get('server') || '';
       const text = await res.text();
       let json: any = null;
       let isJson = false;
@@ -287,6 +366,11 @@ export default function DiagnosticsView({
         status: res.status,
         latency,
         contentType,
+        edgeCache,
+        hybridFallback,
+        cfPlacement,
+        cfRay,
+        serverHeader,
         isHtml: contentType.includes('text/html') || text.trim().toLowerCase().startsWith('<!doctype'),
         isJson,
         json,
@@ -300,6 +384,11 @@ export default function DiagnosticsView({
         status: 0,
         latency: Date.now() - t0,
         contentType: '',
+        edgeCache: '',
+        hybridFallback: '',
+        cfPlacement: '',
+        cfRay: '',
+        serverHeader: '',
         isHtml: false,
         isJson: false,
         json: null,
@@ -331,10 +420,20 @@ export default function DiagnosticsView({
       }))
     );
 
+    const authHeaders = await getAuthHeaders();
+    const isStaffUser = Boolean(
+      auth.currentUser &&
+        (isStaffEmail(auth.currentUser.email) ||
+          ['owner', 'admin', 'moderator'].includes(userRole || ''))
+    );
+
     // 1. Environment Check
     const envFlags: string[] = [];
     if (envInfo.platform === 'vercel') {
-      envFlags.push('⚠️ تعمل الآن على Vercel: تأكد من نشر مسارات الخادم كـ Serverless Functions أو ضبط خادم API خارجي يدعم CORS.');
+      envFlags.push('⚠️ تعمل الآن على Vercel: تأكد من نشر مسارات الخادم كـ Serverless Functions أو ضبط خادم API خارجي.');
+    }
+    if (isRunningInAPKOrExternalShell()) {
+      envFlags.push('📱 يعمل داخل غلاف APK / تطبيق خارجي.');
     }
     if (envInfo.viteApiUrlRaw.includes('your-public-deployed')) {
       envFlags.push('ℹ️ تم رصد متغير VITE_API_URL بوصف افتراضي وتم تحييده تلقائياً على الويب.');
@@ -349,7 +448,9 @@ export default function DiagnosticsView({
           hostname: envInfo.hostname,
           https: envInfo.isHttps,
           online: envInfo.online,
-          customApiHost: envInfo.configuredCustomHost || 'افتراضي (نفس النطاق)',
+          activeApiHost: savedHost || defaultApiHost || 'نفس النطاق',
+          viteApiUrl: envInfo.viteApiUrlRaw || '(غير مضبوط)',
+          customApiHost: envInfo.configuredCustomHost || 'افتراضي',
           notes: envFlags,
         },
         null,
@@ -357,8 +458,8 @@ export default function DiagnosticsView({
       ),
     });
 
-    // 2. Raw API & Vercel SPA HTML Trap Check
-    const probeGenres = await safeRawFetchJson('/api/anime/genres', undefined, 8000);
+    // 2. Raw API & Edge Routing Trap Check
+    const probeGenres = await safeRawFetchJson('/api/anime/genres', undefined, 9000);
     if (probeGenres.error) {
       setAndTrack('vercel_trap', {
         status: 'failed',
@@ -370,15 +471,19 @@ export default function DiagnosticsView({
         status: 'failed',
         latency: probeGenres.latency,
         details:
-          `🚨 شذوذ Vercel / Static SPA مكتشف!\n` +
-          `المسار ${probeGenres.targetUrl} أرجع HTTP ${probeGenres.status} بنوع (${probeGenres.contentType}) كصفحة HTML بدلاً من JSON.\n` +
-          `هذا يعني أن الخادم الخلفي (server.ts / API) غير مشغّل على هذه الاستضافة، وأن الاستضافة تعيد توجيه طلبات /api/* إلى index.html.`,
+          `🚨 شذوذ Static SPA مكتشف!\n` +
+          `المسار ${probeGenres.targetUrl} أرجع HTTP ${probeGenres.status} (${probeGenres.contentType}) كصفحة HTML بدلاً من JSON.\n` +
+          `السبب: الخادم الخلفي غير مشغّل على هذه الاستضافة وتُعاد توجيه /api/* إلى index.html.`,
       });
     } else if (probeGenres.ok && probeGenres.isJson) {
       setAndTrack('vercel_trap', {
         status: 'success',
         latency: probeGenres.latency,
-        details: `HTTP ${probeGenres.status} JSON سليم\nالرابط الفعلي: ${probeGenres.targetUrl}\nزمن الاستجابة الخام: ${probeGenres.latency}ms`,
+        details:
+          `HTTP ${probeGenres.status} JSON سليم (${probeGenres.latency}ms)\n` +
+          `• URL: ${probeGenres.targetUrl}\n` +
+          `• Server: ${probeGenres.serverHeader || 'default'} | cf-placement: ${probeGenres.cfPlacement || 'edge (direct)'} | cf-ray: ${probeGenres.cfRay || '-'}\n` +
+          `• X-Edge-Cache: ${probeGenres.edgeCache || '-'} | X-Hybrid-Fallback: ${probeGenres.hybridFallback || '0'}`,
       });
     } else {
       setAndTrack('vercel_trap', {
@@ -388,10 +493,28 @@ export default function DiagnosticsView({
       });
     }
 
-    // 3. Dashboard vs Recent Consistency Probe
+    // 3. Edge Cache HIT/MISS Probe
+    const c1 = await safeRawFetchJson('/api/anime/top?page=1', undefined, 10000, true);
+    const c2 = await safeRawFetchJson('/api/anime/top?page=1', undefined, 8000, true);
+    const hitWorking = c2.edgeCache.toUpperCase() === 'HIT' || c1.edgeCache.toUpperCase() === 'HIT';
+    const topCount = Array.isArray(c2.json?.data) ? c2.json.data.length : 0;
+    setAndTrack('edge_cache_probe', {
+      status: !c2.ok || topCount === 0 ? 'failed' : hitWorking ? 'success' : 'warning',
+      latency: c2.latency,
+      details:
+        `• الطلب الأول: HTTP ${c1.status} | ${c1.latency}ms | X-Edge-Cache=${c1.edgeCache || '-'} | source=${c1.json?.source || 'primary'}\n` +
+        `• الطلب الثاني: HTTP ${c2.status} | ${c2.latency}ms | X-Edge-Cache=${c2.edgeCache || '-'} | عدد العناصر=${topCount}\n` +
+        (hitWorking
+          ? '✅ كاش Cloudflare CDN يعمل بنجاح ويسرّع الطلبات المتكررة.'
+          : '⚠️ لم يُرصد ترويس X-Edge-Cache=HIT (قد يكون الخادم Node.js بدون CDN أو الاستجابة تحمل hybridFallback).'),
+    });
+
+    // 4. Dashboard vs Recent Consistency Probe
     let topRecentEpisode: { id: string; ep: string; title: string; link: string } | null = null;
+    const daysList = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    const todayName = daysList[new Date().getDay()];
     const [dashRes, recentRes] = await Promise.all([
-      safeRawFetchJson('/api/dashboard?day=saturday&season=auto&sliderMode=best_season', undefined, 14000),
+      safeRawFetchJson(`/api/dashboard?day=${todayName}&season=auto&sliderMode=best_season`, undefined, 16000),
       safeRawFetchJson('/api/anime/recent?page=1', undefined, 14000),
     ]);
 
@@ -426,23 +549,94 @@ export default function DiagnosticsView({
       if (!dashData.top5?.length) missingParts.push('top5 فارغ');
       if (!dashRecent.length) missingParts.push('أحدث الحلقات في الرئيسية فارغة');
       if (!recentList.length) missingParts.push('/api/anime/recent فارغ');
+      if (!dashData.currentSeason?.length) missingParts.push('الموسم الحالي فارغ');
+      if (!dashData.movies?.length) missingParts.push('الأفلام فارغة');
+      if (!dashData.topAnime?.length) missingParts.push('الأكثر تقييماً فارغ');
+      if (!dashData.schedule?.length) missingParts.push('الجدول فارغ');
       if (topDash && topRecent && !titlesMatch) {
-        missingParts.push(`عدم تطابق أول حلقة: الرئيسية (${topDash}) ≠ صفحة الحلقات (${topRecent})`);
+        missingParts.push(`عدم تطابق أول حلقة: (${topDash}) ≠ (${topRecent})`);
       }
 
       setAndTrack('dashboard_recent', {
-        status: missingParts.length === 0 ? 'success' : 'warning',
+        status: missingParts.length === 0 ? 'success' : dashData.top5?.length ? 'warning' : 'failed',
         latency: Math.max(dashRes.latency, recentRes.latency),
         details:
-          `• /api/dashboard (${dashRes.latency}ms): top5=${dashData.top5?.length || 0} | recent=${dashRecent.length} | popular=${dashData.popular?.length || 0} | season=${dashData.currentSeason?.length || 0} | schedule=${dashData.schedule?.length || 0}\n` +
+          `• /api/dashboard (${dashRes.latency}ms | cache=${dashRes.edgeCache || '-'}):\n` +
+          `  top5=${dashData.top5?.length || 0} | recent=${dashRecent.length} | popular=${dashData.popular?.length || 0} | season=${dashData.currentSeason?.length || 0} | schedule=${dashData.schedule?.length || 0} | movies=${dashData.movies?.length || 0} | topAnime=${dashData.topAnime?.length || 0} | dubbed=${dashData.dubbedAnime?.length || 0}\n` +
           `• /api/anime/recent (${recentRes.latency}ms): count=${recentList.length}\n` +
-          `• الحلقة #1 في الرئيسية: ${topDash || 'لا يوجد'}\n` +
-          `• الحلقة #1 في صفحة الحلقات: ${topRecent || 'لا يوجد'}\n` +
-          (missingParts.length ? `⚠️ ملاحظات: ${missingParts.join(' | ')}` : '✅ تطابق تام في البيانات الحية'),
+          `• الحلقة #1: ${topDash || 'لا يوجد'} ↔ ${topRecent || 'لا يوجد'}\n` +
+          (missingParts.length ? `⚠️ ملاحظات: ${missingParts.join(' | ')}` : '✅ جميع أقسام الرئيسية الثمانية ممتلئة ومتطابقة.'),
       });
     }
 
-    // 4. Anime Details & Video Servers Scraping Probe
+    // 5. Anime Catalog Suite (Parallel)
+    const [topR, seaR, movR, schR, dubR] = await Promise.all([
+      safeRawFetchJson('/api/anime/top?page=2', undefined, 12000),
+      safeRawFetchJson('/api/anime/season?season=auto', undefined, 12000),
+      safeRawFetchJson('/api/anime/movies?page=1', undefined, 12000),
+      safeRawFetchJson(`/api/anime/schedule?day=${todayName}`, undefined, 12000),
+      safeRawFetchJson('/api/anime/dubbed?page=1', undefined, 12000),
+    ]);
+    const catChecks = [
+      { label: 'top', r: topR },
+      { label: 'season', r: seaR },
+      { label: 'movies', r: movR },
+      { label: 'schedule', r: schR },
+      { label: 'dubbed', r: dubR },
+    ];
+    const catLines = catChecks.map(({ label, r }) => {
+      const cnt = Array.isArray(r.json?.data) ? r.json.data.length : 0;
+      const flag = r.ok && cnt > 0 && !r.json?.hybridFallback ? '✅' : '❌';
+      return `${flag} ${label.padEnd(8)} HTTP ${r.status} | ${r.latency}ms | count=${cnt} | src=${r.json?.source || (r.json?.hybridFallback ? 'HYBRID_FB' : 'primary')}`;
+    });
+    const catOkCount = catChecks.filter(({ r }) => r.ok && Array.isArray(r.json?.data) && r.json.data.length > 0 && !r.json?.hybridFallback).length;
+    setAndTrack('anime_catalog_suite', {
+      status: catOkCount === catChecks.length ? 'success' : catOkCount >= 3 ? 'warning' : 'failed',
+      latency: Math.max(...catChecks.map((x) => x.r.latency)),
+      details: catLines.join('\n') + `\nالنتيجة: ${catOkCount}/${catChecks.length} مسارات ممتلئة`,
+    });
+
+    // 6. Anime Search Probe
+    const srchRes = await safeRawFetchJson('/api/anime/search?q=naruto', undefined, 12000);
+    const srchCount = Array.isArray(srchRes.json?.data) ? srchRes.json.data.length : 0;
+    setAndTrack('anime_search_probe', {
+      status: srchRes.ok && srchCount > 0 ? 'success' : srchRes.isHtml ? 'failed' : 'warning',
+      latency: srchRes.latency,
+      details:
+        `HTTP ${srchRes.status} (${srchRes.latency}ms)\n` +
+        `• الاستعلام: naruto | عدد النتائج: ${srchCount} | source: ${srchRes.json?.source || 'primary'}\n` +
+        (srchCount > 0 ? `• أول نتيجة: ${srchRes.json.data[0]?.title || '-'}` : `⚠️ لا توجد نتائج أو خطأ: ${srchRes.error || srchRes.rawSnippet}`),
+    });
+
+    // 7. Anime Details Benchmark (AoT & Death Note)
+    const [detAot, detDn] = await Promise.all([
+      safeRawFetchJson('/api/anime/details/16498?title=Shingeki%20no%20Kyojin', undefined, 16000),
+      safeRawFetchJson('/api/anime/details/1535?title=Death%20Note', undefined, 16000),
+    ]);
+    const fmtDet = (label: string, r: typeof detAot) => {
+      const d = r.json?.data || {};
+      const eps = Array.isArray(d.episodes) ? d.episodes.length : 0;
+      const chars = Array.isArray(d.characters) ? d.characters.length : 0;
+      const rel = Array.isArray(d.related) ? d.related.length : 0;
+      const recs = Array.isArray(d.jikanRecommendations) ? d.jikanRecommendations.length : 0;
+      const pics = Array.isArray(d.pictures) ? d.pictures.length : 0;
+      const mark = r.ok && eps > 0 ? '✅' : '❌';
+      return `${mark} ${label}: HTTP ${r.status} | ${r.latency}ms | cache=${r.edgeCache || '-'} | eps=${eps} | chars=${chars} | rel=${rel} | recs=${recs} | pics=${pics}`;
+    };
+    const bothDetOk = detAot.ok && detDn.ok && (detAot.json?.data?.episodes?.length || 0) > 0 && (detDn.json?.data?.episodes?.length || 0) > 0;
+    const anyCharsMissing =
+      (detAot.json?.data?.characters?.length || 0) === 0 && (detDn.json?.data?.characters?.length || 0) === 0;
+    setAndTrack('details_benchmark', {
+      status: !bothDetOk ? 'failed' : anyCharsMissing ? 'warning' : 'success',
+      latency: Math.max(detAot.latency, detDn.latency),
+      details:
+        `${fmtDet('Attack on Titan', detAot)}\n${fmtDet('Death Note', detDn)}\n` +
+        (anyCharsMissing && bothDetOk
+          ? '⚠️ الحلقات تعمل بسرعة، لكن الشخصيات/المواسم المرتبطة فارغة لأن AniList وJikan يقيّدان عناوين كلاودفلاير المشتركة.'
+          : ''),
+    });
+
+    // 8. Live Latest Episode & Servers Scraping Probe
     if (!topRecentEpisode || !topRecentEpisode.id) {
       setAndTrack('scraping_servers', {
         status: probeGenres.isHtml ? 'failed' : 'warning',
@@ -450,7 +644,7 @@ export default function DiagnosticsView({
         details: 'تعذر اختبار استخراج التفاصيل والسيرفرات لعدم توفر حلقة حية من مسار /api/anime/recent.',
       });
     } else {
-      const detRes = await safeRawFetchJson(`/api/anime/details/${encodeURIComponent(topRecentEpisode.id)}`, undefined, 12000);
+      const detRes = await safeRawFetchJson(`/api/anime/details/${encodeURIComponent(topRecentEpisode.id)}`, undefined, 14000);
       const srvRes = await safeRawFetchJson(
         '/api/anime/servers',
         {
@@ -463,7 +657,7 @@ export default function DiagnosticsView({
             animeTitle: topRecentEpisode.title,
           }),
         },
-        15000
+        16000
       );
 
       const serversArr = Array.isArray(srvRes.json?.data) ? srvRes.json.data : [];
@@ -477,35 +671,132 @@ export default function DiagnosticsView({
         details:
           `الأنمي المختبر: ${topRecentEpisode.title} (الحلقة ${topRecentEpisode.ep})\n` +
           `• تفاصيل الأنمي: HTTP ${detRes.status} (${detRes.latency}ms) — حلقات: ${detRes.json?.data?.episodes?.length || 0}\n` +
-          `• سيرفرات الحلقة: HTTP ${srvRes.status} (${srvRes.latency}ms) — مشاهدة: ${watchCount} | تحميل: ${downloadCount}`,
+          `• سيرفرات الحلقة: HTTP ${srvRes.status} (${srvRes.latency}ms) — مشاهدة: ${watchCount} | تحميل: ${downloadCount}\n` +
+          (serversArr.length === 0 ? `⚠️ مقتطف رد السيرفرات: ${srvRes.rawSnippet || srvRes.error || 'قائمة فارغة'}` : `• أول سيرفر: ${serversArr[0]?.name || serversArr[0]?.serverName || '-'}`),
       });
     }
 
-    // 5. Fallback Direct Engine Probe (AniList + CORS)
-    try {
+    // 9. Manga / Manhwa Engine Suite
+    const [mHub, mTr, mLat, mCh, mSrch] = await Promise.all([
+      safeRawFetchJson('/api/manga/hub', undefined, 12000),
+      safeRawFetchJson('/api/manga/trending', undefined, 10000),
+      safeRawFetchJson('/api/manga/latest', undefined, 10000),
+      safeRawFetchJson('/api/manga/recent-chapters', undefined, 12000),
+      safeRawFetchJson('/api/manga/search?q=berserk', undefined, 12000),
+    ]);
+    const hubData = mHub.json?.data || {};
+    const mLines = [
+      `${mHub.ok && !mHub.json?.hybridFallback ? '✅' : '❌'} hub: ${mHub.latency}ms | src=${mHub.json?.source || 'primary'} | tr=${hubData.trending?.length || 0} lat=${hubData.latest?.length || 0} top=${hubData.topRated?.length || 0} kr=${hubData.manhwaKr?.length || 0} jp=${hubData.mangaJp?.length || 0} cn=${hubData.manhuaCn?.length || 0} comp=${hubData.completed?.length || 0} rom=${hubData.romanceDrama?.length || 0}`,
+      `${mTr.ok && (mTr.json?.data?.length || 0) > 0 ? '✅' : '❌'} trending: ${mTr.latency}ms | count=${mTr.json?.data?.length || 0}`,
+      `${mLat.ok && (mLat.json?.data?.length || 0) > 0 ? '✅' : '❌'} latest: ${mLat.latency}ms | count=${mLat.json?.data?.length || 0}`,
+      `${mCh.ok && (mCh.json?.data?.length || 0) > 0 ? '✅' : '❌'} recent-chapters: ${mCh.latency}ms | count=${mCh.json?.data?.length || 0}`,
+      `${mSrch.ok && (mSrch.json?.data?.length || 0) > 0 ? '✅' : '❌'} search(berserk): ${mSrch.latency}ms | count=${mSrch.json?.data?.length || 0}`,
+    ];
+    const mOk = [mHub, mTr, mLat, mCh, mSrch].filter((r) => r.ok && !r.json?.hybridFallback).length;
+    setAndTrack('manga_engine_suite', {
+      status: mOk === 5 && (hubData.completed?.length || 0) > 0 ? 'success' : mOk >= 4 ? 'warning' : 'failed',
+      latency: Math.max(mHub.latency, mTr.latency, mLat.latency, mCh.latency, mSrch.latency),
+      details: mLines.join('\n'),
+    });
+
+    // 10. Manga Image Proxy Probe
+    const samplePoster = hubData.trending?.[0]?.posterUrl || '';
+    if (!samplePoster) {
+      setAndTrack('manga_image_proxy', {
+        status: 'warning',
+        latency: 0,
+        details: 'لا يوجد رابط صورة مانجا متاح لاختبار الوكيل.',
+      });
+    } else {
       const t0 = Date.now();
-      const gqlRes = await rawNativeFetch('https://graphql.anilist.co', {
+      try {
+        const proxyTarget = samplePoster.startsWith('/api/')
+          ? resolveRawTargetUrl(samplePoster)
+          : samplePoster;
+        const imgResp = await rawNativeFetch(proxyTarget, { cache: 'no-store' });
+        const lat = Date.now() - t0;
+        const ct = imgResp.headers.get('content-type') || '';
+        const isImg = imgResp.ok && ct.startsWith('image/');
+        setAndTrack('manga_image_proxy', {
+          status: isImg ? 'success' : 'failed',
+          latency: lat,
+          details: `HTTP ${imgResp.status} (${lat}ms) | Content-Type: ${ct || '-'}\nURL: ${proxyTarget.slice(0, 140)}`,
+        });
+      } catch (e: any) {
+        setAndTrack('manga_image_proxy', {
+          status: 'failed',
+          latency: Date.now() - t0,
+          details: `فشل تحميل صورة المانجا عبر الوكيل: ${e?.message || e}`,
+        });
+      }
+    }
+
+    // 11. Direct Client-Side Upstream Providers Probe (AniList / Jikan / Kitsu / MangaDex)
+    const probeDirect = async (label: string, url: string, init?: RequestInit) => {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 5000);
+      const t0 = Date.now();
+      try {
+        const r = await rawNativeFetch(url, { ...(init || {}), signal: ctrl.signal });
+        return `${r.ok ? '✅' : '⚠️'} ${label.padEnd(9)} HTTP ${r.status} (${Date.now() - t0}ms)`;
+      } catch (e: any) {
+        return `❌ ${label.padEnd(9)} فشل/مهلة (${Date.now() - t0}ms): ${e?.name === 'AbortError' ? 'Timeout' : e?.message || e}`;
+      } finally {
+        clearTimeout(tm);
+      }
+    };
+    const tUp = Date.now();
+    const [pAni, pJik, pKit, pMd] = await Promise.all([
+      probeDirect('AniList', 'https://graphql.anilist.co', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          query: 'query { Page(page: 1, perPage: 1) { media(type: ANIME) { id title { english } } } }',
-        }),
-      });
-      const latency = Date.now() - t0;
-      setAndTrack('fallback_engine', {
-        status: gqlRes.ok ? 'success' : 'warning',
-        latency,
-        details: `AniList GraphQL المباشر: HTTP ${gqlRes.status} (${latency}ms)\nيعمل كطبقة بديلة من متصفح العميل في حال تعطل الخادم الخلفي.`,
-      });
-    } catch (e: any) {
-      setAndTrack('fallback_engine', {
-        status: 'failed',
+        body: JSON.stringify({ query: 'query { Page(page:1,perPage:1){ media(type:ANIME){ id } } }' }),
+      }),
+      probeDirect('Jikan', 'https://api.jikan.moe/v4/top/anime?limit=1'),
+      probeDirect('Kitsu', 'https://kitsu.io/api/edge/anime?page[limit]=1'),
+      probeDirect('MangaDex', 'https://api.mangadex.org/manga?limit=1'),
+    ]);
+    const directLines = [pAni, pJik, pKit, pMd];
+    const directOkCount = directLines.filter((l) => l.startsWith('✅')).length;
+    setAndTrack('fallback_engine', {
+      status: directOkCount >= 3 ? 'success' : directOkCount >= 1 ? 'warning' : 'failed',
+      latency: Date.now() - tUp,
+      details:
+        directLines.join('\n') +
+        `\n💡 إذا عملت هنا وفشلت في الخادم، فالمشكلة حظر IP على الاستضافة (مثل Cloudflare) وليس من جهازك.`,
+    });
+
+    // 12. Admin Sources Registry Health Probe
+    if (!isStaffUser || !authHeaders.Authorization) {
+      setAndTrack('sources_health_admin', {
+        status: 'warning',
         latency: 0,
-        details: `فشل الاتصال المباشر بـ AniList من المتصفح: ${e?.message || e}`,
+        details: 'سجّل الدخول بحساب مشرف/مالك لفحص حالة كل مصدر عربي (anime4up, okanime, shahiid, azora, olympus...) والقواطع المفتوحة.',
       });
+    } else {
+      const shRes = await safeRawFetchJson('/api/system/sources-health', { headers: authHeaders }, 12000);
+      if (!shRes.ok || !shRes.isJson) {
+        setAndTrack('sources_health_admin', {
+          status: 'failed',
+          latency: shRes.latency,
+          details: `HTTP ${shRes.status}: ${shRes.error || shRes.rawSnippet}`,
+        });
+      } else {
+        const rows: any[] = shRes.json?.data?.sources || shRes.json?.sources || [];
+        const online = rows.filter((s) => s.ok || s.status === 'online' || s.healthy).length;
+        const lines = rows.slice(0, 12).map((s) => {
+          const ok = s.ok || s.status === 'online' || s.healthy;
+          return `${ok ? '✅' : '❌'} ${s.id || s.name}: ${s.status || (ok ? 'ok' : 'down')} ${s.latencyMs ? `(${s.latencyMs}ms)` : ''} ${s.circuitOpen ? '[CIRCUIT OPEN]' : ''}`;
+        });
+        setAndTrack('sources_health_admin', {
+          status: rows.length === 0 ? 'warning' : online === rows.length ? 'success' : online > 0 ? 'warning' : 'failed',
+          latency: shRes.latency,
+          details: `المصادر المتصلة: ${online}/${rows.length}\n${lines.join('\n')}`,
+        });
+      }
     }
 
-    // 6. Real Firebase Firestore & Auth Probe (Honest, no fake shortcuts)
+    // 13. Real Firebase Firestore & Auth Probe
     try {
       const t0 = Date.now();
       const snap = await getDocs(query(collection(db, 'globalNotifications'), limit(1)));
@@ -516,7 +807,7 @@ export default function DiagnosticsView({
       if (auth.currentUser) {
         try {
           await getDocs(query(collection(db, 'users', auth.currentUser.uid, 'animeEntries'), limit(1)));
-          userRuleNote = `قراءة مجموعة المستخدم الخاصة ناجحة (UID: ${auth.currentUser.uid}).`;
+          userRuleNote = `✅ قراءة مجموعة المستخدم الخاصة ناجحة (UID: ${auth.currentUser.uid}).`;
         } catch (ruleErr: any) {
           ruleWarning = true;
           userRuleNote = `⚠️ خطأ صلاحيات في مجموعة المستخدم: ${ruleErr?.code || ruleErr?.message}`;
@@ -528,12 +819,12 @@ export default function DiagnosticsView({
         latency,
         details:
           `Project ID: ${db?.app?.options?.projectId}\n` +
-          `Auth UID: ${auth.currentUser?.uid || user?.id || 'زائر'}\n` +
+          `Auth Domain: ${auth?.app?.options?.authDomain}\n` +
+          `Current Host: ${typeof window !== 'undefined' ? window.location.hostname : '-'}\n` +
+          `Auth User: ${auth.currentUser?.email || auth.currentUser?.uid || 'زائر'} (Role: ${userRole || 'guest'})\n` +
           `قراءة globalNotifications: ناجحة (${snap.docs.length} سجل في ${latency}ms)\n` +
           `${userRuleNote}\n` +
-          (envInfo.platform === 'vercel'
-            ? `💡 تذكير Vercel: تأكد من إضافة النطاق "${envInfo.hostname}" ضمن Authorized Domains في Firebase Authentication حتى يعمل تسجيل دخول Google.`
-            : ''),
+          `💡 تأكد من وجود "${typeof window !== 'undefined' ? window.location.hostname : ''}" في Firebase → Auth → Authorized Domains.`,
       });
     } catch (e: any) {
       recordTelemetryError({
@@ -549,7 +840,7 @@ export default function DiagnosticsView({
       });
     }
 
-    // 7. Server-Side Gemini AI Readiness Probe
+    // 14. Server-Side Gemini AI Readiness Probe
     const aiHealth = await safeRawFetchJson('/api/ai/diagnostics/health', undefined, 8000);
     if (aiHealth.ok && aiHealth.isJson && aiHealth.json?.data) {
       const configured = Boolean(aiHealth.json.data.aiConfigured);
@@ -559,95 +850,141 @@ export default function DiagnosticsView({
         details:
           `محرك التحليل: ${aiHealth.json.data.model}\n` +
           `توفر GEMINI_API_KEY على الخادم: ${configured ? 'نعم (مفعل)' : 'لا — مفقود في متغيرات البيئة!'}\n` +
-          `بيئة التشغيل الخلفية: ${aiHealth.json.data.runtime} (${aiHealth.json.data.nodeVersion})`,
+          `بيئة التشغيل الخلفية: ${aiHealth.json.data.runtime} (${aiHealth.json.data.nodeVersion || 'edge'})`,
       });
     } else {
       setAndTrack('ai_engine', {
-        status: 'failed',
+        status: aiHealth.status === 404 || aiHealth.json?.hybridFallback ? 'warning' : 'failed',
         latency: aiHealth.latency,
         details:
-          `تعذر الوصول لنقطة فحص الذكاء الاصطناعي /api/ai/diagnostics/health:\n` +
-          `HTTP ${aiHealth.status} ${aiHealth.isHtml ? '(أرجع HTML بدل JSON)' : aiHealth.error || aiHealth.rawSnippet}`,
+          `نقطة /api/ai/diagnostics/health غير متاحة أو مفقودة على هذه الاستضافة:\n` +
+          `HTTP ${aiHealth.status} ${aiHealth.isHtml ? '(HTML)' : aiHealth.json?.hybridFallback ? '(Cloudflare Edge — استخدم POST /api/ai/chat)' : aiHealth.error || aiHealth.rawSnippet}`,
       });
     }
 
-    // 8. Cache & Scheduler Probe (Public read-only health + authenticated admin verification when staff)
+    // 15. System Health / Cache / Scheduler Probe (supports both Node wrapped & Cloudflare flat payloads)
     const healthRes = await safeRawFetchJson('/api/system/health', undefined, 8000);
-    const isStaffUser = Boolean(
-      auth.currentUser &&
-        (isStaffEmail(auth.currentUser.email) ||
-          ['owner', 'admin', 'moderator'].includes(userRole || ''))
-    );
+    const hPayload = healthRes.json?.data || healthRes.json || {};
+    const isCfWorker = hPayload.runtime === 'cloudflare-workers';
 
-    if (healthRes.ok && healthRes.isJson && healthRes.json?.data) {
-      const hData = healthRes.json.data;
-      setCacheStats(hData.cache || null);
-      setSchedulerJobs(hData.scheduler?.jobs || []);
+    if (healthRes.ok && healthRes.isJson) {
+      setCacheStats(hPayload.cache || null);
+      setSchedulerJobs(hPayload.scheduler?.jobs || []);
     }
 
     let adminAuthNote = '';
     let adminAuthFailed = false;
-
-    if (isStaffUser) {
-      const authHeaders = await getAuthHeaders();
+    if (isStaffUser && authHeaders.Authorization) {
       const [cacheRes, schedRes] = await Promise.all([
         safeRawFetchJson('/api/cache/stats', { headers: authHeaders }, 8000),
         safeRawFetchJson('/api/scheduler/status', { headers: authHeaders }, 8000),
       ]);
-      if (cacheRes.ok && cacheRes.isJson) {
-        setCacheStats(cacheRes.json.data?.stats || null);
-      }
-      if (schedRes.ok && schedRes.isJson) {
-        setSchedulerJobs(schedRes.json.data?.jobs || []);
-      }
+      if (cacheRes.ok && cacheRes.isJson) setCacheStats(cacheRes.json.data?.stats || null);
+      if (schedRes.ok && schedRes.isJson) setSchedulerJobs(schedRes.json.data?.jobs || []);
       if (!cacheRes.ok || !schedRes.ok) {
         adminAuthFailed = true;
-        adminAuthNote = `\n⚠️ تعذر التحقق الإداري عبر التوكن: /api/cache/stats=${cacheRes.status} | /api/scheduler/status=${schedRes.status}`;
+        adminAuthNote = `\n⚠️ تعذر التحقق الإداري: /api/cache/stats=${cacheRes.status} | /api/scheduler/status=${schedRes.status}`;
       } else {
         adminAuthNote = `\n🔐 توثيق الإدارة (Bearer Token): مفعل وصالح (${cacheRes.status})`;
       }
     } else {
-      adminAuthNote = '\nℹ️ مسارات تعديل الكاش والمجدول محمية لحسابات الإدارة فقط.';
+      adminAuthNote = '\nℹ️ مسارات إدارة الكاش والمجدول محمية لحسابات الإدارة فقط.';
     }
 
     if (!healthRes.ok || healthRes.isHtml) {
       setAndTrack('cache_cron', {
         status: 'failed',
         latency: healthRes.latency,
-        details:
-          `تعذر فحص صحة الكاش والمجدول في الخادم:\n` +
-          `• /api/system/health => HTTP ${healthRes.status} ${healthRes.isHtml ? '(HTML)' : healthRes.error || ''}\n` +
-          (envInfo.platform === 'vercel'
-            ? 'ملاحظة: في بيئة Serverless (مثل Vercel) لا تعمل مهام node-cron الدائمة وتُعاد تهيئة الكاش بالذاكرة مع كل Cold Start.'
-            : ''),
+        details: `تعذر فحص /api/system/health => HTTP ${healthRes.status} ${healthRes.isHtml ? '(HTML)' : healthRes.error || ''}`,
       });
     } else {
-      const c = healthRes.json?.data?.cache;
-      const sc = healthRes.json?.data?.scheduler;
+      const c = hPayload.cache;
+      const sc = hPayload.scheduler;
       setAndTrack('cache_cron', {
-        status: adminAuthFailed ? 'failed' : envInfo.platform === 'vercel' ? 'warning' : 'success',
+        status: adminAuthFailed ? 'warning' : 'success',
         latency: healthRes.latency,
         details:
-          `• الكاش: مفاتيح=${c?.keysCount ?? 0} | إصابات SWR=${c?.staleHits ?? 0} | الدقة=${c?.hitRatioPercent ?? 0}%\n` +
-          `• المهام المجدولة: ${sc?.totalJobs ?? 0} مهام مسجلة (${healthRes.json?.data?.runtime || 'node'})` +
+          `• الحالة: ${hPayload.status || (hPayload.ok ? 'healthy' : 'unknown')} | البيئة: ${hPayload.runtime || 'node'}\n` +
+          (isCfWorker
+            ? `• Cloudflare Workers: hasBackendProxy=${Boolean(hPayload.hasBackendProxy)} | publicUrl=${hPayload.publicUrl || '-'}\n` +
+              `• الكاش: Cloudflare CDN Edge Cache (يُفحص في الاختبار #3)`
+            : `• الكاش: مفاتيح=${c?.keysCount ?? 0} | إصابات SWR=${c?.staleHits ?? 0} | الدقة=${c?.hitRatioPercent ?? 0}%\n• المهام المجدولة: ${sc?.totalJobs ?? 0}`) +
           adminAuthNote,
       });
     }
 
-    // 9. Browser Storage Check
+    // 16. Store Catalog Integrity Audit
+    try {
+      const idCounts = new Map<string, number>();
+      let vipCount = 0;
+      let paidCount = 0;
+      let bothCount = 0;
+      let paidWithCoinPrice = 0;
+      let missingAsset = 0;
+      for (const item of STORE_ITEMS) {
+        idCounts.set(item.id, (idCounts.get(item.id) || 0) + 1);
+        const isVip = Boolean(item.vipOnly);
+        const isPaid = Boolean(item.realPriceLabel);
+        if (isVip) vipCount++;
+        if (isPaid) paidCount++;
+        if (isVip && isPaid) bothCount++;
+        if (isPaid && Number(item.price || 0) > 0) paidWithCoinPrice++;
+        if ((item.type === 'avatar' || item.type === 'banner') && !item.img) missingAsset++;
+      }
+      const dupes = [...idCounts.entries()].filter(([, n]) => n > 1).map(([id]) => id);
+      const okStore = dupes.length === 0 && bothCount === 0 && paidWithCoinPrice === 0 && missingAsset === 0;
+      setAndTrack('store_integrity', {
+        status: okStore ? 'success' : 'failed',
+        latency: 2,
+        details:
+          `• إجمالي العناصر: ${STORE_ITEMS.length}\n` +
+          `• VIP فقط: ${vipCount} | شراء مادي فقط: ${paidCount}\n` +
+          `• معرفات مكررة: ${dupes.length}${dupes.length ? ` (${dupes.slice(0, 5).join(', ')})` : ''}\n` +
+          `• تداخل VIP + مدفوع: ${bothCount} | مدفوع بسعر كوينز: ${paidWithCoinPrice} | صور ناقصة: ${missingAsset}`,
+      });
+    } catch (e: any) {
+      setAndTrack('store_integrity', {
+        status: 'failed',
+        latency: 0,
+        details: `خطأ في تدقيق المتجر: ${e?.message || e}`,
+      });
+    }
+
+    // 17. Legal Pages, Service Worker & Notifications Check
+    const [pPriv, pTerms, pDel] = await Promise.all([
+      safeRawFetchJson('/privacy-policy', undefined, 8000),
+      safeRawFetchJson('/terms', undefined, 8000),
+      safeRawFetchJson('/account-deletion', undefined, 8000),
+    ]);
+    const swSupport = typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
+    const notifPerm = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+    const legalOk = pPriv.status === 200 && pTerms.status === 200 && pDel.status === 200;
+    setAndTrack('legal_pwa_probe', {
+      status: legalOk ? 'success' : 'warning',
+      latency: Math.max(pPriv.latency, pTerms.latency, pDel.latency),
+      details:
+        `• /privacy-policy: HTTP ${pPriv.status} (${pPriv.latency}ms)\n` +
+        `• /terms: HTTP ${pTerms.status} (${pTerms.latency}ms)\n` +
+        `• /account-deletion: HTTP ${pDel.status} (${pDel.latency}ms)\n` +
+        `• Service Worker: ${swSupport ? 'مدعوم' : 'غير مدعوم'} | إذن الإشعارات: ${notifPerm}`,
+    });
+
+    // 18. Browser Storage & Telemetry Errors Audit
     try {
       localStorage.setItem('__diag_probe', '1');
       localStorage.removeItem('__diag_probe');
       sessionStorage.setItem('__diag_probe', '1');
       sessionStorage.removeItem('__diag_probe');
       const clientStats = clientCache.getStats();
+      const latestTelemetry = getTelemetryEvents();
+      const criticalErrs = latestTelemetry.filter((e) => e.severity === 'error').length;
       setAndTrack('client_storage', {
-        status: 'success',
+        status: criticalErrs > 0 ? 'warning' : 'success',
         latency: 2,
         details:
-          `localStorage & sessionStorage: يعملان بنجاح\n` +
-          `IndexedDB: ${typeof indexedDB !== 'undefined' ? 'متاح' : 'غير متاح'}\n` +
-          `كاش الذاكرة L1: ${clientStats.memoryItemsCount} عنصر | مفاتيح التخزين المحلي: ${clientStats.localStorageKeysCount}`,
+          `• localStorage & sessionStorage: يعملان | IndexedDB: ${typeof indexedDB !== 'undefined' ? 'متاح' : 'غير متاح'}\n` +
+          `• كاش الذاكرة L1: ${clientStats.memoryItemsCount} عنصر | مفاتيح التخزين المحلي: ${clientStats.localStorageKeysCount}\n` +
+          `• أخطاء الجلسة الملتقطة: ${latestTelemetry.length} (حرجة: ${criticalErrs} | تحذيرات: ${latestTelemetry.filter((e) => e.severity === 'warning').length})`,
       });
     } catch (e: any) {
       setAndTrack('client_storage', {
@@ -656,21 +993,6 @@ export default function DiagnosticsView({
         details: `مشكلة في التخزين المحلي للمتصفح: ${e?.message || e}`,
       });
     }
-
-    // 10. Telemetry Errors Audit
-    const latestTelemetry = getTelemetryEvents();
-    setAndTrack('telemetry_audit', {
-      status: latestTelemetry.some((e) => e.severity === 'error')
-        ? 'warning'
-        : latestTelemetry.length > 0
-        ? 'warning'
-        : 'success',
-      latency: 1,
-      details:
-        `إجمالي الأحداث الملتقطة في الجلسة: ${latestTelemetry.length}\n` +
-        `• أخطاء حرجة: ${latestTelemetry.filter((e) => e.severity === 'error').length}\n` +
-        `• تحذيرات: ${latestTelemetry.filter((e) => e.severity === 'warning').length}`,
-    });
 
     setTesting(false);
     return INITIAL_TESTS.map((base) => snapshotMap.get(base.id) || base);
@@ -1111,7 +1433,7 @@ export default function DiagnosticsView({
       {/* Navigation Tabs */}
       <div className="flex gap-2 overflow-x-auto pb-2 mb-5 hide-scrollbar">
         {[
-          { id: 'tests', label: 'الاختبارات الشاملة (10)', icon: ShieldCheck },
+          { id: 'tests', label: `الاختبارات الشاملة (${INITIAL_TESTS.length})`, icon: ShieldCheck },
           { id: 'errors', label: `سجل الأخطاء الموجه (${telemetryEvents.length})`, icon: Bug },
           { id: 'ai-report', label: 'تقرير الذكاء الاصطناعي', icon: Cpu },
           { id: 'tools', label: 'أدوات الشبكة والكاش', icon: Settings },
@@ -1138,7 +1460,29 @@ export default function DiagnosticsView({
       {/* TAB 1: Multi-Layer Automated Tests */}
       {activeTab === 'tests' && (
         <div className="space-y-3" id="tests_container">
-          {tests.map((t) => (
+          <div className="flex flex-wrap items-center gap-1.5 bg-zinc-900/70 border border-zinc-800 rounded-xl p-2.5">
+            {[
+              { id: 'all', label: `الكل (${tests.length})` },
+              { id: 'failed', label: `فاشلة (${counts.failed})` },
+              { id: 'warning', label: `تحذيرات (${counts.warning})` },
+              { id: 'success', label: `سليمة (${counts.success})` },
+            ].map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setTestFilter(f.id as any)}
+                className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer border ${
+                  testFilter === f.id
+                    ? 'bg-zinc-100 text-zinc-950 border-white'
+                    : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-white'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          {tests
+            .filter((t) => testFilter === 'all' || t.status === testFilter)
+            .map((t) => (
             <div
               key={t.id}
               className="bg-[#0c0c0e] border border-zinc-900 hover:border-zinc-800 rounded-xl p-4 transition-all"
@@ -1566,6 +1910,30 @@ export default function DiagnosticsView({
               <Search size={16} className="text-rose-500" />
               <span>مختبر المسارات الخام (Raw Request Tester)</span>
             </h3>
+            <div className="flex flex-wrap gap-1.5 mb-3">
+              {[
+                '/api/system/health',
+                '/api/dashboard',
+                '/api/anime/top',
+                '/api/anime/season',
+                '/api/anime/movies',
+                '/api/anime/schedule',
+                '/api/anime/dubbed',
+                '/api/anime/recent',
+                '/api/anime/details/16498?title=Shingeki%20no%20Kyojin',
+                '/api/manga/hub',
+                '/api/manga/recent-chapters',
+              ].map((preset) => (
+                <button
+                  key={preset}
+                  onClick={() => setCustomRoute(preset)}
+                  className="text-[10px] font-mono bg-zinc-950 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800 px-2 py-1 rounded-lg transition cursor-pointer"
+                  dir="ltr"
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
             <div className="flex gap-2 mb-4">
               <input
                 type="text"
