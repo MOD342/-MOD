@@ -5634,9 +5634,50 @@ async function fetchEdgeRecentEpisodesList(page = 1): Promise<any[]> {
         },
       };
     });
-  } catch {
-    return [];
-  }
+  } catch {}
+
+  // Kitsu fallback if Arabic scrapers & AniList both fail on Cloudflare Worker IPs
+  try {
+    const kitsuRes = await fetchEdgeTimeout(
+      `https://kitsu.io/api/edge/anime?filter[status]=current&sort=-userCount&page[limit]=20&page[offset]=${Math.max(0, (page - 1) * 20)}`,
+      { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/vnd.api+json' } },
+      4000,
+    );
+    if (kitsuRes.ok) {
+      const kJson: any = await kitsuRes.json();
+      const rows: any[] = Array.isArray(kJson?.data) ? kJson.data : [];
+      const mapped = rows
+        .map((k) => {
+          const media = mapKitsuToEdgeMedia(k);
+          if (!media) return null;
+          const card = mapAniListCardEdge(media);
+          const epNum = String(card.episodeNumber || '1');
+          return {
+            _id: `${card._id}-ep-${epNum}`,
+            id: `${card._id}-episode-${epNum}`,
+            title: card.title,
+            episode: epNum,
+            episodeNumber: epNum,
+            imageUrl: card.posterUrl,
+            posterUrl: card.posterUrl,
+            thumbnailUrl: card.posterUrl,
+            link: `/anime/${card._id}`,
+            animeId: {
+              _id: card._id,
+              title: card.title,
+              titleAr: card.title,
+              posterUrl: card.posterUrl,
+              thumbnailUrl: card.posterUrl,
+              episodeLink: `${card._id}-episode-${epNum}`,
+            },
+          };
+        })
+        .filter(Boolean);
+      if (mapped.length > 0) return mapped;
+    }
+  } catch {}
+
+  return [];
 }
 
 export async function handleEdgeAnimeRecent(url: URL): Promise<Response> {
@@ -8733,29 +8774,50 @@ export async function handleEdgeMangaImageProxy(url: URL): Promise<Response> {
   if (!parsed) {
     return edgeJson({ success: false, message: 'Invalid or unsafe image URL.' }, 400);
   }
+  const host = parsed.hostname.toLowerCase();
+  const isMangaDexHost = host.includes('mangadex.org');
   const referer = resolveDynamicImageReferer(parsed.toString());
 
-  try {
-    const upstream = await fetchEdgeTimeout(
-      parsed.toString(),
-      {
-        headers: {
+  const tryFetch = async (useApiUa: boolean) => {
+    const reqHeaders: Record<string, string> = useApiUa
+      ? {
+          'User-Agent': EDGE_API_UA,
+          Accept: 'image/*,*/*;q=0.8',
+        }
+      : {
           'User-Agent': EDGE_STREAM_UA,
           Referer: referer,
           Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-        },
-      },
-      12000,
-    );
+        };
+    return fetchEdgeTimeout(parsed.toString(), { headers: reqHeaders }, 10000);
+  };
+
+  try {
+    // MangaDex serves a browser-verification HTML page to spoofed Chrome UAs from Worker IPs,
+    // while returning real image bytes for plain API User-Agent.
+    let upstream = await tryFetch(isMangaDexHost);
+    let ct = (upstream.headers.get('content-type') || '').toLowerCase();
+    if ((!upstream.ok || !ct.startsWith('image/')) && !isMangaDexHost) {
+      upstream = await tryFetch(true);
+      ct = (upstream.headers.get('content-type') || '').toLowerCase();
+    }
     if (!upstream.ok) {
       return new Response(null, { status: upstream.status, headers: EDGE_CORS_HEADERS });
     }
+    if (!ct.startsWith('image/')) {
+      return new Response('Upstream returned non-image response', {
+        status: 502,
+        headers: { ...EDGE_CORS_HEADERS, 'Cache-Control': 'no-store' },
+      });
+    }
     const headers = new Headers(EDGE_CORS_HEADERS);
-    const ct = upstream.headers.get('content-type');
-    if (ct) headers.set('Content-Type', ct);
+    headers.set('Content-Type', ct);
     headers.set('Cache-Control', 'public, max-age=86400');
     return new Response(upstream.body, { status: upstream.status, headers });
   } catch {
-    return new Response('Image proxy failed', { status: 502, headers: EDGE_CORS_HEADERS });
+    return new Response('Image proxy failed', {
+      status: 502,
+      headers: { ...EDGE_CORS_HEADERS, 'Cache-Control': 'no-store' },
+    });
   }
 }

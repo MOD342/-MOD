@@ -37,6 +37,19 @@ try {
   initViewportAndCutoutTracking();
   initTvRemoteNavigation();
   void ensureIdMappingsHydrated().catch(() => {});
+  if (typeof window !== 'undefined') {
+    window.addEventListener('vite:preloadError', (event) => {
+      event.preventDefault();
+      try {
+        const key = '__otaku_chunk_reload_at';
+        const last = Number(sessionStorage.getItem(key) || '0');
+        if (Date.now() - last > 30_000) {
+          sessionStorage.setItem(key, String(Date.now()));
+          window.location.reload();
+        }
+      } catch {}
+    });
+  }
 } catch {}
 
 if (typeof document !== 'undefined') {

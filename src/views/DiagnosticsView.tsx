@@ -782,11 +782,15 @@ export default function DiagnosticsView({
           details: `HTTP ${shRes.status}: ${shRes.error || shRes.rawSnippet}`,
         });
       } else {
-        const rows: any[] = shRes.json?.data?.sources || shRes.json?.sources || [];
-        const online = rows.filter((s) => s.ok || s.status === 'online' || s.healthy).length;
-        const lines = rows.slice(0, 12).map((s) => {
-          const ok = s.ok || s.status === 'online' || s.healthy;
-          return `${ok ? '✅' : '❌'} ${s.id || s.name}: ${s.status || (ok ? 'ok' : 'down')} ${s.latencyMs ? `(${s.latencyMs}ms)` : ''} ${s.circuitOpen ? '[CIRCUIT OPEN]' : ''}`;
+        const rows: any[] =
+          shRes.json?.results || shRes.json?.data?.sources || shRes.json?.data?.results || shRes.json?.sources || [];
+        const online = rows.filter((s) => s.ok || s.status === 'online' || s.healthy || s.reachable).length;
+        const lines = rows.slice(0, 14).map((s) => {
+          const ok = s.ok || s.status === 'online' || s.healthy || s.reachable;
+          const label = s.id || s.sourceId || s.name || 'source';
+          const statusTxt = s.status || (ok ? 'online' : 'unreachable');
+          const lat = s.latencyMs ?? s.latency;
+          return `${ok ? '✅' : '❌'} ${label}: ${statusTxt} ${lat ? `(${lat}ms)` : ''} ${s.circuitOpen ? '[CIRCUIT OPEN]' : ''}`;
         });
         setAndTrack('sources_health_admin', {
           status: rows.length === 0 ? 'warning' : online === rows.length ? 'success' : online > 0 ? 'warning' : 'failed',
@@ -1024,9 +1028,11 @@ export default function DiagnosticsView({
         title: 'تعطل أو غياب مفتاح الذكاء الاصطناعي GEMINI_API_KEY',
         severity: 'warning',
         affectedArea: 'Server-Side Gemini AI',
-        rootCause: 'المتغير GEMINI_API_KEY غير مضبوط في إعدادات Environment Variables على الاستضافة.',
+        rootCause: 'المتغير GEMINI_API_KEY غير مضبوط في إعدادات المتغيرات/الأسرار على الاستضافة.',
         fixSteps: [
-          'أضف GEMINI_API_KEY في لوحة تحكم Vercel تحت Settings > Environment Variables ثم أعد النشر.',
+          envInfo.platform === 'vercel'
+            ? 'أضف GEMINI_API_KEY في لوحة تحكم Vercel تحت Settings > Environment Variables ثم أعد النشر.'
+            : 'أضف GEMINI_API_KEY كسر (Secret) في لوحة Cloudflare Workers تحت Settings > Variables and Secrets ثم أعد النشر.',
         ],
       });
     }

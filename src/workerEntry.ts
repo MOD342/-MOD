@@ -1889,6 +1889,18 @@ export default {
         return proxyToBackend(request, url, backendUrl, env);
       }
 
+      if (pathname === '/api/ai/diagnostics/health' && method === 'GET') {
+        return jsonResponse({
+          success: true,
+          data: {
+            aiConfigured: Boolean((env.GEMINI_API_KEY || '').trim()),
+            model: 'gemini-2.5-flash',
+            runtime: 'cloudflare-workers',
+            nodeVersion: 'edge',
+          },
+        });
+      }
+
       if (pathname === '/api/ai/chat' && method === 'POST') {
         return handleEdgeAiChat(request, env);
       }
