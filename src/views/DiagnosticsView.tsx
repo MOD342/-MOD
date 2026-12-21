@@ -5,6 +5,7 @@ import {
   XCircle,
   AlertTriangle,
   Copy,
+  Check,
   RefreshCw,
   ArrowLeft,
   Settings,
@@ -235,6 +236,7 @@ export default function DiagnosticsView({
   const [routeResult, setRouteResult] = useState<any>(null);
   const [testing, setTesting] = useState(false);
   const [copiedLog, setCopiedLog] = useState(false);
+  const [copiedAiReport, setCopiedAiReport] = useState(false);
   const [cacheStats, setCacheStats] = useState<any>(null);
   const [cacheClearing, setCacheClearing] = useState(false);
   const [schedulerJobs, setSchedulerJobs] = useState<any[]>([]);
@@ -557,14 +559,29 @@ export default function DiagnosticsView({
         missingParts.push(`عدم تطابق أول حلقة: (${topDash}) ≠ (${topRecent})`);
       }
 
+      const dashRecentSrc = dashRes.json?.recentSource || 'unknown';
+      const recentSrc = recentRes.json?.source || 'unknown';
+      const firstEpNum = recentList[0]?.episodeNumber || recentList[0]?.episode || '-';
+      const firstHost = (() => {
+        try {
+          const lk = String(recentList[0]?.link || '');
+          return lk.startsWith('http') ? new URL(lk).hostname : lk.startsWith('/') ? 'internal-fallback' : '-';
+        } catch {
+          return '-';
+        }
+      })();
+      if (recentSrc === 'kitsu-fallback' || dashRecentSrc === 'kitsu-fallback') {
+        missingParts.push('أحدث الحلقات عادت من بديل Kitsu (لم يستجب المصدر العربي مؤقتاً على هذه العقدة)');
+      }
+
       setAndTrack('dashboard_recent', {
         status: missingParts.length === 0 ? 'success' : dashData.top5?.length ? 'warning' : 'failed',
         latency: Math.max(dashRes.latency, recentRes.latency),
         details:
-          `• /api/dashboard (${dashRes.latency}ms | cache=${dashRes.edgeCache || '-'}):\n` +
+          `• /api/dashboard (${dashRes.latency}ms | cache=${dashRes.edgeCache || '-'} | recentSrc=${dashRecentSrc}):\n` +
           `  top5=${dashData.top5?.length || 0} | recent=${dashRecent.length} | popular=${dashData.popular?.length || 0} | season=${dashData.currentSeason?.length || 0} | schedule=${dashData.schedule?.length || 0} | movies=${dashData.movies?.length || 0} | topAnime=${dashData.topAnime?.length || 0} | dubbed=${dashData.dubbedAnime?.length || 0}\n` +
-          `• /api/anime/recent (${recentRes.latency}ms): count=${recentList.length}\n` +
-          `• الحلقة #1: ${topDash || 'لا يوجد'} ↔ ${topRecent || 'لا يوجد'}\n` +
+          `• /api/anime/recent (${recentRes.latency}ms | src=${recentSrc}): count=${recentList.length}\n` +
+          `• الحلقة #1: ${topDash || 'لا يوجد'} ↔ ${topRecent || 'لا يوجد'} (ep ${firstEpNum} | ${firstHost})\n` +
           (missingParts.length ? `⚠️ ملاحظات: ${missingParts.join(' | ')}` : '✅ جميع أقسام الرئيسية الثمانية ممتلئة ومتطابقة.'),
       });
     }
@@ -1325,10 +1342,66 @@ export default function DiagnosticsView({
     return report;
   };
 
-  const handleCopyLog = () => {
-    navigator.clipboard.writeText(generateDiagnosticReport());
-    setCopiedLog(true);
-    setTimeout(() => setCopiedLog(false), 2000);
+  const copyTextSafely = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const formatAiReportText = (r: AiDiagnosticReport): string => {
+    let text = `🤖 تقرير تحليل الشذوذ (${r.engineLabel})\n`;
+    text += `الوقت: ${r.generatedAt}\n`;
+    text += `نسبة الصحة: ${r.healthScore}% | الحالة: ${r.overallStatus}\n`;
+    text += `الملخص: ${r.summary}\n`;
+    text += `تشخيص الاستضافة (${envInfo.platformLabelAr}): ${r.vercelDiagnosis}\n`;
+    text += `الإجراء الأهم: ${r.priorityAction}\n`;
+    if (r.anomalies.length > 0) {
+      text += `\nالشذوذات المكتشفة (${r.anomalies.length}):\n`;
+      r.anomalies.forEach((a, idx) => {
+        text += `${idx + 1}. [${a.severity}] ${a.title}\n   السبب: ${a.rootCause}\n   الحل: ${a.fixSteps.join(' | ')}\n`;
+      });
+    }
+    if (r.recommendedActions?.length > 0) {
+      text += `\nتوصيات إضافية:\n- ${r.recommendedActions.join('\n- ')}\n`;
+    }
+    return text;
+  };
+
+  const handleCopyLog = async () => {
+    const ok = await copyTextSafely(generateDiagnosticReport());
+    if (ok) {
+      setCopiedLog(true);
+      setTimeout(() => setCopiedLog(false), 2000);
+    }
+  };
+
+  const handleCopyAiReport = async () => {
+    if (!aiReport) return;
+    const ok = await copyTextSafely(formatAiReportText(aiReport));
+    if (ok) {
+      setCopiedAiReport(true);
+      setTimeout(() => setCopiedAiReport(false), 2000);
+    }
   };
 
   const handleDownloadJsonReport = () => {
@@ -1719,14 +1792,23 @@ export default function DiagnosticsView({
                       </span>
                     </div>
                   </div>
-                  <button
-                    onClick={() => void runAiAnalysis()}
-                    disabled={aiAnalyzing}
-                    className="flex items-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold px-3 py-2 rounded-xl border border-zinc-700 cursor-pointer"
-                  >
-                    <RefreshCw size={13} className={aiAnalyzing ? 'animate-spin' : ''} />
-                    <span>تحديث التحليل</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => void handleCopyAiReport()}
+                      className="flex items-center gap-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 text-xs font-bold px-3 py-2 rounded-xl border border-emerald-500/30 cursor-pointer"
+                    >
+                      {copiedAiReport ? <Check size={13} /> : <Copy size={13} />}
+                      <span>{copiedAiReport ? 'تم النسخ' : 'نسخ تقرير AI'}</span>
+                    </button>
+                    <button
+                      onClick={() => void runAiAnalysis()}
+                      disabled={aiAnalyzing}
+                      className="flex items-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold px-3 py-2 rounded-xl border border-zinc-700 cursor-pointer"
+                    >
+                      <RefreshCw size={13} className={aiAnalyzing ? 'animate-spin' : ''} />
+                      <span>تحديث التحليل</span>
+                    </button>
+                  </div>
                 </div>
 
                 <p className="text-xs text-zinc-200 leading-relaxed">{aiReport.summary}</p>

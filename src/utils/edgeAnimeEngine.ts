@@ -77,7 +77,8 @@ export const EDGE_CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With, Cache-Control, Pragma, Range',
-  'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Content-Disposition, Accept-Ranges, X-Estimated-Total-Bytes',
+  'Access-Control-Expose-Headers':
+    'Content-Length, Content-Range, Content-Disposition, Accept-Ranges, X-Estimated-Total-Bytes, X-Edge-Cache, X-Hybrid-Fallback, X-Skip-Edge-Cache, CF-Ray, X-Placement, Server',
 };
 
 const getOkanimeOrigin = () => getPrimarySourceOrigin('okanime', 'https://ww3.okanime.xyz');
@@ -5577,10 +5578,12 @@ async function fetchEdgeRecentEpisodesWithMeta(page = 1): Promise<EdgeRecentResu
       .filter(Boolean);
 
   const tryA4uRecent = async (): Promise<any[]> => {
-    try {
-      const a4uRecent = await fetchAnime4upRecentEpisodesEdge(page);
-      if (a4uRecent.length > 0) return mapEdgeRecent(a4uRecent);
-    } catch {}
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const a4uRecent = await fetchAnime4upRecentEpisodesEdge(page);
+        if (a4uRecent.length > 0) return mapEdgeRecent(a4uRecent);
+      } catch {}
+    }
     return [];
   };
 
@@ -5649,7 +5652,7 @@ async function fetchEdgeRecentEpisodesWithMeta(page = 1): Promise<EdgeRecentResu
   // Kitsu fallback if Arabic scrapers & AniList both fail on Cloudflare Worker IPs
   try {
     const kitsuRes = await fetchEdgeTimeout(
-      `https://kitsu.io/api/edge/anime?filter[status]=current&sort=-userCount&page[limit]=20&page[offset]=${Math.max(0, (page - 1) * 20)}`,
+      `https://kitsu.io/api/edge/anime?filter[status]=current&sort=-startDate&page[limit]=20&page[offset]=${Math.max(0, (page - 1) * 20)}`,
       { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/vnd.api+json' } },
       4000,
     );
