@@ -1003,53 +1003,65 @@ async function handleEdgeAiChat(request: Request, env: WorkerEnv): Promise<Respo
     .filter(Boolean)
     .join('\n');
 
-  try {
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const gemRes = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemText }] },
-        contents: recentTurns,
-        generationConfig: {
-          temperature: 0.8,
-          maxOutputTokens: 1024,
-        },
-      }),
-    });
+  const EDGE_GEMINI_MODELS = [
+    'gemini-helium',
+    'gemini-3.5-flash-lite',
+    'gemini-2.5-flash-lite',
+    'gemini-2.5-flash',
+  ];
 
-    const gemData: any = await gemRes.json().catch(() => null);
-    if (!gemRes.ok) {
-      return jsonResponse(
-        {
-          success: false,
-          message: gemData?.error?.message || 'تعذر الحصول على رد من خدمة Gemini حالياً.',
-        },
-        gemRes.status >= 400 ? gemRes.status : 502
-      );
+  const attemptErrors: string[] = [];
+  for (const model of EDGE_GEMINI_MODELS) {
+    try {
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const gemRes = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(9000),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemText }] },
+          contents: recentTurns,
+          generationConfig: {
+            temperature: 0.8,
+            maxOutputTokens: 1024,
+          },
+        }),
+      });
+
+      const gemData: any = await gemRes.json().catch(() => null);
+      if (!gemRes.ok) {
+        const msg = gemData?.error?.message || `HTTP ${gemRes.status}`;
+        attemptErrors.push(`${model}: ${msg}`);
+        if (gemRes.status === 401 || gemRes.status === 403) {
+          return jsonResponse({ success: false, message: msg }, gemRes.status);
+        }
+        continue;
+      }
+
+      const replyText =
+        gemData?.candidates?.[0]?.content?.parts
+          ?.map((p: any) => p?.text || '')
+          .join('')
+          .trim() || 'أهلاً بك! كيف أساعدك اليوم في عالم الأنمي والمانجا؟';
+
+      return jsonResponse({
+        success: true,
+        engine: model,
+        text: replyText,
+        animes: [],
+      });
+    } catch (err: any) {
+      attemptErrors.push(`${model}: ${err?.message || String(err)}`);
     }
-
-    const replyText =
-      gemData?.candidates?.[0]?.content?.parts
-        ?.map((p: any) => p?.text || '')
-        .join('')
-        .trim() || 'أهلاً بك! كيف أساعدك اليوم في عالم الأنمي والمانجا؟';
-
-    return jsonResponse({
-      success: true,
-      engine: 'gemini-2.5-flash',
-      text: replyText,
-      animes: [],
-    });
-  } catch (err: any) {
-    return jsonResponse(
-      {
-        success: false,
-        message: err?.message || 'حدث خطأ أثناء الاتصال بخدمة الدردشة.',
-      },
-      502
-    );
   }
+
+  return jsonResponse(
+    {
+      success: false,
+      message: attemptErrors[0] || 'تعذر الحصول على رد من خدمة Gemini حالياً.',
+    },
+    503
+  );
 }
 
 async function handleEdgeAnalyzeDiagnostics(request: Request, env: WorkerEnv): Promise<Response> {
@@ -1152,71 +1164,83 @@ ${JSON.stringify(sanitizedErrors)}
     ],
   };
 
-  try {
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const gemRes = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(18000),
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [
-            {
-              text: 'أنت خبير تشخيص أعطال تطبيقات React/Cloudflare Workers/Firebase. التزم بالدقة والوضوح والإيجاز العملي باللغة العربية.',
-            },
-          ],
-        },
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: 2048,
-          responseMimeType: 'application/json',
-          responseSchema,
-        },
-      }),
-    });
+  const diagModels = [
+    'gemini-helium',
+    'gemini-3.5-flash-lite',
+    'gemini-2.5-flash-lite',
+    'gemini-2.5-flash',
+  ];
 
-    const gemData: any = await gemRes.json().catch(() => null);
-    if (!gemRes.ok) {
-      return jsonResponse(
-        {
-          success: false,
-          message: gemData?.error?.message || `Gemini HTTP ${gemRes.status}`,
-        },
-        gemRes.status >= 400 ? gemRes.status : 502
-      );
-    }
+  const attemptErrors: string[] = [];
+  for (const model of diagModels) {
+    try {
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const gemRes = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(8000),
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [
+              {
+                text: 'أنت خبير تشخيص أعطال تطبيقات React/Cloudflare Workers/Firebase. التزم بالدقة والوضوح والإيجاز العملي باللغة العربية.',
+              },
+            ],
+          },
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.2,
+            maxOutputTokens: 2048,
+            responseMimeType: 'application/json',
+            responseSchema,
+          },
+        }),
+      });
 
-    const rawText =
-      gemData?.candidates?.[0]?.content?.parts
-        ?.map((p: any) => p?.text || '')
-        .join('')
-        .trim() || '';
+      const gemData: any = await gemRes.json().catch(() => null);
+      if (!gemRes.ok) {
+        const msg = gemData?.error?.message || `Gemini HTTP ${gemRes.status}`;
+        attemptErrors.push(`${model}: ${msg}`);
+        if (gemRes.status === 401 || gemRes.status === 403) {
+          return jsonResponse(
+            { success: false, durationMs: Date.now() - startedAt, message: msg },
+            gemRes.status
+          );
+        }
+        continue;
+      }
 
-    if (!rawText) {
-      return jsonResponse(
-        { success: false, message: 'لم يرجع Gemini نصاً لتحليل التشخيص.' },
-        502
-      );
-    }
+      const rawText =
+        gemData?.candidates?.[0]?.content?.parts
+          ?.map((p: any) => p?.text || '')
+          .join('')
+          .trim() || '';
 
-    const parsed = JSON.parse(rawText);
-    return jsonResponse({
-      success: true,
-      engine: 'gemini-2.5-flash',
-      durationMs: Date.now() - startedAt,
-      data: parsed,
-    });
-  } catch (err: any) {
-    return jsonResponse(
-      {
-        success: false,
+      if (!rawText) {
+        attemptErrors.push(`${model}: empty response`);
+        continue;
+      }
+
+      const parsed = JSON.parse(rawText);
+      return jsonResponse({
+        success: true,
+        engine: model,
         durationMs: Date.now() - startedAt,
-        message: err?.message || 'تعذر الاتصال بخدمة Gemini لتحليل التشخيص.',
-      },
-      502
-    );
+        data: parsed,
+      });
+    } catch (err: any) {
+      attemptErrors.push(`${model}: ${err?.message || String(err)}`);
+    }
   }
+
+  return jsonResponse(
+    {
+      success: false,
+      durationMs: Date.now() - startedAt,
+      message: `تعذر إتمام التحليل عبر نماذج Gemini (${attemptErrors.join(' | ').slice(0, 400)})`,
+    },
+    503
+  );
 }
 
 async function handleEdgeAnimeRoutes(
@@ -2063,7 +2087,7 @@ export default {
           success: true,
           data: {
             aiConfigured: Boolean((env.GEMINI_API_KEY || '').trim()),
-            model: 'gemini-2.5-flash',
+            model: 'gemini-helium (with fallback)',
             runtime: 'cloudflare-workers',
             nodeVersion: 'edge',
           },
