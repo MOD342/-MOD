@@ -775,11 +775,13 @@ export default function DiagnosticsView({
       });
     } else {
       const shRes = await safeRawFetchJson('/api/system/sources-health', { headers: authHeaders }, 12000);
-      if (!shRes.ok || !shRes.isJson) {
+      if (!shRes.ok || !shRes.isJson || shRes.json?.hybridFallback) {
         setAndTrack('sources_health_admin', {
           status: 'failed',
           latency: shRes.latency,
-          details: `HTTP ${shRes.status}: ${shRes.error || shRes.rawSnippet}`,
+          details: shRes.json?.hybridFallback
+            ? 'المسار /api/system/sources-health غير مفعّل في موجه الخادم الحالي (hybridFallback).'
+            : `HTTP ${shRes.status}: ${shRes.error || shRes.rawSnippet}`,
         });
       } else {
         const rows: any[] =
@@ -1122,7 +1124,7 @@ export default function DiagnosticsView({
         if (json?.success && json.data) {
           setAiReport({
             ...json.data,
-            engineLabel: `Gemini AI (${json.engine || 'gemini-4-hydrogen'})`,
+            engineLabel: `Gemini AI (${json.engine || 'gemini-2.5-flash'})`,
             generatedAt: new Date().toLocaleString('ar-EG'),
           });
           return;
@@ -1290,7 +1292,7 @@ export default function DiagnosticsView({
       report += `\n🤖 [3] تقرير تحليل الشذوذ (${aiReport.engineLabel}):\n`;
       report += `نسبة الصحة: ${aiReport.healthScore}% | الحالة: ${aiReport.overallStatus}\n`;
       report += `الملخص: ${aiReport.summary}\n`;
-      report += `تشخيص Vercel: ${aiReport.vercelDiagnosis}\n`;
+      report += `تشخيص الاستضافة (${envInfo.platformLabelAr}): ${aiReport.vercelDiagnosis}\n`;
       report += `الإجراء الأهم: ${aiReport.priorityAction}\n`;
       aiReport.anomalies.forEach((a, idx) => {
         report += `- شذوذ ${idx + 1} [${a.severity}]: ${a.title}\n  السبب: ${a.rootCause}\n  الحل: ${a.fixSteps.join(' | ')}\n`;
@@ -1714,7 +1716,7 @@ export default function DiagnosticsView({
                 <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 space-y-1">
                   <span className="text-[11px] font-black text-sky-300 flex items-center gap-1.5">
                     <Server size={13} />
-                    <span>تقييم بيئة النشر (Vercel والاستضافة):</span>
+                    <span>تقييم بيئة النشر ({envInfo.platformLabelAr}):</span>
                   </span>
                   <p className="text-xs text-zinc-300 leading-relaxed">{aiReport.vercelDiagnosis}</p>
                 </div>

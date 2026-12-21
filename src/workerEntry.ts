@@ -542,7 +542,9 @@ async function handleEdgeAdminRoutes(
     pathname === '/api/cache/stats' ||
     pathname === '/api/cache/mode' ||
     pathname === '/api/cache/clear' ||
-    pathname === '/api/scheduler/status';
+    pathname === '/api/scheduler/status' ||
+    pathname === '/api/system/sources-health' ||
+    pathname === '/api/system/sources-circuit/reset';
   if (!isAdminRoute) return null;
 
   const { ctx, idToken, errorResponse } = await resolveEdgeAdminContext(request, env);
@@ -1044,6 +1046,173 @@ async function handleEdgeAiChat(request: Request, env: WorkerEnv): Promise<Respo
       {
         success: false,
         message: err?.message || 'حدث خطأ أثناء الاتصال بخدمة الدردشة.',
+      },
+      502
+    );
+  }
+}
+
+async function handleEdgeAnalyzeDiagnostics(request: Request, env: WorkerEnv): Promise<Response> {
+  const apiKey = (env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    return jsonResponse(
+      {
+        success: false,
+        aiMissingKey: true,
+        message: 'مفتاح GEMINI_API_KEY غير مضاف بعد في إعدادات Cloudflare Workers.',
+      },
+      503
+    );
+  }
+
+  const startedAt = Date.now();
+  let body: any = {};
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ success: false, message: 'Invalid JSON request body.' }, 400);
+  }
+
+  const { environment, tests, telemetryErrors } = body || {};
+  if (!environment && !Array.isArray(tests) && !Array.isArray(telemetryErrors)) {
+    return jsonResponse(
+      { success: false, message: 'يرجى إرسال نتائج الاختبارات وسجل الأخطاء لتحليلها.' },
+      400
+    );
+  }
+
+  const sanitizedTests = Array.isArray(tests)
+    ? tests.slice(0, 20).map((t: any) => ({
+        name: String(t?.name || '').slice(0, 120),
+        category: String(t?.category || '').slice(0, 40),
+        status: String(t?.status || 'idle'),
+        latencyMs: typeof t?.latency === 'number' ? t.latency : null,
+        details: String(t?.details || '').slice(0, 500),
+      }))
+    : [];
+
+  const sanitizedErrors = Array.isArray(telemetryErrors)
+    ? telemetryErrors.slice(0, 25).map((e: any) => ({
+        source: String(e?.source || ''),
+        severity: String(e?.severity || ''),
+        title: String(e?.title || '').slice(0, 150),
+        message: String(e?.message || '').slice(0, 300),
+        url: String(e?.url || '').slice(0, 200),
+        statusCode: e?.statusCode ?? null,
+        count: e?.count || 1,
+      }))
+    : [];
+
+  const prompt = `أنت مهندس برمجيات وتشخيص أعطال خبير (Full-Stack + Cloudflare Workers + Capacitor + Firebase + Scraping).
+حلل بيانات التشخيص التالية لتطبيق "اوتاكو MOD" واكتشف أين يكمن الشذوذ تحديداً بناءً على المعطيات الفعلية فقط (لا تخترع أعطالاً غير موجودة في البيانات).
+
+[بيئة التشغيل]:
+${JSON.stringify(environment || {})}
+
+[نتائج الاختبارات]:
+${JSON.stringify(sanitizedTests)}
+
+[الأخطاء المسجلة]:
+${JSON.stringify(sanitizedErrors)}
+
+أعد النتيجة بصيغة JSON مطابقة للمخطط المطلوب وباللغة العربية بشكل موجز ودقيق.`;
+
+  const responseSchema = {
+    type: 'OBJECT',
+    properties: {
+      overallStatus: { type: 'STRING' },
+      healthScore: { type: 'INTEGER' },
+      summary: { type: 'STRING' },
+      vercelDiagnosis: { type: 'STRING' },
+      priorityAction: { type: 'STRING' },
+      anomalies: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            title: { type: 'STRING' },
+            severity: { type: 'STRING' },
+            affectedArea: { type: 'STRING' },
+            rootCause: { type: 'STRING' },
+            fixSteps: { type: 'ARRAY', items: { type: 'STRING' } },
+          },
+          required: ['title', 'severity', 'affectedArea', 'rootCause', 'fixSteps'],
+        },
+      },
+      recommendedActions: { type: 'ARRAY', items: { type: 'STRING' } },
+    },
+    required: [
+      'overallStatus',
+      'healthScore',
+      'summary',
+      'vercelDiagnosis',
+      'priorityAction',
+      'anomalies',
+      'recommendedActions',
+    ],
+  };
+
+  try {
+    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const gemRes = await fetch(geminiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(18000),
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [
+            {
+              text: 'أنت خبير تشخيص أعطال تطبيقات React/Cloudflare Workers/Firebase. التزم بالدقة والوضوح والإيجاز العملي باللغة العربية.',
+            },
+          ],
+        },
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 2048,
+          responseMimeType: 'application/json',
+          responseSchema,
+        },
+      }),
+    });
+
+    const gemData: any = await gemRes.json().catch(() => null);
+    if (!gemRes.ok) {
+      return jsonResponse(
+        {
+          success: false,
+          message: gemData?.error?.message || `Gemini HTTP ${gemRes.status}`,
+        },
+        gemRes.status >= 400 ? gemRes.status : 502
+      );
+    }
+
+    const rawText =
+      gemData?.candidates?.[0]?.content?.parts
+        ?.map((p: any) => p?.text || '')
+        .join('')
+        .trim() || '';
+
+    if (!rawText) {
+      return jsonResponse(
+        { success: false, message: 'لم يرجع Gemini نصاً لتحليل التشخيص.' },
+        502
+      );
+    }
+
+    const parsed = JSON.parse(rawText);
+    return jsonResponse({
+      success: true,
+      engine: 'gemini-2.5-flash',
+      durationMs: Date.now() - startedAt,
+      data: parsed,
+    });
+  } catch (err: any) {
+    return jsonResponse(
+      {
+        success: false,
+        durationMs: Date.now() - startedAt,
+        message: err?.message || 'تعذر الاتصال بخدمة Gemini لتحليل التشخيص.',
       },
       502
     );
@@ -1899,6 +2068,10 @@ export default {
             nodeVersion: 'edge',
           },
         });
+      }
+
+      if (pathname === '/api/ai/analyze-diagnostics' && method === 'POST') {
+        return handleEdgeAnalyzeDiagnostics(request, env);
       }
 
       if (pathname === '/api/ai/chat' && method === 'POST') {

@@ -34,13 +34,38 @@ type TelemetryListener = (events: TelemetryEvent[]) => void;
 const listeners = new Set<TelemetryListener>();
 let memoryEvents: TelemetryEvent[] = loadStoredEvents();
 
+const STALE_CHUNK_MAX_AGE_MS = 15 * 60 * 1000;
+
+function isStaleChunkError(ev: any, now: number): boolean {
+  if (!ev || typeof ev.timestamp !== 'number') return false;
+  if (now - ev.timestamp < STALE_CHUNK_MAX_AGE_MS) return false;
+  const msg = String(ev.message || '');
+  const url = String(ev.url || '');
+  const looksLikeChunkAsset =
+    /\/assets\/[^/?#]+-[A-Za-z0-9_-]{6,}\.js\b/.test(msg) ||
+    /\/assets\/[^/?#]+-[A-Za-z0-9_-]{6,}\.js\b/.test(url);
+  if (!looksLikeChunkAsset) return false;
+  return (
+    msg.includes('تعذر تحميل المورد:') ||
+    msg.includes('Failed to fetch dynamically imported module')
+  );
+}
+
 function loadStoredEvents(): TelemetryEvent[] {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return [];
     const raw = window.localStorage.getItem(TELEMETRY_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(0, MAX_TELEMETRY_EVENTS) : [];
+    if (!Array.isArray(parsed)) return [];
+    const now = Date.now();
+    const cleaned = parsed
+      .filter((ev) => !isStaleChunkError(ev, now))
+      .slice(0, MAX_TELEMETRY_EVENTS);
+    if (cleaned.length !== parsed.length) {
+      persistEvents(cleaned);
+    }
+    return cleaned;
   } catch {
     return [];
   }
