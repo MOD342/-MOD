@@ -466,40 +466,78 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     translatingSynopsisRef.current = targetKey;
 
     const targetId = String(dataObj._id || (id !== 'random' ? id : '') || dataObj.malId || '');
+    const applyTranslated = (rawArabic: string) => {
+      if (generation !== fetchGenerationRef.current) return;
+      const translatedText = cleanSynopsisText(rawArabic);
+      if (!translatedText || needsSynopsisArabicTranslation(translatedText)) return;
+      setAnime((prev: any) => {
+        if (!prev) return prev;
+        const next = { ...prev, description: translatedText };
+        if (id && id !== 'random') {
+          clientCache.set(`client_anime_details_v15_${id}`, next, 12 * 60 * 60 * 1000);
+        }
+        if (next._id && next._id !== 'random') {
+          clientCache.set(`client_anime_details_v15_${next._id}`, next, 12 * 60 * 60 * 1000);
+        }
+        return next;
+      });
+      if (targetId) {
+        void cloudCatalogService.updateCachedAnimeSynopsis(targetId, translatedText);
+      }
+      if (id && id !== 'random' && id !== targetId) {
+        void cloudCatalogService.updateCachedAnimeSynopsis(String(id), translatedText);
+      }
+    };
+
+    const translateDirectClient = async (sourceText: string): Promise<string> => {
+      try {
+        const sliced = sourceText.slice(0, 1400);
+        const r = await fetch(
+          `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=${encodeURIComponent(sliced)}`,
+        );
+        if (r.ok) {
+          const json: any = await r.json();
+          if (Array.isArray(json) && Array.isArray(json[0])) {
+            const out = json[0].map((p: any) => p?.[0] || '').join('').trim();
+            if (out && !needsSynopsisArabicTranslation(out)) return out;
+          }
+        }
+      } catch {}
+      try {
+        const r2 = await fetch(
+          `https://api.mymemory.translated.net/get?q=${encodeURIComponent(sourceText.slice(0, 480))}&langpair=en|ar`,
+        );
+        if (r2.ok) {
+          const j2: any = await r2.json();
+          const out2 = String(j2?.responseData?.translatedText || '').trim();
+          if (out2 && !needsSynopsisArabicTranslation(out2)) return out2;
+        }
+      } catch {}
+      return '';
+    };
+
     fetch('/api/anime/translate-synopsis', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ animeId: targetId || undefined, text: rawDesc }),
     })
       .then((r) => (r.ok ? r.json() : null))
-      .then((res) => {
+      .then(async (res) => {
         if (
-          generation === fetchGenerationRef.current &&
           res?.success &&
           res.translated &&
-          /[\u0600-\u06FF]/.test(res.translated)
+          !needsSynopsisArabicTranslation(String(res.translated))
         ) {
-          const translatedText = cleanSynopsisText(res.translated);
-          setAnime((prev: any) => {
-            if (!prev) return prev;
-            const next = { ...prev, description: translatedText };
-            if (id && id !== 'random') {
-              clientCache.set(`client_anime_details_v15_${id}`, next, 12 * 60 * 60 * 1000);
-            }
-            if (next._id && next._id !== 'random') {
-              clientCache.set(`client_anime_details_v15_${next._id}`, next, 12 * 60 * 60 * 1000);
-            }
-            return next;
-          });
-          if (targetId) {
-            void cloudCatalogService.updateCachedAnimeSynopsis(targetId, translatedText);
-          }
-          if (id && id !== 'random' && id !== targetId) {
-            void cloudCatalogService.updateCachedAnimeSynopsis(String(id), translatedText);
-          }
+          applyTranslated(String(res.translated));
+          return;
         }
+        const directOut = await translateDirectClient(rawDesc);
+        if (directOut) applyTranslated(directOut);
       })
-      .catch(() => {})
+      .catch(async () => {
+        const directOut = await translateDirectClient(rawDesc);
+        if (directOut) applyTranslated(directOut);
+      })
       .finally(() => {
         if (translatingSynopsisRef.current === targetKey) {
           translatingSynopsisRef.current = null;

@@ -1284,7 +1284,7 @@ async function handleEdgeAnimeRoutes(
   }
   if (pathname === '/api/anime/translate-synopsis' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
-    return handleEdgeTranslateSynopsis(String((body as any)?.text || ''));
+    return handleEdgeTranslateSynopsis(String((body as any)?.text || ''), env.GEMINI_API_KEY);
   }
   if (pathname.startsWith('/api/anime/poster/') && method === 'GET') {
     const rawPosterId = pathname.slice('/api/anime/poster/'.length);

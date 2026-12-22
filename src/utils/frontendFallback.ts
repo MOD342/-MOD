@@ -1606,6 +1606,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         if (recentItems.length > 0) {
           return createSimulatedResponse({
             success: true,
+            source: 'primary',
             page: pageParam,
             hasNext: recentItems.length >= 10,
             hasPrev: pageParam > 1,
@@ -1614,10 +1615,62 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         }
       } catch {}
 
+      // Direct AniList fallback (Test #11 proves AniList responds in ~400ms from user APK/browser)
+      try {
+        const aniGql = `
+          query ($p: Int) {
+            Page(page: $p, perPage: 24) {
+              pageInfo { hasNextPage }
+              media(type: ANIME, status: RELEASING, sort: [UPDATED_AT_DESC, TRENDING_DESC], isAdult: false) {
+                ${ANILIST_CARD_FRAGMENT}
+              }
+            }
+          }
+        `;
+        const aniData = await queryAniListDirect(aniGql, { p: pageParam });
+        const list: any[] = aniData?.Page?.media || [];
+        if (list.length > 0) {
+          const mapped = list.map((m: any) => {
+            const card = mapMediaToCard(m);
+            const epNum = String(
+              card.episodeNumber || Math.max(1, Number(m?.nextAiringEpisode?.episode || 2) - 1),
+            );
+            return {
+              _id: `${card._id}-ep-${epNum}`,
+              id: `${card._id}-episode-${epNum}`,
+              title: card.title,
+              episode: epNum,
+              episodeNumber: epNum,
+              imageUrl: card.posterUrl,
+              posterUrl: card.posterUrl,
+              thumbnailUrl: card.posterUrl,
+              link: `/anime/${card._id}`,
+              animeId: {
+                _id: card._id,
+                title: card.title,
+                titleAr: card.title,
+                posterUrl: card.posterUrl,
+                thumbnailUrl: card.posterUrl,
+                episodeLink: `${card._id}-episode-${epNum}`,
+              },
+            };
+          });
+          return createSimulatedResponse({
+            success: true,
+            source: 'anilist-fallback',
+            page: pageParam,
+            hasNext: Boolean(aniData?.Page?.pageInfo?.hasNextPage),
+            hasPrev: pageParam > 1,
+            data: mapped,
+          });
+        }
+      } catch {}
+
       const jikanRecent = await fetchJikanRecentFallback(pageParam).catch(() => []);
       if (jikanRecent.length > 0) {
         return createSimulatedResponse({
           success: true,
+          source: 'jikan-fallback',
           page: pageParam,
           hasNext: true,
           hasPrev: pageParam > 1,
@@ -1628,6 +1681,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       const curatedRecent = getCuratedRecentEpisodes();
       return createSimulatedResponse({
         success: true,
+        source: 'curated-fallback',
         page: 1,
         hasNext: false,
         hasPrev: false,

@@ -3314,6 +3314,8 @@ export const recentEpisodesLocal = {
       return this.saveCached(safePage, formatted, hasNext);
     };
 
+    let kitsuFallbackCandidate: RecentEpisodesDeviceState | null = null;
+
     try {
       const r = await fetch(
         `/api/anime/recent?${qs.toString()}`,
@@ -3323,23 +3325,27 @@ export const recentEpisodesLocal = {
       );
       if (r.ok) {
         const json = await safeParseJsonResponse(r);
-        const valid = validateAndFormat(json);
+        const valid = validateAndFormat(json, true);
         if (valid) return valid;
+        if (json?.source === 'kitsu-fallback') {
+          kitsuFallbackCandidate = validateAndFormat(json, false);
+        }
       }
     } catch {}
 
-    // Direct client/edge rescue if primary & remote worker returned corrupted/empty data
+    // Direct client/edge rescue (now tries direct AniList in ~400ms on APK)
     try {
       const { handleFrontendFallback } = await import('../utils/frontendFallback');
       const fbRes = await handleFrontendFallback(`/api/anime/recent?page=${safePage}`);
       if (fbRes && fbRes.ok) {
         const fbJson = await safeParseJsonResponse(fbRes);
-        const validFb = validateAndFormat(fbJson);
+        const validFb = validateAndFormat(fbJson, true);
         if (validFb) return validFb;
       }
     } catch {}
 
-    return null;
+    // Never leave the screen blank/errored if Cloudflare returned a valid non-primary fallback list
+    return this.getCached(safePage) || kitsuFallbackCandidate || null;
   },
 
   formatRelativeTimeAr(fetchedAt?: number | null): string {

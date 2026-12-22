@@ -1239,14 +1239,16 @@ function cleanEdgeDescription(raw: unknown): string {
     .trim();
 }
 
-async function translateSynopsisEdge(text: string): Promise<string> {
-  const cleaned = cleanEdgeDescription(text);
-  if (!cleaned) return '';
-  if (/[\u0600-\u06FF]/.test(cleaned)) return cleaned;
+function isAlreadyArabicEdge(text: string): boolean {
+  const arabicChars = (text.match(/[\u0600-\u06FF]/g) || []).length;
+  const latinChars = (text.match(/[A-Za-z]/g) || []).length;
+  return arabicChars >= 20 && arabicChars >= latinChars * 0.45;
+}
 
+async function translateChunkWithGoogleEdge(chunk: string): Promise<string> {
   try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=${encodeURIComponent(cleaned.slice(0, 1400))}`;
-    const res = await fetchEdgeTimeout(url, { headers: { 'User-Agent': EDGE_STREAM_UA } }, 3500);
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=${encodeURIComponent(chunk)}`;
+    const res = await fetchEdgeTimeout(url, { headers: { 'User-Agent': EDGE_API_UA } }, 4500);
     if (res.ok) {
       const json: any = await res.json();
       if (Array.isArray(json) && Array.isArray(json[0])) {
@@ -1255,18 +1257,79 @@ async function translateSynopsisEdge(text: string): Promise<string> {
       }
     }
   } catch {}
+  return '';
+}
+
+async function translateWithGeminiEdge(text: string, geminiApiKey: string): Promise<string> {
+  const models = ['gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+  for (const model of models) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
+      const res = await fetchEdgeTimeout(
+        url,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [
+                {
+                  text: 'ترجم قصة الأنمي التالية إلى اللغة العربية الفصحى بأسلوب طبيعي وسلس ومختصر دون أي مقدمات أو تعليقات أو نصوص إضافية. احتفظ بأسماء الشخصيات والأعمال كما هي.',
+                },
+              ],
+            },
+            contents: [{ role: 'user', parts: [{ text: text.slice(0, 1800) }] }],
+            generationConfig: { temperature: 0.2, maxOutputTokens: 768 },
+          }),
+        },
+        7500,
+      );
+      if (!res.ok) continue;
+      const json: any = await res.json().catch(() => null);
+      const out = json?.candidates?.[0]?.content?.parts
+        ?.map((p: any) => p?.text || '')
+        .join('')
+        .trim();
+      if (out && isAlreadyArabicEdge(out)) return cleanEdgeDescription(out);
+    } catch {}
+  }
+  return '';
+}
+
+async function translateSynopsisEdge(text: string, geminiApiKey?: string): Promise<string> {
+  const cleaned = cleanEdgeDescription(text);
+  if (!cleaned) return '';
+  if (isAlreadyArabicEdge(cleaned)) return cleaned;
+
+  const sliced = cleaned.slice(0, 1800);
+  const chunks: string[] = [];
+  for (let i = 0; i < sliced.length; i += 850) {
+    chunks.push(sliced.slice(i, i + 850));
+  }
+  const translatedChunks = await Promise.all(chunks.map((c) => translateChunkWithGoogleEdge(c)));
+  const combined = translatedChunks.filter(Boolean).join(' ').trim();
+  if (combined && isAlreadyArabicEdge(combined)) return combined;
+
+  const key = String(geminiApiKey || '').trim();
+  if (key) {
+    const gemOut = await translateWithGeminiEdge(cleaned, key);
+    if (gemOut) return gemOut;
+  }
+
   return cleaned;
 }
 
-export async function handleEdgeTranslateSynopsis(text: string): Promise<Response> {
+export async function handleEdgeTranslateSynopsis(text: string, geminiApiKey?: string): Promise<Response> {
   const cleaned = cleanEdgeDescription(text);
   if (!cleaned) {
     return edgeJson({ success: false, message: 'النص مطلوب للترجمة.' }, 400);
   }
-  const translated = await translateSynopsisEdge(cleaned);
+  const translated = await translateSynopsisEdge(cleaned, geminiApiKey);
+  const hasArabic = isAlreadyArabicEdge(translated);
   return edgeJson({
-    success: true,
+    success: hasArabic,
     translated: translated || cleaned,
+    isArabic: hasArabic,
   });
 }
 
