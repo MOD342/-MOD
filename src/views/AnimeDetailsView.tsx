@@ -136,6 +136,51 @@ const MAIN_LISTS: { id: MainListStatus, label: string, icon: React.ElementType, 
   { id: 'dropped', label: 'ملغي', icon: Trash2, color: 'text-neutral-500' },
 ];
 
+const normalizeFranchiseTitle = (title?: string | null): string =>
+  String(title || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const extractFranchiseRoot = (rawTitle?: string | null): string => {
+  const s = String(rawTitle || '').trim();
+  if (!s) return '';
+  const beforeDelim = s.split(/\s*[:：\-–—]\s*/)[0] || s;
+  const cleaned = beforeDelim
+    .replace(/\b(?:the\s+)?(?:movie|film|ova|ona|specials?|recap|summary|gaiden|side\s*story|extra|cm|pv|pilot|short)\b/gi, ' ')
+    .replace(/\b(?:season|cour|part|stage|chapter)\s*\d+\b/gi, ' ')
+    .replace(/\b\d+(?:st|nd|rd|th)\s*(?:season|cour|part)\b/gi, ' ')
+    .replace(/\b(?:final|second|third|fourth|fifth|new)\s+season\b/gi, ' ')
+    .replace(/\b(?:II|III|IV|V|VI)\b/g, ' ')
+    .replace(/(?:الموسم|الجزء|القسم|فيلم|أوفا|أونا|خاصة)\s*(?:\d+|الأول|الثاني|الثالث|الرابع|الخامس)?/g, ' ');
+  const norm = normalizeFranchiseTitle(cleaned);
+  if (!norm) return '';
+  const words = norm.split(' ').filter(Boolean);
+  if (words.length >= 2 || norm.length >= 10) return norm;
+  return '';
+};
+
+const isFranchiseMatchInRec = (
+  rec: { id?: any; anilistId?: any; title?: string | null },
+  blockedIds: Set<string>,
+  blockedTitles: Set<string>,
+  franchiseRoots: string[],
+): boolean => {
+  const idStr = String(rec.id || '').trim();
+  const alStr = rec.anilistId ? String(rec.anilistId).trim() : '';
+  if (idStr && (blockedIds.has(idStr) || blockedIds.has(idStr.replace(/^al-/, '')))) return true;
+  if (alStr && (blockedIds.has(alStr) || blockedIds.has(`al-${alStr}`))) return true;
+  const recNorm = normalizeFranchiseTitle(rec.title);
+  if (!recNorm) return false;
+  if (blockedTitles.has(recNorm)) return true;
+  for (const root of franchiseRoots) {
+    if (recNorm === root || recNorm.startsWith(`${root} `)) return true;
+  }
+  return false;
+};
+
 const GENRES_AR_MAP: Record<string, string> = {
   action: 'أكشن',
   adventure: 'مغامرات',
@@ -998,7 +1043,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       !(currentCharCount > 0 && enrichedCharactersKeysRef.current.has(key));
     const needsRelations =
       !anime.isDubbed &&
-      currentRelCount === 0 &&
+      currentRelCount <= 2 &&
       !enrichedSectionsKeysRef.current.has(key);
     const needsRecommendations =
       !anime.isDubbed &&
@@ -1030,7 +1075,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           }
         }`;
         const coreFields = `
-          id idMal genres bannerImage
+          id idMal genres bannerImage format episodes season seasonYear duration averageScore
           title { romaji english native }
           streamingEpisodes { thumbnail }
           charactersPage1: characters(page: 1, perPage: 25, sort: [ROLE, FAVOURITES_DESC]) ${charSelection}
@@ -1155,25 +1200,39 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             SPIN_OFF: 'عمل مشتق',
             ALTERNATIVE: 'نسخة بديلة',
             PARENT: 'القصة الرئيسية',
+            FULL_STORY: 'القصة الكاملة',
             SUMMARY: 'ملخص',
             OTHER: 'أخرى',
           };
           const bannedRelTypes = new Set(['CHARACTER', 'ADAPTATION']);
           const bannedFormats = new Set(['MANGA', 'NOVEL', 'ONE_SHOT', 'MUSIC']);
+          const EXPAND_REL_SET = new Set(['PREQUEL', 'SEQUEL', 'PARENT', 'FULL_STORY', 'ALTERNATIVE', 'SIDE_STORY', 'SPIN_OFF']);
+          const TIMELINE_REL_SET = new Set(['PREQUEL', 'SEQUEL', 'PARENT', 'FULL_STORY']);
           const seenRelIds = new Set<string>();
-          for (const edge of mNode.relations?.edges || []) {
+          if (mNode.id) seenRelIds.add(`al-${mNode.id}`);
+          if (mNode.idMal) seenRelIds.add(String(mNode.idMal));
+          if (malNum > 0) seenRelIds.add(String(malNum));
+          const expandedRelAniIds = new Set<number>();
+          if (mNode.id) expandedRelAniIds.add(Number(mNode.id));
+          const relFrontier = new Map<number, 'Prequel' | 'Sequel' | 'Related'>();
+
+          const pushDirectRelEdge = (edge: any, overrideLabel?: string) => {
             const node = edge?.node;
-            if (!node) continue;
+            if (!node) return;
             const rt = String(edge.relationType || '').toUpperCase();
             const fmt = String(node.format || node.type || 'TV').toUpperCase();
-            if (bannedRelTypes.has(rt) || bannedFormats.has(fmt) || node.type !== 'ANIME') continue;
-            const rk = String(node.idMal || node.id || '').trim();
-            if (!rk || seenRelIds.has(rk)) continue;
-            seenRelIds.add(rk);
+            if (bannedRelTypes.has(rt) || bannedFormats.has(fmt) || node.type !== 'ANIME') return;
+            const malKey = node.idMal ? String(node.idMal) : '';
+            const aniKey = node.id ? `al-${node.id}` : '';
+            if (!malKey && !aniKey) return;
+            if ((malKey && seenRelIds.has(malKey)) || (aniKey && seenRelIds.has(aniKey))) return;
             const rawTitle = cleanAnimeTitle(node.title?.english || node.title?.romaji || node.title?.native || '');
-            if (!rawTitle || isGarbageAnimeBadgeTitle(rawTitle)) continue;
+            if (!rawTitle || isGarbageAnimeBadgeTitle(rawTitle)) return;
+            if (/\bx\b|crossover|dream 9|kyutai panic|nisshin|cup noodle|hungry days/i.test(`${rawTitle} ${node.title?.romaji || ''}`)) return;
+            if (malKey) seenRelIds.add(malKey);
+            if (aniKey) seenRelIds.add(aniKey);
             mappedRelated.push({
-              relation: relMap[rt] || edge.relationType || 'مرتبط',
+              relation: overrideLabel || relMap[rt] || edge.relationType || 'مرتبط',
               type: fmt,
               format: fmt,
               name: rawTitle,
@@ -1186,7 +1245,106 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               episodes: node.episodes || undefined,
               rating: node.averageScore ? Number((node.averageScore / 10).toFixed(1)) : undefined,
             });
+          };
+
+          for (const edge of mNode.relations?.edges || []) {
+            const node = edge?.node;
+            if (!node) continue;
+            const rt = String(edge.relationType || '').toUpperCase();
+            if (bannedRelTypes.has(rt) || node.type !== 'ANIME') continue;
+            pushDirectRelEdge(edge);
+            const h1Id = Number(node.id || 0);
+            if (h1Id && !expandedRelAniIds.has(h1Id) && EXPAND_REL_SET.has(rt)) {
+              const dir: 'Prequel' | 'Sequel' | 'Related' =
+                rt === 'PREQUEL' || rt === 'PARENT' ? 'Prequel' : rt === 'SEQUEL' ? 'Sequel' : 'Related';
+              relFrontier.set(h1Id, dir);
+            }
           }
+
+          // Multi-hop expansion (e.g. Special/OVA -> PARENT TV Series -> Sequel Movies / Side Stories)
+          if (needsRelations && relFrontier.size > 0) {
+            const batchRelQuery = `
+              query ($ids: [Int]) {
+                Page(page: 1, perPage: 50) {
+                  media(id_in: $ids, type: ANIME) {
+                    id
+                    relations {
+                      edges {
+                        relationType(version: 2)
+                        node {
+                          id idMal type format status episodes
+                          seasonYear startDate { year }
+                          title { romaji english native }
+                          coverImage { extraLarge large }
+                          averageScore
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            `;
+            for (let round = 0; round < 2 && relFrontier.size > 0 && mappedRelated.length < 48; round++) {
+              const entries = Array.from(relFrontier.entries()).slice(0, 25);
+              const batchIds = entries.map(([rid]) => rid);
+              const dirById = new Map(entries);
+              batchIds.forEach((rid) => {
+                relFrontier.delete(rid);
+                expandedRelAniIds.add(rid);
+              });
+              const bd = await queryAniList(batchRelQuery, { ids: batchIds });
+              for (const bMedia of bd?.data?.Page?.media || []) {
+                const parentDir = dirById.get(Number(bMedia?.id)) || 'Related';
+                for (const subEdge of bMedia?.relations?.edges || []) {
+                  const subNode = subEdge?.node;
+                  const srt = String(subEdge?.relationType || '').toUpperCase();
+                  if (!subNode || bannedRelTypes.has(srt) || srt === 'OTHER' || subNode.type !== 'ANIME') continue;
+                  if (parentDir === 'Related' && !TIMELINE_REL_SET.has(srt) && srt !== 'SIDE_STORY' && srt !== 'SPIN_OFF') continue;
+                  let overrideLabel = relMap[srt] || subEdge.relationType || 'مرتبط';
+                  if (parentDir === 'Prequel' && (srt === 'PREQUEL' || srt === 'PARENT')) overrideLabel = 'قصة سابقة';
+                  else if (parentDir === 'Sequel' && srt === 'SEQUEL') overrideLabel = 'تكملة';
+                  pushDirectRelEdge(subEdge, overrideLabel);
+                  const nextId = Number(subNode.id || 0);
+                  if (nextId && !expandedRelAniIds.has(nextId) && EXPAND_REL_SET.has(srt) && (parentDir !== 'Related' || TIMELINE_REL_SET.has(srt))) {
+                    relFrontier.set(
+                      nextId,
+                      parentDir === 'Prequel' && (srt === 'PREQUEL' || srt === 'PARENT')
+                        ? 'Prequel'
+                        : parentDir === 'Sequel' && srt === 'SEQUEL'
+                        ? 'Sequel'
+                        : 'Related',
+                    );
+                  }
+                }
+              }
+            }
+          }
+
+          const blockedRecIds = new Set<string>();
+          const blockedRecTitles = new Set<string>();
+          const recFranchiseRoots = new Set<string>();
+          const seedBlocked = (t?: string | null) => {
+            const norm = normalizeFranchiseTitle(t);
+            if (norm) blockedRecTitles.add(norm);
+            const root = extractFranchiseRoot(t);
+            if (root) recFranchiseRoots.add(root);
+          };
+          if (mNode.id) { blockedRecIds.add(String(mNode.id)); blockedRecIds.add(`al-${mNode.id}`); }
+          if (mNode.idMal) blockedRecIds.add(String(mNode.idMal));
+          seedBlocked(mNode.title?.english);
+          seedBlocked(mNode.title?.romaji);
+          seedBlocked(anime.title);
+          seedBlocked(anime.englishTitle);
+          for (const rel of [...(anime.related || []), ...mappedRelated]) {
+            if (rel?.mal_id) blockedRecIds.add(String(rel.mal_id));
+            if (rel?.anilistId) { blockedRecIds.add(String(rel.anilistId)); blockedRecIds.add(`al-${rel.anilistId}`); }
+            if (rel?.id) blockedRecIds.add(String(rel.id));
+            const rNorm = normalizeFranchiseTitle(rel?.englishTitle || rel?.name);
+            if (rNorm) blockedRecTitles.add(rNorm);
+            const rrNorm = normalizeFranchiseTitle(rel?.romajiTitle);
+            if (rrNorm) blockedRecTitles.add(rrNorm);
+          }
+          const recRootsArr = Array.from(recFranchiseRoots);
 
           const seenRecIds = new Set<string>();
           for (const recNode of mNode.recommendations?.nodes || []) {
@@ -1196,6 +1354,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             if (!recId || seenRecIds.has(recId)) continue;
             const title = cleanAnimeTitle(mr.title?.english || mr.title?.romaji || '');
             if (!title || isGarbageAnimeBadgeTitle(title)) continue;
+            if (isFranchiseMatchInRec({ id: recId, anilistId: mr.id, title }, blockedRecIds, blockedRecTitles, recRootsArr)) continue;
             seenRecIds.add(recId);
             mappedRecs.push({
               id: recId,
@@ -1333,10 +1492,14 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 ...prev,
                 ...(mNode?.id ? { anilistId: mNode.id } : {}),
                 ...(mNode?.idMal && !prev.malId ? { malId: mNode.idMal } : {}),
+                ...(mNode?.season && mNode?.seasonYear && (!prev.anilistId || !prev.season)
+                  ? { season: `${mNode.season} ${mNode.seasonYear}` }
+                  : {}),
+                ...(mNode?.duration && !prev.duration ? { duration: `${mNode.duration} دقيقة` } : {}),
                 ...(extraBanner && (!prev.bannerUrl || prev.bannerUrl === prev.posterUrl) ? { bannerUrl: extraBanner } : {}),
                 ...(mergedPics.length > prevPics.length ? { pictures: mergedPics } : {}),
                 ...(mappedChars.length > prevCharsLen ? { characters: mappedChars } : {}),
-                ...(prevRelLen === 0 && mappedRelated.length > 0 ? { related: mappedRelated } : {}),
+                ...(mappedRelated.length > prevRelLen ? { related: mappedRelated } : {}),
                 ...(prevRecsLen === 0 && mappedRecs.length > 0 ? { jikanRecommendations: mappedRecs } : {}),
               };
               if (id && id !== 'random') {
@@ -3006,12 +3169,49 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   isUser: false,
                 }))
               ];
+              const blockedRelIds = new Set<string>();
+              const blockedRelTitles = new Set<string>();
+              const franchiseRootsSet = new Set<string>();
+              const addTitleRoot = (t?: string | null) => {
+                const norm = normalizeFranchiseTitle(t);
+                if (norm) blockedRelTitles.add(norm);
+                const root = extractFranchiseRoot(t);
+                if (root) franchiseRootsSet.add(root);
+              };
+              if (anime._id) blockedRelIds.add(String(anime._id));
+              if (anime.malId) blockedRelIds.add(String(anime.malId));
+              if (anime.anilistId) {
+                blockedRelIds.add(String(anime.anilistId));
+                blockedRelIds.add(`al-${anime.anilistId}`);
+              }
+              addTitleRoot(anime.title);
+              addTitleRoot(anime.englishTitle);
+              addTitleRoot(anime.romajiTitle);
+              for (const rel of anime.related || []) {
+                if (rel?.mal_id) blockedRelIds.add(String(rel.mal_id));
+                if (rel?.anilistId) {
+                  blockedRelIds.add(String(rel.anilistId));
+                  blockedRelIds.add(`al-${rel.anilistId}`);
+                }
+                if (rel?.id) blockedRelIds.add(String(rel.id));
+                const rn1 = normalizeFranchiseTitle(rel?.name);
+                const rn2 = normalizeFranchiseTitle(rel?.englishTitle);
+                const rn3 = normalizeFranchiseTitle(rel?.romajiTitle);
+                if (rn1) blockedRelTitles.add(rn1);
+                if (rn2) blockedRelTitles.add(rn2);
+                if (rn3) blockedRelTitles.add(rn3);
+              }
+              const franchiseRoots = Array.from(franchiseRootsSet);
+
               const seenIds = new Set<string>();
               const seenTitles = new Set<string>();
               const filteredRecs = combined.filter((item) => {
                 const idKey = String(item.id || '').trim();
                 const titleKey = normalizeRecTitle(item.title);
                 if ((idKey && seenIds.has(idKey)) || (titleKey && seenTitles.has(titleKey))) {
+                  return false;
+                }
+                if (!item.isUser && isFranchiseMatchInRec(item, blockedRelIds, blockedRelTitles, franchiseRoots)) {
                   return false;
                 }
                 if (idKey) seenIds.add(idKey);

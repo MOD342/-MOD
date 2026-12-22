@@ -2747,6 +2747,60 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
     } catch {}
   }
 
+  // Filter out self, related seasons/movies, and same-franchise entries from recommendations
+  if (jikanRecommendations.length > 0) {
+    const normTitleRec = (t?: string | null) =>
+      String(t || '').trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+    const extractRootRec = (t?: string | null) => {
+      const s = String(t || '').trim().split(/\s*[:：\-–—]\s*/)[0] || '';
+      const cleaned = s
+        .replace(/\b(?:the\s+)?(?:movie|film|ova|ona|specials?|recap|summary|gaiden|side\s*story|extra|cm|pv|pilot|short)\b/gi, ' ')
+        .replace(/\b(?:season|cour|part|stage|chapter)\s*\d+\b/gi, ' ')
+        .replace(/\b\d+(?:st|nd|rd|th)\s*(?:season|cour|part)\b/gi, ' ')
+        .replace(/\b(?:final|second|third|fourth|fifth|new)\s+season\b/gi, ' ')
+        .replace(/\b(?:II|III|IV|V|VI)\b/g, ' ');
+      const n = normTitleRec(cleaned);
+      return n && (n.split(' ').length >= 2 || n.length >= 10) ? n : '';
+    };
+    const blockedRecIds = new Set<string>();
+    const blockedRecTitles = new Set<string>();
+    const rootSet = new Set<string>();
+    const addSeed = (t?: string | null) => {
+      const n = normTitleRec(t);
+      if (n) blockedRecTitles.add(n);
+      const r = extractRootRec(t);
+      if (r) rootSet.add(r);
+    };
+    if (resolvedMalId) blockedRecIds.add(String(resolvedMalId));
+    if (metaMedia?.id) { blockedRecIds.add(String(metaMedia.id)); blockedRecIds.add(`al-${metaMedia.id}`); }
+    if (metaMedia?.idMal) blockedRecIds.add(String(metaMedia.idMal));
+    addSeed(title);
+    addSeed(englishTitle);
+    addSeed(metaMedia?.title?.english);
+    addSeed(metaMedia?.title?.romaji);
+    for (const rel of related) {
+      if (rel?.mal_id) blockedRecIds.add(String(rel.mal_id));
+      if (rel?.anilistId) { blockedRecIds.add(String(rel.anilistId)); blockedRecIds.add(`al-${rel.anilistId}`); }
+      const n1 = normTitleRec(rel?.name);
+      const n2 = normTitleRec(rel?.englishTitle);
+      const n3 = normTitleRec(rel?.romajiTitle);
+      if (n1) blockedRecTitles.add(n1);
+      if (n2) blockedRecTitles.add(n2);
+      if (n3) blockedRecTitles.add(n3);
+    }
+    const roots = Array.from(rootSet);
+    jikanRecommendations = jikanRecommendations.filter((rec: any) => {
+      const rid = String(rec?.id || '').trim();
+      const ral = rec?.anilistId ? String(rec.anilistId).trim() : '';
+      if (rid && (blockedRecIds.has(rid) || blockedRecIds.has(rid.replace(/^al-/, '')))) return false;
+      if (ral && (blockedRecIds.has(ral) || blockedRecIds.has(`al-${ral}`))) return false;
+      const rn = normTitleRec(rec?.title);
+      if (rn && blockedRecTitles.has(rn)) return false;
+      if (rn && roots.some((root) => rn === root || rn.startsWith(`${root} `))) return false;
+      return true;
+    });
+  }
+
   // Only take translated description if it already completed during parallel metadata loading (0ms extra wait; client translates asynchronously otherwise)
   const description = await Promise.race([translatePromise, Promise.resolve(rawDesc)]);
 
