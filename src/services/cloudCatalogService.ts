@@ -3191,7 +3191,7 @@ export async function recordServerOutcome(
 // Strictly Device-Only Recent Episodes Service (NEVER touches Firestore)
 // ============================================================================
 function normalizeRecentList(rawList: any[], prefix = 'recent'): any[] {
-  return (rawList || []).map((ep: any, idx: number) => {
+  const normalized = (rawList || []).map((ep: any, idx: number) => {
     const rawTitle = String(ep.animeId?.title || ep.title || '').replace(/^\d{1,2}:\d{2}\s+/, '').trim();
     let cleanedTitle = rawTitle.includes(' S') ? rawTitle : cleanAnimeTitle(rawTitle);
     if (!cleanedTitle || cleanedTitle === 'Anime' || isGarbageAnimeBadgeTitle(cleanedTitle)) {
@@ -3262,6 +3262,26 @@ function normalizeRecentList(rawList: any[], prefix = 'recent'): any[] {
       },
     };
   });
+  const deduped: any[] = [];
+  const indexByKey = new Map<string, number>();
+  for (const item of normalized) {
+    const key = String(item?.animeId?.title || item?.title || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\u0600-\u06FF]+/g, ' ')
+      .trim() || String(item?._id || '');
+    const existingIdx = indexByKey.get(key);
+    if (existingIdx !== undefined) {
+      const existingEp = parseInt(String(deduped[existingIdx]?.episodeNumber || 0), 10) || 0;
+      const incomingEp = parseInt(String(item?.episodeNumber || 0), 10) || 0;
+      if (incomingEp > existingEp) {
+        deduped[existingIdx] = item;
+      }
+      continue;
+    }
+    indexByKey.set(key, deduped.length);
+    deduped.push(item);
+  }
+  return deduped;
 }
 
 export function isCorruptedRecentState(items: any[]): boolean {

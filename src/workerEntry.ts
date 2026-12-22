@@ -920,6 +920,18 @@ function checkEdgeRateLimit(
   return { allowed: true, retryAfterSec: 0 };
 }
 
+function buildCanonicalCacheKey(url: URL): string {
+  const sorted = new URLSearchParams();
+  const entries = Array.from(url.searchParams.entries()).sort(([ka, va], [kb, vb]) =>
+    ka === kb ? va.localeCompare(vb) : ka.localeCompare(kb),
+  );
+  for (const [k, v] of entries) {
+    sorted.append(k, v);
+  }
+  const qs = sorted.toString();
+  return `${url.origin}${url.pathname}${qs ? `?${qs}` : ''}`;
+}
+
 function getEdgeCatalogCacheTtl(pathname: string, method: string, url: URL): number {
   if (method !== 'GET') return 0;
   if (
@@ -930,17 +942,21 @@ function getEdgeCatalogCacheTtl(pathname: string, method: string, url: URL): num
   ) {
     return 0;
   }
-  if (pathname === '/api/anime/genres' || pathname === '/api/manga/genres' || pathname.startsWith('/api/anime/pictures/')) return 1800;
+  if (
+    pathname === '/api/anime/genres' ||
+    pathname === '/api/manga/genres' ||
+    pathname.startsWith('/api/anime/pictures/')
+  ) {
+    return 3600;
+  }
   if (
     pathname.startsWith('/api/anime/details/') ||
     pathname.startsWith('/api/manga/details/') ||
     pathname === '/api/manga/chapters'
   ) {
-    return 300;
+    return 900;
   }
   if (
-    pathname === '/api/dashboard' ||
-    pathname === '/api/anime/recent' ||
     pathname === '/api/anime/top' ||
     pathname === '/api/anime/movies' ||
     pathname === '/api/anime/dubbed' ||
@@ -948,9 +964,21 @@ function getEdgeCatalogCacheTtl(pathname: string, method: string, url: URL): num
     pathname === '/api/anime/schedule' ||
     pathname === '/api/anime/jikan-schedule' ||
     pathname === '/api/manga/hub' ||
-    pathname === '/api/manga/recent-chapters' ||
     pathname === '/api/manga/trending' ||
     pathname === '/api/manga/latest'
+  ) {
+    return 600;
+  }
+  if (
+    pathname === '/api/dashboard' ||
+    pathname === '/api/anime/search' ||
+    pathname === '/api/manga/search'
+  ) {
+    return 300;
+  }
+  if (
+    pathname === '/api/anime/recent' ||
+    pathname === '/api/manga/recent-chapters'
   ) {
     return 180;
   }
@@ -2029,7 +2057,7 @@ export default {
       const cfCache =
         edgeCacheTtl > 0 && typeof caches !== 'undefined' ? (caches as any).default : null;
       const cacheKeyReq =
-        cfCache !== null ? new Request(url.toString(), { method: 'GET' }) : null;
+        cfCache !== null ? new Request(buildCanonicalCacheKey(url), { method: 'GET' }) : null;
       if (cfCache && cacheKeyReq) {
         try {
           const cachedResp = await cfCache.match(cacheKeyReq);
@@ -2123,7 +2151,7 @@ export default {
             const cacheHeaders = new Headers(respToServe.headers);
             cacheHeaders.set(
               'Cache-Control',
-              `public, max-age=${Math.min(60, edgeCacheTtl)}, s-maxage=${edgeCacheTtl}`,
+              `public, max-age=${Math.min(60, edgeCacheTtl)}, s-maxage=${edgeCacheTtl}, stale-while-revalidate=${Math.min(600, edgeCacheTtl)}`,
             );
             const bodyClone = respToServe.clone();
             const cachePutPromise = cfCache.put(

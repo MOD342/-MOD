@@ -830,55 +830,84 @@ let anilistBlockedUntil = 0;
 let jikanBlockedUntil = 0;
 const EDGE_PROVIDER_COOLDOWN_MS = 5 * 60 * 1000;
 
+const ANILIST_EDGE_CACHE_TTL_MS = 3 * 60 * 1000;
+const ANILIST_EDGE_CACHE_MAX = 50;
+const anilistEdgeCache = new Map<string, { data: any; expiresAt: number }>();
+const anilistEdgeInFlight = new Map<string, Promise<any>>();
+
 async function queryAniListEdge(query: string, variables: Record<string, any> = {}): Promise<any> {
+  const cacheKey = `${query}::${JSON.stringify(variables || {})}`;
+  const cached = anilistEdgeCache.get(cacheKey);
+  if (cached) {
+    if (Date.now() < cached.expiresAt) return cached.data;
+    anilistEdgeCache.delete(cacheKey);
+  }
+  const existing = anilistEdgeInFlight.get(cacheKey);
+  if (existing) return existing;
+
   if (Date.now() < anilistBlockedUntil) {
     throw new Error('AniList circuit open (edge cooldown)');
   }
-  let lastErr: any = null;
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      const res = await fetchEdgeTimeout(
-        ANILIST_ENDPOINT,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            'User-Agent': EDGE_API_UA,
+
+  const reqPromise = (async () => {
+    let lastErr: any = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const res = await fetchEdgeTimeout(
+          ANILIST_ENDPOINT,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              'User-Agent': EDGE_API_UA,
+            },
+            body: JSON.stringify({ query, variables }),
           },
-          body: JSON.stringify({ query, variables }),
-        },
-        3200,
-      );
-      if (res.status === 403 || res.status === 429 || res.status >= 500) {
-        anilistBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
-        throw new Error(`AniList HTTP ${res.status}`);
-      }
-      if (!res.ok) throw new Error(`AniList HTTP ${res.status}`);
-      const json: any = await res.json();
-      if (json?.data) {
-        anilistBlockedUntil = 0;
-        return json.data;
-      }
-      if (attempt < 2) {
-        await new Promise((r) => setTimeout(r, 150));
-        continue;
-      }
-      return null;
-    } catch (err: any) {
-      lastErr = err;
-      const msg = String(err?.message || err || '').toLowerCase();
-      if (msg.includes('abort') || msg.includes('timeout') || msg.includes('403') || msg.includes('429')) {
-        anilistBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
-        break;
-      }
-      if (attempt < 2) {
-        await new Promise((r) => setTimeout(r, 150));
-        continue;
+          3200,
+        );
+        if (res.status === 403 || res.status === 429 || res.status >= 500) {
+          anilistBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
+          throw new Error(`AniList HTTP ${res.status}`);
+        }
+        if (!res.ok) throw new Error(`AniList HTTP ${res.status}`);
+        const json: any = await res.json();
+        if (json?.data) {
+          anilistBlockedUntil = 0;
+          if (anilistEdgeCache.size >= ANILIST_EDGE_CACHE_MAX) {
+            const oldestKey = anilistEdgeCache.keys().next().value;
+            if (oldestKey !== undefined) anilistEdgeCache.delete(oldestKey);
+          }
+          anilistEdgeCache.set(cacheKey, { data: json.data, expiresAt: Date.now() + ANILIST_EDGE_CACHE_TTL_MS });
+          return json.data;
+        }
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 150));
+          continue;
+        }
+        return null;
+      } catch (err: any) {
+        lastErr = err;
+        const msg = String(err?.message || err || '').toLowerCase();
+        if (msg.includes('abort') || msg.includes('timeout') || msg.includes('403') || msg.includes('429')) {
+          anilistBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
+          break;
+        }
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 150));
+          continue;
+        }
       }
     }
+    throw lastErr || new Error('AniList query failed');
+  })();
+
+  anilistEdgeInFlight.set(cacheKey, reqPromise);
+  try {
+    return await reqPromise;
+  } finally {
+    anilistEdgeInFlight.delete(cacheKey);
   }
-  throw lastErr || new Error('AniList query failed');
 }
 
 async function fetchEdgeExtraCharacters(mediaId: number): Promise<any[]> {

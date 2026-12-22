@@ -334,48 +334,107 @@ async function translateArabicSearchToEnglishClient(q: string): Promise<string> 
   return trimmed;
 }
 
-// استعلام مباشر من AniList GraphQL عبر إنترنت الهاتف في الـ APK
+const ANILIST_CLIENT_CACHE_TTL_MS = 5 * 60 * 1000;
+const ANILIST_CLIENT_CACHE_MAX = 60;
+const anilistClientCache = new Map<string, { data: any; expiresAt: number }>();
+const anilistClientInFlight = new Map<string, Promise<any>>();
+let anilistClientCooldownUntil = 0;
+
+function readAniListClientCache(key: string): any | undefined {
+  const entry = anilistClientCache.get(key);
+  if (!entry) return undefined;
+  if (Date.now() >= entry.expiresAt) {
+    anilistClientCache.delete(key);
+    return undefined;
+  }
+  return entry.data;
+}
+
+function writeAniListClientCache(key: string, data: any): void {
+  if (!data) return;
+  if (anilistClientCache.size >= ANILIST_CLIENT_CACHE_MAX) {
+    const oldestKey = anilistClientCache.keys().next().value;
+    if (oldestKey !== undefined) anilistClientCache.delete(oldestKey);
+  }
+  anilistClientCache.set(key, { data, expiresAt: Date.now() + ANILIST_CLIENT_CACHE_TTL_MS });
+}
+
+// استعلام مباشر من AniList GraphQL عبر إنترنت الهاتف في الـ APK مع كاش مؤقت ومنع تكرار الطلبات المتزامنة
 async function queryAniListDirect(query: string, variables: Record<string, any> = {}): Promise<any> {
-  let lastErr: any = null;
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6500);
-    try {
-      const res = await nativeFetch('https://graphql.anilist.co', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({ query, variables }),
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-      if (res.status === 429 || res.status >= 500) {
+  const cacheKey = `${query}::${JSON.stringify(variables || {})}`;
+  const cached = readAniListClientCache(cacheKey);
+  if (cached !== undefined) return cached;
+
+  const existing = anilistClientInFlight.get(cacheKey);
+  if (existing) return existing;
+
+  if (Date.now() < anilistClientCooldownUntil) {
+    throw new Error('AniList HTTP 429 (cooldown)');
+  }
+
+  const reqPromise = (async () => {
+    let lastErr: any = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6500);
+      try {
+        const res = await nativeFetch('https://graphql.anilist.co', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({ query, variables }),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (res.status === 429) {
+          const retryAfterSec = Number(res.headers.get('retry-after') || '0');
+          const waitMs =
+            Number.isFinite(retryAfterSec) && retryAfterSec > 0
+              ? Math.min(retryAfterSec * 1000, 60_000)
+              : 15_000;
+          anilistClientCooldownUntil = Date.now() + waitMs;
+          throw new Error('AniList HTTP 429');
+        }
+        if (res.status >= 500) {
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 350 * attempt));
+            continue;
+          }
+          throw new Error(`AniList HTTP ${res.status}`);
+        }
+        if (!res.ok) throw new Error(`AniList HTTP ${res.status}`);
+        const json = await safeResponseJson(res);
+        if (json?.data) {
+          anilistClientCooldownUntil = 0;
+          writeAniListClientCache(cacheKey, json.data);
+          return json.data;
+        }
         if (attempt < 2) {
-          await new Promise((r) => setTimeout(r, 350 * attempt));
+          await new Promise((r) => setTimeout(r, 250));
           continue;
         }
-        throw new Error(`AniList HTTP ${res.status}`);
-      }
-      if (!res.ok) throw new Error(`AniList HTTP ${res.status}`);
-      const json = await safeResponseJson(res);
-      if (json?.data) return json.data;
-      if (attempt < 2) {
-        await new Promise((r) => setTimeout(r, 250));
-        continue;
-      }
-      return null;
-    } catch (err) {
-      clearTimeout(timer);
-      lastErr = err;
-      if (attempt < 2) {
-        await new Promise((r) => setTimeout(r, 300));
-        continue;
+        return null;
+      } catch (err: any) {
+        clearTimeout(timer);
+        lastErr = err;
+        if (String(err?.message || '').includes('429')) break;
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 300));
+          continue;
+        }
       }
     }
+    throw lastErr || new Error('AniList query failed');
+  })();
+
+  anilistClientInFlight.set(cacheKey, reqPromise);
+  try {
+    return await reqPromise;
+  } finally {
+    anilistClientInFlight.delete(cacheKey);
   }
-  throw lastErr || new Error('AniList query failed');
 }
 
 const ANILIST_CARD_FRAGMENT = `
