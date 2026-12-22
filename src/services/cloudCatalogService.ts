@@ -2441,18 +2441,56 @@ export async function getChapterPagesWithCloud(
       if (isCloudChapterDocFresh(chapterId, fallbackCloud)) {
         return normalizeChapterPageEntries(fallbackCloud!.pages);
       }
+      // Last-resort client fallback if live Worker returned empty on a transient error
+      try {
+        const { handleFrontendFallback } = await import('../utils/frontendFallback');
+        const fbRes = await handleFrontendFallback(
+          `/api/manga/pages?chapterId=${encodeURIComponent(String(chapterId))}&quality=${quality}`,
+        );
+        const fbJson = await safeParseJsonResponse(fbRes);
+        const fbRaw: ChapterPageEntry[] =
+          fbJson?.success && Array.isArray(fbJson.data?.pages) ? fbJson.data.pages : [];
+        const fbPages = normalizeChapterPageEntries(fbRaw);
+        if (fbPages.length > 0) return fbPages;
+      } catch {}
+      const staleHit = ramGet<ChapterPageEntry[]>(localKey) || (await idbGet<ChapterPageEntry[]>(localKey));
+      if (staleHit?.data?.length) {
+        const stalePages = normalizeChapterPageEntries(staleHit.data);
+        if (stalePages.length > 0) return stalePages;
+      }
       return [];
     }
   }
 
-  const res = await fetch(
-    `/api/manga/pages?chapterId=${encodeURIComponent(String(chapterId))}&quality=${quality}${forceRefresh ? `&_t=${Date.now()}` : ''}`,
-    { cache: forceRefresh ? 'no-store' : 'default' },
-  );
-  const json = await safeParseJsonResponse(res);
-  const rawPages: ChapterPageEntry[] = json?.success && Array.isArray(json.data?.pages) ? json.data.pages : [];
-  const pages = normalizeChapterPageEntries(rawPages);
-  if (pages.length === 0) return [];
+  let json: any = null;
+  try {
+    const res = await fetch(
+      `/api/manga/pages?chapterId=${encodeURIComponent(String(chapterId))}&quality=${quality}${forceRefresh ? `&_t=${Date.now()}` : ''}`,
+      { cache: forceRefresh ? 'no-store' : 'default' },
+    );
+    json = await safeParseJsonResponse(res);
+  } catch {}
+  let rawPages: ChapterPageEntry[] = json?.success && Array.isArray(json.data?.pages) ? json.data.pages : [];
+  let pages = normalizeChapterPageEntries(rawPages);
+  if (pages.length === 0) {
+    try {
+      const { handleFrontendFallback } = await import('../utils/frontendFallback');
+      const fbRes = await handleFrontendFallback(
+        `/api/manga/pages?chapterId=${encodeURIComponent(String(chapterId))}&quality=${quality}`,
+      );
+      const fbJson = await safeParseJsonResponse(fbRes);
+      rawPages = fbJson?.success && Array.isArray(fbJson.data?.pages) ? fbJson.data.pages : [];
+      pages = normalizeChapterPageEntries(rawPages);
+    } catch {}
+  }
+  if (pages.length === 0) {
+    const prevLocal = ramGet<ChapterPageEntry[]>(localKey) || (await idbGet<ChapterPageEntry[]>(localKey));
+    if (prevLocal?.data?.length) {
+      const prevPages = normalizeChapterPageEntries(prevLocal.data);
+      if (prevPages.length > 0) return prevPages;
+    }
+    return [];
+  }
 
   const sanitizedPages = sanitizeFirestoreData(pages.slice(0, 500));
   const ephemeral = isEphemeralChapterPages(chapterId, sanitizedPages);
@@ -3193,7 +3231,7 @@ function normalizeRecentList(rawList: any[], prefix = 'recent'): any[] {
     const animeTargetId =
       rawTargetId && rawTargetId !== 'a4u_ep' && rawTargetId !== 'shahiid_ep'
         ? String(rawTargetId)
-        : `search-${cleanedTitle}`;
+        : `search-${cleanedTitle || rawTitle || `${prefix}-${idx}`}`;
     return {
       _id: ep.id || ep._id || `${prefix}-${idx}`,
       mal_id: safeMalId,

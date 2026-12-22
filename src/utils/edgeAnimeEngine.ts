@@ -726,6 +726,7 @@ function scoreSearchCandidates(
 }
 
 async function searchEdgeOkanimeSlug(query: string): Promise<string | null> {
+  if (isSourceCircuitOpen('okanime')) return null;
   const cleanQ = cleanQueryForSearch(query);
   if (!cleanQ) return null;
   try {
@@ -1855,7 +1856,9 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
   const cleanIdPart = decodedId.split('__ep__')[0].replace(/^\/+|\/+$/g, '');
   const alPrefixedMatch = cleanIdPart.match(/^al-(\d+)$/i);
   const alPrefixedId = alPrefixedMatch ? Number(alPrefixedMatch[1]) : 0;
-  const isPureNum = !alPrefixedId && /^\d+$/.test(cleanIdPart);
+  const kitsuPrefixedMatch = cleanIdPart.match(/^kitsu-(\d+)$/i);
+  const kitsuPrefixedId = kitsuPrefixedMatch ? kitsuPrefixedMatch[1] : '';
+  const isPureNum = !alPrefixedId && !kitsuPrefixedId && /^\d+$/.test(cleanIdPart);
   const numId = isPureNum ? Number(cleanIdPart) : 0;
   const isDirectDubbed = cleanIdPart.startsWith('spf__') || cleanIdPart.startsWith('egy__');
   const slugHint = (reqUrl?.searchParams.get('slug') || '').trim();
@@ -1872,8 +1875,59 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
     const okSlugToFetch =
       cleanIdPart === 'random'
         ? ''
-        : slugHint || (!isPureNum && !alPrefixedId && !isDirectDubbed && !cleanIdPart.startsWith('search-') ? cleanIdPart : '');
-    if (isDirectDubbed) {
+        : slugHint || (!isPureNum && !alPrefixedId && !kitsuPrefixedId && !isDirectDubbed && !cleanIdPart.startsWith('search-') ? cleanIdPart : '');
+    if (kitsuPrefixedId) {
+      try {
+        const kitRes = await fetchEdgeTimeout(
+          `https://kitsu.io/api/edge/anime/${encodeURIComponent(kitsuPrefixedId)}?include=genres,mappings`,
+          { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/vnd.api+json' } },
+          4000,
+        );
+        if (kitRes.ok) {
+          const kitJson: any = await kitRes.json();
+          const kitItem = kitJson?.data;
+          const included = Array.isArray(kitJson?.included) ? kitJson.included : [];
+          let malMapped: number | undefined;
+          let alMapped: number | undefined;
+          const kitGenres: string[] = [];
+          for (const inc of included) {
+            if (inc?.type === 'genres' && inc?.attributes?.name) {
+              kitGenres.push(String(inc.attributes.name));
+            } else if (inc?.type === 'mappings') {
+              const site = String(inc?.attributes?.externalSite || '').toLowerCase();
+              const extId = Number(inc?.attributes?.externalId || 0);
+              if (site === 'myanimelist/anime' && extId > 0) malMapped = extId;
+              if (site === 'anilist/anime' && extId > 0) alMapped = extId;
+            }
+          }
+          if (alMapped) {
+            const byAl = await queryAniListEdge(
+              `query ($id: Int) { Media(id: $id, type: ANIME) { ${EDGE_MEDIA_DETAILS_FRAGMENT} } }`,
+              { id: alMapped },
+            ).catch(() => null);
+            if (byAl?.Media) media = byAl.Media;
+          }
+          if (!media && malMapped) {
+            const byMal = await queryAniListEdge(
+              `query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { ${EDGE_MEDIA_DETAILS_FRAGMENT} } }`,
+              { idMal: malMapped },
+            ).catch(() => null);
+            if (byMal?.Media) media = byMal.Media;
+          }
+          if (!media && kitItem) {
+            const mappedKit = mapKitsuToEdgeMedia(kitItem, malMapped);
+            if (mappedKit) {
+              if (kitGenres.length > 0) mappedKit.genres = kitGenres;
+              await enrichKitsuRelationsEdge(String(kitsuPrefixedId), mappedKit);
+              media = mappedKit;
+            }
+          }
+        }
+      } catch {}
+      if (!media && titleHint) {
+        media = await searchEdgeAniListMediaByQuery(titleHint, EDGE_MEDIA_DETAILS_FRAGMENT, 'ANIME').catch(() => null);
+      }
+    } else if (isDirectDubbed) {
       directDubbedData = cleanIdPart.startsWith('spf__')
         ? await fetchSpacePowerFanDetailsBySlugEdge(cleanIdPart).catch(() => null)
         : await fetchEgyDeadDetailsBySlugEdge(cleanIdPart).catch(() => null);
@@ -2062,8 +2116,9 @@ export async function handleEdgeAnimeDetails(rawId: string, reqUrl?: URL): Promi
         if (!okanimeData || okanimeData.episodes.length === 0) {
           let matchedOkSlug = directSlug;
           const edgeIsMovie = String(media?.format || '').toUpperCase() === 'MOVIE';
-          if (!matchedOkSlug) {
-            for (const qCand of candTitles.slice(0, 4)) {
+          if (!matchedOkSlug && !isSourceCircuitOpen('okanime')) {
+            for (const qCand of candTitles.slice(0, 3)) {
+              if (isSourceCircuitOpen('okanime')) break;
               const foundOk = await searchEdgeOkanimeSlug(qCand).catch(() => null);
               if (foundOk && !(!edgeIsMovie && /(?:^|-)movie(?:$|-)|(?:^|-)film(?:$|-)/i.test(foundOk))) {
                 matchedOkSlug = foundOk;
@@ -5285,9 +5340,17 @@ const EDGE_CARD_FRAGMENT = `
 `;
 
 function mapAniListCardEdge(m: any) {
-  const id = m.idMal ? String(m.idMal) : m.id ? `al-${m.id}` : '';
   const rawTitle = m.title?.english || m.title?.romaji || 'Anime';
   const title = cleanAnimeTitle(rawTitle) || rawTitle;
+  const id = m.idMal
+    ? String(m.idMal)
+    : m.id
+    ? `al-${m.id}`
+    : m.kitsuId
+    ? `kitsu-${m.kitsuId}`
+    : title && title !== 'Anime'
+    ? `search-${title}`
+    : '';
   const posterUrl = m.coverImage?.extraLarge || m.coverImage?.large || '';
   const rating = m.averageScore ? Number((m.averageScore / 10).toFixed(1)) : 8.4;
   const genres = Array.isArray(m.genres) ? m.genres.map((g: string) => translateGenreToArabic(g)) : ['أكشن'];
@@ -5307,6 +5370,7 @@ function mapAniListCardEdge(m: any) {
     id,
     mal_id: m.idMal ? Number(m.idMal) : undefined,
     anilistId: Number(m.id) || undefined,
+    kitsuId: m.kitsuId ? String(m.kitsuId) : undefined,
     title,
     title_english: rawTitle,
     posterUrl,

@@ -136,11 +136,14 @@ const WEEK_DAYS = [
 
 function hasValidDashboardCore(data: any): boolean {
   if (!data || typeof data !== 'object') return false;
+  const hasValidCards = (arr: any) =>
+    Array.isArray(arr) &&
+    arr.some((item) => item && String(item._id || item.id || item.mal_id || item.anilistId || '').trim().length > 0);
   return Boolean(
-    (Array.isArray(data.top5) && data.top5.length > 0) ||
-    (Array.isArray(data.popular) && data.popular.length > 0) ||
-    (Array.isArray(data.currentSeason) && data.currentSeason.length > 0) ||
-    (Array.isArray(data.topAnime) && data.topAnime.length > 0)
+    hasValidCards(data.top5) ||
+    hasValidCards(data.popular) ||
+    hasValidCards(data.currentSeason) ||
+    hasValidCards(data.topAnime)
   );
 }
 
@@ -167,7 +170,7 @@ export default function HomeView({
   });
   const todayKey = WEEK_DAYS[new Date().getDay()].key;
   const ramSeedDashboard = useMemo(() => {
-    const seed = cloudCatalogService.peekBundleRam<any>('dashboard', `dash_v11_${todayKey}_auto_best_season`);
+    const seed = cloudCatalogService.peekBundleRam<any>('dashboard', `dash_v13_${todayKey}_auto_best_season`);
     return hasValidDashboardCore(seed) ? seed : null;
   }, [todayKey]);
   const [dashboardError, setDashboardError] = useState(false);
@@ -316,7 +319,7 @@ export default function HomeView({
       const clientDay = daysMap[new Date().getDay()];
       const activeSeason = customSeason || sliderSettings.season || 'auto';
       const activeMode = customSliderMode || sliderSettings.sliderMode || 'best_season';
-      const bundleId = `dash_v12_${clientDay}_${activeSeason}_${activeMode}`;
+      const bundleId = `dash_v13_${clientDay}_${activeSeason}_${activeMode}`;
 
       const applyDashboardData = (data: any): boolean => {
         if (!data || !hasValidDashboardCore(data)) return false;

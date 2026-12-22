@@ -2107,7 +2107,7 @@ export default {
         if (edgeEmailResp) return edgeEmailResp;
       }
 
-      if (pathname === '/api/manga/image-proxy' && method === 'GET') {
+      if (pathname === '/api/manga/image-proxy' && (method === 'GET' || method === 'HEAD')) {
         return handleEdgeMangaImageProxy(url);
       }
 
