@@ -81,6 +81,8 @@ export interface WorkerEnv extends EdgeFcmEnv {
   FIREBASE_CLIENT_EMAIL?: string;
   FIREBASE_PRIVATE_KEY?: string;
   EDGE_TOKEN_SECRET?: string;
+  MAL_CLIENT_ID?: string;
+  TMDB_READ_TOKEN?: string;
   GMAIL_USER?: string;
   GMAIL_SENDER_NAME?: string;
   EMAIL_WEBHOOK_URL?: string;
@@ -1279,36 +1281,41 @@ async function handleEdgeAnimeRoutes(
   const pathname = url.pathname;
   const method = request.method.toUpperCase();
 
+  const metaCreds = {
+    malClientId: env.MAL_CLIENT_ID,
+    tmdbReadToken: env.TMDB_READ_TOKEN,
+  };
+
   if (pathname === '/api/dashboard' && method === 'GET') {
-    return handleEdgeDashboard(url);
+    return handleEdgeDashboard(url, metaCreds);
   }
   if (pathname === '/api/anime/recent' && method === 'GET') {
     return handleEdgeAnimeRecent(url);
   }
   if (pathname === '/api/anime/search' && method === 'GET') {
-    return handleEdgeAnimeSearch(url);
+    return handleEdgeAnimeSearch(url, metaCreds);
   }
   if (pathname === '/api/anime/genres' && method === 'GET') {
     return handleEdgeAnimeGenres();
   }
   if (pathname === '/api/anime/season' && method === 'GET') {
-    return handleEdgeAnimeSeason(url);
+    return handleEdgeAnimeSeason(url, metaCreds);
   }
   if (pathname === '/api/anime/top' && method === 'GET') {
-    return handleEdgeAnimeCollection('top', url);
+    return handleEdgeAnimeCollection('top', url, metaCreds);
   }
   if (pathname === '/api/anime/movies' && method === 'GET') {
-    return handleEdgeAnimeCollection('movies', url);
+    return handleEdgeAnimeCollection('movies', url, metaCreds);
   }
   if (pathname === '/api/anime/dubbed' && method === 'GET') {
-    return handleEdgeAnimeCollection('dubbed', url);
+    return handleEdgeAnimeCollection('dubbed', url, metaCreds);
   }
   if ((pathname === '/api/anime/schedule' || pathname === '/api/anime/jikan-schedule') && method === 'GET') {
     return handleEdgeAnimeSchedule(url);
   }
   if (pathname.startsWith('/api/anime/details/') && method === 'GET') {
     const rawId = pathname.slice('/api/anime/details/'.length);
-    return handleEdgeAnimeDetails(rawId, url);
+    return handleEdgeAnimeDetails(rawId, url, metaCreds);
   }
   if (pathname === '/api/anime/translate-synopsis' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
