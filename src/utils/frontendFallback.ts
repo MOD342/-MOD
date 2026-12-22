@@ -6002,8 +6002,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             const targetHas = normTargets.some((t) => t.includes(term));
             if (candHas !== targetHas && (candHas || spinoffMarkersFb.includes(term))) best -= 75;
           }
-          if (/\b(?:digital\s+)?colored\b/i.test(cand) && !normTargets.some((t) => /\bcolored\b/i.test(t))) {
-            best = Math.max(best, 96) - 6;
+          if (best > 0 && /\b(?:digital\s+)?colored\b/i.test(cand) && !normTargets.some((t) => /\bcolored\b/i.test(t))) {
+            best -= 6;
           }
           return best;
         };

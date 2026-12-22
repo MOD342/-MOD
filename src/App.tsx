@@ -1129,7 +1129,12 @@ export default function App() {
                   onReadMangaChapter={(params) => navigateTo('manga_reader', params)}
                   onOpenSearch={(params) => {
                     setActiveTab('watch');
-                    navigateTo('watch', { initialMediaKind: 'manga', ...params });
+                    navigateTo('watch', {
+                      initialMediaKind: 'manga',
+                      initialOrigin: params?.origin,
+                      initialGenre: params?.genre,
+                      initialQuery: params?.query,
+                    });
                   }}
                 />
               </Suspense>
@@ -1198,7 +1203,12 @@ export default function App() {
             onMangaClick={(id) => navigateTo('manga_details', { id })}
             onOpenSearch={(params) => {
               setActiveTab('watch');
-              navigateTo('watch', { initialMediaKind: 'manga', ...params });
+              navigateTo('watch', {
+                initialMediaKind: 'manga',
+                initialOrigin: params?.origin,
+                initialGenre: params?.genre,
+                initialQuery: params?.query,
+              });
             }}
           />
         );

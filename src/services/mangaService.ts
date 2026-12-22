@@ -2388,8 +2388,8 @@ export const mangaService = {
         }
       }
       // Small tie-breaker penalty for colored editions so official B&W wins conflicts while colored still fills missing chapters
-      if (/\b(?:digital\s+)?colored\b/i.test(cRawNorm) && !normTargets.some((t) => /\bcolored\b/i.test(t))) {
-        best = Math.max(best, 96) - 6;
+      if (best > 0 && /\b(?:digital\s+)?colored\b/i.test(cRawNorm) && !normTargets.some((t) => /\bcolored\b/i.test(t))) {
+        best -= 6;
       }
       return best;
     };

@@ -1062,79 +1062,92 @@ export async function fetchAnime4upRecentEpisodesEdge(
   fetcher: EdgeSourceFetcher = defaultEdgeFetcher,
 ): Promise<EdgeRecentEpisodeItem[]> {
   if (!isSourceEnabled('anime4up') || isSourceCircuitOpen('anime4up')) return [];
-  try {
-    const safePage = Math.max(1, page);
-    const baseOrigin = getAnime4upOrigin();
-    const url =
-      safePage > 1
-        ? `${baseOrigin}/episode/page/${safePage}/`
-        : `${baseOrigin}/episode/`;
-    const res = await fetcher(url, { timeoutMs: 5500 });
-    if (!res.ok || !res.text) return [];
-
-    const out: EdgeRecentEpisodeItem[] = [];
-    const seen = new Set<string>();
-    const cardRe =
-      /<div\b[^>]*class=["'][^"']*(?:episodes-card-container|anime-card-container)[^"']*["'][^>]*>([\s\S]*?)(?=<div\b[^>]*class=["'][^"']*(?:episodes-card-container|anime-card-container)|$)/gi;
-    let m: RegExpExecArray | null;
-    while ((m = cardRe.exec(res.text)) !== null) {
-      const chunk = m[1] || '';
-      const epHrefMatch = chunk.match(/<a\b[^>]*href=["'](https?:\/\/[^"']*animee?4up\.[^"']*\/episode\/[^"']+)["']/i);
-      const epHref = epHrefMatch?.[1]?.trim() || '';
-      if (!epHref || !parseSafeEdgePublicUrl(epHref)) continue;
-
-      const animeTitleMatch =
-        chunk.match(/<div\b[^>]*class=["'][^"']*ep-card-anime-title[^"']*["'][^>]*>([\s\S]*?)<\/div>/i) ||
-        chunk.match(/<div\b[^>]*class=["'][^"']*anime-card-title[^"']*["'][^>]*>([\s\S]*?)<\/div>/i) ||
-        chunk.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i);
-      const animeTitleAttr =
-        chunk.match(/<div\b[^>]*class=["'][^"']*anime-card-title[^"']*["'][^>]*\btitle=["']([^"']+)["']/i)?.[1] || '';
-      const epTitleMatch =
-        chunk.match(/<div\b[^>]*class=["'][^"']*episodes-card-title[^"']*["'][^>]*>([\s\S]*?)<\/div>/i) ||
-        chunk.match(/<div\b[^>]*class=["'][^"']*ep_num[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
-      const imgAltMatch =
-        chunk.match(/<img[^>]+alt=["']([^"']+)["']/i)?.[1] || '';
-
-      const rawAnimeTitle =
-        stripHtmlTagsEdge(animeTitleMatch?.[1] || '') ||
-        decodeHtmlEntitiesEdge(animeTitleAttr).trim() ||
-        decodeHtmlEntitiesEdge(imgAltMatch).trim();
-      const rawEpLabel = stripHtmlTagsEdge(epTitleMatch?.[1] || '');
-      const epNum = parseEpisodeNumFromHrefOrText(epHref, rawEpLabel) || '1';
-
-      const imgMatch =
-        chunk.match(/<img[^>]+(?:data-image|data-src|data-lazy-src|src)=["'](https?:[^"']+)["']/i);
-      const imageUrl = (imgMatch?.[1]?.trim() || '').replace(/-\d{2,3}x\d{2,3}(\.[a-z0-9]+)$/i, '$1');
-
-      const slug = extractSlugFromHrefEdge(epHref);
-      const encodedEpId = `a4u_ep__${encodeBase64UrlUtf8Edge(epHref)}`;
-      const key = `${slug}:${epNum}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-
-      const cleanedDisplayTitle = rawAnimeTitle
-        .replace(/^انمي\s+/i, '')
-        .replace(/\s*(?:الحلقة|حلقة)\s*\d+.*$/i, '')
-        .replace(/\s*مترجم[ةه]?.*$/i, '')
-        .trim();
-      if (!cleanedDisplayTitle || /^(?:TV|OVA|ONA|Movie|Special)(?:[\s·\-:]*[\d.]+)?$/i.test(cleanedDisplayTitle)) {
-        continue;
-      }
-
-      const safeTitle = cleanedDisplayTitle.replace(/^(?:tv|ova|ona|ola)\s+\d+(?:\.\d+)?\s+/i, '').trim() || slug.replace(/[-_]/g, ' ');
-      out.push({
-        id: encodedEpId,
-        title: safeTitle,
-        episode: epNum,
-        imageUrl,
-        link: epHref,
-        source: 'anime4up',
-      });
+  const safePage = Math.max(1, page);
+  const origins = getSourceOrigins('anime4up', {
+    fallbackOrigins: ['https://animee4up.com', 'https://w1.anime4up.rest'],
+  });
+  const candidateUrls: string[] = [];
+  for (const origin of origins) {
+    if (safePage > 1) {
+      candidateUrls.push(`${origin}/episode/page/${safePage}/`);
+    } else {
+      candidateUrls.push(`${origin}/episode/`);
+      candidateUrls.push(`${origin}/`);
     }
-    return out;
-  } catch {
-    return [];
   }
+
+  for (const url of candidateUrls) {
+    try {
+      const res = await fetcher(url, { timeoutMs: 4800 });
+      if (!res.ok || !res.text) continue;
+
+      const out: EdgeRecentEpisodeItem[] = [];
+      const seen = new Set<string>();
+      const cardRe =
+        /<div\b[^>]*class=["'][^"']*(?:episodes-card-container|anime-card-container)[^"']*["'][^>]*>([\s\S]*?)(?=<div\b[^>]*class=["'][^"']*(?:episodes-card-container|anime-card-container)|$)/gi;
+      let m: RegExpExecArray | null;
+      while ((m = cardRe.exec(res.text)) !== null) {
+        const chunk = m[1] || '';
+        const epHrefMatch =
+          chunk.match(/<a\b[^>]*href=["'](https?:\/\/[^"']*animee?4up\.[^"']*\/episode\/[^"']+)["']/i) ||
+          chunk.match(/<a\b[^>]*href=["'](https?:\/\/[^"']+\/episode\/[^"']+)["']/i);
+        const epHref = epHrefMatch?.[1]?.trim() || '';
+        if (!epHref || !parseSafeEdgePublicUrl(epHref)) continue;
+
+        const animeTitleMatch =
+          chunk.match(/<div\b[^>]*class=["'][^"']*ep-card-anime-title[^"']*["'][^>]*>([\s\S]*?)<\/div>/i) ||
+          chunk.match(/<div\b[^>]*class=["'][^"']*anime-card-title[^"']*["'][^>]*>([\s\S]*?)<\/div>/i) ||
+          chunk.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i);
+        const animeTitleAttr =
+          chunk.match(/<div\b[^>]*class=["'][^"']*anime-card-title[^"']*["'][^>]*\btitle=["']([^"']+)["']/i)?.[1] || '';
+        const epTitleMatch =
+          chunk.match(/<div\b[^>]*class=["'][^"']*episodes-card-title[^"']*["'][^>]*>([\s\S]*?)<\/div>/i) ||
+          chunk.match(/<div\b[^>]*class=["'][^"']*ep_num[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+        const imgAltMatch =
+          chunk.match(/<img[^>]+alt=["']([^"']+)["']/i)?.[1] || '';
+
+        const rawAnimeTitle =
+          stripHtmlTagsEdge(animeTitleMatch?.[1] || '') ||
+          decodeHtmlEntitiesEdge(animeTitleAttr).trim() ||
+          decodeHtmlEntitiesEdge(imgAltMatch).trim();
+        const rawEpLabel = stripHtmlTagsEdge(epTitleMatch?.[1] || '');
+        const epNum = parseEpisodeNumFromHrefOrText(epHref, rawEpLabel) || '1';
+
+        const imgMatch =
+          chunk.match(/<img[^>]+(?:data-image|data-src|data-lazy-src|src)=["'](https?:[^"']+)["']/i);
+        const imageUrl = (imgMatch?.[1]?.trim() || '').replace(/-\d{2,3}x\d{2,3}(\.[a-z0-9]+)$/i, '$1');
+
+        const slug = extractSlugFromHrefEdge(epHref);
+        const encodedEpId = `a4u_ep__${encodeBase64UrlUtf8Edge(epHref)}`;
+        const key = `${slug}:${epNum}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        const cleanedDisplayTitle = rawAnimeTitle
+          .replace(/^انمي\s+/i, '')
+          .replace(/\s*(?:الحلقة|حلقة)\s*\d+.*$/i, '')
+          .replace(/\s*مترجم[ةه]?.*$/i, '')
+          .trim();
+        if (!cleanedDisplayTitle || /^(?:TV|OVA|ONA|Movie|Special)(?:[\s·\-:]*[\d.]+)?$/i.test(cleanedDisplayTitle)) {
+          continue;
+        }
+
+        const safeTitle =
+          cleanedDisplayTitle.replace(/^(?:tv|ova|ona|ola)\s+\d+(?:\.\d+)?\s+/i, '').trim() ||
+          slug.replace(/[-_]/g, ' ');
+        out.push({
+          id: encodedEpId,
+          title: safeTitle,
+          episode: epNum,
+          imageUrl,
+          link: epHref,
+          source: 'anime4up',
+        });
+      }
+      if (out.length > 0) return out;
+    } catch {}
+  }
+  return [];
 }
 
 async function searchAnime4upMatchedUrlEdge(

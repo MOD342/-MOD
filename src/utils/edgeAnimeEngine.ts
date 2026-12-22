@@ -8059,8 +8059,8 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
         best -= 75;
       }
     }
-    if (/\b(?:digital\s+)?colored\b/i.test(cRawNorm) && !normTargets.some((t) => /\bcolored\b/i.test(t))) {
-      best = Math.max(best, 96) - 6;
+    if (best > 0 && /\b(?:digital\s+)?colored\b/i.test(cRawNorm) && !normTargets.some((t) => /\bcolored\b/i.test(t))) {
+      best -= 6;
     }
     return best;
   };

@@ -1058,10 +1058,11 @@ export default function MangaHubView({
                     <button
                       type="button"
                       onClick={() => onOpenSearch({ origin })}
-                      className="min-h-[40px] px-2 text-xs text-neutral-400 hover:text-amber-300 font-bold flex items-center gap-0.5 transition cursor-pointer shrink-0"
+                      title="عرض الكل"
+                      aria-label="عرض كل أحدث الفصول"
+                      className="min-w-[42px] min-h-[42px] p-2 rounded-full bg-transparent border-0 hover:bg-white/5 text-neutral-300 hover:text-white flex items-center justify-center transition active:scale-90 group cursor-pointer shrink-0"
                     >
-                      <span>عرض الكل</span>
-                      <ChevronLeft size={14} />
+                      <ChevronLeft size={23} strokeWidth={2.4} className="transition-transform group-hover:-translate-x-0.5" />
                     </button>
                   )}
                 </div>
@@ -1207,10 +1208,11 @@ export default function MangaHubView({
                     <button
                       type="button"
                       onClick={() => onOpenSearch({ origin })}
-                      className="min-h-[40px] px-2 text-xs text-neutral-400 hover:text-amber-300 font-bold flex items-center gap-0.5 transition cursor-pointer"
+                      title="عرض الكل"
+                      aria-label="عرض كل الأكثر رواجاً"
+                      className="min-w-[42px] min-h-[42px] p-2 rounded-full bg-transparent border-0 hover:bg-white/5 text-neutral-300 hover:text-white flex items-center justify-center transition active:scale-90 group cursor-pointer shrink-0"
                     >
-                      <span>عرض الكل</span>
-                      <ChevronLeft size={14} />
+                      <ChevronLeft size={23} strokeWidth={2.4} className="transition-transform group-hover:-translate-x-0.5" />
                     </button>
                   )}
                 </div>
@@ -1335,10 +1337,11 @@ export default function MangaHubView({
                       <button
                         type="button"
                         onClick={shelf.onSeeAll}
-                        className="min-h-[40px] px-2 text-xs text-neutral-400 hover:text-amber-300 font-bold flex items-center gap-0.5 transition cursor-pointer shrink-0"
+                        title="عرض الكل"
+                        aria-label={`عرض كل ${shelf.title}`}
+                        className="min-w-[42px] min-h-[42px] p-2 rounded-full bg-transparent border-0 hover:bg-white/5 text-neutral-300 hover:text-white flex items-center justify-center transition active:scale-90 group cursor-pointer shrink-0"
                       >
-                        <span>عرض الكل</span>
-                        <ChevronLeft size={14} />
+                        <ChevronLeft size={23} strokeWidth={2.4} className="transition-transform group-hover:-translate-x-0.5" />
                       </button>
                     )}
                   </div>
@@ -1425,10 +1428,11 @@ export default function MangaHubView({
                       <button
                         type="button"
                         onClick={shelf.onSeeAll}
-                        className="min-h-[40px] px-2 text-xs text-neutral-400 hover:text-amber-300 font-bold flex items-center gap-0.5 transition cursor-pointer shrink-0"
+                        title="عرض الكل"
+                        aria-label={`عرض كل ${shelf.title}`}
+                        className="min-w-[42px] min-h-[42px] p-2 rounded-full bg-transparent border-0 hover:bg-white/5 text-neutral-300 hover:text-white flex items-center justify-center transition active:scale-90 group cursor-pointer shrink-0"
                       >
-                        <span>عرض الكل</span>
-                        <ChevronLeft size={14} />
+                        <ChevronLeft size={23} strokeWidth={2.4} className="transition-transform group-hover:-translate-x-0.5" />
                       </button>
                     )}
                   </div>

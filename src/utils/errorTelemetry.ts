@@ -125,10 +125,11 @@ export function recordTelemetryError(input: {
   const cleanTitle = String(input.title || 'خطأ غير متوقع').trim().slice(0, 200);
   const severity: TelemetrySeverity = input.severity || 'error';
 
-  // Ignore noisy non-actionable ResizeObserver or Vite HMR noise
+  // Ignore noisy non-actionable ResizeObserver, Vite HMR, or benign Google FedCM abort warnings
   if (
     cleanMsg.includes('ResizeObserver loop') ||
-    cleanMsg.includes('vite') && cleanMsg.includes('WebSocket')
+    (cleanMsg.includes('vite') && cleanMsg.includes('WebSocket')) ||
+    (cleanMsg.includes('[GSI_LOGGER]') && cleanMsg.includes('FedCM') && cleanMsg.includes('AbortError'))
   ) {
     return;
   }
