@@ -1223,7 +1223,8 @@ export default function MangaDetailsView({
                   </div>
 
                   {(() => {
-                    const chaptersCountDetails = chapters.length > 0 ? chapters.length : Number(manga.chaptersCount || 0);
+                    const officialChapters = Number(manga.totalChapters || manga.officialChapters || manga.chaptersCount || 0);
+                    const chaptersCountDetails = officialChapters > 0 ? officialChapters : chapters.length;
 
                     const authorsText =
                       Array.isArray(manga.authors) && manga.authors.length > 0

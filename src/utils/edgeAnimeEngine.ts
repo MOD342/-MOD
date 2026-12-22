@@ -2246,7 +2246,7 @@ export async function handleEdgeAnimeDetails(
               description: bestExtra.description,
               status: bestExtra.status,
             };
-          } else if (okEpsAfterSlug.length === 0) {
+          } else if (okEpsAfterSlug.length === 0 && !isShortStandaloneFormat) {
             const rawMySeed = await fetchMySeedDetailsEdge(candTitles, prefSeason).catch(() => null);
             const mySeedDetails =
               rawMySeed && !isScrapedFormatMismatch({ title: rawMySeed.title, episodes: rawMySeed.episodes }) ? rawMySeed : null;
@@ -2935,8 +2935,14 @@ export async function handleEdgeAnimeDetails(
     ? Math.max(1, Math.round(malDetails.average_episode_duration / 60))
     : undefined;
   const malStudio = malDetails?.studios?.[0]?.name || undefined;
-  const finalSeasonYear = (!media && malYear) || effectiveMeta?.seasonYear || malYear || directDubbedData?.year || 2025;
-  const finalSeasonName = (!media && malSeasonUpper) || effectiveMeta?.season || malSeasonUpper || 'WINTER';
+  const hasRealAniListMedia = Boolean(media?.id);
+  const finalSeasonYear = (!hasRealAniListMedia && malYear) || effectiveMeta?.seasonYear || malYear || directDubbedData?.year || 2025;
+  const finalSeasonName = (!hasRealAniListMedia && malSeasonUpper) || effectiveMeta?.season || malSeasonUpper || 'WINTER';
+  const officialTotalEps =
+    Number(media?.episodes || 0) ||
+    Number(malDetails?.num_episodes || 0) ||
+    Number(effectiveMeta?.episodes || 0) ||
+    0;
   const finalRating =
     effectiveMeta?.averageScore
       ? Number((effectiveMeta.averageScore / 10).toFixed(1))
@@ -2978,6 +2984,7 @@ export async function handleEdgeAnimeDetails(
     status: statusAr,
     type: effectiveMeta?.format || 'TV',
     episodesCount: statusAr === 'قادم' ? 0 : finalEpisodes.length,
+    ...(officialTotalEps > 0 ? { totalEpisodes: officialTotalEps, officialEpisodes: officialTotalEps } : {}),
     releaseYear: String(finalSeasonYear),
     season: `${finalSeasonName} ${finalSeasonYear}`,
     studio: (effectiveMeta?.studios?.nodes?.[0]?.name && effectiveMeta.studios.nodes[0].name !== 'Studio'
@@ -6246,48 +6253,75 @@ async function fetchKitsuEdgeList(kitsuUrl: string): Promise<{ items: any[]; has
 export async function handleEdgeAnimeSeason(url: URL, metaCreds?: EdgeMetaCredentials): Promise<Response> {
   const rawSeason = (url.searchParams.get('season') || '').trim();
   const rawYear = parseInt(url.searchParams.get('year') || '0', 10) || 0;
+  const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
   const win = getEdgeSeasonWindow(rawSeason === 'auto' || rawSeason === 'now' ? '' : rawSeason, rawYear);
 
   try {
     const aniData = await queryAniListEdge(
-      `query ($season: MediaSeason, $year: Int) {
-        Page(page: 1, perPage: 30) {
+      `query ($page: Int, $season: MediaSeason, $year: Int) {
+        Page(page: $page, perPage: 40) {
+          pageInfo { hasNextPage }
           media(type: ANIME, season: $season, seasonYear: $year, sort: [POPULARITY_DESC, SCORE_DESC], isAdult: false) {
             ${EDGE_CARD_FRAGMENT}
           }
         }
       }`,
-      { season: win.season, year: win.year },
+      { page, season: win.season, year: win.year },
     );
     const list: any[] = aniData?.Page?.media || [];
     if (list.length > 0) {
-      return edgeJson({ success: true, data: list.map(mapAniListCardEdge) });
+      return edgeJson({
+        success: true,
+        source: 'anilist',
+        page,
+        hasNext: Boolean(aniData?.Page?.pageInfo?.hasNextPage),
+        data: list.map(mapAniListCardEdge),
+      });
     }
   } catch {}
 
   if (metaCreds?.malClientId) {
-    const malSeason = await fetchMalSeasonEdge(win.year, win.season, 28, metaCreds).catch(() => []);
+    const malSeason = await fetchMalSeasonEdge(win.year, win.season, 40, metaCreds, (page - 1) * 40).catch(() => []);
     if (malSeason.length > 0) {
-      return edgeJson({ success: true, source: 'mal-official', data: malSeason.map(mapMalNodeToCardEdge) });
+      return edgeJson({
+        success: true,
+        source: 'mal-official',
+        page,
+        hasNext: malSeason.length >= 40,
+        data: malSeason.map(mapMalNodeToCardEdge),
+      });
     }
   }
 
   const seasonLower = String(win.season || '').toLowerCase();
   const jikanUrl = rawSeason && rawSeason !== 'auto' && rawSeason !== 'now'
-    ? `https://api.jikan.moe/v4/seasons/${win.year}/${seasonLower}?limit=24&sfw=true`
-    : `https://api.jikan.moe/v4/seasons/now?limit=24&sfw=true`;
+    ? `https://api.jikan.moe/v4/seasons/${win.year}/${seasonLower}?page=${page}&limit=25&sfw=true`
+    : `https://api.jikan.moe/v4/seasons/now?page=${page}&limit=25&sfw=true`;
   const jikanFb = await fetchJikanEdgeList(jikanUrl);
   if (jikanFb.items.length > 0) {
-    return edgeJson({ success: true, source: 'jikan-fallback', data: jikanFb.items });
+    return edgeJson({
+      success: true,
+      source: 'jikan-fallback',
+      page,
+      hasNext: jikanFb.hasNext,
+      data: jikanFb.items,
+    });
   }
+  const kitsuOffset = (page - 1) * 20;
   const kitsuFb = await fetchKitsuEdgeList(
-    `https://kitsu.io/api/edge/anime?filter[season]=${win.season.toLowerCase()}&filter[seasonYear]=${win.year}&sort=-userCount&page[limit]=20`,
+    `https://kitsu.io/api/edge/anime?filter[season]=${win.season.toLowerCase()}&filter[seasonYear]=${win.year}&sort=-userCount&page[limit]=20&page[offset]=${kitsuOffset}`,
   );
   if (kitsuFb.items.length > 0) {
-    return edgeJson({ success: true, source: 'kitsu-fallback', data: kitsuFb.items });
+    return edgeJson({
+      success: true,
+      source: 'kitsu-fallback',
+      page,
+      hasNext: kitsuFb.hasNext,
+      data: kitsuFb.items,
+    });
   }
 
-  return edgeJson({ success: false, hybridFallback: true, data: [] }, 200, { 'X-Hybrid-Fallback': '1' });
+  return edgeJson({ success: false, hybridFallback: true, page, hasNext: false, data: [] }, 200, { 'X-Hybrid-Fallback': '1' });
 }
 
 export async function handleEdgeAnimeCollection(

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { ChevronRight, Star, Tv, Calendar, RefreshCw, AlertCircle } from 'lucide-react';
+import { ChevronRight, Star, Tv, Calendar, RefreshCw, AlertCircle, Loader2 } from 'lucide-react';
 import { clientCache } from '../utils/clientCache';
 import { cloudCatalogService, rememberAnimeSlugHint } from '../services/cloudCatalogService';
 import { LongPressCopy } from '../components/LongPressCopy';
@@ -21,31 +21,59 @@ const SEASONS = [
 const currentYear = new Date().getFullYear();
 const YEARS = Array.from({ length: currentYear - 1980 + 1 }, (_, i) => currentYear - i);
 
+const resolveSeasonAnimeId = (anime: any): string =>
+  String(anime?._id || anime?.id || anime?.malId || (anime?.anilistId ? `al-${anime.anilistId}` : '') || '').trim();
+
+const sanitizeSeasonList = (list: any[]): any[] => {
+  const seen = new Set<string>();
+  const out: any[] = [];
+  for (const item of Array.isArray(list) ? list : []) {
+    const rid = resolveSeasonAnimeId(item);
+    if (!rid || seen.has(rid)) continue;
+    seen.add(rid);
+    out.push({ ...item, _id: rid, id: rid });
+  }
+  return out;
+};
+
 export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: () => void, onAnimeClick: (id: string) => void }) {
   const [selectedSeason, setSelectedSeason] = useState('now');
   const [selectedYear, setSelectedYear] = useState(currentYear);
   const [animeList, setAnimeList] = useState<any[]>(() => {
-    const cached = clientCache.get<any[]>('client_season_now_' + currentYear);
-    return (cached && cached.length > 0) ? cached : getCuratedSeasonAnime();
+    const cached = clientCache.get<any[]>('client_season_v2_now_' + currentYear);
+    return (cached && cached.length > 0) ? sanitizeSeasonList(cached) : getCuratedSeasonAnime();
   });
+  const [page, setPage] = useState(1);
+  const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState(false);
 
+  const buildSeasonUrl = useCallback((season: string, year: number, targetPage: number, forceBypass = false) => {
+    const params = new URLSearchParams();
+    if (season !== 'now') {
+      params.set('year', String(year));
+      params.set('season', season);
+    }
+    params.set('page', String(targetPage));
+    if (forceBypass) params.set('_t', String(Date.now()));
+    return `/api/anime/season?${params.toString()}`;
+  }, []);
+
   // Fetch season data via 3-tier Cloud Catalog (Device -> Shared Cloud -> Live)
   const loadSeasonData = useCallback(async (season: string, year: number, forceBypass = false) => {
-    let url = '/api/anime/season';
-    if (season !== 'now') {
-      url += `?year=${year}&season=${season}`;
-    }
-    const cacheKey = `client_season_${season}_${year}`;
+    const cacheKey = `client_season_v2_${season}_${year}`;
     const cached = !forceBypass ? clientCache.get<any[]>(cacheKey) : null;
+    const validCached = cached ? sanitizeSeasonList(cached) : null;
     setFetchError(false);
+    setPage(1);
 
     if (forceBypass) {
       setRefreshing(true);
-    } else if (cached && Array.isArray(cached) && cached.length > 0) {
-      setAnimeList(cached);
+    } else if (validCached && validCached.length > 0) {
+      setAnimeList(validCached);
+      setHasNext(validCached.length >= 20);
       setLoading(false);
       setRefreshing(false);
       return;
@@ -55,43 +83,78 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
 
     try {
       const isCurrent = season === 'now';
+      let lastHasNext = false;
       const data = await cloudCatalogService.getBundleWithCloud<any[]>({
-        bundleId: `season_${season}_${year}`,
+        bundleId: `season_v2_${season}_${year}`,
         kind: 'season',
         freshTtlMs: isCurrent ? 6 * 60 * 60 * 1000 : 30 * 24 * 60 * 60 * 1000,
         staleTtlMs: isCurrent ? 7 * 24 * 60 * 60 * 1000 : 90 * 24 * 60 * 60 * 1000,
         forceRefresh: forceBypass,
         countItems: (arr) => (Array.isArray(arr) ? arr.length : 0),
         fetchLive: async () => {
-          const sep = url.includes('?') ? '&' : '?';
-          const reqUrl = forceBypass ? `${url}${sep}_t=${Date.now()}` : url;
+          const reqUrl = buildSeasonUrl(season, year, 1, forceBypass);
           const res = await fetch(reqUrl, { cache: forceBypass ? 'no-store' : 'default' });
           if (!res.ok) return null;
           const json = await res.json();
-          return json?.success && Array.isArray(json.data) ? json.data : null;
+          if (!json?.success || !Array.isArray(json.data)) return null;
+          const cleaned = sanitizeSeasonList(json.data);
+          lastHasNext = typeof json.hasNext === 'boolean' ? json.hasNext : cleaned.length >= 20;
+          return cleaned.length > 0 ? cleaned : null;
         },
         onData: (list) => {
-          if (Array.isArray(list) && list.length > 0) {
-            setAnimeList(list);
+          const cleaned = sanitizeSeasonList(list);
+          if (cleaned.length > 0) {
+            setAnimeList(cleaned);
+            setHasNext(lastHasNext || cleaned.length >= 20);
             setFetchError(false);
-            clientCache.set(cacheKey, list, 6 * 60 * 60 * 1000);
+            clientCache.set(cacheKey, cleaned, 6 * 60 * 60 * 1000);
           }
           setLoading(false);
           setRefreshing(false);
         },
       });
-      if (!data && (!cached || cached.length === 0)) {
+      if (!data && (!validCached || validCached.length === 0)) {
         setFetchError(true);
       }
     } catch {
-      if (!cached || cached.length === 0) {
+      if (!validCached || validCached.length === 0) {
         setFetchError(true);
       }
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [buildSeasonUrl]);
+
+  const loadMoreSeason = useCallback(async () => {
+    if (loadingMore || !hasNext) return;
+    const nextPage = page + 1;
+    setLoadingMore(true);
+    try {
+      const res = await fetch(buildSeasonUrl(selectedSeason, selectedYear, nextPage, false));
+      if (!res.ok) {
+        setHasNext(false);
+        return;
+      }
+      const json = await res.json();
+      const incoming = json?.success && Array.isArray(json.data) ? sanitizeSeasonList(json.data) : [];
+      if (incoming.length === 0) {
+        setHasNext(false);
+        return;
+      }
+      setAnimeList((prev) => {
+        const merged = sanitizeSeasonList([...prev, ...incoming]);
+        clientCache.set(`client_season_v2_${selectedSeason}_${selectedYear}`, merged, 6 * 60 * 60 * 1000);
+        return merged;
+      });
+      setPage(nextPage);
+      setHasNext(typeof json.hasNext === 'boolean' ? json.hasNext : incoming.length >= 20);
+    } catch {
+      // keep existing items without wiping
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadingMore, hasNext, page, selectedSeason, selectedYear, buildSeasonUrl]);
 
   useEffect(() => {
     loadSeasonData(selectedSeason, selectedYear, false);
@@ -146,92 +209,118 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
             </div>
           }
         />
-        
+
         {/* Anime Grid */}
-        <div className="p-4 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 max-w-7xl mx-auto">
-          {loading ? (
-            [...Array(10)].map((_, i) => (
-              <div key={i} className="aspect-[3/4] bg-neutral-900 rounded-2xl animate-pulse border border-neutral-800"></div>
-            ))
-          ) : animeList.length > 0 ? (
-            animeList.map((anime: any, idx: number) => (
-              <div 
-                key={`seasonal-${anime._id}-${idx}`} 
-                onClick={() => {
-                  rememberAnimeSlugHint(String(anime._id), {
-                    title: anime.title,
-                    okanimeSlug: anime.okanimeSlug || anime.slug,
-                    anilistId: anime.anilistId,
-                    posterUrl: anime.posterUrl,
-                    rating: anime.rating,
-                    type: anime.type,
-                    releaseYear: anime.releaseYear || anime.year,
-                    status: anime.status,
-                  });
-                  onAnimeClick(anime._id);
-                }}
-                onMouseEnter={() => {
-                  rememberAnimeSlugHint(String(anime._id), {
-                    title: anime.title,
-                    okanimeSlug: anime.okanimeSlug || anime.slug,
-                    anilistId: anime.anilistId,
-                  });
-                  clientCache.prefetchDetails(anime._id);
-                }}
-                className="theme-keep-dark cursor-pointer relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-purple-500/50 transition-all duration-300 aspect-[3/4] bg-neutral-900 hover:shadow-lg hover:shadow-purple-500/10"
-              >
-                <ContainedArtwork
-                  src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                  alt={getUnifiedWorkTitle(anime, 'Anime')}
-                  loading="lazy"
-                  className="w-full h-full"
-                  imgClassName="group-hover:scale-[1.03] transition-all duration-500"
-                />
-                <span className="absolute top-2 right-2 z-10 bg-black/65 backdrop-blur-md text-white px-2 py-1 rounded text-xs font-bold shadow-lg flex items-center gap-1 pointer-events-none"><Star size={10} className="text-yellow-400" fill="currentColor" /> {anime.rating || 'N/A'}</span>
-                {selectedSeason === 'now' && (
-                  <span className="absolute top-2 left-2 z-10 bg-purple-600 text-white px-2 py-0.5 rounded text-[10px] font-bold shadow-lg flex items-center gap-1 pointer-events-none"><Tv size={10} /> جديد</span>
+        <div className="p-4 max-w-7xl mx-auto space-y-5">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+            {loading ? (
+              [...Array(10)].map((_, i) => (
+                <div key={i} className="aspect-[3/4] bg-neutral-900 rounded-2xl animate-pulse border border-neutral-800"></div>
+              ))
+            ) : animeList.length > 0 ? (
+              animeList.map((anime: any, idx: number) => {
+                const targetId = resolveSeasonAnimeId(anime);
+                return (
+                  <div
+                    key={`seasonal-${targetId || idx}-${idx}`}
+                    onClick={() => {
+                      if (!targetId) return;
+                      rememberAnimeSlugHint(targetId, {
+                        title: anime.title,
+                        okanimeSlug: anime.okanimeSlug || anime.slug,
+                        anilistId: anime.anilistId,
+                        posterUrl: anime.posterUrl,
+                        rating: anime.rating,
+                        type: anime.type,
+                        releaseYear: anime.releaseYear || anime.year,
+                        status: anime.status,
+                      });
+                      onAnimeClick(targetId);
+                    }}
+                    onMouseEnter={() => {
+                      if (!targetId) return;
+                      rememberAnimeSlugHint(targetId, {
+                        title: anime.title,
+                        okanimeSlug: anime.okanimeSlug || anime.slug,
+                        anilistId: anime.anilistId,
+                      });
+                      clientCache.prefetchDetails(targetId);
+                    }}
+                    className="theme-keep-dark cursor-pointer relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-purple-500/50 transition-all duration-300 aspect-[3/4] bg-neutral-900 hover:shadow-lg hover:shadow-purple-500/10"
+                  >
+                    <ContainedArtwork
+                      src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
+                      alt={getUnifiedWorkTitle(anime, 'Anime')}
+                      loading="lazy"
+                      className="w-full h-full"
+                      imgClassName="group-hover:scale-[1.03] transition-all duration-500"
+                    />
+                    <span className="absolute top-2 right-2 z-10 bg-black/65 backdrop-blur-md text-white px-2 py-1 rounded text-xs font-bold shadow-lg flex items-center gap-1 pointer-events-none"><Star size={10} className="text-yellow-400" fill="currentColor" /> {anime.rating || 'N/A'}</span>
+                    {selectedSeason === 'now' && (
+                      <span className="absolute top-2 left-2 z-10 bg-purple-600 text-white px-2 py-0.5 rounded text-[10px] font-bold shadow-lg flex items-center gap-1 pointer-events-none"><Tv size={10} /> جديد</span>
+                    )}
+                    <div
+                      className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2.5 px-3 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
+                      style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
+                    >
+                      <h5 className="font-bold text-sm text-white line-clamp-2 text-right dir-rtl select-none pointer-events-auto">
+                        {(() => {
+                          const displayTitle = getUnifiedWorkTitle(anime, 'Anime');
+                          return (
+                            <LongPressCopy text={displayTitle} className="hover:text-purple-300 transition-colors">
+                              {displayTitle}
+                            </LongPressCopy>
+                          );
+                        })()}
+                      </h5>
+                      {anime.genres?.length > 0 && (
+                        <p className="text-[10px] text-neutral-200 mt-0.5 line-clamp-1 text-right">{anime.genres.join(', ')}</p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="col-span-full py-16 text-center text-neutral-500 flex flex-col items-center justify-center gap-3 bg-neutral-900/20 rounded-2xl border border-neutral-800/40">
+                {fetchError ? (
+                  <AlertCircle size={42} className="text-rose-500" />
+                ) : (
+                  <Calendar size={42} className="text-neutral-700" />
                 )}
-                <div
-                  className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2.5 px-3 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
-                  style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
-                >
-                  {/* Wrap Title in LongPressCopy element so long pressing copies it */}
-                  <h5 className="font-bold text-sm text-white line-clamp-2 text-right dir-rtl select-none pointer-events-auto">
-                    {(() => {
-                      const displayTitle = getUnifiedWorkTitle(anime, 'Anime');
-                      return (
-                        <LongPressCopy text={displayTitle} className="hover:text-purple-300 transition-colors">
-                          {displayTitle}
-                        </LongPressCopy>
-                      );
-                    })()}
-                  </h5>
-                  {anime.genres?.length > 0 && (
-                    <p className="text-[10px] text-neutral-200 mt-0.5 line-clamp-1 text-right">{anime.genres.join(', ')}</p>
-                  )}
-                </div>
+                <span className="text-sm font-bold text-neutral-300">
+                  {fetchError ? 'تعذر جلب أنميات الموسم' : 'لا تتوفر أنميات للموسم المحدد حالياً'}
+                </span>
+                {fetchError && (
+                  <button
+                    onClick={() => loadSeasonData(selectedSeason, selectedYear, true)}
+                    disabled={refreshing}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black transition active:scale-95 cursor-pointer"
+                  >
+                    <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
+                    <span>إعادة المحاولة</span>
+                  </button>
+                )}
               </div>
-            ))
-          ) : (
-            <div className="col-span-full py-16 text-center text-neutral-500 flex flex-col items-center justify-center gap-3 bg-neutral-900/20 rounded-2xl border border-neutral-800/40">
-              {fetchError ? (
-                <AlertCircle size={42} className="text-rose-500" />
-              ) : (
-                <Calendar size={42} className="text-neutral-700" />
-              )}
-              <span className="text-sm font-bold text-neutral-300">
-                {fetchError ? 'تعذر جلب أنميات الموسم' : 'لا تتوفر أنميات للموسم المحدد حالياً'}
-              </span>
-              {fetchError && (
-                <button
-                  onClick={() => loadSeasonData(selectedSeason, selectedYear, true)}
-                  disabled={refreshing}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black transition active:scale-95 cursor-pointer"
-                >
-                  <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
-                  <span>إعادة المحاولة</span>
-                </button>
-              )}
+            )}
+          </div>
+
+          {!loading && animeList.length > 0 && hasNext && (
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                onClick={loadMoreSeason}
+                disabled={loadingMore}
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-neutral-900 border border-neutral-700 hover:border-purple-500 text-white text-xs font-black transition active:scale-95 cursor-pointer disabled:opacity-60"
+              >
+                {loadingMore ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin text-purple-400" />
+                    <span>جاري تحميل المزيد...</span>
+                  </>
+                ) : (
+                  <span>عرض المزيد من أنميات الموسم</span>
+                )}
+              </button>
             </div>
           )}
         </div>
@@ -239,3 +328,4 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
     </PullToRefresh>
   );
 }
+

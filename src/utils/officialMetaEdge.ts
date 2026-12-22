@@ -265,6 +265,7 @@ export async function fetchMalSeasonEdge(
   season: string,
   limit: number,
   creds?: EdgeMetaCredentials,
+  offset = 0,
 ): Promise<MalAnimeNode[]> {
   const clientId = (creds?.malClientId || '').trim();
   const s = String(season || '').toLowerCase();
@@ -272,11 +273,12 @@ export async function fetchMalSeasonEdge(
   if (Date.now() < malBlockedUntil) return [];
 
   const safeLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+  const safeOffset = Math.max(0, Math.floor(offset));
   const res = await dedupeCached<MalAnimeNode[]>(
-    `mal:season:${year}:${s}:${safeLimit}`,
+    `mal:season:${year}:${s}:${safeLimit}:${safeOffset}`,
     async () => {
       const resp = await fetchJsonWithTimeout(
-        `${MAL_API_BASE}/anime/season/${year}/${s}?sort=anime_num_list_users&limit=${safeLimit}&nsfw=false&fields=${encodeURIComponent(MAL_LIST_FIELDS)}`,
+        `${MAL_API_BASE}/anime/season/${year}/${s}?sort=anime_num_list_users&limit=${safeLimit}&offset=${safeOffset}&nsfw=false&fields=${encodeURIComponent(MAL_LIST_FIELDS)}`,
         { 'X-MAL-CLIENT-ID': clientId, Accept: 'application/json' },
         4000,
       );
@@ -304,6 +306,16 @@ const MAL_REL_LABELS: Record<string, string> = {
   other: 'Other',
 };
 
+function inferFormatFromMalNode(node: MalAnimeNode, relationType: string): string {
+  if (node.media_type) return normalizeMalFormat(node.media_type);
+  const t = String(node.title || '').toLowerCase();
+  if (/\b(?:the\s+)?movie\b|\bfilm\b|gekijouban|eien to jidou/i.test(t)) return 'MOVIE';
+  if (/\bova\b/i.test(t)) return 'OVA';
+  if (/\bona\b/i.test(t)) return 'ONA';
+  if (/\bspecial\b|\brecollections?\b|\brecap\b|\bsummary\b/i.test(t) || relationType === 'summary') return 'SPECIAL';
+  return 'TV';
+}
+
 export async function expandMalRelatedEdge(
   malDetails: MalAnimeNode | null,
   creds?: EdgeMetaCredentials,
@@ -311,7 +323,27 @@ export async function expandMalRelatedEdge(
   if (!malDetails?.id || !Array.isArray(malDetails.related_anime)) return [];
   const seen = new Set<number>([malDetails.id]);
   const out: any[] = [];
+  const byId = new Map<number, any>();
   const expandIds: number[] = [];
+
+  const patchEntryFromFullNode = (node: MalAnimeNode) => {
+    const id = Number(node?.id || 0);
+    const existing = byId.get(id);
+    if (!existing) return;
+    if (node.media_type) {
+      const fmt = normalizeMalFormat(node.media_type);
+      existing.type = fmt;
+      existing.format = fmt;
+    }
+    if (node.num_episodes) existing.episodes = node.num_episodes;
+    const yr = extractMalYear(node);
+    if (yr) existing.year = yr;
+    if (node.alternative_titles?.en) {
+      existing.englishTitle = node.alternative_titles.en;
+      const cleaned = cleanAnimeTitle(node.alternative_titles.en);
+      if (cleaned && !isGarbageAnimeBadgeTitle(cleaned)) existing.name = cleaned;
+    }
+  };
 
   const pushEntry = (entry: { node?: MalAnimeNode; relation_type?: string; relation_type_formatted?: string }) => {
     const node = entry?.node;
@@ -322,8 +354,8 @@ export async function expandMalRelatedEdge(
     if (!rawName || isGarbageAnimeBadgeTitle(rawName)) return;
     if (/\bx\b|crossover|dream 9|kyutai panic|nisshin|cup noodle|hungry days/i.test(rawName)) return;
     seen.add(id);
-    const fmt = normalizeMalFormat(node.media_type);
-    out.push({
+    const fmt = inferFormatFromMalNode(node, rt);
+    const item = {
       relation: MAL_REL_LABELS[rt] || entry.relation_type_formatted || 'Related',
       name: rawName,
       romajiTitle: node.title || '',
@@ -334,7 +366,9 @@ export async function expandMalRelatedEdge(
       episodes: node.num_episodes || null,
       year: extractMalYear(node) || '',
       posterUrl: node.main_picture?.large || node.main_picture?.medium || '',
-    });
+    };
+    byId.set(id, item);
+    out.push(item);
   };
 
   const EXPAND_TYPES = new Set(['parent_story', 'prequel', 'sequel', 'side_story', 'spin_off', 'full_story']);
@@ -354,7 +388,9 @@ export async function expandMalRelatedEdge(
     );
     const hop3Ids: number[] = [];
     for (const parent of hop2List) {
-      if (!parent?.related_anime) continue;
+      if (!parent) continue;
+      patchEntryFromFullNode(parent);
+      if (!parent.related_anime) continue;
       for (const sub of parent.related_anime) {
         const srt = String(sub?.relation_type || '').toLowerCase();
         if (srt === 'other' || srt === 'character' || srt === 'adaptation') continue;
@@ -364,7 +400,7 @@ export async function expandMalRelatedEdge(
           sid &&
           !expandIds.includes(sid) &&
           sid !== malDetails.id &&
-          (srt === 'sequel' || srt === 'prequel') &&
+          (srt === 'sequel' || srt === 'prequel' || srt === 'side_story') &&
           hop3Ids.length < 3
         ) {
           hop3Ids.push(sid);
@@ -376,7 +412,9 @@ export async function expandMalRelatedEdge(
         hop3Ids.map((nid) => fetchMalAnimeDetailsEdge(nid, creds).catch(() => null)),
       );
       for (const branch of hop3List) {
-        for (const sub of branch?.related_anime || []) {
+        if (!branch) continue;
+        patchEntryFromFullNode(branch);
+        for (const sub of branch.related_anime || []) {
           const srt = String(sub?.relation_type || '').toLowerCase();
           if (srt === 'other' || srt === 'character' || srt === 'adaptation') continue;
           pushEntry(sub);

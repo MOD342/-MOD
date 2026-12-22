@@ -1492,6 +1492,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 ...prev,
                 ...(mNode?.id ? { anilistId: mNode.id } : {}),
                 ...(mNode?.idMal && !prev.malId ? { malId: mNode.idMal } : {}),
+                ...(Number(mNode?.episodes || 0) > 0 && !prev.totalEpisodes
+                  ? { totalEpisodes: Number(mNode.episodes), officialEpisodes: Number(mNode.episodes) }
+                  : {}),
                 ...(mNode?.season && mNode?.seasonYear && (!prev.anilistId || !prev.season)
                   ? { season: `${mNode.season} ${mNode.seasonYear}` }
                   : {}),
@@ -2794,7 +2797,19 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 </div>
 
                 {(() => {
-                  const totalEpsSidebar = anime.episodes?.length || Number(anime.episodesCount || 0) || 0;
+                  const officialEps = Number(anime.totalEpisodes || anime.officialEpisodes || 0);
+                  const fallbackEps = Number(anime.episodesCount || 0) || anime.episodes?.length || 0;
+                  const isOngoingAnime = String(anime.status || '').includes('مستمر');
+                  const totalEpsLabel =
+                    officialEps > 0
+                      ? `${officialEps} حلقة`
+                      : fallbackEps > 0
+                      ? isOngoingAnime
+                        ? `${fallbackEps} حلقة (مستمر)`
+                        : `${fallbackEps} حلقة`
+                      : isOngoingAnime
+                      ? 'مستمر'
+                      : undefined;
                   const rankSidebar = Number(anime.rank || anime.popularity || 0);
                   const showSeasonSidebar = !['MOVIE', 'OVA', 'SPECIAL', 'MUSIC'].includes(String(anime.type || 'TV').toUpperCase());
 
@@ -2804,7 +2819,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     { label: 'رقم الموسم', value: showSeasonSidebar ? currentSeasonLabelAr : undefined },
                     { label: 'النوع', value: anime.type },
                     { label: 'الحالة', value: anime.status },
-                    { label: 'عدد الحلقات', value: totalEpsSidebar > 0 ? `${totalEpsSidebar} حلقة` : undefined },
+                    { label: 'عدد الحلقات', value: totalEpsLabel },
                     { label: 'الاستوديو', value: anime.studio && anime.studio !== 'Studio' ? anime.studio : undefined },
                     { label: 'سنة العرض', value: anime.releaseYear && String(anime.releaseYear) !== 'غير معروف' ? String(anime.releaseYear) : undefined },
                     { label: 'الموسم', value: anime.season },
@@ -2900,23 +2915,63 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 return true;
               });
 
-              const extractExplicitSeasonNum = (titleStr: string): number | null => {
-                if (!titleStr) return null;
-                const m =
-                  titleStr.match(/(?:season|s|cour)\s*(\d+)/i) ||
-                  titleStr.match(/(\d+)(?:nd|rd|th)\s*season/i) ||
-                  titleStr.match(/(?:الموسم|موسم)\s*(\d+)/i);
-                if (m && m[1]) return parseInt(m[1], 10);
-                if (/second season|الموسم الثاني/i.test(titleStr)) return 2;
-                if (/third season|الموسم الثالث/i.test(titleStr)) return 3;
-                if (/fourth season|الموسم الرابع|final season/i.test(titleStr)) return 4;
-                return null;
+              const romanToInt = (tok: string): number | null => {
+                const map: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7 };
+                return map[tok.toUpperCase()] || null;
               };
+
+              const isFinalChaptersTitle = (titleStr: string): boolean =>
+                /\b(?:final\s+chapters?|kanketsu-hen|the\s+last\s+arc|الفصول\s+الختامية)\b/i.test(titleStr || '');
+
+              const isFinalSeasonTitle = (titleStr: string): boolean =>
+                /\b(?:the\s+final(?:\s+season)?|final\s+season|الموسم\s+الأخير|الموسم\s+الاخير)\b/i.test(titleStr || '') ||
+                isFinalChaptersTitle(titleStr);
 
               const extractPartNum = (titleStr: string): number | null => {
                 if (!titleStr) return null;
-                const m = titleStr.match(/(?:part|الجزء|القسم)\s*(\d+)/i);
-                return m && m[1] ? parseInt(m[1], 10) : null;
+                const mNum =
+                  titleStr.match(/(?:part|cour|الجزء|القسم|كور)\s*(\d+)/i) ||
+                  titleStr.match(/(\d+)(?:st|nd|rd|th)\s*(?:part|cour)/i);
+                if (mNum && mNum[1]) return parseInt(mNum[1], 10);
+                const mRoman = titleStr.match(/\b(?:part|cour)\s*(I|II|III|IV|V)\b/i);
+                if (mRoman && mRoman[1]) return romanToInt(mRoman[1]);
+                if (/الجزء\s*الأول|الجزء\s*الاول|first\s+part/i.test(titleStr)) return 1;
+                if (/الجزء\s*الثاني|second\s+part/i.test(titleStr)) return 2;
+                if (/الجزء\s*الثالث|third\s+part/i.test(titleStr)) return 3;
+                if (/الجزء\s*الرابع|fourth\s+part/i.test(titleStr)) return 4;
+                return null;
+              };
+
+              const extractExplicitSeasonNum = (titleStr: string): number | null => {
+                if (!titleStr) return null;
+                const stripped = titleStr.replace(/\b(?:part|cour)\s*(?:\d+|I|II|III|IV|V)\b/gi, ' ');
+                const m =
+                  stripped.match(/(?:season|s)\s*(\d+)/i) ||
+                  stripped.match(/(\d+)(?:st|nd|rd|th)\s*season/i) ||
+                  stripped.match(/(?:الموسم|موسم)\s*(\d+)/i);
+                if (m && m[1]) return parseInt(m[1], 10);
+                if (/first\s+season|الموسم\s*(?:الأول|الاول)/i.test(stripped)) return 1;
+                if (/second\s+season|الموسم\s*الثاني/i.test(stripped)) return 2;
+                if (/third\s+season|الموسم\s*الثالث/i.test(stripped)) return 3;
+                if (/fourth\s+season|الموسم\s*الرابع/i.test(stripped)) return 4;
+                if (/fifth\s+season|الموسم\s*الخامس/i.test(stripped)) return 5;
+                if (/sixth\s+season|الموسم\s*السادس/i.test(stripped)) return 6;
+                const mRomanSeason = stripped.match(/(?:^|\s|[:：\-–—])(II|III|IV|V|VI)(?=$|\s|[:：\-–—])/i);
+                if (mRomanSeason && mRomanSeason[1]) return romanToInt(mRomanSeason[1]);
+                return null;
+              };
+
+              const inferEffectiveFormat = (item: any): string => {
+                const rawFmt = String(item.format || item.type || 'TV').toUpperCase();
+                const fullName = `${item.name || ''} ${item.englishTitle || ''} ${item.romajiTitle || ''}`.toLowerCase();
+                const relLow = String(item.relation || '').toLowerCase();
+                if (rawFmt !== 'TV' && rawFmt !== 'ANIME') return rawFmt;
+                if (/\b(?:the\s+)?movie\b|\bfilm\b|gekijouban|eien to jidou/i.test(fullName)) return 'MOVIE';
+                if (/\bova\b/i.test(fullName)) return 'OVA';
+                if (/\bona\b/i.test(fullName)) return 'ONA';
+                if (relLow.includes('summary') || relLow.includes('ملخص') || /\b(?:recollections?|recap|summary)\b/i.test(fullName)) return 'SUMMARY';
+                if (/\bspecial\b/i.test(fullName)) return 'SPECIAL';
+                return rawFmt;
               };
 
               // إزالة التكرار ومنع ظهور الأنمي المفتوح حالياً داخل قائمته المرتبطة
@@ -2932,7 +2987,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 if (seenIds.has(key) || (altKey && seenIds.has(altKey))) continue;
 
                 const itemNorm = normalizeTitleForCompare(item.name || '');
-                // استبعاد البطاقة إذا كانت تطابق نفس الأنمي المفتوح ونفس النوع (دون استبعاد مواسم Prequel/Sequel ذات المعرف المختلف)
                 const relKind = String(item.relation || '').toLowerCase().trim();
                 const isTimelineRel =
                   relKind === 'prequel' ||
@@ -2943,7 +2997,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 const sameTitle =
                   (currentNormTitle && itemNorm === currentNormTitle) ||
                   (currentNormEng && itemNorm === currentNormEng);
-                const itemFmt = String(item.format || item.type || 'TV').toUpperCase();
+                const itemFmt = inferEffectiveFormat(item);
                 const currentFmt = String(anime.type || 'TV').toUpperCase();
                 if (!isTimelineRel && sameTitle && itemFmt === currentFmt && relKind !== 'alternative version') {
                   continue;
@@ -2951,16 +3005,15 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
                 seenIds.add(key);
                 if (altKey) seenIds.add(altKey);
-                rawCombined.push({ ...item });
+                rawCombined.push({ ...item, _inferredFmt: itemFmt });
               }
 
-              // إخفاء القسم بالكامل إذا انتهى التحميل ولا توجد مواسم أو أجزاء مرتبطة
               if (rawCombined.length === 0 && !isRelationsLoading) {
                 return null;
               }
 
-              // تحديد المواسم الرئيسية المتسلسلة فقط (Prequel / Sequel / Parent story من نوع TV)
-              const currentTitleSeason = extractExplicitSeasonNum(anime.englishTitle || anime.title || '') || Number(anime.activeSeason) || 1;
+              const currentFullTitle = `${anime.englishTitle || ''} ${anime.title || ''}`.trim();
+              const currentTitleSeason = extractExplicitSeasonNum(currentFullTitle) || (!isFinalSeasonTitle(currentFullTitle) ? Number(anime.activeSeason) || 1 : null);
               const currentYear = Number(anime.releaseYear) || 2024;
               const currentIsTV = String(anime.type || 'TV').toUpperCase().includes('TV');
 
@@ -2971,17 +3024,21 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   mal_id: Number(anime.malId || anime._id) || 0,
                   year: currentYear,
                   explicitSeason: currentTitleSeason,
-                  partNum: extractPartNum(anime.englishTitle || anime.title || '')
+                  partNum: extractPartNum(currentFullTitle),
+                  isFinal: isFinalSeasonTitle(currentFullTitle),
+                  isFinalChapters: isFinalChaptersTitle(currentFullTitle),
                 });
               }
 
               rawCombined.forEach((item) => {
-                const fmt = String(item.format || item.type || 'TV').toUpperCase();
+                const fmt = String(item._inferredFmt || item.format || item.type || 'TV').toUpperCase();
                 const relLower = String(item.relation || '').trim().toLowerCase();
-                const exp = extractExplicitSeasonNum(item.name || '');
-                const partNum = extractPartNum(item.name || '');
+                const fullT = `${item.englishTitle || ''} ${item.name || ''} ${item.romajiTitle || ''}`.trim();
+                const exp = extractExplicitSeasonNum(fullT);
+                const partNum = extractPartNum(fullT);
+                const isFinal = isFinalSeasonTitle(fullT);
+                const isFinalCh = isFinalChaptersTitle(fullT);
 
-                // فقط علاقات Prequel / Sequel / Parent story التلفزيونية (أو ما يحمل Season X صريح) تعتبر مواسم رئيسية مرقمة
                 const isTimelineRelation =
                   relLower === 'prequel' ||
                   relLower === 'sequel' ||
@@ -2992,18 +3049,15 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
                 const isTrueSeason =
                   (fmt === 'TV' || fmt === 'ANIME') &&
-                  (isTimelineRelation || exp !== null);
+                  (isTimelineRelation || exp !== null || isFinal);
 
                 if (isTrueSeason) {
                   let estYear = Number(item.year) || 0;
                   if (!estYear) {
-                    if (relLower === 'prequel' || relLower === 'قصة سابقة' || relLower === 'parent story' || relLower === 'القصة الرئيسية') {
-                      estYear = currentYear - 1;
-                    } else if (relLower === 'sequel' || relLower === 'تكملة') {
-                      estYear = currentYear + 1;
-                    } else {
-                      estYear = currentYear;
-                    }
+                    if (isFinal) estYear = currentYear + 5;
+                    else if (relLower === 'prequel' || relLower === 'قصة سابقة' || relLower === 'parent story' || relLower === 'القصة الرئيسية') estYear = currentYear - 1;
+                    else if (relLower === 'sequel' || relLower === 'تكملة') estYear = currentYear + 1;
+                    else estYear = currentYear;
                   }
                   tvTimeline.push({
                     isCurrent: false,
@@ -3011,12 +3065,15 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     mal_id: Number(item.mal_id) || 999999,
                     year: estYear,
                     explicitSeason: exp,
-                    partNum
+                    partNum,
+                    isFinal,
+                    isFinalChapters: isFinalCh,
                   });
                 }
               });
 
               tvTimeline.sort((a, b) => {
+                if (a.isFinal !== b.isFinal) return a.isFinal ? 1 : -1;
                 if (a.explicitSeason && b.explicitSeason && a.explicitSeason !== b.explicitSeason) {
                   return a.explicitSeason - b.explicitSeason;
                 }
@@ -3025,54 +3082,101 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 return a.mal_id - b.mal_id;
               });
 
-              let nextSequentialSeason = 1;
-              tvTimeline.forEach((entry) => {
-                const sNum = entry.explicitSeason || nextSequentialSeason;
-                if (sNum >= nextSequentialSeason) {
-                  nextSequentialSeason = sNum + 1;
-                } else {
-                  nextSequentialSeason++;
+              // Group parts belonging to the SAME season (Part 1, Part 2, Part 3 / Final Season Part 1, Part 2)
+              let nextSeason = 1;
+              let lastSeasonNum = 0;
+              let lastWasFinal = false;
+              let lastPartNum = 0;
+
+              tvTimeline.forEach((entry, idx) => {
+                if (entry.isFinal) {
+                  const pLabel = entry.isFinalChapters
+                    ? 'الفصول الختامية'
+                    : entry.partNum && entry.partNum >= 1
+                    ? `الموسم الأخير - ج${entry.partNum}`
+                    : 'الموسم الأخير';
+                  if (!entry.isCurrent && entry.itemRef) {
+                    entry.itemRef.badge = pLabel;
+                    entry.itemRef.relation = pLabel;
+                    entry.itemRef._sortOrder = 90 + (entry.isFinalChapters ? 8 : (entry.partNum || 1));
+                  }
+                  lastWasFinal = true;
+                  lastPartNum = entry.partNum || 1;
+                  return;
                 }
+
+                let assignedSeason: number;
+                const isNextPartOfSameSeason =
+                  !entry.explicitSeason &&
+                  !lastWasFinal &&
+                  idx > 0 &&
+                  entry.partNum !== null &&
+                  entry.partNum > 1 &&
+                  lastSeasonNum > 0 &&
+                  entry.partNum > lastPartNum;
+
+                if (entry.explicitSeason) {
+                  assignedSeason = entry.explicitSeason;
+                } else if (isNextPartOfSameSeason) {
+                  assignedSeason = lastSeasonNum;
+                } else {
+                  assignedSeason = nextSeason;
+                }
+
+                if (assignedSeason >= nextSeason) {
+                  nextSeason = assignedSeason + 1;
+                }
+                lastSeasonNum = assignedSeason;
+                lastWasFinal = false;
+                lastPartNum = entry.partNum || 1;
+
                 if (!entry.isCurrent && entry.itemRef) {
-                  const label = entry.partNum && entry.partNum > 1
-                    ? `الموسم ${sNum} - ج${entry.partNum}`
-                    : `الموسم ${sNum}`;
+                  const hasMultiplePartsInSeason = tvTimeline.some(
+                    (o) =>
+                      o !== entry &&
+                      !o.isFinal &&
+                      (o.explicitSeason === assignedSeason || (!o.explicitSeason && Math.abs(o.year - entry.year) <= 1 && o.partNum && o.partNum !== entry.partNum)),
+                  );
+                  const showPart = entry.partNum !== null && (entry.partNum > 1 || hasMultiplePartsInSeason);
+                  const label = showPart ? `الموسم ${assignedSeason} - ج${entry.partNum}` : `الموسم ${assignedSeason}`;
                   entry.itemRef.badge = label;
                   entry.itemRef.relation = label;
-                  entry.itemRef._sortOrder = sNum * 10 + (entry.partNum || 1);
+                  entry.itemRef._sortOrder = assignedSeason * 10 + (entry.partNum || 0);
                 }
               });
 
-              // تسمية باقي الأجزاء المرتبطة (الأفلام، الأوفا، الأونا، الخاصة، النسخ البديلة، القصص الجانبية)
               rawCombined.forEach((item) => {
-                if (item._sortOrder) return; // تم ترقيمه كموسم رئيسي
-                const fmt = String(item.format || item.type || '').toUpperCase();
+                if (item._sortOrder) return;
+                const fmt = String(item._inferredFmt || item.format || item.type || '').toUpperCase();
                 const relLower = String(item.relation || '').trim().toLowerCase();
 
                 if (fmt === 'MOVIE') {
                   item.badge = 'فيلم';
-                  item._sortOrder = 100 + (Number(item.year) || 0) * 0.001;
+                  item._sortOrder = 200 + (Number(item.year) || 0) * 0.001;
+                } else if (fmt === 'SUMMARY' || relLower.includes('summary') || relLower.includes('ملخص')) {
+                  item.badge = 'ملخص';
+                  item._sortOrder = 250;
                 } else if (fmt === 'OVA') {
                   item.badge = 'أوفا';
-                  item._sortOrder = 110;
+                  item._sortOrder = 210;
                 } else if (fmt === 'ONA') {
                   item.badge = 'أونا';
-                  item._sortOrder = 120;
+                  item._sortOrder = 220;
                 } else if (fmt === 'SPECIAL' || fmt === 'TV_SHORT') {
                   item.badge = 'خاصة';
-                  item._sortOrder = 130;
+                  item._sortOrder = 230;
                 } else if (relLower.includes('alternative')) {
                   item.badge = 'نسخة بديلة';
-                  item._sortOrder = 140;
-                } else if (relLower.includes('summary') || relLower.includes('full story')) {
-                  item.badge = 'ملخص';
-                  item._sortOrder = 150;
+                  item._sortOrder = 240;
+                } else if (relLower.includes('full story')) {
+                  item.badge = 'القصة الكاملة';
+                  item._sortOrder = 255;
                 } else if (relLower.includes('side') || relLower.includes('spin')) {
                   item.badge = 'قصة جانبية';
-                  item._sortOrder = 160;
+                  item._sortOrder = 260;
                 } else {
                   item.badge = 'مرتبط';
-                  item._sortOrder = 170;
+                  item._sortOrder = 270;
                 }
               });
 
