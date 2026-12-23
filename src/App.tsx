@@ -19,6 +19,8 @@ import { isStaffEmail } from './services/moderationService';
 import {
   DEFAULT_DUAL_HOME_CONFIG,
   normalizeDualHomeConfig,
+  readCachedSliderSettings,
+  writeCachedSliderSettings,
   type DualHomeConfig,
 } from './types/platformConfig';
 import { consumePendingDiagnosticsTab } from './utils/errorTelemetry';
@@ -144,7 +146,12 @@ export default function App() {
   const [askPermissions, setAskPermissions] = useState(false);
   const [onboardingDone, setOnboardingDone] = useState<boolean>(isOnboardingCompleted);
   const [homeMode, setHomeMode] = useState<HomeMode>(getDefaultHomeMode);
-  const [dualHomeConfig, setDualHomeConfig] = useState<DualHomeConfig>(DEFAULT_DUAL_HOME_CONFIG);
+  const [dualHomeConfig, setDualHomeConfig] = useState<DualHomeConfig>(() => {
+    const cached = readCachedSliderSettings();
+    return cached?.dualHomeConfig
+      ? normalizeDualHomeConfig(cached.dualHomeConfig)
+      : DEFAULT_DUAL_HOME_CONFIG;
+  });
   const [viewStack, setViewStack] = useState<StackEntry[]>(() => {
     if (typeof window !== 'undefined') {
       const pendingTab = consumePendingDiagnosticsTab();
@@ -669,8 +676,10 @@ export default function App() {
       doc(db, 'globalSettings', 'slider'),
       (snap) => {
         if (!snap.exists()) return;
-        const cfg = normalizeDualHomeConfig((snap.data() as any)?.dualHomeConfig);
+        const rawData = snap.data() as any;
+        const cfg = normalizeDualHomeConfig(rawData?.dualHomeConfig);
         setDualHomeConfig(cfg);
+        writeCachedSliderSettings({ ...(readCachedSliderSettings() || {}), ...rawData, dualHomeConfig: cfg });
         if (!cfg.enableMangaHome) {
           setHomeMode('anime');
         } else if (!cfg.enableAnimeHome) {

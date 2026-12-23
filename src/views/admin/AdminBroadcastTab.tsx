@@ -5,6 +5,7 @@ import { useAdminDashboard } from "./AdminDashboardContext";
 import { useDeviceDisplay } from "../../hooks/useDeviceDisplay";
 import { cleanAnimeTitle } from "../../utils/animeTitleCleaner";
 import { emailClientService, type EmailServiceStatusResponse } from "../../services/emailClientService";
+import { AdminUserPicker } from "./AdminUserPicker";
 
 export const AdminBroadcastTab: React.FC = () => {
   const display = useDeviceDisplay();
@@ -107,7 +108,8 @@ function doPost(e) {
     setSelectedNotifAnime,
     isSendingNotif,
     handleSendNotification,
-    canAccessBroadcast
+    canAccessBroadcast,
+    allUsers,
   } = useAdminDashboard();
 
   const refreshEmailStatus = async () => {
@@ -329,16 +331,12 @@ function doPost(e) {
               </div>
 
               {notifTargetChoice === 'specific' && (
-                <div>
-                  <label className="block text-[11px] text-zinc-400 font-bold mb-1">معرّف المستلم (@username أو UID)</label>
-                  <input
-                    type="text"
-                    value={notifTargetUid}
-                    onChange={e => setNotifTargetUid(e.target.value)}
-                    placeholder="اكتب اسم المستخدم أو الـ UID..."
-                    className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-600"
-                  />
-                </div>
+                <AdminUserPicker
+                  users={allUsers || []}
+                  value={notifTargetUid}
+                  onChange={(val) => setNotifTargetUid(val)}
+                  label="اختر العضو المستلم (بالاسم أو @username أو البريد أو UID)"
+                />
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -592,7 +590,7 @@ function doPost(e) {
                     ) : (
                       <>
                         <AlertCircle size={14} className="text-amber-400" />
-                        <span className="text-amber-300">بانتظار ضبط GMAIL_USER في الخادم</span>
+                        <span className="text-amber-300">غير مربوط على Cloudflare Workers</span>
                       </>
                     )}
                   </div>
@@ -615,6 +613,30 @@ function doPost(e) {
                 </div>
               </div>
 
+              {!emailStatus?.configured && !loadingEmailStatus && (
+                <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 text-xs text-amber-100 space-y-2">
+                  <div className="font-black flex items-center gap-1.5 text-amber-300">
+                    <AlertCircle size={15} className="shrink-0" />
+                    <span>سبب عدم عمل البريد الإلكتروني حالياً:</span>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-amber-100/90">
+                    المنصة تعمل على <strong>Cloudflare Workers</strong>، وهذا النوع من الاستضافة لا يدعم إرسال SMTP مباشر عبر{' '}
+                    <code className="font-mono bg-black/30 px-1 rounded">GMAIL_USER</code> و{' '}
+                    <code className="font-mono bg-black/30 px-1 rounded">GMAIL_APP_PASSWORD</code>.
+                    لتفعيل الإرسال فوراً مجاناً: افتح كود <strong>Google Apps Script</strong> بالأسفل، انشره كـ Web App من حساب Gmail الخاص بالتطبيق، ثم أضف رابطه كسرّ باسم{' '}
+                    <code className="font-mono bg-black/30 px-1 rounded">EMAIL_WEBHOOK_URL</code> في إعدادات Cloudflare Workers (أو اربط <code className="font-mono bg-black/30 px-1 rounded">BACKEND_API_URL</code> لخادم Node).
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowAppsScriptGuide(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 text-black text-[11px] font-black cursor-pointer hover:bg-amber-300 transition"
+                  >
+                    <Code2 size={13} />
+                    <span>عرض كود الربط وخطوات التفعيل</span>
+                  </button>
+                </div>
+              )}
+
               {emailFeedback && (
                 <div
                   className={`p-3 rounded-xl border text-xs font-bold flex items-start gap-2 ${
@@ -633,6 +655,15 @@ function doPost(e) {
               )}
 
               <form onSubmit={handleSendCustomEmail} className="space-y-3 pt-1">
+                <div className="bg-zinc-950/60 border border-zinc-800/80 rounded-xl p-3">
+                  <AdminUserPicker
+                    users={allUsers || []}
+                    value={customEmailTo}
+                    onChange={(val) => setCustomEmailTo(val)}
+                    mode="email"
+                    label="اختيار المستلم من الأعضاء (اختياري) أو اكتب البريد مباشرة بالأسفل"
+                  />
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-[11px] text-zinc-400 font-bold mb-1">البريد الإلكتروني للمستلم</label>

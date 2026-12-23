@@ -29,6 +29,7 @@ export interface BannerCustomItem {
 }
 
 export interface AnimeSectionsVisibility {
+  pinnedWorks?: boolean;
   continueWatching: boolean;
   latestEpisodes: boolean;
   trending: boolean;
@@ -41,6 +42,7 @@ export interface AnimeSectionsVisibility {
 }
 
 export interface MangaSectionsVisibility {
+  pinnedWorks?: boolean;
   continueReading: boolean;
   latestChapters?: boolean;
   trending: boolean;
@@ -80,6 +82,7 @@ export const DEFAULT_DUAL_HOME_CONFIG: DualHomeConfig = {
   enableAnimeHome: true,
   enableMangaHome: true,
   animeSections: {
+    pinnedWorks: true,
     continueWatching: true,
     latestEpisodes: true,
     trending: true,
@@ -91,6 +94,7 @@ export const DEFAULT_DUAL_HOME_CONFIG: DualHomeConfig = {
     quotes: true,
   },
   mangaSections: {
+    pinnedWorks: true,
     continueReading: true,
     latestChapters: true,
     trending: true,
@@ -156,4 +160,76 @@ export function normalizeDualHomeConfig(raw?: Partial<DualHomeConfig> | null): D
       ...(raw?.mangaSections || {}),
     },
   };
+}
+
+export const SLIDER_SETTINGS_CACHE_KEY = 'adminSliderSettings';
+export const ANIME_CURATION_CACHE_KEY = 'adminAnimeCuration';
+export const MANGA_CURATION_CACHE_KEY = 'adminMangaCuration';
+
+export function readCachedSliderSettings(): Partial<PlatformSliderConfig> | null {
+  try {
+    const raw = localStorage.getItem(SLIDER_SETTINGS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    return parsed as Partial<PlatformSliderConfig>;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedSliderSettings(payload: Partial<PlatformSliderConfig> & Record<string, any>): void {
+  try {
+    localStorage.setItem(SLIDER_SETTINGS_CACHE_KEY, JSON.stringify(payload));
+  } catch {}
+}
+
+export interface AnimeCurationConfig {
+  pinnedAnime: any[];
+  hiddenAnime: any[];
+}
+
+export interface MangaCurationConfig {
+  pinnedManga: any[];
+  hiddenManga: any[];
+}
+
+export function readCachedAnimeCuration(): AnimeCurationConfig {
+  try {
+    const raw = localStorage.getItem(ANIME_CURATION_CACHE_KEY);
+    if (!raw) return { pinnedAnime: [], hiddenAnime: [] };
+    const d = JSON.parse(raw);
+    return {
+      pinnedAnime: Array.isArray(d?.pinnedAnime) ? d.pinnedAnime : [],
+      hiddenAnime: Array.isArray(d?.hiddenAnime) ? d.hiddenAnime : [],
+    };
+  } catch {
+    return { pinnedAnime: [], hiddenAnime: [] };
+  }
+}
+
+export function writeCachedAnimeCuration(payload: AnimeCurationConfig & Record<string, any>): void {
+  try {
+    localStorage.setItem(ANIME_CURATION_CACHE_KEY, JSON.stringify(payload));
+  } catch {}
+}
+
+export function readCachedMangaCuration(): MangaCurationConfig {
+  try {
+    const raw = localStorage.getItem(MANGA_CURATION_CACHE_KEY);
+    if (!raw) return { pinnedManga: [], hiddenManga: [] };
+    const d = JSON.parse(raw);
+    return {
+      pinnedManga: Array.isArray(d?.pinnedManga) ? d.pinnedManga : [],
+      hiddenManga: Array.isArray(d?.hiddenManga) ? d.hiddenManga : [],
+    };
+  } catch {
+    return { pinnedManga: [], hiddenManga: [] };
+  }
+}
+
+export function writeCachedMangaCuration(payload: MangaCurationConfig & Record<string, any>): void {
+  try {
+    localStorage.setItem(MANGA_CURATION_CACHE_KEY, JSON.stringify(payload));
+  } catch {}
 }

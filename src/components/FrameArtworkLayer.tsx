@@ -228,6 +228,28 @@ function renderSilhouetteStroke(
   }
 }
 
+function renderSilhouetteCutoutShape(shape: AvatarShape, fill: string, scale = 0.99) {
+  const cy = shape === 'triangle' ? 66.67 : 50;
+  const transform =
+    scale !== 1 ? `translate(50 ${cy}) scale(${scale}) translate(-50 ${-cy})` : undefined;
+  switch (shape) {
+    case 'hexagon':
+      return <polygon points="50,0 100,25 100,75 50,100 0,75 0,25" fill={fill} transform={transform} />;
+    case 'octagon':
+      return <polygon points="30,0 70,0 100,30 100,70 70,100 30,100 0,70 0,30" fill={fill} transform={transform} />;
+    case 'triangle':
+      return <polygon points="50,0 100,100 0,100" fill={fill} transform={transform} />;
+    case 'rhombus':
+      return <polygon points="50,0 100,50 50,100 0,50" fill={fill} transform={transform} />;
+    case 'square':
+      return <rect x="0" y="0" width="100" height="100" rx="13" ry="13" fill={fill} transform={transform} />;
+    case 'squircle':
+      return <rect x="0" y="0" width="100" height="100" rx="26" ry="26" fill={fill} transform={transform} />;
+    default:
+      return <circle cx="50" cy="50" r="49.5" fill={fill} transform={transform} />;
+  }
+}
+
 // Corner jewel/stud positions matching each shape's real vertices
 function getShapeVertices(shape: AvatarShape): [number, number][] {
   switch (shape) {
@@ -298,6 +320,7 @@ export const FrameArtworkLayer: React.FC<FrameArtworkLayerProps> = ({ frame, com
   const gMain = `fm_${uid}`;
   const gAlt = `fa_${uid}`;
   const gSoft = `fs_${uid}`;
+  const mCut = `mc_${uid}`;
   const animSpin = compact ? '' : 'frame-anim-spin-slow';
   const animSpinRev = compact ? '' : 'frame-anim-spin-reverse';
   const animFloat = compact ? '' : 'frame-anim-float';
@@ -329,7 +352,7 @@ export const FrameArtworkLayer: React.FC<FrameArtworkLayerProps> = ({ frame, com
         return (
           <>
             <circle cx="50" cy="50" r="59" fill="none" stroke={`url(#${gMain})`} strokeWidth="1.2" strokeDasharray="3 5" opacity="0.65" className={animSpin} style={{ transformOrigin: '50px 50px' }} />
-            <path d={radialGearPath(50, 50, 57, 50, 12)} fill={p.dark} stroke={`url(#${gMain})`} strokeWidth="1.4" />
+            <path d={radialGearPath(50, 50, 57, 50, 12)} fill={p.dark} stroke={`url(#${gMain})`} strokeWidth="1.4" mask={`url(#${mCut})`} />
             {rim(3.2, false)}
             <path d="M-11,50 L-2,32 L-1,68 Z" fill={`url(#${gMain})`} stroke={p.dark} strokeWidth="1" />
             <path d="M111,50 L102,32 L101,68 Z" fill={`url(#${gMain})`} stroke={p.dark} strokeWidth="1" />
@@ -446,7 +469,7 @@ export const FrameArtworkLayer: React.FC<FrameArtworkLayerProps> = ({ frame, com
       case 'eclipse_brand':
         return (
           <>
-            <path d={radialGearPath(50, 50, 61, 49, 16)} fill="#09090b" stroke={p.c2} strokeWidth="0.9" opacity="0.85" />
+            <path d={radialGearPath(50, 50, 61, 49, 16)} fill="#09090b" stroke={p.c2} strokeWidth="0.9" opacity="0.85" mask={`url(#${mCut})`} />
             {rim(3.6, false)}
             <path d="M50,-22 L60,-6 L50,4 L40,-6 Z" fill="#09090b" stroke={p.c1} strokeWidth="1.8" strokeLinejoin="round" />
             <path d="M50,-16 L50,2 M44,-9 L56,-9" stroke={p.accent} strokeWidth="1.6" strokeLinecap="round" />
@@ -669,7 +692,7 @@ export const FrameArtworkLayer: React.FC<FrameArtworkLayerProps> = ({ frame, com
       case 'chainsaw_blade':
         return (
           <>
-            <g className={animSpin} style={{ transformOrigin: '50px 50px' }}>
+            <g className={animSpin} style={{ transformOrigin: '50px 50px' }} mask={`url(#${mCut})`}>
               <path d={radialGearPath(50, 50, 59, 50, 20)} fill={`url(#${gAlt})`} stroke={p.dark} strokeWidth="0.9" />
             </g>
             {rim(3.4, false)}
@@ -781,6 +804,10 @@ export const FrameArtworkLayer: React.FC<FrameArtworkLayerProps> = ({ frame, com
           <stop offset="40%" stopColor={p.c2} stopOpacity="0.4" />
           <stop offset="100%" stopColor={p.c1} stopOpacity="0.95" />
         </radialGradient>
+        <mask id={mCut} maskUnits="userSpaceOnUse" x="-30" y="-30" width="160" height="160">
+          <rect x="-30" y="-30" width="160" height="160" fill="#ffffff" />
+          {renderSilhouetteCutoutShape(shape, '#000000', 0.99)}
+        </mask>
       </defs>
       {renderOrnament()}
     </svg>

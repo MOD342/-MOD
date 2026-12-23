@@ -667,6 +667,186 @@ async function handleEdgeAdminRoutes(
     });
   }
 
+  if (pathname === '/api/admin/secrets-status' && request.method === 'GET') {
+    if (ROLE_WEIGHT[ctx.role] < ROLE_WEIGHT.admin) {
+      return jsonResponse(
+        {
+          success: false,
+          code: 'INSUFFICIENT_ROLE',
+          message: 'عرض حالة الأسرار متاح لرتبة المدير أو المالك فقط.',
+          requiredRole: 'admin',
+        },
+        403
+      );
+    }
+
+    const hasVal = (v?: string | null): boolean => Boolean(typeof v === 'string' && v.trim().length > 0);
+    const hasEmailWebhook = Boolean(parseSafeHttpUrl(env.EMAIL_WEBHOOK_URL));
+    const hasFcmServiceJson =
+      hasVal(env.FIREBASE_SERVICE_ACCOUNT_JSON) || hasVal(env.FIREBASE_SERVICE_ACCOUNT);
+    const hasFcmPair = hasVal(env.FIREBASE_CLIENT_EMAIL) && hasVal(env.FIREBASE_PRIVATE_KEY);
+    const fcmEffectiveConfigured = isFcmConfigured(env);
+
+    const secrets = [
+      // Email
+      {
+        key: 'EMAIL_WEBHOOK_URL',
+        group: 'email',
+        importance: 'required',
+        configured: hasEmailWebhook,
+        purpose: 'رابط Google Apps Script / Webhook لإرسال رسائل البريد عبر HTTPS من Cloudflare Workers.',
+      },
+      {
+        key: 'EMAIL_WEBHOOK_SECRET',
+        group: 'email',
+        importance: 'recommended',
+        configured: hasVal(env.EMAIL_WEBHOOK_SECRET),
+        purpose: 'مفتاح سري مشترك بين الـ Worker و Apps Script لمنع إرسال رسائل غير مصرح بها.',
+      },
+      {
+        key: 'GMAIL_USER',
+        group: 'email',
+        importance: 'optional',
+        configured: hasVal(env.GMAIL_USER),
+        purpose: 'بريد Gmail المرسل (يُعرض مقنّعاً فقط للتوافق والمعلومات).',
+      },
+      {
+        key: 'GMAIL_SENDER_NAME',
+        group: 'email',
+        importance: 'optional',
+        configured: hasVal(env.GMAIL_SENDER_NAME),
+        purpose: 'الاسم الظاهر للمستلم في خانة المرسل (الافتراضي: اوتاكو MOD).',
+      },
+      // AI & Metadata
+      {
+        key: 'GEMINI_API_KEY',
+        group: 'ai_metadata',
+        importance: 'required',
+        configured: hasVal(env.GEMINI_API_KEY),
+        purpose: 'مفتاح Gemini API لتفعيل المساعد الذكي والترجمة والألعاب.',
+      },
+      {
+        key: 'MAL_CLIENT_ID',
+        group: 'ai_metadata',
+        importance: 'recommended',
+        configured: hasVal(env.MAL_CLIENT_ID),
+        purpose: 'معرّف MyAnimeList API v2 لتحسين علاقات المواسم والتوصيات والترتيب.',
+      },
+      {
+        key: 'TMDB_READ_TOKEN',
+        group: 'ai_metadata',
+        importance: 'recommended',
+        configured: hasVal(env.TMDB_READ_TOKEN),
+        purpose: 'توكن TMDB Read Access لجلب الوصف العربي الأصلي والخلفيات عالية الدقة.',
+      },
+      // Firebase Admin & FCM Push
+      {
+        key: 'FIREBASE_SERVICE_ACCOUNT_JSON',
+        group: 'firebase_fcm',
+        importance: 'required',
+        configured: hasVal(env.FIREBASE_SERVICE_ACCOUNT_JSON),
+        purpose: 'محتوى ملف JSON لحساب خدمة Firebase لإرسال إشعارات Push (FCM HTTP v1) تلقائياً.',
+      },
+      {
+        key: 'FIREBASE_SERVICE_ACCOUNT',
+        group: 'firebase_fcm',
+        importance: 'optional',
+        configured: hasVal(env.FIREBASE_SERVICE_ACCOUNT),
+        purpose: 'اسم بديل لـ FIREBASE_SERVICE_ACCOUNT_JSON (يكفي ضبط واحد منهما).',
+      },
+      {
+        key: 'FIREBASE_CLIENT_EMAIL',
+        group: 'firebase_fcm',
+        importance: 'optional',
+        configured: hasVal(env.FIREBASE_CLIENT_EMAIL),
+        purpose: 'بريد حساب الخدمة (بديل إذا لم تضف JSON الكامل، يُضبط مع FIREBASE_PRIVATE_KEY).',
+      },
+      {
+        key: 'FIREBASE_PRIVATE_KEY',
+        group: 'firebase_fcm',
+        importance: 'optional',
+        configured: hasVal(env.FIREBASE_PRIVATE_KEY),
+        purpose: 'المفتاح الخاص لحساب الخدمة (بديل مع FIREBASE_CLIENT_EMAIL).',
+      },
+      {
+        key: 'FIREBASE_PROJECT_ID',
+        group: 'firebase_fcm',
+        importance: 'optional',
+        configured: hasVal(env.FIREBASE_PROJECT_ID),
+        purpose: 'معرّف مشروع Firebase (إن لم يُضبط يُستخدم الملف الافتراضي firebase-applet-config.json).',
+      },
+      {
+        key: 'FIREBASE_DATABASE_ID',
+        group: 'firebase_fcm',
+        importance: 'optional',
+        configured: hasVal(env.FIREBASE_DATABASE_ID),
+        purpose: 'معرّف قاعدة Firestore (إن لم يُضبط يُستخدم الملف الافتراضي).',
+      },
+      {
+        key: 'FCM_PROJECT_ID',
+        group: 'firebase_fcm',
+        importance: 'optional',
+        configured: hasVal(env.FCM_PROJECT_ID),
+        purpose: 'معرّف مشروع FCM فقط إذا اختلف عن مشروع Firebase.',
+      },
+      // Security & Edge Infrastructure
+      {
+        key: 'EDGE_TOKEN_SECRET',
+        group: 'security_edge',
+        importance: 'recommended',
+        configured: hasVal(env.EDGE_TOKEN_SECRET),
+        purpose: 'سر توقيع روابط البث والتحميل المباشرة المؤقتة على Cloudflare Edge.',
+      },
+      {
+        key: 'PUBLIC_APP_URL',
+        group: 'security_edge',
+        importance: 'recommended',
+        configured: hasVal(env.PUBLIC_APP_URL),
+        purpose: 'الرابط الرسمي للتطبيق المستخدم داخل الإيميلات وروابط الإشعارات.',
+      },
+      {
+        key: 'BACKEND_API_URL',
+        group: 'security_edge',
+        importance: 'optional',
+        configured: hasVal(env.BACKEND_API_URL),
+        purpose: 'رابط خادم Node خارجي اختياري لتمرير طلبات البث أو البريد أو السكرابر.',
+      },
+      {
+        key: 'OTAKU_KV',
+        group: 'security_edge',
+        importance: 'optional',
+        configured: Boolean(env.OTAKU_KV),
+        purpose: 'ربط Cloudflare KV (Binding في wrangler.jsonc) لحفظ حالة مهام الإشعارات المجدولة.',
+      },
+    ];
+
+    const configuredCount = secrets.filter((s) => s.configured).length;
+    const requiredMissing = secrets
+      .filter((s) => {
+        if (s.key === 'FIREBASE_SERVICE_ACCOUNT_JSON') {
+          return !(hasFcmServiceJson || hasFcmPair || fcmEffectiveConfigured);
+        }
+        return s.importance === 'required' && !s.configured;
+      })
+      .map((s) => s.key);
+
+    return jsonResponse({
+      success: true,
+      runtime: 'cloudflare-worker',
+      checkedAt: new Date().toISOString(),
+      summary: {
+        configuredCount,
+        totalCount: secrets.length,
+        requiredMissing,
+        emailEffectiveConfigured: hasEmailWebhook,
+        fcmEffectiveConfigured,
+        aiEffectiveConfigured: hasVal(env.GEMINI_API_KEY),
+        hasBackendProxy: hasVal(env.BACKEND_API_URL),
+      },
+      secrets,
+    });
+  }
+
   if (pathname === '/api/cache/stats' && request.method === 'GET') {
     const stats = getEdgeCacheStats();
     return jsonResponse({

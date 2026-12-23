@@ -79,6 +79,9 @@ import {
   BANNER_STYLE_OPTIONS,
   DEFAULT_DUAL_HOME_CONFIG,
   normalizeDualHomeConfig,
+  writeCachedAnimeCuration,
+  writeCachedMangaCuration,
+  writeCachedSliderSettings,
   type AnimeSliderMode,
   type BannerCustomItem,
   type BannerStyle,
@@ -180,13 +183,17 @@ export default function AdminDashboardView({
   const [massGrantSegment, setMassGrantSegment] = useState<'all' | 'active_30' | 'elite'>('all');
   const [isGrantingMass, setIsGrantingMass] = useState(false);
 
-  // Anime Curation States (Pinning & Hiding)
+  // Content Curation States (Pinning & Hiding — Anime & Manga/Manhwa)
+  const [curationMediaType, setCurationMediaType] = useState<'anime' | 'manga'>('anime');
   const [pinnedAnimeList, setPinnedAnimeList] = useState<any[]>([]);
   const [hiddenAnimeList, setHiddenAnimeList] = useState<any[]>([]);
+  const [pinnedMangaList, setPinnedMangaList] = useState<any[]>([]);
+  const [hiddenMangaList, setHiddenMangaList] = useState<any[]>([]);
   const [curationSearchQuery, setCurationSearchQuery] = useState('');
   const [curationSearchResults, setCurationSearchResults] = useState<any[]>([]);
   const [isSearchingCurationAnime, setIsSearchingCurationAnime] = useState(false);
   const [pinEpisodeInput, setPinEpisodeInput] = useState('مُثبت');
+  const [pinChapterInput, setPinChapterInput] = useState('مُثبت');
   const [isSavingCuration, setIsSavingCuration] = useState(false);
   const [modPerms, setModPerms] = useState<ModPermissions>({
     canBan: false,
@@ -243,7 +250,7 @@ export default function AdminDashboardView({
   const [notifImageUrl, setNotifImageUrl] = useState('');
   const [notifTargetChoice, setNotifTargetChoice] = useState<'all' | 'specific'>('all');
   const [notifTargetUid, setNotifTargetUid] = useState('');
-  const [interactiveLinkChoice, setInteractiveLinkChoice] = useState<'none' | 'rewards' | 'games' | 'leaderboard' | 'community' | 'anime'>('none');
+  const [interactiveLinkChoice, setInteractiveLinkChoice] = useState<'none' | 'rewards' | 'recent_episodes' | 'manga_hub' | 'games' | 'leaderboard' | 'community' | 'anime'>('none');
   const [animeSearchQuery, setAnimeSearchQuery] = useState('');
   const [animeSuggestions, setAnimeSuggestions] = useState<any[]>([]);
   const [isSearchingAnime, setIsSearchingAnime] = useState(false);
@@ -381,14 +388,16 @@ export default function AdminDashboardView({
 
   const resolveUserByUsernameOrUid = (input: string) => {
     const clean = input.trim().replace(/^@/, '');
+    const lower = clean.toLowerCase();
     const found = allUsers.find(
       u =>
-        (u.username && u.username.toLowerCase() === clean.toLowerCase()) ||
+        (u.username && u.username.toLowerCase() === lower) ||
         u.uid === clean ||
         u.id === clean ||
-        (u.email && u.email.toLowerCase() === clean.toLowerCase())
+        (u.email && u.email.toLowerCase() === lower) ||
+        (u.displayName && u.displayName.trim().toLowerCase() === lower)
     );
-    return found ? found.uid : clean;
+    return found ? found.uid || found.id : clean;
   };
 
   const matchesUserSearch = (u: any, q: string) => {
@@ -452,11 +461,12 @@ export default function AdminDashboardView({
 
     const initRealtimeSync = async () => {
       try {
-        const [sliderCfg, tgCfg, monCfg, curCfg, apiCfg, sourcesCfg] = await Promise.all([
+        const [sliderCfg, tgCfg, monCfg, curCfg, mangaCurCfg, apiCfg, sourcesCfg] = await Promise.all([
           moderationService.getGlobalSettings('slider'),
           moderationService.getGlobalSettings('telegramLinks'),
           moderationService.getGlobalSettings('monetization'),
           moderationService.getGlobalSettings('animeCuration'),
+          moderationService.getGlobalSettings('mangaCuration'),
           moderationService.getGlobalSettings('apiConfig'),
           moderationService.getGlobalSettings('sourcesRegistry')
         ]);
@@ -486,6 +496,7 @@ export default function AdminDashboardView({
           if (apiCfg.updatedByEmail) setApiUrlUpdatedBy(String(apiCfg.updatedByEmail));
         }
         if (sliderCfg && !isTypingInForm) {
+          const normalizedDualHome = normalizeDualHomeConfig(sliderCfg.dualHomeConfig);
           setSliderLimit(Math.min(10, Math.max(1, Number(sliderCfg.limit) || 5)));
           setSliderSeason(sliderCfg.season || 'auto');
           setSliderMode(sliderCfg.sliderMode || 'best_season');
@@ -500,11 +511,22 @@ export default function AdminDashboardView({
           if (Array.isArray(sliderCfg.customMangaBanner)) setCustomMangaBanner(sliderCfg.customMangaBanner);
           setMangaBannerSpeed(Math.min(15, Math.max(2, Number(sliderCfg.mangaBannerSpeed) || 5)));
           setMangaAnnouncement(sliderCfg.mangaAnnouncement || '');
-          setDualHomeConfig(normalizeDualHomeConfig(sliderCfg.dualHomeConfig));
+          setDualHomeConfig(normalizedDualHome);
+          writeCachedSliderSettings({ ...sliderCfg, dualHomeConfig: normalizedDualHome });
         }
         if (curCfg) {
-          if (Array.isArray(curCfg.pinnedAnime)) setPinnedAnimeList(curCfg.pinnedAnime);
-          if (Array.isArray(curCfg.hiddenAnime)) setHiddenAnimeList(curCfg.hiddenAnime);
+          const pAnime = Array.isArray(curCfg.pinnedAnime) ? curCfg.pinnedAnime : [];
+          const hAnime = Array.isArray(curCfg.hiddenAnime) ? curCfg.hiddenAnime : [];
+          setPinnedAnimeList(pAnime);
+          setHiddenAnimeList(hAnime);
+          writeCachedAnimeCuration({ pinnedAnime: pAnime, hiddenAnime: hAnime });
+        }
+        if (mangaCurCfg) {
+          const pManga = Array.isArray(mangaCurCfg.pinnedManga) ? mangaCurCfg.pinnedManga : [];
+          const hManga = Array.isArray(mangaCurCfg.hiddenManga) ? mangaCurCfg.hiddenManga : [];
+          setPinnedMangaList(pManga);
+          setHiddenMangaList(hManga);
+          writeCachedMangaCuration({ pinnedManga: pManga, hiddenManga: hManga });
         }
         if (tgCfg && !isTypingInForm) {
           if (tgCfg.helpTelegramUrl) setHelpTelegramUrl(tgCfg.helpTelegramUrl);
@@ -578,115 +600,181 @@ export default function AdminDashboardView({
         if (fetched.length > 0) setAllUsers(fetched);
       });
 
-      unsubReports = onSnapshot(query(collection(db, 'reports'), limit(200)), snap => {
-        const list: any[] = [];
-        snap.forEach(d => list.push({ id: d.id, ...d.data() }));
-        list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-        setReports(list);
-      });
-
-      unsubBans = onSnapshot(query(collection(db, 'bannedUsers'), limit(300)), snap => {
-        const list: any[] = [];
-        snap.forEach(d => list.push({ id: d.id, uid: d.id, ...d.data() }));
-        setBannedUsers(list);
-      });
-
-      unsubRoles = onSnapshot(query(collection(db, 'globalRoles'), limit(200)), snap => {
-        const list: any[] = [];
-        snap.forEach(d => list.push({ id: d.id, uid: d.id, ...d.data() }));
-        setUsersInfo(list);
-      });
-
-      unsubUsers = onSnapshot(query(collection(db, 'users'), limit(300)), snap => {
-        const list: any[] = [];
-        snap.forEach(d => list.push({ id: d.id, uid: d.id, ...d.data() }));
-        setAllUsers(list);
-      });
-
-      unsubRecs = onSnapshot(query(collection(db, 'recommendations'), limit(200)), snap => {
-        const list: any[] = [];
-        snap.forEach(d => list.push({ id: d.id, ...d.data() }));
-        list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-        setRecommendations(list as Recommendation[]);
-      });
-
-      unsubSuggestions = onSnapshot(query(collection(db, 'suggestions'), limit(200)), snap => {
-        const list: any[] = [];
-        snap.forEach(d => list.push({ id: d.id, ...d.data() }));
-        list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-        setSuggestionsList(list);
-      });
-
-      unsubAudit = onSnapshot(query(collection(db, 'auditLogs'), limit(120)), snap => {
-        const list: any[] = [];
-        snap.forEach(d => list.push({ id: d.id, ...d.data() }));
-        list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-        setAuditLogs(list.slice(0, 100));
-      });
-
-      unsubPromos = onSnapshot(query(collection(db, 'promoCodes'), limit(150)), snap => {
-        const list: any[] = [];
-        snap.forEach(d => list.push({ id: d.id, ...d.data() }));
-        list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-        setPromoCodesList(list);
-      });
-
-      unsubComments = onSnapshot(query(collection(db, 'comments'), limit(200)), snap => {
-        const list: any[] = [];
-        snap.forEach(d => list.push({ id: d.id, _collection: 'comments', ...d.data() }));
-        list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-        setLiveComments(list);
-      });
-
-      unsubArena = onSnapshot(query(collection(db, 'arenaFeed'), limit(150)), snap => {
-        const list: any[] = [];
-        snap.forEach(d => list.push({ id: d.id, _collection: 'arenaFeed', ...d.data() }));
-        list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-        setLiveArenaPosts(list);
-      });
-
-      unsubLeaks = onSnapshot(query(collection(db, 'otakuLeaks'), limit(150)), snap => {
-        const list: any[] = [];
-        snap.forEach(d => list.push({ id: d.id, _collection: 'otakuLeaks', ...d.data() }));
-        list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-        setLiveLeaks(list);
-      });
-
-      unsubApiConfig = onSnapshot(doc(db, 'globalSettings', 'apiConfig'), (snap) => {
-        if (!snap.exists()) return;
-        const d = snap.data() as any;
-        const clean = normalizeRemoteApiUrl(d?.permanentApiUrl);
-        if (clean) {
-          setActiveGlobalApiUrl(clean);
-          syncGlobalPermanentApiUrlFromConfig(clean, d?.updatedAtMs || parseTimestampMs(d?.updatedAt));
+      let lastSnapshotErrAt = 0;
+      const reportListenerError = (label: string) => (err: any) => {
+        console.warn(`[AdminDashboard] listener failed (${label}):`, err?.message || err);
+        const now = Date.now();
+        if (now - lastSnapshotErrAt > 12000) {
+          lastSnapshotErrAt = now;
+          notify(`تعذر تحديث ${label} (${err?.code === 'permission-denied' ? 'تحقق من صلاحيات الحساب' : 'خطأ في الاتصال'})`, 'error');
         }
-        if (d?.updatedAtIso) setApiUrlUpdatedAtIso(String(d.updatedAtIso));
-        if (d?.updatedByEmail) setApiUrlUpdatedBy(String(d.updatedByEmail));
-      });
+      };
 
-      unsubSourcesRegistry = onSnapshot(doc(db, 'globalSettings', 'sourcesRegistry'), (snap) => {
-        if (!snap.exists()) return;
-        const d = snap.data() as any;
-        if (d && Array.isArray(d.sources)) {
-          const synced = setRuntimeSourcesRegistry(d, true);
-          if (!sourcesDirtyRef.current) {
-            _setSourcesRegistryDraft(synced);
+      unsubReports = onSnapshot(
+        query(collection(db, 'reports'), limit(200)),
+        snap => {
+          const list: any[] = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+          setReports(list);
+        },
+        reportListenerError('البلاغات')
+      );
+
+      unsubBans = onSnapshot(
+        query(collection(db, 'bannedUsers'), limit(300)),
+        snap => {
+          const list: any[] = [];
+          snap.forEach(d => list.push({ id: d.id, uid: d.id, ...d.data() }));
+          setBannedUsers(list);
+        },
+        reportListenerError('قائمة الحظر')
+      );
+
+      unsubRoles = onSnapshot(
+        query(collection(db, 'globalRoles'), limit(200)),
+        snap => {
+          const list: any[] = [];
+          snap.forEach(d => list.push({ id: d.id, uid: d.id, ...d.data() }));
+          setUsersInfo(list);
+        },
+        reportListenerError('الرتب والصلاحيات')
+      );
+
+      unsubUsers = onSnapshot(
+        query(collection(db, 'users'), limit(300)),
+        snap => {
+          const list: any[] = [];
+          snap.forEach(d => list.push({ id: d.id, uid: d.id, ...d.data() }));
+          setAllUsers(list);
+        },
+        reportListenerError('قائمة الأعضاء')
+      );
+
+      unsubRecs = onSnapshot(
+        query(collection(db, 'recommendations'), limit(200)),
+        snap => {
+          const list: any[] = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+          setRecommendations(list as Recommendation[]);
+        },
+        reportListenerError('التوصيات')
+      );
+
+      unsubSuggestions = onSnapshot(
+        query(collection(db, 'suggestions'), limit(200)),
+        snap => {
+          const list: any[] = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+          setSuggestionsList(list);
+        },
+        reportListenerError('الاقتراحات')
+      );
+
+      unsubAudit = onSnapshot(
+        query(collection(db, 'auditLogs'), limit(120)),
+        snap => {
+          const list: any[] = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+          setAuditLogs(list.slice(0, 100));
+        },
+        reportListenerError('سجل الإدارة')
+      );
+
+      unsubPromos = onSnapshot(
+        query(collection(db, 'promoCodes'), limit(150)),
+        snap => {
+          const list: any[] = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+          setPromoCodesList(list);
+        },
+        reportListenerError('الأكواد')
+      );
+
+      unsubComments = onSnapshot(
+        query(collection(db, 'comments'), limit(200)),
+        snap => {
+          const list: any[] = [];
+          snap.forEach(d => list.push({ id: d.id, _collection: 'comments', ...d.data() }));
+          list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+          setLiveComments(list);
+        },
+        reportListenerError('التعليقات')
+      );
+
+      unsubArena = onSnapshot(
+        query(collection(db, 'arenaFeed'), limit(150)),
+        snap => {
+          const list: any[] = [];
+          snap.forEach(d => list.push({ id: d.id, _collection: 'arenaFeed', ...d.data() }));
+          list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+          setLiveArenaPosts(list);
+        },
+        reportListenerError('منشورات الحلبة')
+      );
+
+      unsubLeaks = onSnapshot(
+        query(collection(db, 'otakuLeaks'), limit(150)),
+        snap => {
+          const list: any[] = [];
+          snap.forEach(d => list.push({ id: d.id, _collection: 'otakuLeaks', ...d.data() }));
+          list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+          setLiveLeaks(list);
+        },
+        reportListenerError('التسريبات')
+      );
+
+      unsubApiConfig = onSnapshot(
+        doc(db, 'globalSettings', 'apiConfig'),
+        (snap) => {
+          if (!snap.exists()) return;
+          const d = snap.data() as any;
+          const clean = normalizeRemoteApiUrl(d?.permanentApiUrl);
+          if (clean) {
+            setActiveGlobalApiUrl(clean);
+            syncGlobalPermanentApiUrlFromConfig(clean, d?.updatedAtMs || parseTimestampMs(d?.updatedAt));
           }
-        }
-      });
+          if (d?.updatedAtIso) setApiUrlUpdatedAtIso(String(d.updatedAtIso));
+          if (d?.updatedByEmail) setApiUrlUpdatedBy(String(d.updatedByEmail));
+        },
+        reportListenerError('إعدادات الخادم')
+      );
+
+      unsubSourcesRegistry = onSnapshot(
+        doc(db, 'globalSettings', 'sourcesRegistry'),
+        (snap) => {
+          if (!snap.exists()) return;
+          const d = snap.data() as any;
+          if (d && Array.isArray(d.sources)) {
+            const synced = setRuntimeSourcesRegistry(d, true);
+            if (!sourcesDirtyRef.current) {
+              _setSourcesRegistryDraft(synced);
+            }
+          }
+        },
+        reportListenerError('سجل المصادر')
+      );
 
       if (auth.currentUser?.uid) {
-        unsubPerms = onSnapshot(doc(db, 'globalRoles', auth.currentUser.uid), snap => {
-          if (snap.exists()) {
-            const d = snap.data();
-            setModPerms({
-              canBan: d.canBan ?? false,
-              canNotify: d.canNotify ?? false,
-              canManageSettings: d.canManageSettings ?? false,
-              canViewRoles: d.canViewRoles ?? false
-            });
-          }
-        });
+        unsubPerms = onSnapshot(
+          doc(db, 'globalRoles', auth.currentUser.uid),
+          snap => {
+            if (snap.exists()) {
+              const d = snap.data();
+              setModPerms({
+                canBan: d.canBan ?? false,
+                canNotify: d.canNotify ?? false,
+                canManageSettings: d.canManageSettings ?? false,
+                canViewRoles: d.canViewRoles ?? false
+              });
+            }
+          },
+          reportListenerError('صلاحيات المشرف')
+        );
       }
     };
 
@@ -830,7 +918,7 @@ export default function AdminDashboardView({
     };
   }, [mangaBannerSearchQuery, mangaSliderMode]);
 
-  // Real Anime Search for Content Curation (Pinning & Hiding)
+  // Real Anime / Manga Search for Content Curation (Pinning & Hiding)
   useEffect(() => {
     const q = curationSearchQuery.trim();
     if (workspace !== 'platform' || platformSubTab !== 'curation' || q.length < 2) {
@@ -843,9 +931,11 @@ export default function AdminDashboardView({
     const timer = setTimeout(async () => {
       setIsSearchingCurationAnime(true);
       try {
-        const res = await fetch(`/api/anime/search?q=${encodeURIComponent(q)}`, {
-          signal: controller.signal
-        });
+        const endpoint =
+          curationMediaType === 'manga'
+            ? `/api/manga/search?q=${encodeURIComponent(q)}`
+            : `/api/anime/search?q=${encodeURIComponent(q)}`;
+        const res = await fetch(endpoint, { signal: controller.signal });
         const json = await res.json();
         if (json.success && Array.isArray(json.data)) {
           setCurationSearchResults(json.data.slice(0, 12));
@@ -863,7 +953,7 @@ export default function AdminDashboardView({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [curationSearchQuery, workspace, platformSubTab]);
+  }, [curationSearchQuery, workspace, platformSubTab, curationMediaType]);
 
   // Auto-resolve missing anime titles & posters for older recommendations and self-heal Firestore docs
   useEffect(() => {
@@ -1622,7 +1712,7 @@ export default function AdminDashboardView({
         updatedAt: new Date().toISOString()
       };
       await moderationService.updateGlobalSettings('animeCuration', payload);
-      localStorage.setItem('adminAnimeCuration', JSON.stringify(payload));
+      writeCachedAnimeCuration({ pinnedAnime: pList, hiddenAnime: hList });
       writeAudit(
         'settings',
         'تخصيص وتثبيت الأنميات',
@@ -1636,14 +1726,46 @@ export default function AdminDashboardView({
     }
   };
 
+  const saveMangaCuration = async (nextPinned?: any[], nextHidden?: any[]) => {
+    const pList = nextPinned !== undefined ? nextPinned : pinnedMangaList;
+    const hList = nextHidden !== undefined ? nextHidden : hiddenMangaList;
+    try {
+      setIsSavingCuration(true);
+      const payload = {
+        pinnedManga: pList,
+        hiddenManga: hList,
+        updatedAt: new Date().toISOString()
+      };
+      await moderationService.updateGlobalSettings('mangaCuration', payload);
+      writeCachedMangaCuration({ pinnedManga: pList, hiddenManga: hList });
+      writeAudit(
+        'settings',
+        'تخصيص وتثبيت المانجا والمانهوا',
+        `تحديث القائمة (${pList.length} عمل مثبت، ${hList.length} عمل مخفي)`
+      );
+      notify('تم حفظ وتطبيق إعدادات تثبيت وإخفاء المانجا والمانهوا فوراً');
+    } catch {
+      notify('تعذر حفظ إعدادات تثبيت المانجا والمانهوا', 'error');
+    } finally {
+      setIsSavingCuration(false);
+    }
+  };
+
   const handleSendNotification = async () => {
     if (!notifTitle.trim() || !notifBody.trim()) return;
+    const isSpecific = notifTargetChoice === 'specific';
+    if (isSpecific && !notifTargetUid.trim()) {
+      notify('يرجى اختيار العضو المستلم أو إدخال معرّفه أولاً', 'error');
+      return;
+    }
+    const resolvedUid = isSpecific ? resolveUserByUsernameOrUid(notifTargetUid) : 'all';
+    if (isSpecific && !resolvedUid) {
+      notify('تعذر تحديد العضو المستلم', 'error');
+      return;
+    }
     try {
       setIsSendingNotif(true);
-      await moderationService.authorizeServerModerationAction(
-        'send_broadcast',
-        notifTargetChoice === 'all' ? 'all' : notifTargetUid
-      );
+      await moderationService.authorizeServerModerationAction('send_broadcast', resolvedUid);
       let finalLink = '';
       if (interactiveLinkChoice === 'rewards') finalLink = 'rewards';
       else if (interactiveLinkChoice === 'recent_episodes') finalLink = 'recent_episodes';
@@ -1660,12 +1782,7 @@ export default function AdminDashboardView({
         notifImageUrl.trim() ||
         (interactiveLinkChoice === 'anime' && selectedNotifAnime?.posterUrl ? selectedNotifAnime.posterUrl : undefined);
 
-      if (notifTargetChoice === 'specific') {
-        if (!notifTargetUid.trim()) {
-          notify('يرجى إدخال اسم المستخدم أو UID للمستلم', 'error');
-          return;
-        }
-        const resolvedUid = resolveUserByUsernameOrUid(notifTargetUid);
+      if (isSpecific) {
         await notificationsService.createUserNotification(resolvedUid, {
           title: notifTitle.trim(),
           body: notifBody.trim(),
@@ -1687,7 +1804,7 @@ export default function AdminDashboardView({
 
       writeAudit(
         'broadcast',
-        notifTargetChoice === 'all' ? 'جميع الأعضاء' : getUserNameByUid(notifTargetUid),
+        isSpecific ? getUserNameByUid(resolvedUid) : 'جميع الأعضاء',
         `إرسال إشعار: "${notifTitle.trim()}"`
       );
       setNotifTitle('');
@@ -1697,7 +1814,7 @@ export default function AdminDashboardView({
       setAnimeSearchQuery('');
       setAnimeSuggestions([]);
       setInteractiveLinkChoice('none');
-      notify('تم بث وإرسال الإشعار بنجاح');
+      notify(isSpecific ? `تم إرسال الإشعار إلى ${getUserNameByUid(resolvedUid)} بنجاح` : 'تم بث الإشعار لجميع الأعضاء بنجاح');
     } catch (err: any) {
       notify(err?.message || 'حدث خطأ أثناء إرسال الإشعار', 'error');
     } finally {
@@ -1747,7 +1864,7 @@ export default function AdminDashboardView({
         updatedAt: new Date().toISOString()
       };
       await moderationService.updateGlobalSettings('slider', payload);
-      localStorage.setItem('adminSliderSettings', JSON.stringify(payload));
+      writeCachedSliderSettings(payload);
 
       await moderationService.updateGlobalSettings('telegramLinks', {
         helpTelegramUrl,
@@ -2431,10 +2548,16 @@ export default function AdminDashboardView({
             setMassGrantSegment,
             isGrantingMass,
             setIsGrantingMass,
+            curationMediaType,
+            setCurationMediaType,
             pinnedAnimeList,
             setPinnedAnimeList,
             hiddenAnimeList,
             setHiddenAnimeList,
+            pinnedMangaList,
+            setPinnedMangaList,
+            hiddenMangaList,
+            setHiddenMangaList,
             curationSearchQuery,
             setCurationSearchQuery,
             curationSearchResults,
@@ -2443,6 +2566,9 @@ export default function AdminDashboardView({
             setIsSearchingCurationAnime,
             pinEpisodeInput,
             setPinEpisodeInput,
+            pinChapterInput,
+            setPinChapterInput,
+            saveMangaCuration,
             isSavingCuration,
             setIsSavingCuration,
             modPerms,

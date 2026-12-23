@@ -15,7 +15,8 @@ import {
   Shuffle,
   Film,
   Crown,
-  Mic
+  Mic,
+  Pin
 } from 'lucide-react';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -40,6 +41,10 @@ import { LongPressCopy } from '../components/LongPressCopy';
 import {
   DEFAULT_DUAL_HOME_CONFIG,
   normalizeDualHomeConfig,
+  readCachedAnimeCuration,
+  readCachedSliderSettings,
+  writeCachedAnimeCuration,
+  writeCachedSliderSettings,
   type BannerStyle,
   type DualHomeConfig,
 } from '../types/platformConfig';
@@ -254,7 +259,7 @@ export default function HomeView({
   const [animeCuration, setAnimeCuration] = useState<{
     pinnedAnime: any[];
     hiddenAnime: any[];
-  }>({ pinnedAnime: [], hiddenAnime: [] });
+  }>(() => readCachedAnimeCuration());
 
   const [sliderSettings, setSliderSettings] = useState<{
     limit: number;
@@ -265,15 +270,20 @@ export default function HomeView({
     speed: number;
     globalAnnouncement: string;
     dualHomeConfig: DualHomeConfig;
-  }>({
-    limit: 5,
-    season: 'auto',
-    sliderMode: 'best_season',
-    animeBannerStyle: 'classic',
-    customAnime: [],
-    speed: 4,
-    globalAnnouncement: '',
-    dualHomeConfig: DEFAULT_DUAL_HOME_CONFIG,
+  }>(() => {
+    const cached = readCachedSliderSettings();
+    return {
+      limit: Math.min(10, Math.max(1, Number(cached?.limit) || 5)),
+      season: cached?.season || 'auto',
+      sliderMode: cached?.sliderMode || 'best_season',
+      animeBannerStyle: cached?.animeBannerStyle || 'classic',
+      customAnime: Array.isArray(cached?.customAnime) ? cached!.customAnime : [],
+      speed: Math.min(15, Math.max(2, Number(cached?.speed) || 4)),
+      globalAnnouncement: cached?.globalAnnouncement || '',
+      dualHomeConfig: cached?.dualHomeConfig
+        ? normalizeDualHomeConfig(cached.dualHomeConfig)
+        : DEFAULT_DUAL_HOME_CONFIG,
+    };
   });
 
   const fallbackHeroItems = useMemo(() => {
@@ -588,11 +598,13 @@ export default function HomeView({
       (snap) => {
         if (snap.exists()) {
           const fireConfigs = snap.data() as any;
+          const nextDual = normalizeDualHomeConfig(fireConfigs.dualHomeConfig);
+          writeCachedSliderSettings({ ...fireConfigs, dualHomeConfig: nextDual });
           setSliderSettings((prev) => ({
             ...prev,
             ...fireConfigs,
             animeBannerStyle: fireConfigs.animeBannerStyle || prev.animeBannerStyle || 'classic',
-            dualHomeConfig: normalizeDualHomeConfig(fireConfigs.dualHomeConfig),
+            dualHomeConfig: nextDual,
           }));
           const nextSeason = fireConfigs.season || 'auto';
           const nextMode = fireConfigs.sliderMode || 'best_season';
@@ -621,6 +633,7 @@ export default function HomeView({
             hiddenAnime: Array.isArray(d.hiddenAnime) ? d.hiddenAnime : []
           };
           setAnimeCuration(cur);
+          writeCachedAnimeCuration(cur);
         }
       },
       () => {}
@@ -678,27 +691,13 @@ export default function HomeView({
       ? dashboard.recentEpisodes
       : [];
 
+  const displayPinnedAnime = useMemo(() => {
+    if (!animeCuration.pinnedAnime.length) return [];
+    return animeCuration.pinnedAnime.filter((p: any) => p && !isHiddenByAdmin(p));
+  }, [animeCuration]);
+
   const displayRecentEpisodes = useMemo(() => {
-    const filtered = rawRecentEpisodes.filter((ep: any) => !isHiddenByAdmin(ep));
-    if (!animeCuration.pinnedAnime.length) return filtered;
-    const pinnedFormatted = animeCuration.pinnedAnime.map((p: any, idx: number) => ({
-      _id: `pinned-${p._id}-${idx}`,
-      episodeNumber: p.pinnedEpisode || 'مُثبت',
-      title: p.title,
-      isPinned: true,
-      animeId: {
-        _id: p._id,
-        title: p.title,
-        titleAr: p.title,
-        posterUrl: p.posterUrl,
-        thumbnailUrl: p.posterUrl
-      }
-    }));
-    const pinnedIds = new Set(animeCuration.pinnedAnime.map((p: any) => String(p._id)));
-    const rest = filtered.filter(
-      (ep: any) => !pinnedIds.has(String(ep.animeId?._id || ep._id))
-    );
-    return [...pinnedFormatted, ...rest];
+    return rawRecentEpisodes.filter((ep: any) => !isHiddenByAdmin(ep));
   }, [rawRecentEpisodes, animeCuration]);
 
   const displayPopular = useMemo(() => {
@@ -971,6 +970,62 @@ export default function HomeView({
           </motion.section>
         )}
       </AnimatePresence>
+
+      {/* 3.5 Independent Pinned Anime Section — أعمال مثبّتة */}
+      {(animeSec.pinnedWorks !== false) && displayPinnedAnime.length > 0 && (
+        <section className="px-4 md:px-8">
+          <div className="flex justify-between items-center mb-2.5 max-w-7xl mx-auto">
+            <div className="flex items-center gap-2">
+              <span className="w-1 h-5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
+              <h3 className="text-white font-black text-base sm:text-lg flex items-center gap-2">
+                <Pin size={16} className="text-emerald-400 shrink-0" />
+                <span>أعمال مثبّتة</span>
+              </h3>
+            </div>
+          </div>
+          <div className="flex gap-3.5 overflow-x-auto pb-1.5 hide-scrollbar max-w-7xl mx-auto items-stretch snap-x snap-mandatory">
+            {displayPinnedAnime.map((p: any, idx: number) => {
+              const targetId = String(p._id || p.id || '');
+              const titleStr = getUnifiedWorkTitle(p, 'Anime');
+              return (
+                <div
+                  key={`pinned-anime-${targetId}-${idx}`}
+                  tabIndex={0}
+                  data-tv-focusable="true"
+                  onClick={() => {
+                    if (!targetId) return;
+                    rememberAnimeSlugHint(targetId, { title: titleStr });
+                    onAnimeClick?.(targetId);
+                  }}
+                  onMouseEnter={() => targetId && prefetchDetails(targetId)}
+                  className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[196px] lg:w-[214px] xl:w-[228px]'} flex-shrink-0 flex flex-col rounded-2xl overflow-hidden bg-neutral-900/90 border border-emerald-500/35 hover:border-emerald-400 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] shadow-lg group`}
+                >
+                  <div className="relative aspect-[3/4] w-full overflow-hidden bg-neutral-950">
+                    <ContainedArtwork
+                      src={p.posterUrl || FALLBACK_POSTER_DATA_URL}
+                      alt={titleStr}
+                      className="w-full h-full"
+                      imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                    <span className="absolute top-2 right-2 z-10 px-2 py-0.5 rounded-md bg-emerald-500 text-black text-[10px] font-black shadow flex items-center gap-1">
+                      <Pin size={10} />
+                      <span>{p.pinnedEpisode && p.pinnedEpisode !== 'مُثبت' ? `حلقة ${p.pinnedEpisode}` : 'مثبّت'}</span>
+                    </span>
+                    <div
+                      className="absolute inset-x-0 bottom-0 pt-8 pb-2.5 px-2.5 bg-gradient-to-t from-black/95 via-black/60 to-transparent"
+                      style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98)' }}
+                    >
+                      <h4 className="font-bold text-xs md:text-sm text-white line-clamp-2 leading-snug">
+                        <LongPressCopy text={titleStr}>{titleStr}</LongPressCopy>
+                      </h4>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* 4. Latest Episodes (Device-Only + Manual Refresh) */}
       {animeSec.latestEpisodes && (

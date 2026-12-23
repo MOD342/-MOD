@@ -31,6 +31,7 @@ import { useAdminDashboard } from "./AdminDashboardContext";
 import { useDeviceDisplay } from "../../hooks/useDeviceDisplay";
 import RewardedVideoAdModal from "../../components/RewardedVideoAdModal";
 import AdminOrdersAndEconomyPanel from "../../components/AdminOrdersAndEconomyPanel";
+import { AdminSecretsChecklistCard } from "./AdminSecretsChecklistCard";
 import { auth } from "../../firebase";
 import { EditableNumberInput } from "../../components/EditableNumberInput";
 import type { BannerStyle, DualHomeConfig } from "../../types/platformConfig";
@@ -156,16 +157,26 @@ export const AdminPlatformTab: React.FC = () => {
     setCommSubTab,
     platformSubTab,
     setPlatformSubTab,
+    curationMediaType,
+    setCurationMediaType,
     pinnedAnimeList,
     setPinnedAnimeList,
     hiddenAnimeList,
     setHiddenAnimeList,
+    pinnedMangaList,
+    setPinnedMangaList,
+    hiddenMangaList,
+    setHiddenMangaList,
     curationSearchQuery,
     setCurationSearchQuery,
     curationSearchResults,
+    setCurationSearchResults,
     isSearchingCurationAnime,
     pinEpisodeInput,
     setPinEpisodeInput,
+    pinChapterInput,
+    setPinChapterInput,
+    saveMangaCuration,
     sliderLimit,
     setSliderLimit,
     sliderSeason,
@@ -1089,6 +1100,7 @@ export const AdminPlatformTab: React.FC = () => {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {(
                         [
+                          { key: "pinnedWorks", label: "الأعمال المثبّتة" },
                           { key: "continueWatching", label: "استكمال المشاهدة" },
                           { key: "latestEpisodes", label: "أحدث الحلقات" },
                           { key: "trending", label: "الأكثر رواجاً" },
@@ -1107,7 +1119,7 @@ export const AdminPlatformTab: React.FC = () => {
                           <span className="text-xs font-bold text-zinc-200">{sec.label}</span>
                           <input
                             type="checkbox"
-                            checked={dualHomeConfig.animeSections[sec.key]}
+                            checked={dualHomeConfig.animeSections[sec.key] !== false}
                             onChange={e =>
                               setDualHomeConfig((prev: DualHomeConfig) => ({
                                 ...prev,
@@ -1133,9 +1145,11 @@ export const AdminPlatformTab: React.FC = () => {
                     <div className="space-y-2">
                       {(
                         [
+                          { key: "pinnedWorks", label: "الأعمال المثبّتة" },
                           { key: "continueReading", label: "استكمال القراءة" },
+                          { key: "latestChapters", label: "أحدث الفصول" },
                           { key: "trending", label: "الأكثر قراءة ورواجاً" },
-                          { key: "latestCatalog", label: "أحدث الفصول والكتالوج الموحد" },
+                          { key: "latestCatalog", label: "كتالوج المانجا والمانهوا" },
                         ] as const
                       ).map(sec => (
                         <label
@@ -1145,7 +1159,7 @@ export const AdminPlatformTab: React.FC = () => {
                           <span className="text-xs font-bold text-zinc-200">{sec.label}</span>
                           <input
                             type="checkbox"
-                            checked={dualHomeConfig.mangaSections[sec.key]}
+                            checked={dualHomeConfig.mangaSections[sec.key] !== false}
                             onChange={e =>
                               setDualHomeConfig((prev: DualHomeConfig) => ({
                                 ...prev,
@@ -1178,221 +1192,297 @@ export const AdminPlatformTab: React.FC = () => {
           {/* ============================================================
               SUB-TAB 2: ANIME CURATION
              ============================================================ */}
-          {platformSubTab === "curation" && (
-            <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-5">
-              <div className="border-b border-zinc-800/80 pb-3">
-                <h2 className="text-sm font-black text-white">تثبيت وإخفاء الأنميات في الموقع</h2>
-                <p className="text-xs text-zinc-400 mt-0.5">
-                  ابحث عن أي أنمي لتثبيته في مقدمة «أحدث الحلقات» أو إخفائه من قوائم العرض الرئيسية
-                </p>
-              </div>
+          {platformSubTab === "curation" && (() => {
+            const isMangaMode = curationMediaType === "manga";
+            const activePinnedList: any[] = isMangaMode ? (pinnedMangaList || []) : (pinnedAnimeList || []);
+            const activeHiddenList: any[] = isMangaMode ? (hiddenMangaList || []) : (hiddenAnimeList || []);
+            const activeTagValue = isMangaMode ? (pinChapterInput ?? "") : (pinEpisodeInput ?? "");
+            const setActiveTagValue = isMangaMode ? setPinChapterInput : setPinEpisodeInput;
+            const persistActive = (nextPinned: any[], nextHidden: any[]) => {
+              if (isMangaMode) {
+                setPinnedMangaList(nextPinned);
+                setHiddenMangaList(nextHidden);
+                saveMangaCuration(nextPinned, nextHidden);
+              } else {
+                setPinnedAnimeList(nextPinned);
+                setHiddenAnimeList(nextHidden);
+                saveAnimeCuration(nextPinned, nextHidden);
+              }
+            };
 
-              {/* Search & Action Bar */}
-              <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                  <div className="md:col-span-2 relative">
-                    <Search size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
-                    <input
-                      type="text"
-                      value={curationSearchQuery}
-                      onChange={e => setCurationSearchQuery(e.target.value)}
-                      placeholder="ابحث عن الأنمي بالعربية أو الإنجليزية..."
-                      className="w-full min-h-[44px] bg-zinc-900 border border-zinc-800 rounded-xl pr-10 pl-3 text-xs text-white focus:outline-none focus:border-[#FF1744]"
-                    />
-                  </div>
+            return (
+              <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-zinc-800/80 pb-3">
                   <div>
-                    <input
-                      type="text"
-                      value={pinEpisodeInput}
-                      onChange={e => setPinEpisodeInput(e.target.value)}
-                      placeholder="وسم الحلقة عند التثبيت (مثال: 12)"
-                      className="w-full min-h-[44px] bg-zinc-900 border border-zinc-800 rounded-xl px-3 text-xs text-white focus:outline-none focus:border-[#FF1744]"
-                    />
+                    <h2 className="text-sm font-black text-white">تثبيت وإخفاء الأعمال (الأنمي والمانجا والمانهوا)</h2>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      تظهر الأعمال المثبّتة في قسم مستقل باسم «أعمال مثبّتة» على الشاشة الرئيسية الخاصة بها، وتُزال الأعمال المخفية من جميع قوائم العرض.
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-xl bg-zinc-950 border border-zinc-800 p-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCurationMediaType("anime");
+                        setCurationSearchQuery("");
+                        setCurationSearchResults([]);
+                      }}
+                      className={`min-h-[38px] px-4 rounded-lg text-xs font-black transition cursor-pointer ${
+                        !isMangaMode
+                          ? "bg-[#FF1744] text-white shadow"
+                          : "text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      أنمي ({(pinnedAnimeList || []).length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCurationMediaType("manga");
+                        setCurationSearchQuery("");
+                        setCurationSearchResults([]);
+                      }}
+                      className={`min-h-[38px] px-4 rounded-lg text-xs font-black transition cursor-pointer ${
+                        isMangaMode
+                          ? "bg-purple-600 text-white shadow"
+                          : "text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      مانجا ومانهوا ({(pinnedMangaList || []).length})
+                    </button>
                   </div>
                 </div>
 
-                {curationSearchQuery.trim().length >= 2 && (
-                  <div className="bg-zinc-900 border border-zinc-800 rounded-xl max-h-60 overflow-y-auto divide-y divide-zinc-800/60">
-                    {isSearchingCurationAnime ? (
-                      <div className="py-4 text-center text-xs text-zinc-400">جاري البحث...</div>
-                    ) : curationSearchResults.length > 0 ? (
-                      curationSearchResults.map((animeItem: any, cIdx: number) => {
-                        const animeIdStr = String(animeItem._id || animeItem.mal_id || animeItem.id || cIdx);
-                        const poster =
-                          animeItem.posterUrl ||
-                          animeItem.images?.jpg?.large_image_url ||
-                          animeItem.images?.jpg?.image_url ||
-                          "";
-                        const titleStr = animeItem.title || animeItem.title_english || "Anime";
-                        const isPinned = pinnedAnimeList.some(p => String(p._id) === animeIdStr);
-                        const isHidden = hiddenAnimeList.some(h => String(h._id) === animeIdStr);
+                {/* Search & Action Bar */}
+                <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    <div className="md:col-span-2 relative">
+                      <Search size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+                      <input
+                        type="text"
+                        value={curationSearchQuery}
+                        onChange={e => setCurationSearchQuery(e.target.value)}
+                        placeholder={
+                          isMangaMode
+                            ? "ابحث عن مانجا أو مانهوا بالعربية أو الإنجليزية..."
+                            : "ابحث عن الأنمي بالعربية أو الإنجليزية..."
+                        }
+                        className="w-full min-h-[44px] bg-zinc-900 border border-zinc-800 rounded-xl pr-10 pl-3 text-xs text-white focus:outline-none focus:border-[#FF1744]"
+                      />
+                    </div>
+                    <div>
+                      <input
+                        type="text"
+                        value={activeTagValue}
+                        onChange={e => setActiveTagValue(e.target.value)}
+                        placeholder={
+                          isMangaMode
+                            ? "وسم الفصل أو الشارة (مثال: مميز أو فصل 120)"
+                            : "وسم الحلقة أو الشارة (مثال: 12 أو جديد)"
+                        }
+                        className="w-full min-h-[44px] bg-zinc-900 border border-zinc-800 rounded-xl px-3 text-xs text-white focus:outline-none focus:border-[#FF1744]"
+                      />
+                    </div>
+                  </div>
 
-                        return (
+                  {curationSearchQuery.trim().length >= 2 && (
+                    <div className="bg-zinc-900 border border-zinc-800 rounded-xl max-h-60 overflow-y-auto divide-y divide-zinc-800/60">
+                      {isSearchingCurationAnime ? (
+                        <div className="py-4 text-center text-xs text-zinc-400">جاري البحث...</div>
+                      ) : curationSearchResults.length > 0 ? (
+                        curationSearchResults.map((workItem: any, cIdx: number) => {
+                          const workIdStr = String(workItem._id || workItem.mal_id || workItem.id || cIdx);
+                          const poster =
+                            workItem.posterUrl ||
+                            workItem.coverUrl ||
+                            workItem.images?.jpg?.large_image_url ||
+                            workItem.images?.jpg?.image_url ||
+                            "";
+                          const titleStr = workItem.title || workItem.titleAr || workItem.title_english || "Work";
+                          const isPinned = activePinnedList.some(p => String(p._id) === workIdStr);
+                          const isHidden = activeHiddenList.some(h => String(h._id) === workIdStr);
+
+                          return (
+                            <div
+                              key={`curation-res-${curationMediaType}-${workIdStr}-${cIdx}`}
+                              className="p-2.5 hover:bg-zinc-800/60 flex items-center justify-between gap-2 text-xs transition"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <img
+                                  src={poster}
+                                  alt=""
+                                  referrerPolicy="no-referrer"
+                                  className="w-8 h-11 rounded object-cover shrink-0 bg-zinc-950"
+                                />
+                                <div className="min-w-0">
+                                  <span className="font-bold text-white truncate block">{titleStr}</span>
+                                  {isMangaMode && workItem.originLabel && (
+                                    <span className="text-[10px] text-purple-300 font-bold">{workItem.originLabel}</span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={isPinned}
+                                  onClick={() => {
+                                    const tag = activeTagValue.trim() || undefined;
+                                    const newEntry = isMangaMode
+                                      ? {
+                                          _id: workIdStr,
+                                          title: titleStr,
+                                          posterUrl: poster,
+                                          originLabel: workItem.originLabel || undefined,
+                                          pinnedBadge: tag,
+                                        }
+                                      : {
+                                          _id: workIdStr,
+                                          title: titleStr,
+                                          posterUrl: poster,
+                                          pinnedEpisode: tag,
+                                        };
+                                    const nextPinned = [...activePinnedList, newEntry];
+                                    setActiveTagValue("مُثبت");
+                                    setCurationSearchQuery("");
+                                    persistActive(nextPinned, activeHiddenList);
+                                  }}
+                                  className="min-h-[38px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-[11px] font-bold cursor-pointer transition"
+                                >
+                                  {isPinned ? "مُثبت" : "تثبيت"}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isHidden}
+                                  onClick={() => {
+                                    const nextHidden = [
+                                      ...activeHiddenList,
+                                      {
+                                        _id: workIdStr,
+                                        title: titleStr,
+                                        posterUrl: poster,
+                                      },
+                                    ];
+                                    setCurationSearchQuery("");
+                                    persistActive(activePinnedList, nextHidden);
+                                  }}
+                                  className="min-h-[38px] px-3 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/30 disabled:opacity-40 text-rose-300 text-[11px] font-bold cursor-pointer transition"
+                                >
+                                  {isHidden ? "مخفي" : "إخفاء"}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div className="py-4 text-center text-xs text-zinc-500">لا توجد نتائج مطابقة</div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Pinned & Hidden Lists Side-by-Side (Book-posture safe) */}
+                <div
+                  className="grid grid-cols-1 lg:grid-cols-2 gap-4"
+                  style={display.isBookPosture ? { gap: "var(--fold-hinge-gap, 24px)" } : undefined}
+                >
+                  {/* Pinned List */}
+                  <div className="bg-zinc-950/70 border border-zinc-800/80 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
+                      <span className="text-xs font-black text-emerald-400 flex items-center gap-1.5 tabular-nums">
+                        <Pin size={14} />
+                        <span>{isMangaMode ? "مانجا ومانهوا مثبتة" : "أنميات مثبتة"} ({activePinnedList.length})</span>
+                      </span>
+                    </div>
+                    {activePinnedList.length === 0 ? (
+                      <div className="py-8 text-center text-zinc-500 text-xs">
+                        {isMangaMode ? "لا توجد أعمال مانجا أو مانهوا مثبتة حالياً" : "لا توجد أنميات مثبتة حالياً"}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {activePinnedList.map((item, idx) => (
                           <div
-                            key={`curation-res-${animeIdStr}-${cIdx}`}
-                            className="p-2.5 hover:bg-zinc-800/60 flex items-center justify-between gap-2 text-xs transition"
+                            key={`${curationMediaType}-pin-${item._id}-${idx}`}
+                            className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-2.5 flex items-center justify-between gap-2"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <img
-                                src={poster}
+                                src={item.posterUrl}
                                 alt=""
                                 referrerPolicy="no-referrer"
                                 className="w-8 h-11 rounded object-cover shrink-0 bg-zinc-950"
                               />
-                              <span className="font-bold text-white truncate">{titleStr}</span>
+                              <div className="min-w-0">
+                                <span className="text-xs font-bold text-white truncate block">{item.title}</span>
+                                <span className="text-[11px] text-emerald-400 font-bold">
+                                  {isMangaMode
+                                    ? `وسم: ${item.pinnedBadge || "مُثبت"}`
+                                    : `حلقة: ${item.pinnedEpisode || "مُثبت"}`}
+                                </span>
+                              </div>
                             </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                disabled={isPinned}
-                                onClick={() => {
-                                  const nextPinned = [
-                                    ...pinnedAnimeList,
-                                    {
-                                      _id: animeIdStr,
-                                      title: titleStr,
-                                      posterUrl: poster,
-                                      pinnedEpisode: pinEpisodeInput.trim() || undefined
-                                    }
-                                  ];
-                                  setPinnedAnimeList(nextPinned);
-                                  setPinEpisodeInput("");
-                                  setCurationSearchQuery("");
-                                  saveAnimeCuration(nextPinned, hiddenAnimeList);
-                                }}
-                                className="min-h-[38px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-[11px] font-bold cursor-pointer transition"
-                              >
-                                {isPinned ? "مُثبت" : "تثبيت"}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isHidden}
-                                onClick={() => {
-                                  const nextHidden = [
-                                    ...hiddenAnimeList,
-                                    {
-                                      _id: animeIdStr,
-                                      title: titleStr,
-                                      posterUrl: poster
-                                    }
-                                  ];
-                                  setHiddenAnimeList(nextHidden);
-                                  setCurationSearchQuery("");
-                                  saveAnimeCuration(pinnedAnimeList, nextHidden);
-                                }}
-                                className="min-h-[38px] px-3 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/30 disabled:opacity-40 text-rose-300 text-[11px] font-bold cursor-pointer transition"
-                              >
-                                {isHidden ? "مخفي" : "إخفاء"}
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = activePinnedList.filter((_, i) => i !== idx);
+                                persistActive(next, activeHiddenList);
+                              }}
+                              className="min-h-[38px] px-3 rounded-lg bg-zinc-800 hover:bg-rose-500/20 text-zinc-300 hover:text-rose-400 text-[11px] font-bold cursor-pointer shrink-0"
+                            >
+                              إلغاء التثبيت
+                            </button>
                           </div>
-                        );
-                      })
-                    ) : (
-                      <div className="py-4 text-center text-xs text-zinc-500">لا توجد نتائج مطابقة</div>
+                        ))}
+                      </div>
                     )}
                   </div>
-                )}
-              </div>
 
-              {/* Pinned & Hidden Lists Side-by-Side (Book-posture safe) */}
-              <div
-                className="grid grid-cols-1 lg:grid-cols-2 gap-4"
-                style={display.isBookPosture ? { gap: "var(--fold-hinge-gap, 24px)" } : undefined}
-              >
-                {/* Pinned List */}
-                <div className="bg-zinc-950/70 border border-zinc-800/80 rounded-2xl p-4 space-y-3">
-                  <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
-                    <span className="text-xs font-black text-emerald-400 flex items-center gap-1.5 tabular-nums">
-                      <Pin size={14} />
-                      <span>أنميات مثبتة ({pinnedAnimeList.length})</span>
-                    </span>
-                  </div>
-                  {pinnedAnimeList.length === 0 ? (
-                    <div className="py-8 text-center text-zinc-500 text-xs">لا توجد أنميات مثبتة حالياً</div>
-                  ) : (
-                    <div className="space-y-2">
-                      {pinnedAnimeList.map((item, idx) => (
-                        <div
-                          key={`${item._id}-${idx}`}
-                          className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-2.5 flex items-center justify-between gap-2"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <img
-                              src={item.posterUrl}
-                              alt=""
-                              referrerPolicy="no-referrer"
-                              className="w-8 h-11 rounded object-cover shrink-0 bg-zinc-950"
-                            />
-                            <div className="min-w-0">
-                              <span className="text-xs font-bold text-white truncate block">{item.title}</span>
-                              <span className="text-[11px] text-emerald-400 font-bold">
-                                حلقة: {item.pinnedEpisode || "مُثبت"}
-                              </span>
+                  {/* Hidden List */}
+                  <div className="bg-zinc-950/70 border border-zinc-800/80 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
+                      <span className="text-xs font-black text-rose-400 flex items-center gap-1.5 tabular-nums">
+                        <EyeOff size={14} />
+                        <span>{isMangaMode ? "مانجا ومانهوا مخفية" : "أنميات مخفية"} ({activeHiddenList.length})</span>
+                      </span>
+                    </div>
+                    {activeHiddenList.length === 0 ? (
+                      <div className="py-8 text-center text-zinc-500 text-xs">
+                        {isMangaMode ? "لا توجد أعمال مانجا أو مانهوا مخفية حالياً" : "لا توجد أنميات مخفية حالياً"}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {activeHiddenList.map((item, idx) => (
+                          <div
+                            key={`${curationMediaType}-hide-${item._id}-${idx}`}
+                            className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-2.5 flex items-center justify-between gap-2"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <img
+                                src={item.posterUrl}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                className="w-8 h-11 rounded object-cover shrink-0 bg-zinc-950 opacity-60"
+                              />
+                              <span className="text-xs font-bold text-zinc-300 truncate">{item.title}</span>
                             </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = activeHiddenList.filter((_, i) => i !== idx);
+                                persistActive(activePinnedList, next);
+                              }}
+                              className="min-h-[38px] px-3 rounded-lg bg-zinc-800 hover:bg-emerald-500/20 text-zinc-300 hover:text-emerald-400 text-[11px] font-bold cursor-pointer shrink-0"
+                            >
+                              إظهار مجدداً
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const next = pinnedAnimeList.filter((_, i) => i !== idx);
-                              setPinnedAnimeList(next);
-                              saveAnimeCuration(next, hiddenAnimeList);
-                            }}
-                            className="min-h-[38px] px-3 rounded-lg bg-zinc-800 hover:bg-rose-500/20 text-zinc-300 hover:text-rose-400 text-[11px] font-bold cursor-pointer shrink-0"
-                          >
-                            إلغاء التثبيت
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Hidden List */}
-                <div className="bg-zinc-950/70 border border-zinc-800/80 rounded-2xl p-4 space-y-3">
-                  <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
-                    <span className="text-xs font-black text-rose-400 flex items-center gap-1.5 tabular-nums">
-                      <EyeOff size={14} />
-                      <span>أنميات مخفية ({hiddenAnimeList.length})</span>
-                    </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  {hiddenAnimeList.length === 0 ? (
-                    <div className="py-8 text-center text-zinc-500 text-xs">لا توجد أنميات مخفية حالياً</div>
-                  ) : (
-                    <div className="space-y-2">
-                      {hiddenAnimeList.map((item, idx) => (
-                        <div
-                          key={`${item._id}-${idx}`}
-                          className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-2.5 flex items-center justify-between gap-2"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <img
-                              src={item.posterUrl}
-                              alt=""
-                              referrerPolicy="no-referrer"
-                              className="w-8 h-11 rounded object-cover shrink-0 bg-zinc-950 opacity-60"
-                            />
-                            <span className="text-xs font-bold text-zinc-300 truncate">{item.title}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const next = hiddenAnimeList.filter((_, i) => i !== idx);
-                              setHiddenAnimeList(next);
-                              saveAnimeCuration(pinnedAnimeList, next);
-                            }}
-                            className="min-h-[38px] px-3 rounded-lg bg-zinc-800 hover:bg-emerald-500/20 text-zinc-300 hover:text-emerald-400 text-[11px] font-bold cursor-pointer shrink-0"
-                          >
-                            إظهار مجدداً
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ============================================================
               SUB-TAB 3: ADS, REWARDS ("ادعم التطبيق") & TELEGRAM LINKS
@@ -3104,6 +3194,8 @@ export const AdminPlatformTab: React.FC = () => {
                   )}
                 </div>
               </div>
+
+              {(role === "owner" || role === "admin") && <AdminSecretsChecklistCard />}
 
               {/* High-Concurrency Smart RAM Micro-Cache Engine */}
               <div className="bg-[#121215] border border-emerald-500/35 rounded-2xl p-4 sm:p-5 space-y-4">

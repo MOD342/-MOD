@@ -20,6 +20,7 @@ import {
   Heart,
   CheckCircle2,
   Compass,
+  Pin,
 } from 'lucide-react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -44,6 +45,10 @@ import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import {
   DEFAULT_DUAL_HOME_CONFIG,
   normalizeDualHomeConfig,
+  readCachedMangaCuration,
+  readCachedSliderSettings,
+  writeCachedMangaCuration,
+  writeCachedSliderSettings,
   type BannerCustomItem,
   type BannerStyle,
   type DualHomeConfig,
@@ -158,6 +163,11 @@ export default function MangaHubView({
     return !(Array.isArray(cached?.items) && cached.items.length > 0);
   });
 
+  const [mangaCuration, setMangaCuration] = useState<{
+    pinnedManga: any[];
+    hiddenManga: any[];
+  }>(() => readCachedMangaCuration());
+
   // Admin-configurable Manga Banner & Dual Home Settings
   const [bannerCfg, setBannerCfg] = useState<{
     mangaBannerStyle: BannerStyle;
@@ -167,14 +177,19 @@ export default function MangaHubView({
     mangaBannerSpeed: number;
     mangaAnnouncement: string;
     dualHomeConfig: DualHomeConfig;
-  }>({
-    mangaBannerStyle: 'split',
-    mangaBannerLimit: 5,
-    mangaSliderMode: 'trending',
-    customMangaBanner: [],
-    mangaBannerSpeed: 5,
-    mangaAnnouncement: '',
-    dualHomeConfig: DEFAULT_DUAL_HOME_CONFIG,
+  }>(() => {
+    const cached = readCachedSliderSettings();
+    return {
+      mangaBannerStyle: cached?.mangaBannerStyle || 'split',
+      mangaBannerLimit: Math.min(10, Math.max(1, Number(cached?.mangaBannerLimit) || 5)),
+      mangaSliderMode: cached?.mangaSliderMode || 'trending',
+      customMangaBanner: Array.isArray(cached?.customMangaBanner) ? cached!.customMangaBanner : [],
+      mangaBannerSpeed: Math.max(2, Number(cached?.mangaBannerSpeed) || 5),
+      mangaAnnouncement: String(cached?.mangaAnnouncement || ''),
+      dualHomeConfig: cached?.dualHomeConfig
+        ? normalizeDualHomeConfig(cached.dualHomeConfig)
+        : DEFAULT_DUAL_HOME_CONFIG,
+    };
   });
 
   const [dedicatedOriginBannerItems, setDedicatedOriginBannerItems] = useState<any[]>([]);
@@ -213,13 +228,15 @@ export default function MangaHubView({
     return () => window.removeEventListener('manga-history-updated', syncReading);
   }, [user?.id, userData?.privacySettings]);
 
-  // Listen to real-time Firestore banner & section settings
+  // Listen to real-time Firestore banner, section & curation settings
   useEffect(() => {
     const unsub = onSnapshot(
       doc(db, 'globalSettings', 'slider'),
       (snap) => {
         if (!snap.exists()) return;
         const d = snap.data() as any;
+        const nextDual = normalizeDualHomeConfig(d.dualHomeConfig);
+        writeCachedSliderSettings({ ...d, dualHomeConfig: nextDual });
         setBannerCfg({
           mangaBannerStyle: d.mangaBannerStyle || 'split',
           mangaBannerLimit: Math.min(10, Math.max(1, Number(d.mangaBannerLimit) || 5)),
@@ -227,12 +244,29 @@ export default function MangaHubView({
           customMangaBanner: Array.isArray(d.customMangaBanner) ? d.customMangaBanner : [],
           mangaBannerSpeed: Math.max(2, Number(d.mangaBannerSpeed) || 5),
           mangaAnnouncement: String(d.mangaAnnouncement || ''),
-          dualHomeConfig: normalizeDualHomeConfig(d.dualHomeConfig),
+          dualHomeConfig: nextDual,
         });
       },
       () => {},
     );
-    return () => unsub();
+    const unsubCur = onSnapshot(
+      doc(db, 'globalSettings', 'mangaCuration'),
+      (snap) => {
+        if (!snap.exists()) return;
+        const d = snap.data() as any;
+        const cur = {
+          pinnedManga: Array.isArray(d.pinnedManga) ? d.pinnedManga : [],
+          hiddenManga: Array.isArray(d.hiddenManga) ? d.hiddenManga : [],
+        };
+        setMangaCuration(cur);
+        writeCachedMangaCuration(cur);
+      },
+      () => {},
+    );
+    return () => {
+      unsub();
+      unsubCur();
+    };
   }, []);
 
   // If admin configured banner source to a dedicated origin (KR/JP/CN), fetch that list independently
@@ -483,10 +517,35 @@ export default function MangaHubView({
     }
   }, [bannerCfg.mangaSliderMode]);
 
+  const isHiddenMangaByAdmin = useCallback(
+    (item: any) => {
+      if (!mangaCuration.hiddenManga.length) return false;
+      const targetId = String(item?._id || item?.id || item?.mangaId || '').toLowerCase();
+      const targetTitle = String(item?.title || item?.titleAr || '').toLowerCase().trim();
+      return mangaCuration.hiddenManga.some(
+        (h: any) =>
+          (h._id && targetId && String(h._id).toLowerCase() === targetId) ||
+          (h.title && targetTitle && String(h.title).toLowerCase().trim() === targetTitle),
+      );
+    },
+    [mangaCuration.hiddenManga],
+  );
+
+  const displayPinnedManga = useMemo(
+    () => mangaCuration.pinnedManga.filter((p: any) => p && !isHiddenMangaByAdmin(p)),
+    [mangaCuration.pinnedManga, isHiddenMangaByAdmin],
+  );
+
+  const displayTrending = useMemo(
+    () => trending.filter((item) => !isHiddenMangaByAdmin(item)),
+    [trending, isHiddenMangaByAdmin],
+  );
+
   const filteredLatest = useMemo(() => {
-    if (selectedGenre === 'الكل') return latest;
+    const visible = latest.filter((item) => !isHiddenMangaByAdmin(item));
+    if (selectedGenre === 'الكل') return visible;
     const targetTax = resolveGenreTaxonomyItem(selectedGenre);
-    return latest.filter((item) =>
+    return visible.filter((item) =>
       Array.isArray(item.genres)
         ? item.genres.some((g: string) => {
             const gStr = String(g);
@@ -497,7 +556,7 @@ export default function MangaHubView({
           })
         : false,
     );
-  }, [latest, selectedGenre]);
+  }, [latest, selectedGenre, isHiddenMangaByAdmin]);
 
   const isListMode = layoutMode === 'list';
   const mangaSec = bannerCfg.dualHomeConfig.mangaSections;
@@ -1024,6 +1083,53 @@ export default function MangaHubView({
               )}
             </AnimatePresence>
 
+            {/* 3.2 Independent Pinned Manga & Manhwa Section — أعمال مثبّتة */}
+            {(mangaSec.pinnedWorks !== false) && displayPinnedManga.length > 0 && (
+              <section className="mt-4 px-3.5 md:px-6 max-w-7xl mx-auto space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="w-1 h-5 rounded-full bg-purple-400 shrink-0" aria-hidden="true" />
+                  <h2 className="text-white font-black text-base md:text-lg flex items-center gap-2">
+                    <Pin size={16} className="text-purple-400 shrink-0" />
+                    <span>أعمال مثبّتة</span>
+                  </h2>
+                </div>
+                <div className="flex gap-3.5 overflow-x-auto pb-1.5 hide-scrollbar snap-x snap-mandatory">
+                  {displayPinnedManga.map((p: any, idx: number) => {
+                    const targetId = String(p._id || p.id || '');
+                    const titleStr = getUnifiedWorkTitle(p, 'Manga');
+                    return (
+                      <div
+                        key={`pinned-manga-${targetId}-${idx}`}
+                        onClick={() => targetId && onMangaClick(targetId)}
+                        className={`snap-start cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : 'w-[150px] sm:w-[172px] md:w-[192px]'} flex-shrink-0 rounded-2xl overflow-hidden bg-neutral-900/90 border border-purple-500/35 hover:border-purple-400 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] shadow-lg group`}
+                      >
+                        <div className="relative aspect-[3/4] w-full overflow-hidden bg-neutral-950">
+                          <ContainedArtwork
+                            src={p.posterUrl || ''}
+                            alt={titleStr}
+                            className="w-full h-full"
+                            imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
+                          />
+                          <span className="absolute top-2 right-2 z-10 px-2 py-0.5 rounded-md bg-purple-500 text-white text-[10px] font-black shadow flex items-center gap-1">
+                            <Pin size={10} />
+                            <span>{p.pinnedChapter && p.pinnedChapter !== 'مُثبت' ? `فصل ${p.pinnedChapter}` : 'مثبّت'}</span>
+                          </span>
+                          <div
+                            className="absolute inset-x-0 bottom-0 pt-8 pb-2.5 px-2.5 bg-gradient-to-t from-black/95 via-black/60 to-transparent"
+                            style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98)' }}
+                          >
+                            <h3 className="font-bold text-xs md:text-sm text-white line-clamp-2 leading-snug">
+                              <LongPressCopy text={titleStr}>{titleStr}</LongPressCopy>
+                            </h3>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             {/* 3.5 Latest Chapters Strip — أحدث الفصول */}
             {(mangaSec.latestChapters !== false) && (recentChaptersLoading || recentChapters.length > 0) && (
               <section className="mt-4 px-3.5 md:px-6 max-w-7xl mx-auto space-y-3">
@@ -1196,7 +1302,7 @@ export default function MangaHubView({
             )}
 
             {/* 4. Trending Strip with Rank Badges */}
-            {mangaSec.trending && trending.length > 0 && (
+            {mangaSec.trending && displayTrending.length > 0 && (
               <section className="mt-4 px-3.5 md:px-6 max-w-7xl mx-auto space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="text-white font-black text-base md:text-lg flex items-center gap-2">
@@ -1218,7 +1324,7 @@ export default function MangaHubView({
                 </div>
 
                 <div className="flex gap-3.5 overflow-x-auto pb-2 hide-scrollbar snap-x snap-mandatory">
-                  {trending.map((item, idx) => {
+                  {displayTrending.map((item, idx) => {
                     const rank = idx + 1;
                     return (
                       <button

@@ -1,16 +1,18 @@
 import React, { useState, useMemo } from "react";
-import { UserX, Users, Trash2, Search, Copy, Coins, VolumeX, Gamepad2, Crown, Gift, Ticket, X, Sparkles, Plus } from "lucide-react";
+import { UserX, Users, Trash2, Search, Copy, Coins, VolumeX, Gamepad2, Crown, Gift, Ticket, X, Sparkles, Plus, User as UserIcon, ShieldAlert } from "lucide-react";
 import { RoleLevel, isStaffEmail } from "../../services/moderationService";
 import { auth, db } from "../../firebase";
 import { doc, getDoc } from "firebase/firestore";
 import { useAdminDashboard } from "./AdminDashboardContext";
 import { EditableNumberInput } from "../../components/EditableNumberInput";
 import { isUserVipActive, getVipRemainingLabel } from "../../services/storeCatalogService";
+import { AdminUserPicker } from "./AdminUserPicker";
 
 export const AdminCommunityTab: React.FC = () => {
   const [itemSearchQuery, setItemSearchQuery] = useState("");
   const [itemTypeFilter, setItemTypeFilter] = useState<"all" | "custom" | "avatar" | "banner" | "frame" | "comment_card" | "title" | "badge">("all");
   const [grantBusyId, setGrantBusyId] = useState<string | null>(null);
+  const [banSearchFilter, setBanSearchFilter] = useState("");
   const {
     role,
     workspace,
@@ -866,65 +868,213 @@ export const AdminCommunityTab: React.FC = () => {
             )}
 
             {/* SUB-TAB 3.3: BANS MANAGEMENT */}
-            {commSubTab === 'bans' && (
-              <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-5 space-y-5">
-                <div>
-                  <h2 className="text-sm font-black text-white">إدارة الحظر وفك القيود</h2>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">حظر الحسابات المخالفة أو استعادة الحسابات المحظورة</p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-zinc-950/60 p-3.5 rounded-xl border border-zinc-800/80">
-                  <input
-                    type="text"
-                    value={userIdInput}
-                    onChange={e => setUserIdInput(e.target.value)}
-                    placeholder="اسم المستخدم (@username) أو UID..."
-                    className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={banReasonInput}
-                    onChange={e => setBanReasonInput(e.target.value)}
-                    placeholder="سبب الحظر..."
-                    className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
-                  />
-                  <button
-                    onClick={() => handleBan()}
-                    className="bg-rose-600 hover:bg-rose-500 text-white font-bold py-2 px-4 rounded-xl text-xs cursor-pointer transition"
-                  >
-                    تنفيذ الحظر
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  {bannedUsers.length === 0 ? (
-                    <div className="text-center py-10 text-zinc-500 text-xs font-bold">
-                      لا توجد حسابات محظورة حالياً
+            {commSubTab === 'bans' && (() => {
+              const bannedUidSet = new Set(bannedUsers.map((b) => String(b.uid || b.id || '')));
+              const banPresets = [
+                'مخالفة قوانين وشروط المنصة',
+                'سبام وإزعاج متكرر',
+                'إساءة أو ألفاظ غير لائقة',
+                'انتحال شخصية أو احتيال',
+                'نشر محتوى أو روابط مخالفة',
+              ];
+              const qBan = banSearchFilter.trim().toLowerCase();
+              const filteredBanned = bannedUsers.filter((b) => {
+                if (!qBan) return true;
+                const u = allUsers.find((usr) => usr.uid === b.uid || usr.id === b.uid);
+                return (
+                  String(b.uid || '').toLowerCase().includes(qBan) ||
+                  String(b.reason || '').toLowerCase().includes(qBan) ||
+                  String(u?.displayName || '').toLowerCase().includes(qBan) ||
+                  String(u?.username || '').toLowerCase().includes(qBan) ||
+                  String(u?.email || '').toLowerCase().includes(qBan)
+                );
+              });
+              const formatBanDate = (val: any) => {
+                try {
+                  if (!val) return '';
+                  const d =
+                    typeof val?.toDate === 'function'
+                      ? val.toDate()
+                      : val?.seconds
+                      ? new Date(val.seconds * 1000)
+                      : new Date(val);
+                  if (Number.isNaN(d.getTime())) return '';
+                  return d.toLocaleDateString('ar-EG', {
+                    year: 'numeric',
+                    month: 'short',
+                    day: 'numeric',
+                  });
+                } catch {
+                  return '';
+                }
+              };
+              return (
+                <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+                    <div>
+                      <h2 className="text-sm font-black text-white flex items-center gap-2">
+                        <ShieldAlert size={16} className="text-rose-400" />
+                        <span>إدارة الحظر وفك القيود</span>
+                      </h2>
+                      <p className="text-[11px] text-zinc-400 mt-0.5">
+                        ابحث عن أي عضو بالاسم أو اليوزر أو البريد لتحديد سبب الحظر وإبعاده أو استعادته فوراً
+                      </p>
                     </div>
-                  ) : (
-                    bannedUsers.map((b, bIdx) => (
-                      <div
-                        key={`ban-${b.uid || bIdx}-${bIdx}`}
-                        className="bg-zinc-950/60 border border-zinc-800/80 rounded-xl p-3 flex items-center justify-between gap-3"
-                      >
-                        <div>
-                          <span className="text-xs font-bold text-white block">{getUserNameByUid(b.uid)}</span>
-                          <span className="text-[10px] text-zinc-500 block mt-0.5">
-                            السبب: {b.reason || 'مخالفة شروط الاستخدام'}
-                          </span>
-                        </div>
-                        <button
-                          onClick={() => handleUnban(b.uid)}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/25 text-emerald-400 text-xs font-bold cursor-pointer transition"
-                        >
-                          فك الحظر
-                        </button>
+                    <span className="px-3 py-1 rounded-full bg-rose-500/10 border border-rose-500/25 text-rose-300 text-[11px] font-black tabular-nums">
+                      المحظورون: {bannedUsers.length}
+                    </span>
+                  </div>
+
+                  {/* Interactive Ban Form */}
+                  <div className="bg-zinc-950/70 p-4 rounded-2xl border border-zinc-800/80 space-y-3.5">
+                    <AdminUserPicker
+                      users={allUsers}
+                      value={userIdInput}
+                      onChange={(val) => setUserIdInput(val)}
+                      label="1. اختر العضو المراد حظره"
+                      excludeUids={bannedUidSet}
+                    />
+
+                    <div className="space-y-2">
+                      <label className="block text-[11px] text-zinc-400 font-bold">
+                        2. سبب الحظر (اختر سبباً سريعاً أو اكتب سبباً مخصصاً)
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {banPresets.map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setBanReasonInput(preset)}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                              banReasonInput === preset
+                                ? 'bg-rose-500/20 border-rose-500/50 text-rose-200'
+                                : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
                       </div>
-                    ))
-                  )}
+                      <input
+                        type="text"
+                        value={banReasonInput}
+                        onChange={(e) => setBanReasonInput(e.target.value)}
+                        placeholder="اكتب سبب الحظر التفصيلي..."
+                        className="w-full min-h-[44px] bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500/60"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleBan()}
+                      disabled={!userIdInput.trim()}
+                      className="w-full min-h-[44px] bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-black py-2.5 px-4 rounded-xl text-xs cursor-pointer transition flex items-center justify-center gap-2"
+                    >
+                      <UserX size={15} />
+                      <span>تنفيذ حظر الحساب المحدد</span>
+                    </button>
+                  </div>
+
+                  {/* Banned Users Search + List */}
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs font-black text-zinc-200">
+                        قائمة الحسابات المحظورة ({filteredBanned.length})
+                      </h3>
+                      {bannedUsers.length > 0 && (
+                        <div className="relative w-full sm:w-64">
+                          <Search size={13} className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+                          <input
+                            type="text"
+                            value={banSearchFilter}
+                            onChange={(e) => setBanSearchFilter(e.target.value)}
+                            placeholder="فلترة المحظورين أو السبب..."
+                            className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pr-8 pl-3 py-1.5 text-[11px] text-white focus:outline-none focus:border-zinc-600"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {filteredBanned.length === 0 ? (
+                      <div className="text-center py-10 text-zinc-500 text-xs font-bold bg-zinc-950/40 border border-dashed border-zinc-800 rounded-2xl">
+                        {bannedUsers.length === 0
+                          ? 'لا توجد حسابات محظورة حالياً'
+                          : 'لا توجد نتائج مطابقة لعبارة البحث'}
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {filteredBanned.map((b, bIdx) => {
+                          const uid = String(b.uid || b.id || '');
+                          const userObj = allUsers.find((u) => u.uid === uid || u.id === uid);
+                          const displayName = userObj?.displayName || userObj?.username || getUserNameByUid(uid);
+                          const avatar = userObj?.photoURL || userObj?.avatarUrl || '';
+                          const username = userObj?.username ? `@${String(userObj.username).replace(/^@/, '')}` : '';
+                          const dateStr = formatBanDate(b.bannedAt || b.createdAt);
+                          return (
+                            <div
+                              key={`ban-${uid || bIdx}-${bIdx}`}
+                              className="bg-zinc-950/70 border border-zinc-800/80 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                            >
+                              <div className="flex items-start gap-3 min-w-0">
+                                {avatar ? (
+                                  <img
+                                    src={avatar}
+                                    alt=""
+                                    referrerPolicy="no-referrer"
+                                    className="w-10 h-10 rounded-full object-cover shrink-0 bg-zinc-900 border border-rose-500/30"
+                                  />
+                                ) : (
+                                  <div className="w-10 h-10 rounded-full bg-rose-500/10 border border-rose-500/25 flex items-center justify-center shrink-0">
+                                    <UserIcon size={16} className="text-rose-400" />
+                                  </div>
+                                )}
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-black text-white truncate">{displayName}</span>
+                                    {username && (
+                                      <span className="text-[10px] font-mono text-zinc-400" dir="ltr">
+                                        {username}
+                                      </span>
+                                    )}
+                                    {dateStr && (
+                                      <span className="text-[10px] text-zinc-500">• {dateStr}</span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] font-bold text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-lg px-2.5 py-1 inline-block">
+                                    السبب: {b.reason || 'مخالفة شروط الاستخدام'}
+                                  </div>
+                                  <div className="flex items-center gap-1.5 text-[10px] text-zinc-500 font-mono" dir="ltr">
+                                    <span className="truncate max-w-[200px]">{uid}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        navigator.clipboard?.writeText(uid).catch(() => {});
+                                        notify('تم نسخ UID العضو');
+                                      }}
+                                      className="p-0.5 hover:text-zinc-200 cursor-pointer"
+                                      title="نسخ UID"
+                                    >
+                                      <Copy size={11} />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleUnban(uid)}
+                                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-black cursor-pointer transition shrink-0 self-end sm:self-center"
+                              >
+                                فك الحظر
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* SUB-TAB 3.4: PROMO CODES & MASS GRANTS (أكواد المكافآت والإهداء الجماعي) */}
             {commSubTab === 'promos' && (

@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { User as UserIcon } from 'lucide-react';
 import { StoreItem, getAvatarShapeClass } from '../data/storeItems';
 import { FrameArtworkLayer } from './FrameArtworkLayer';
 
@@ -27,9 +28,31 @@ export default function UserAvatarWithFrame({
   className = '',
   compact = false,
 }: UserAvatarWithFrameProps) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [avatarUrl]);
+
   // Preserve every frame's true silhouette (circle, squircle, square, hexagon, octagon, triangle, rhombus)
   const effectiveShape = frame?.avatarShape || 'circle';
   const shapeClass = getAvatarShapeClass(effectiveShape);
+  const safeSrc = typeof avatarUrl === 'string' ? avatarUrl.trim() : '';
+  const showImage = Boolean(safeSrc) && !imgFailed;
+
+  const avatarContent = showImage ? (
+    <img
+      src={safeSrc}
+      alt={alt}
+      onError={() => setImgFailed(true)}
+      className={`w-full h-full object-cover object-[center_18%] ${imageStyle}`}
+      referrerPolicy="no-referrer"
+    />
+  ) : (
+    <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-zinc-800 via-zinc-900 to-zinc-950 text-zinc-400">
+      <UserIcon className={compact ? 'w-1/2 h-1/2' : 'w-[46%] h-[46%]'} />
+    </div>
+  );
 
   return (
     <div className={`relative ${sizeClass} flex items-center justify-center select-none shrink-0 ${className}`}>
@@ -47,12 +70,7 @@ export default function UserAvatarWithFrame({
         <div
           className={`relative z-10 w-full h-full rounded-full overflow-hidden ${fallbackBorderClass} bg-[#0c0c0e] shadow-inner`}
         >
-          <img
-            src={avatarUrl}
-            alt={alt}
-            className={`w-full h-full object-cover object-[center_18%] ${imageStyle}`}
-            referrerPolicy="no-referrer"
-          />
+          {avatarContent}
         </div>
       ) : (
         <div className="relative z-10 w-full h-full flex items-center justify-center">
@@ -60,12 +78,7 @@ export default function UserAvatarWithFrame({
           <div
             className={`relative z-10 w-full h-full ${shapeClass} ${backdropClass} overflow-hidden shadow-inner`}
           >
-            <img
-              src={avatarUrl}
-              alt={alt}
-              className={`w-full h-full object-cover object-[center_18%] ${imageStyle}`}
-              referrerPolicy="no-referrer"
-            />
+            {avatarContent}
           </div>
           {/* Shape-matched ornate vector crest / wings / crown / filigree */}
           <FrameArtworkLayer frame={frame} compact={compact} />
