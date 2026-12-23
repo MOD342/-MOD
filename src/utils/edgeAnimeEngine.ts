@@ -797,6 +797,8 @@ const EDGE_MEDIA_DETAILS_FRAGMENT = `
   status
   season
   seasonYear
+  startDate { year month day }
+  endDate { year month day }
   averageScore
   popularity
   genres
@@ -1513,6 +1515,43 @@ export async function handleEdgeAnimePictures(rawId: string, reqUrl?: URL): Prom
     return edgeJson({ success: false, hybridFallback: true, pictures: [] }, 200, { 'X-Hybrid-Fallback': '1' });
   }
   return edgeJson({ success: true, pictures: deduped });
+}
+
+function isFutureFuzzyDate(
+  d?: { year?: number | null; month?: number | null; day?: number | null } | string | null,
+): boolean {
+  if (!d) return false;
+  const now = new Date();
+  const curY = now.getUTCFullYear();
+  const curM = now.getUTCMonth() + 1;
+  const curD = now.getUTCDate();
+  if (typeof d === 'string') {
+    const m = d.trim().match(/^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?/);
+    if (!m) return false;
+    const y = Number(m[1]);
+    const mo = m[2] ? Number(m[2]) : null;
+    const dy = m[3] ? Number(m[3]) : null;
+    if (y > curY) return true;
+    if (y < curY) return false;
+    if (mo !== null) {
+      if (mo > curM) return true;
+      if (mo < curM) return false;
+    }
+    if (dy !== null) return dy > curD;
+    return false;
+  }
+  const y = Number(d.year || 0);
+  if (!y) return false;
+  if (y > curY) return true;
+  if (y < curY) return false;
+  const mo = Number(d.month || 0);
+  if (mo > 0) {
+    if (mo > curM) return true;
+    if (mo < curM) return false;
+  }
+  const dy = Number(d.day || 0);
+  if (dy > 0) return dy > curD;
+  return false;
 }
 
 function normalizeArabicStatus(raw?: string | null): 'مكتمل' | 'مستمر' | 'قادم' {
@@ -2422,13 +2461,27 @@ export async function handleEdgeAnimeDetails(
       ? franchiseMedia.streamingEpisodes.find((ep: any) => ep?.thumbnail && ep.thumbnail !== posterUrl)?.thumbnail || ''
       : '');
   const bannerUrl = distinctMediaBanner;
-  const statusAr = directDubbedData?.status
+  const curUtcYear = new Date().getUTCFullYear();
+  const isMediaFuture =
+    media?.status === 'NOT_YET_RELEASED' ||
+    isFutureFuzzyDate(media?.startDate) ||
+    Boolean(media?.seasonYear && Number(media.seasonYear) > curUtcYear);
+  const rawCandidateStatus = directDubbedData?.status
     ? normalizeArabicStatus(directDubbedData.status)
     : media?.status
     ? normalizeArabicStatus(media.status)
     : okanimeData?.status || multiSourceMeta?.status
     ? normalizeArabicStatus(okanimeData?.status || multiSourceMeta?.status)
+    : isFranchiseOnlyMatch
+    ? 'مستمر'
     : normalizeArabicStatus(franchiseMedia?.status);
+  let statusAr: 'مكتمل' | 'مستمر' | 'قادم' = isMediaFuture ? 'قادم' : rawCandidateStatus;
+  if (
+    statusAr === 'مكتمل' &&
+    (Number(media?.nextAiringEpisode?.episode || 0) > 0 || isFutureFuzzyDate(media?.endDate))
+  ) {
+    statusAr = 'مستمر';
+  }
 
   const okScrapedEps = Array.isArray(okanimeData?.episodes) ? okanimeData.episodes : [];
   const realScrapedEps =
@@ -2506,14 +2559,23 @@ export async function handleEdgeAnimeDetails(
       link: `/anime/${preferredSlug}/episode/${idx + 1}`,
     }));
   } else {
-    const finishedTotal = Math.min(Math.max(Number(media?.episodes || 0), 1), 1500);
-    finalEpisodes = Array.from({ length: finishedTotal }, (_, idx) => ({
-      id: `${preferredSlug}__ep__${idx + 1}`,
-      num: String(idx + 1),
-      title: `الحلقة ${idx + 1}`,
-      seasonNumber: requestedSeasonNum > 1 ? requestedSeasonNum : 1,
-      link: `/anime/${preferredSlug}/episode/${idx + 1}`,
-    }));
+    const confirmedFinishedEps = Number(media?.episodes || 0);
+    const hasConfirmedFinished =
+      isDirectDubbed ||
+      media?.status === 'FINISHED' ||
+      (!media && (okanimeData?.status === 'مكتمل' || multiSourceMeta?.status === 'مكتمل'));
+    if (hasConfirmedFinished && confirmedFinishedEps > 0) {
+      const finishedTotal = Math.min(confirmedFinishedEps, 1500);
+      finalEpisodes = Array.from({ length: finishedTotal }, (_, idx) => ({
+        id: `${preferredSlug}__ep__${idx + 1}`,
+        num: String(idx + 1),
+        title: `الحلقة ${idx + 1}`,
+        seasonNumber: requestedSeasonNum > 1 ? requestedSeasonNum : 1,
+        link: `/anime/${preferredSlug}/episode/${idx + 1}`,
+      }));
+    } else {
+      finalEpisodes = [];
+    }
   }
 
   const rawDesc =
@@ -2825,8 +2887,31 @@ export async function handleEdgeAnimeDetails(
         posterUrl: node.main_picture?.large || node.main_picture?.medium || posterUrl,
       }));
   }
+  // Reconcile status with authoritative official MAL details (dates & broadcast status)
+  if (!isDirectDubbed && malDetails) {
+    const malFutureStart = isFutureFuzzyDate(malDetails.start_date);
+    const malFutureEnd = isFutureFuzzyDate(malDetails.end_date);
+    if (malDetails.status === 'not_yet_aired' || malFutureStart) {
+      statusAr = 'قادم';
+      finalEpisodes = [];
+    } else if (statusAr === 'مكتمل' && (malDetails.status === 'currently_airing' || malFutureEnd)) {
+      statusAr = 'مستمر';
+      const nextEpNum = Number(media?.nextAiringEpisode?.episode || 0);
+      if (realScrapedEps.length === 0) {
+        finalEpisodes = nextEpNum > 1
+          ? finalEpisodes.filter((ep) => (parseInt(String(ep?.num || 0), 10) || 0) < nextEpNum)
+          : [];
+      }
+    }
+  }
   // Reconcile completed anime episode list with official MAL episode count when AniList omitted or throttled it
-  if (!isDirectDubbed && statusAr === 'مكتمل' && Number(malDetails?.num_episodes || 0) > 0) {
+  if (
+    !isDirectDubbed &&
+    statusAr === 'مكتمل' &&
+    !isFutureFuzzyDate(malDetails?.start_date) &&
+    !isFutureFuzzyDate(malDetails?.end_date) &&
+    Number(malDetails?.num_episodes || 0) > 0
+  ) {
     const malTarget = Math.min(Number(malDetails!.num_episodes), 1500);
     const byEpNum = new Map<number, any>();
     for (const ep of finalEpisodes) {
@@ -3045,8 +3130,8 @@ export async function handleEdgeAnimeDetails(
     posterUrl: finalPosterUrl,
     bannerUrl: finalBannerUrl,
     description,
-    episodes: finalEpisodes,
-    seasonsList: finalEpisodes.length > 0
+    episodes: statusAr === 'قادم' ? [] : finalEpisodes,
+    seasonsList: statusAr !== 'قادم' && finalEpisodes.length > 0
       ? [
           {
             seasonNumber: requestedSeasonNum > 1 ? requestedSeasonNum : 1,
@@ -4786,12 +4871,12 @@ function normalizeQualityTier(raw?: string | null): QualityTier | null {
 }
 
 function scoreQualityMatch(tier: QualityTier | null | undefined, preferred: PreferredQuality): number {
-  if (!tier) return 0;
+  if (!tier) return preferred === 'auto' ? 5 : 40;
   if (preferred === 'auto') return tier === 'FHD' ? 20 : tier === 'HD' ? 15 : 10;
-  if (tier === preferred) return 220;
-  if (preferred === 'FHD') return tier === 'HD' ? 75 : 30;
-  if (preferred === 'HD') return tier === 'FHD' ? 70 : 40;
-  return tier === 'HD' ? 75 : 30;
+  if (tier === preferred) return 1000;
+  if (preferred === 'FHD') return tier === 'HD' ? 450 : 200;
+  if (preferred === 'HD') return tier === 'FHD' ? 480 : 440;
+  return tier === 'HD' ? 450 : 200;
 }
 
 function getHostReferer(url: string): string {
@@ -5098,6 +5183,7 @@ async function resolveBestDownloadEdge(
   preferredQuality: PreferredQuality,
   serverMetaMap: Record<string, { quality?: string; serverName?: string }> = {},
   preferServerName?: string,
+  preferServerStrict = false,
 ): Promise<{ primary: EdgeResolvedTarget | null; publicExternal: EdgeResolvedTarget | null }> {
   const cleanTitle = (title || 'Anime').replace(/[^\w\u0600-\u06FF\s-]/gi, '').trim() || 'Anime';
   const safeFilename = `${cleanTitle}-Ep-${ep}.mp4`;
@@ -5152,6 +5238,7 @@ async function resolveBestDownloadEdge(
   };
 
   const normPreferServer = String(preferServerName || '').trim().toLowerCase();
+  const serverBonusValue = preferServerStrict ? 1500 : 350;
   const ordered = expanded
     .filter((u) => getHostPriority(u) > 0)
     .sort((a, b) => {
@@ -5159,20 +5246,24 @@ async function resolveBestDownloadEdge(
       const qb = normalizeQualityTier(expandedMeta[b]?.quality);
       const sa = String(expandedMeta[a]?.serverName || '').trim().toLowerCase();
       const sb = String(expandedMeta[b]?.serverName || '').trim().toLowerCase();
-      const bonusA = normPreferServer && sa && (sa === normPreferServer || sa.includes(normPreferServer) || normPreferServer.includes(sa)) ? 600 : 0;
-      const bonusB = normPreferServer && sb && (sb === normPreferServer || sb.includes(normPreferServer) || normPreferServer.includes(sb)) ? 600 : 0;
+      const bonusA = normPreferServer && sa && (sa === normPreferServer || sa.includes(normPreferServer) || normPreferServer.includes(sa)) ? serverBonusValue : 0;
+      const bonusB = normPreferServer && sb && (sb === normPreferServer || sb.includes(normPreferServer) || normPreferServer.includes(sb)) ? serverBonusValue : 0;
       return (getHostPriority(b) + scoreQualityMatch(qb, preferredQuality) + bonusB) - (getHostPriority(a) + scoreQualityMatch(qa, preferredQuality) + bonusA);
     })
     .slice(0, 14);
 
   let firstMp4: EdgeResolvedTarget | null = null;
+  let firstMp4Score = -1;
   let firstHls: EdgeResolvedTarget | null = null;
+  let firstHlsScore = -1;
   let firstPubMp4: EdgeResolvedTarget | null = null;
+  let firstPubMp4Score = -1;
   let firstPubHls: EdgeResolvedTarget | null = null;
+  let firstPubHlsScore = -1;
 
   const startedAt = Date.now();
   for (let i = 0; i < ordered.length; i += 3) {
-    if (Date.now() - startedAt > 19000 && (firstMp4 || firstHls)) break;
+    if (Date.now() - startedAt > 20000 && (firstMp4 || firstHls)) break;
     const batch = ordered.slice(i, i + 3);
     const results = await Promise.all(
       batch.map((u) => {
@@ -5191,18 +5282,37 @@ async function resolveBestDownloadEdge(
       }),
     );
 
+    const scoreResolved = (t: EdgeResolvedTarget): number => {
+      const sn = String(t.serverName || '').trim().toLowerCase();
+      const sBonus =
+        normPreferServer && sn && (sn === normPreferServer || sn.includes(normPreferServer) || normPreferServer.includes(sn))
+          ? serverBonusValue
+          : 0;
+      return scoreQualityMatch(t.resolvedQuality || null, preferredQuality) + sBonus;
+    };
+
     for (const r of results) {
       if (r.mp4) {
-        if (!firstMp4 || (preferredQuality !== 'auto' && r.mp4.resolvedQuality === preferredQuality && firstMp4.resolvedQuality !== preferredQuality)) {
+        const sc = scoreResolved(r.mp4);
+        if (!firstMp4 || sc > firstMp4Score) {
           firstMp4 = r.mp4;
+          firstMp4Score = sc;
         }
-        if (r.mp4.publicNoReferer && (!firstPubMp4 || (preferredQuality !== 'auto' && r.mp4.resolvedQuality === preferredQuality && firstPubMp4.resolvedQuality !== preferredQuality))) {
+        if (r.mp4.publicNoReferer && (!firstPubMp4 || sc > firstPubMp4Score)) {
           firstPubMp4 = r.mp4;
+          firstPubMp4Score = sc;
         }
       }
       if (r.hls) {
-        if (!firstHls) firstHls = r.hls;
-        if (r.hls.publicNoReferer && !firstPubHls) firstPubHls = r.hls;
+        const sc = scoreResolved(r.hls);
+        if (!firstHls || sc > firstHlsScore) {
+          firstHls = r.hls;
+          firstHlsScore = sc;
+        }
+        if (r.hls.publicNoReferer && (!firstPubHls || sc > firstPubHlsScore)) {
+          firstPubHls = r.hls;
+          firstPubHlsScore = sc;
+        }
       }
     }
 
@@ -5219,7 +5329,7 @@ async function resolveBestDownloadEdge(
 }
 
 function parseCandidateBody(body: any) {
-  const { url, fallbackUrls, serverCandidates, preferredQuality, preferServerName, title, ep, preferExternal } = body || {};
+  const { url, fallbackUrls, serverCandidates, preferredQuality, preferServerName, preferServerStrict, title, ep, preferExternal } = body || {};
   const serverMetaMap: Record<string, { quality?: string; serverName?: string }> = {};
   const candidateFromObjects: string[] = [];
 
@@ -5255,6 +5365,7 @@ function parseCandidateBody(body: any) {
     serverMetaMap,
     normalizedPref,
     preferServerName: typeof preferServerName === 'string' ? preferServerName : undefined,
+    preferServerStrict: Boolean(preferServerStrict),
     title: String(title || 'Anime'),
     ep: String(ep || '1'),
     preferExternal: Boolean(preferExternal || (typeof url === 'string' && url.includes('/api/anime/download'))),
@@ -5276,6 +5387,7 @@ export async function handleEdgeResolveDownload(request: Request, env: EdgeRunti
     parsed.normalizedPref,
     parsed.serverMetaMap,
     parsed.preferServerName,
+    parsed.preferServerStrict,
   );
 
   if (!resolved) {
@@ -5701,6 +5813,8 @@ const EDGE_CARD_FRAGMENT = `
   status
   season
   seasonYear
+  startDate { year month day }
+  endDate { year month day }
   averageScore
   genres
   format
@@ -5720,10 +5834,22 @@ function mapAniListCardEdge(m: any) {
     ? `search-${title}`
     : '';
   const posterUrl = m.coverImage?.extraLarge || m.coverImage?.large || '';
-  const rating = m.averageScore ? Number((m.averageScore / 10).toFixed(1)) : 8.4;
+  const curUtcYear = new Date().getUTCFullYear();
+  const isFutureCard =
+    m.status === 'NOT_YET_RELEASED' ||
+    isFutureFuzzyDate(m.startDate) ||
+    Boolean(m.seasonYear && Number(m.seasonYear) > curUtcYear);
+  const rating = m.averageScore
+    ? Number((m.averageScore / 10).toFixed(1))
+    : isFutureCard
+    ? null
+    : 8.4;
   const genres = Array.isArray(m.genres) ? m.genres.map((g: string) => translateGenreToArabic(g)) : ['أكشن'];
-  const status =
-    m.status === 'FINISHED' ? 'مكتمل' : m.status === 'NOT_YET_RELEASED' ? 'قادم' : 'مستمر';
+  const status = isFutureCard
+    ? 'قادم'
+    : m.status === 'FINISHED' && !isFutureFuzzyDate(m.endDate) && !m.nextAiringEpisode?.episode
+    ? 'مكتمل'
+    : 'مستمر';
   const nextEp = Number(m.nextAiringEpisode?.episode || 0);
   const episodesCount =
     status === 'قادم'
@@ -5733,6 +5859,11 @@ function mapAniListCardEdge(m: any) {
         ? nextEp - 1
         : undefined
       : m.episodes || undefined;
+  const releaseYearVal = m.seasonYear
+    ? String(m.seasonYear)
+    : m.startDate?.year
+    ? String(m.startDate.year)
+    : null;
   return {
     _id: id,
     id,
@@ -5751,9 +5882,9 @@ function mapAniListCardEdge(m: any) {
     status,
     type: m.format === 'MOVIE' ? 'فيلم' : m.format || 'TV',
     episodesCount,
-    episodeNumber: nextEp > 1 ? String(nextEp - 1) : undefined,
+    episodeNumber: status === 'قادم' ? undefined : nextEp > 1 ? String(nextEp - 1) : undefined,
     season: m.season ? String(m.season).toLowerCase() : null,
-    releaseYear: m.seasonYear ? String(m.seasonYear) : null,
+    releaseYear: releaseYearVal,
     description: m.description ? String(m.description).replace(/<[^>]*>/g, ' ').trim().slice(0, 260) : '',
   };
 }
@@ -6534,9 +6665,119 @@ async function fetchKitsuEdgeList(kitsuUrl: string): Promise<{ items: any[]; has
 }
 
 export async function handleEdgeAnimeSeason(url: URL, metaCreds?: EdgeMetaCredentials): Promise<Response> {
-  const rawSeason = (url.searchParams.get('season') || '').trim();
+  const rawSeason = (url.searchParams.get('season') || '').trim().toLowerCase();
   const rawYear = parseInt(url.searchParams.get('year') || '0', 10) || 0;
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
+
+  if (rawSeason === 'upcoming') {
+    try {
+      const vars: Record<string, any> = { page };
+      const hasYear = rawYear > 1970;
+      if (hasYear) vars.year = rawYear;
+      const aniData = await queryAniListEdge(
+        hasYear
+          ? `query ($page: Int, $year: Int) {
+              Page(page: $page, perPage: 40) {
+                pageInfo { hasNextPage }
+                media(type: ANIME, status: NOT_YET_RELEASED, seasonYear: $year, sort: [POPULARITY_DESC, START_DATE], isAdult: false) {
+                  ${EDGE_CARD_FRAGMENT}
+                }
+              }
+            }`
+          : `query ($page: Int) {
+              Page(page: $page, perPage: 40) {
+                pageInfo { hasNextPage }
+                media(type: ANIME, status: NOT_YET_RELEASED, sort: [POPULARITY_DESC, START_DATE], isAdult: false) {
+                  ${EDGE_CARD_FRAGMENT}
+                }
+              }
+            }`,
+        vars,
+      );
+      let list: any[] = aniData?.Page?.media || [];
+      if (list.length === 0 && hasYear) {
+        const rangeData = await queryAniListEdge(
+          `query ($page: Int, $start: FuzzyDateInt, $end: FuzzyDateInt) {
+            Page(page: $page, perPage: 40) {
+              pageInfo { hasNextPage }
+              media(type: ANIME, startDate_greater: $start, startDate_lesser: $end, sort: [POPULARITY_DESC, START_DATE], isAdult: false) {
+                ${EDGE_CARD_FRAGMENT}
+              }
+            }
+          }`,
+          { page, start: rawYear * 10000, end: (rawYear + 1) * 10000 },
+        ).catch(() => null);
+        list = rangeData?.Page?.media || [];
+        if (list.length > 0) {
+          return edgeJson({
+            success: true,
+            source: 'anilist-upcoming-range',
+            page,
+            hasNext: Boolean(rangeData?.Page?.pageInfo?.hasNextPage),
+            data: list.map(mapAniListCardEdge),
+          });
+        }
+      }
+      if (list.length > 0) {
+        return edgeJson({
+          success: true,
+          source: 'anilist-upcoming',
+          page,
+          hasNext: Boolean(aniData?.Page?.pageInfo?.hasNextPage),
+          data: list.map(mapAniListCardEdge),
+        });
+      }
+    } catch {}
+
+    if (metaCreds?.malClientId && rawYear === 0) {
+      const malUpcoming = await fetchMalRankingEdge('upcoming', 40, metaCreds, (page - 1) * 40).catch(() => []);
+      if (malUpcoming.length > 0) {
+        return edgeJson({
+          success: true,
+          source: 'mal-upcoming',
+          page,
+          hasNext: malUpcoming.length >= 40,
+          data: malUpcoming.map(mapMalNodeToCardEdge),
+        });
+      }
+    }
+
+    const jikanUp = await fetchJikanEdgeList(
+      `https://api.jikan.moe/v4/seasons/upcoming?page=${page}&limit=25&sfw=true`,
+    );
+    if (jikanUp.items.length > 0) {
+      const filtered = rawYear > 1970
+        ? jikanUp.items.filter((x: any) => Number(x?.releaseYear || x?.year || 0) === rawYear)
+        : jikanUp.items;
+      if (filtered.length > 0) {
+        return edgeJson({
+          success: true,
+          source: 'jikan-upcoming',
+          page,
+          hasNext: jikanUp.hasNext,
+          data: filtered,
+        });
+      }
+    }
+
+    const kitsuOffset = (page - 1) * 20;
+    const kitsuYearFilter = rawYear > 1970 ? `&filter[seasonYear]=${rawYear}` : '';
+    const kitsuUp = await fetchKitsuEdgeList(
+      `https://kitsu.io/api/edge/anime?filter[status]=upcoming${kitsuYearFilter}&sort=-userCount&page[limit]=20&page[offset]=${kitsuOffset}`,
+    );
+    if (kitsuUp.items.length > 0) {
+      return edgeJson({
+        success: true,
+        source: 'kitsu-upcoming',
+        page,
+        hasNext: kitsuUp.hasNext,
+        data: kitsuUp.items,
+      });
+    }
+
+    return edgeJson({ success: true, source: 'empty-upcoming', page, hasNext: false, data: [] });
+  }
+
   const win = getEdgeSeasonWindow(rawSeason === 'auto' || rawSeason === 'now' ? '' : rawSeason, rawYear);
 
   try {

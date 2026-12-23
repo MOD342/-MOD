@@ -400,11 +400,15 @@ export default function DownloadsView({
 
   const renderRowSubtitle = (item: DownloadQueueItem): string => {
     const isChapter = item.itemType === 'chapter';
-    const qualityOrLang = isChapter
+    const baseQualityLabel = isChapter
       ? item.chapterQuality === 'saver'
         ? 'جودة موفرة'
         : item.resolvedQuality || 'عالية'
       : formatQualityLabel(item.resolvedQuality || item.requestedQuality);
+    const qualityOrLang =
+      !isChapter && item.usedFallbackQuality
+        ? `${baseQualityLabel} (جودة بديلة)`
+        : baseQualityLabel;
     const hasExactOrEstTotal = item.totalBytes > 0;
     const totalLabel = hasExactOrEstTotal
       ? `${item.isEstimatedSize && item.status !== 'completed' ? '~' : ''}${formatBytes(item.totalBytes)}`

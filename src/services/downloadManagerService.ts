@@ -917,6 +917,7 @@ class DownloadManagerService {
     }
     this.manualAbortReasons.set(id, 'paused');
     this.interruptedByReloadIds.delete(id);
+    this.preResolvedCache.delete(id);
     if (Capacitor.isNativePlatform() && current.itemType !== 'chapter') {
       pauseNativeJobByKey(id);
     }
@@ -1252,6 +1253,10 @@ class DownloadManagerService {
     this.items = this.items.filter((x) => x.status !== 'completed');
     this.emit();
     toDelete.forEach((x) => {
+      this.preResolvedCache.delete(x.id);
+      void deleteDownloadParts(x.id);
+      deleteNativePartFile(x.id);
+      void deleteSwBackgroundFetchRecord(x.id);
       if (x.itemType === 'chapter') void deleteChapterPackOffline(x.id);
       else void deleteBlobOffline(x.id);
     });
@@ -1709,39 +1714,108 @@ class DownloadManagerService {
     usedFallbackQuality: boolean;
     serverName?: string | null;
   }> {
-    // Fast resume shortcut: if item already has a working downloadUrl and not forcing fresh scrape,
-    // verify it with a lightweight probe so resume picks up in <1s on the exact same server/file!
-    if (!forceFresh && item.downloadUrl && item.targetMode !== 'external' && !signal.aborted) {
+    // Fast resume shortcut: if item already has a saved URL (from item or IDB part meta) and not forcing fresh scrape,
+    // reuse it unless the server definitively reports it dead (401/403/404/410/HTML).
+    if (!forceFresh && item.targetMode !== 'external' && !signal.aborted) {
+      let savedMetaUrl: string | null = null;
+      let savedMetaTotal = 0;
       try {
-        const directTarget =
-          Capacitor.isNativePlatform() &&
-          item.externalDirectUrl &&
-          /^https?:\/\//i.test(item.externalDirectUrl)
-            ? item.externalDirectUrl
-            : resolveApiUrl(item.downloadUrl);
-        const fastProbe = await this.probeRemoteUrl(directTarget, signal);
-        const isHtml = fastProbe.contentType.includes('text/html');
-        const isConsistentSize =
-          item.totalBytes <= 0 ||
-          fastProbe.totalBytes <= 0 ||
-          Math.abs(item.totalBytes - fastProbe.totalBytes) <= 65_536;
-        if (!isHtml && isConsistentSize && (fastProbe.totalBytes > 0 || fastProbe.contentType.includes('video') || fastProbe.contentType.includes('mpegurl') || fastProbe.contentType.includes('octet-stream'))) {
-          return {
-            downloadUrl: item.downloadUrl,
-            mode:
-              fastProbe.contentType.includes('mpegurl') || /\.m3u8(?:$|[?#])/i.test(item.downloadUrl)
-                ? 'hls'
-                : 'mp4',
-            externalDirectUrl: item.externalDirectUrl || null,
-            externalDirectMime: item.externalDirectMime || 'video/mp4',
-            filename: item.filename,
-            sizeBytes: fastProbe.totalBytes > 0 ? fastProbe.totalBytes : item.totalBytes || null,
-            resolvedQuality: item.resolvedQuality || formatQualityLabel(item.requestedQuality),
-            usedFallbackQuality: Boolean(item.usedFallbackQuality),
-            serverName: item.serverName || null,
-          };
+        const meta = await getDownloadPartMeta(item.id);
+        if (meta?.resolvedUrl && /^https?:\/\//i.test(meta.resolvedUrl)) {
+          savedMetaUrl = meta.resolvedUrl;
+          savedMetaTotal = meta.totalBytes || 0;
         }
       } catch {}
+
+      const hasSavedBytes = (item.downloadedBytes || 0) > 0 || savedMetaTotal > 0;
+      const candidateTargets: Array<{ probeUrl: string; storedDownloadUrl: string; isNativeDirect: boolean }> = [];
+      const seenTargets = new Set<string>();
+      const pushCandidate = (rawProbe: string | null | undefined, storedDownloadUrl: string, isNativeDirect: boolean) => {
+        if (!rawProbe) return;
+        const clean = rawProbe.trim();
+        if (!clean || seenTargets.has(clean)) return;
+        seenTargets.add(clean);
+        candidateTargets.push({ probeUrl: clean, storedDownloadUrl, isNativeDirect });
+      };
+
+      if (Capacitor.isNativePlatform() && item.externalDirectUrl && /^https?:\/\//i.test(item.externalDirectUrl)) {
+        pushCandidate(item.externalDirectUrl, item.downloadUrl || item.externalDirectUrl, true);
+      }
+      if (savedMetaUrl) {
+        pushCandidate(savedMetaUrl, item.downloadUrl || savedMetaUrl, false);
+      }
+      if (item.downloadUrl) {
+        pushCandidate(resolveApiUrl(item.downloadUrl), item.downloadUrl, false);
+      }
+
+      for (const candidate of candidateTargets) {
+        if (signal.aborted) break;
+        try {
+          const fastProbe = await this.probeRemoteUrl(candidate.probeUrl, signal);
+          const isHtml = fastProbe.contentType.includes('text/html');
+          const isDefinitivelyDead =
+            isHtml ||
+            fastProbe.status === 401 ||
+            fastProbe.status === 403 ||
+            fastProbe.status === 404 ||
+            fastProbe.status === 410;
+          if (isDefinitivelyDead) continue;
+
+          const expectedTotal = item.totalBytes > 0 ? item.totalBytes : savedMetaTotal;
+          const isConsistentSize =
+            expectedTotal <= 0 ||
+            fastProbe.totalBytes <= 0 ||
+            Math.abs(expectedTotal - fastProbe.totalBytes) <= 65_536;
+          if (!isConsistentSize) continue;
+
+          const looksAlive =
+            fastProbe.totalBytes > 0 ||
+            fastProbe.contentType.includes('video') ||
+            fastProbe.contentType.includes('mpegurl') ||
+            fastProbe.contentType.includes('octet-stream');
+          const isInconclusiveWhileResuming =
+            hasSavedBytes &&
+            (fastProbe.status === 0 ||
+              fastProbe.status === 405 ||
+              fastProbe.status === 429 ||
+              fastProbe.status === 503);
+
+          if (looksAlive || isInconclusiveWhileResuming) {
+            return {
+              downloadUrl: candidate.storedDownloadUrl,
+              mode:
+                fastProbe.contentType.includes('mpegurl') || /\.m3u8(?:$|[?#])/i.test(candidate.storedDownloadUrl)
+                  ? 'hls'
+                  : 'mp4',
+              externalDirectUrl: candidate.isNativeDirect
+                ? candidate.probeUrl
+                : item.externalDirectUrl || null,
+              externalDirectMime: item.externalDirectMime || 'video/mp4',
+              filename: item.filename,
+              sizeBytes: fastProbe.totalBytes > 0 ? fastProbe.totalBytes : expectedTotal || null,
+              resolvedQuality: item.resolvedQuality || formatQualityLabel(item.requestedQuality),
+              usedFallbackQuality: Boolean(item.usedFallbackQuality),
+              serverName: item.serverName || null,
+            };
+          }
+        } catch {
+          if (hasSavedBytes && !signal.aborted) {
+            return {
+              downloadUrl: candidate.storedDownloadUrl,
+              mode: /\.m3u8(?:$|[?#])/i.test(candidate.storedDownloadUrl) ? 'hls' : 'mp4',
+              externalDirectUrl: candidate.isNativeDirect
+                ? candidate.probeUrl
+                : item.externalDirectUrl || null,
+              externalDirectMime: item.externalDirectMime || 'video/mp4',
+              filename: item.filename,
+              sizeBytes: item.totalBytes > 0 ? item.totalBytes : savedMetaTotal || null,
+              resolvedQuality: item.resolvedQuality || formatQualityLabel(item.requestedQuality),
+              usedFallbackQuality: Boolean(item.usedFallbackQuality),
+              serverName: item.serverName || null,
+            };
+          }
+        }
+      }
     }
 
     const slugCacheKey = `${item.animeId}::s${item.seasonNumber || 1}`;
@@ -1849,6 +1923,7 @@ class DownloadManagerService {
               serverCandidates,
               preferredQuality: qual,
               preferServerName: item.serverName || undefined,
+              preferServerStrict: (item.downloadedBytes || 0) > 0 && Boolean(item.serverName),
               title: item.animeTitle,
               ep: item.episodeNum,
               preferExternal: wantExternal,
@@ -2209,14 +2284,16 @@ class DownloadManagerService {
   private async probeRemoteUrl(
     streamUrl: string,
     signal: AbortSignal,
-  ): Promise<{ totalBytes: number; acceptRanges: boolean; isEstimated: boolean; contentType: string }> {
+  ): Promise<{ totalBytes: number; acceptRanges: boolean; isEstimated: boolean; contentType: string; status: number }> {
     let totalBytes = 0;
     let acceptRanges = false;
     let isEstimated = false;
     let contentType = '';
+    let status = 0;
 
     try {
       const headResp = await fetchWithTimeout(streamUrl, { method: 'HEAD' }, signal, 12_000);
+      status = headResp.status;
       contentType = (headResp.headers.get('content-type') || '').toLowerCase();
       if (headResp.ok) {
         const cl = Number(headResp.headers.get('content-length') || 0);
@@ -2240,6 +2317,7 @@ class DownloadManagerService {
           signal,
           12_000,
         );
+        if (rResp.status > 0) status = rResp.status;
         if (!contentType) contentType = (rResp.headers.get('content-type') || '').toLowerCase();
         if (rResp.status === 206) {
           acceptRanges = true;
@@ -2259,7 +2337,7 @@ class DownloadManagerService {
       } catch {}
     }
 
-    return { totalBytes, acceptRanges, isEstimated, contentType };
+    return { totalBytes, acceptRanges, isEstimated, contentType, status };
   }
 
   private async downloadMp4ToParts(
@@ -2292,13 +2370,18 @@ class DownloadManagerService {
       const matchesSegmented =
         existingMeta?.mode === 'mp4-segmented' &&
         existingMeta.partSize === partSize &&
-        Math.abs((existingMeta.totalBytes || 0) - totalBytes) <= 65_536;
+        (existingMeta.resolvedUrl === activeUrl ||
+          initialTotalBytes <= 0 ||
+          Math.abs((existingMeta.totalBytes || 0) - totalBytes) <= 65_536);
 
       if (!matchesSegmented) {
         const canPromoteStreamPrefix =
           existingMeta?.mode === 'mp4-stream' &&
           existingMap.size > 0 &&
-          (existingMeta.totalBytes <= 0 || Math.abs(existingMeta.totalBytes - totalBytes) <= 65_536);
+          (existingMeta.resolvedUrl === activeUrl ||
+            initialTotalBytes <= 0 ||
+            existingMeta.totalBytes <= 0 ||
+            Math.abs(existingMeta.totalBytes - totalBytes) <= 65_536);
 
         if (canPromoteStreamPrefix) {
           // Keep any contiguous prefix parts whose exact size == PART_CHUNK_BYTES
@@ -2317,7 +2400,7 @@ class DownloadManagerService {
             await deleteDownloadParts(id);
             existingMap = new Map();
           }
-        } else if (existingMap.size > 0) {
+        } else if (existingMap.size > 0 && initialTotalBytes > 0 && existingMeta?.resolvedUrl !== activeUrl) {
           await deleteDownloadParts(id);
           existingMap = new Map();
         }
@@ -3088,9 +3171,12 @@ class DownloadManagerService {
           return;
         }
 
+        const hasSavedResumableUrl =
+          (item.downloadedBytes || 0) > 0 &&
+          Boolean(item.downloadUrl || item.externalDirectUrl);
         const cachedPre = this.preResolvedCache.get(id);
         let resolved =
-          cachedPre && Date.now() - cachedPre.resolvedAt < PRE_RESOLVE_TTL_MS
+          !hasSavedResumableUrl && cachedPre && Date.now() - cachedPre.resolvedAt < PRE_RESOLVE_TTL_MS
             ? cachedPre.data
             : await this.resolveEpisodeWithFallback(item, controller.signal);
         this.preResolvedCache.delete(id);
@@ -3267,13 +3353,27 @@ class DownloadManagerService {
               });
             }
 
-            const isAuthOrExpired =
+            const isAuthOrExpired = Boolean(
               nativeRes.error &&
-              (/http_40[134]/i.test(nativeRes.error) || nativeRes.error.includes('html_response'));
-            if (nativeAttempt === 0 && (isAuthOrExpired || partialBytes > 0)) {
+                (/http_40[134]/i.test(nativeRes.error) ||
+                  /http_410/i.test(nativeRes.error) ||
+                  nativeRes.error.includes('html_response')),
+            );
+            if (nativeAttempt === 0 && !isAuthOrExpired) {
+              // Transient network drop: retry the exact same link once without scraping a new URL
+              await new Promise((r) => setTimeout(r, 800));
+              if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+              continue;
+            }
+            if (nativeAttempt === 0 && isAuthOrExpired) {
               try {
                 const freshResolved = await this.resolveEpisodeWithFallback(
-                  { ...item, serverName: resolved.serverName || item.serverName },
+                  {
+                    ...item,
+                    downloadedBytes: partialBytes,
+                    totalBytes: partialTotal || item.totalBytes,
+                    serverName: resolved.serverName || item.serverName,
+                  },
                   controller.signal,
                   true,
                 );
@@ -3313,10 +3413,20 @@ class DownloadManagerService {
         let streamUrl = resolveApiUrl(resolved.downloadUrl);
         let probe = await this.probeRemoteUrl(streamUrl, controller.signal);
 
-        // Re-resolve if URL expired before probing
-        if (probe.contentType.includes('text/html') && !controller.signal.aborted && !this.manualAbortReasons.has(id)) {
+        // Re-resolve only if URL is definitively expired/dead before probing
+        const isProbeDead =
+          probe.contentType.includes('text/html') ||
+          probe.status === 401 ||
+          probe.status === 403 ||
+          probe.status === 404 ||
+          probe.status === 410;
+        if (isProbeDead && !controller.signal.aborted && !this.manualAbortReasons.has(id)) {
+          const latestBeforeRefresh = this.items.find((x) => x.id === id) || item;
           resolved = await this.resolveEpisodeWithFallback(
-            { ...item, serverName: resolved.serverName || item.serverName },
+            {
+              ...latestBeforeRefresh,
+              serverName: resolved.serverName || latestBeforeRefresh.serverName,
+            },
             controller.signal,
             true,
           );
@@ -3502,8 +3612,12 @@ class DownloadManagerService {
               this.emitLiveDownloadNotification({ ...item, ...patch });
             },
             async () => {
+              const latestForRefresh = this.items.find((x) => x.id === id) || item;
               const refreshed = await this.resolveEpisodeWithFallback(
-                { ...item, serverName: resolved.serverName || item.serverName },
+                {
+                  ...latestForRefresh,
+                  serverName: resolved.serverName || latestForRefresh.serverName,
+                },
                 controller.signal,
                 true,
               );
@@ -3514,7 +3628,7 @@ class DownloadManagerService {
                   downloadUrl: refreshed.downloadUrl,
                   externalDirectUrl: refreshed.externalDirectUrl,
                   externalDirectMime: refreshed.externalDirectMime,
-                  serverName: refreshed.serverName || item.serverName,
+                  serverName: refreshed.serverName || latestForRefresh.serverName,
                 },
                 false,
               );
@@ -3625,6 +3739,7 @@ class DownloadManagerService {
       this.notifyDownloadFailed(item, errMsg);
     } finally {
       this.manualAbortReasons.delete(id);
+      this.preResolvedCache.delete(id);
     }
   }
 }

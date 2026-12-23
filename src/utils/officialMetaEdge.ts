@@ -20,6 +20,7 @@ export interface MalAnimeNode {
   status?: string;
   start_season?: { year?: number; season?: string };
   start_date?: string;
+  end_date?: string;
   average_episode_duration?: number;
   genres?: { id?: number; name?: string }[];
   studios?: { id?: number; name?: string }[];
@@ -123,6 +124,7 @@ const MAL_DETAILS_FIELDS = [
   'status',
   'start_season',
   'start_date',
+  'end_date',
   'average_episode_duration',
   'genres',
   'studios',
@@ -159,9 +161,10 @@ function normalizeMalFormat(raw?: string): string {
 
 function normalizeMalStatusToAni(raw?: string): string {
   const s = String(raw || '').toLowerCase();
+  if (s === 'finished_airing') return 'FINISHED';
   if (s === 'currently_airing') return 'RELEASING';
   if (s === 'not_yet_aired') return 'NOT_YET_RELEASED';
-  return 'FINISHED';
+  return '';
 }
 
 function extractMalYear(node: MalAnimeNode): number | undefined {

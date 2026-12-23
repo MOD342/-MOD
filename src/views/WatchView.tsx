@@ -117,7 +117,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const warmTimerRef = React.useRef<number | null>(null);
   const playerStageRef = React.useRef<HTMLDivElement | null>(null);
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
-  const [playerAdShield, setPlayerAdShield] = useState(true);
+  // Default to false so video embed servers never fail with "Sandboxed embed is not allowed"
+  const [playerAdShield, setPlayerAdShield] = useState(false);
   const [preferDirectPlayer, setPreferDirectPlayer] = useState(true);
   const [isStageFullscreen, setIsStageFullscreen] = useState(false);
   const [playerHudVisible, setPlayerHudVisible] = useState(true);
@@ -1967,22 +1968,28 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                           />
                         ))}
                       </video>
-                    ) : (
-                      <iframe
-                        key={`iframe_${embedUrl}_${playerAdShield ? 'shield' : 'raw'}_${iframeReloadSeed}`}
-                        src={embedUrl}
-                        title={`${unifiedAnimeTitle} - ${activeServerLabel || 'المشغل'}`}
-                        className="w-full h-full border-0 bg-black"
-                        referrerPolicy="no-referrer"
-                        allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-                        allowFullScreen
-                        sandbox={
-                          playerAdShield
-                            ? 'allow-scripts allow-same-origin allow-forms allow-presentation allow-fullscreen'
-                            : undefined
-                        }
-                      />
-                    )}
+                    ) : (() => {
+                      const isAntiSandboxHost = /vidmoly|filemoon|dood|ds2play|d0o0d|streamtape|voe\.|mixdrop|megamax|mp4upload|lulustream|luluvid|streamwish|wishfast|embedwish|uqload|vidoza|vtube|netu|hqq|waaw|yourupload|sibnet|ok\.ru|vk\.com|dailymotion|mediafire|sendvid|mega\.nz|drive\.google|fembed|vanfem|upstream|vidspeed|vidshare|sbfast|sbface|emturbovid|turbovid|rubyvid|streamruby|vidhide|earnvids|savefiles|rpmshare|playmogo|anihd|krakenfiles|4shared|vidtube|listeamed|goodstream|videa|myvi|rutube|rumble|hglink|dhcplay|filelions|smoothpre|embed\.su|vidsrc|2embed|autoembed/i.test(
+                        String(embedUrl || ''),
+                      );
+                      const useSandbox = playerAdShield && !isAntiSandboxHost;
+                      return (
+                        <iframe
+                          key={`iframe_${embedUrl}_${useSandbox ? 'shield' : 'raw'}_${iframeReloadSeed}`}
+                          src={embedUrl}
+                          title={`${unifiedAnimeTitle} - ${activeServerLabel || 'المشغل'}`}
+                          className="w-full h-full border-0 bg-black"
+                          referrerPolicy="no-referrer"
+                          allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                          allowFullScreen
+                          sandbox={
+                            useSandbox
+                              ? 'allow-scripts allow-same-origin allow-forms allow-presentation allow-fullscreen'
+                              : undefined
+                          }
+                        />
+                      );
+                    })()}
 
                     {/* Auto-hiding Floating Overlay Controls */}
                     <div
@@ -2000,15 +2007,19 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                           <button
                             type="button"
                             onClick={() => setPlayerAdShield((v) => !v)}
-                            title={playerAdShield ? 'حماية الإعلانات والمنبثقات مفعّلة' : 'الحماية مخففة لهذا السيرفر'}
+                            title={
+                              playerAdShield
+                                ? 'حجب المنبثقات مفعّل (يُعطّل تلقائياً على السيرفرات التي ترفض sandbox)'
+                                : 'وضع التوافق الكامل مع جميع السيرفرات مفعّل (اضغط لتفعيل حجب المنبثقات اختيارياً)'
+                            }
                             className={`h-8 px-2 rounded-lg border text-[10px] font-black flex items-center gap-1 cursor-pointer transition shadow ${
                               playerAdShield
                                 ? 'bg-emerald-950/85 border-emerald-400/40 text-emerald-300'
-                                : 'bg-amber-950/85 border-amber-400/40 text-amber-300'
+                                : 'bg-zinc-950/85 border-white/20 text-zinc-200'
                             }`}
                           >
                             {playerAdShield ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
-                            <span className="hidden sm:inline">{playerAdShield ? 'حجب الإعلانات' : 'وضع السيرفر'}</span>
+                            <span className="hidden sm:inline">{playerAdShield ? 'حجب المنبثقات' : 'توافق كامل'}</span>
                           </button>
                         )}
                         {extractedStream?.url && embedUrl && (

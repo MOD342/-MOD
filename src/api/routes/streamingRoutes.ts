@@ -511,6 +511,7 @@ router.post(
       normalizedPref,
       serverMetaMap,
       typeof preferServerName === "string" ? preferServerName : undefined,
+      Boolean(req.body?.preferServerStrict),
     );
 
     if (!resolved) {

@@ -42,24 +42,21 @@ function scoreQualityMatch(
   preferred: PreferredQuality,
 ): number {
   if (!candidateQuality) {
-    return preferred === "auto" ? 40 : 20;
+    return preferred === "auto" ? 40 : 80;
   }
   if (preferred === "auto") {
     if (candidateQuality === "FHD") return 120;
     if (candidateQuality === "HD") return 90;
     return 50;
   }
-  if (candidateQuality === preferred) return 300;
-  // Automatic fallback order when exact requested quality isn't present:
-  // Always prefer the highest quality alternative available (FHD > HD > SD)
+  if (candidateQuality === preferred) return 1000;
   if (preferred === "FHD") {
-    return candidateQuality === "HD" ? 180 : 100;
+    return candidateQuality === "HD" ? 450 : 200;
   }
   if (preferred === "HD") {
-    return candidateQuality === "FHD" ? 170 : 140;
+    return candidateQuality === "FHD" ? 480 : 440;
   }
-  // preferred === "SD"
-  return candidateQuality === "HD" ? 170 : 120;
+  return candidateQuality === "HD" ? 450 : 200;
 }
 
 function isDirectVideoFileUrl(u: string): boolean {
@@ -634,6 +631,7 @@ export async function resolveBestDownloadTarget(
   preferredQuality: PreferredQuality = "auto",
   serverMetaMap: Record<string, { quality?: string; serverName?: string }> = {},
   preferServerName?: string,
+  preferServerStrict = false,
 ): Promise<{
   primary: ResolvedDownloadTarget | null;
   publicExternal: ResolvedDownloadTarget | null;
@@ -700,6 +698,7 @@ export async function resolveBestDownloadTarget(
   };
 
   const normalizedPreferServer = String(preferServerName || "").trim().toLowerCase();
+  const serverBonusValue = preferServerStrict ? 1500 : 350;
   const getTotalPriority = (url: string): number => {
     const hostScore = getHostPriority(url);
     if (hostScore <= 0) return hostScore;
@@ -712,7 +711,7 @@ export async function resolveBestDownloadTarget(
       (sName === normalizedPreferServer ||
         sName.includes(normalizedPreferServer) ||
         normalizedPreferServer.includes(sName))
-        ? 600
+        ? serverBonusValue
         : 0;
     return hostScore + scoreQualityMatch(qTier, preferredQuality) + serverMatchBonus;
   };
@@ -727,9 +726,26 @@ export async function resolveBestDownloadTarget(
       : validCandidates.sort((a, b) => getTotalPriority(b) - getTotalPriority(a)).slice(0, 14);
 
   let firstMp4: ResolvedDownloadTarget | null = null;
+  let firstMp4Score = -1;
   let firstHlsFallback: ResolvedDownloadTarget | null = null;
+  let firstHlsScore = -1;
   let firstPublicMp4: ResolvedDownloadTarget | null = null;
+  let firstPublicMp4Score = -1;
   let firstPublicHls: ResolvedDownloadTarget | null = null;
+  let firstPublicHlsScore = -1;
+
+  const scoreTarget = (t: ResolvedDownloadTarget): number => {
+    const sName = String(t.serverName || "").trim().toLowerCase();
+    const sBonus =
+      normalizedPreferServer &&
+      sName &&
+      (sName === normalizedPreferServer ||
+        sName.includes(normalizedPreferServer) ||
+        normalizedPreferServer.includes(sName))
+        ? serverBonusValue
+        : 0;
+    return scoreQualityMatch(t.resolvedQuality || null, preferredQuality) + sBonus;
+  };
 
   const resolveStart = Date.now();
   for (let i = 0; i < ordered.length; i += 3) {
@@ -761,16 +777,26 @@ export async function resolveBestDownloadTarget(
     );
     for (const r of results) {
       if (r.mp4) {
-        if (!firstMp4 || (preferredQuality !== "auto" && r.mp4.resolvedQuality === preferredQuality && firstMp4.resolvedQuality !== preferredQuality)) {
+        const sc = scoreTarget(r.mp4);
+        if (!firstMp4 || sc > firstMp4Score) {
           firstMp4 = r.mp4;
+          firstMp4Score = sc;
         }
-        if (r.mp4.publicNoReferer && (!firstPublicMp4 || (preferredQuality !== "auto" && r.mp4.resolvedQuality === preferredQuality && firstPublicMp4.resolvedQuality !== preferredQuality))) {
+        if (r.mp4.publicNoReferer && (!firstPublicMp4 || sc > firstPublicMp4Score)) {
           firstPublicMp4 = r.mp4;
+          firstPublicMp4Score = sc;
         }
       }
       if (r.hls) {
-        if (!firstHlsFallback) firstHlsFallback = r.hls;
-        if (r.hls.publicNoReferer && !firstPublicHls) firstPublicHls = r.hls;
+        const sc = scoreTarget(r.hls);
+        if (!firstHlsFallback || sc > firstHlsScore) {
+          firstHlsFallback = r.hls;
+          firstHlsScore = sc;
+        }
+        if (r.hls.publicNoReferer && (!firstPublicHls || sc > firstPublicHlsScore)) {
+          firstPublicHls = r.hls;
+          firstPublicHlsScore = sc;
+        }
       }
     }
 

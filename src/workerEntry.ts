@@ -1589,8 +1589,13 @@ function isEdgeGuestEmail(email: string): boolean {
 function isPublicEdgeEmailOrigin(rawUrl: string): boolean {
   const parsed = parseSafeHttpUrl(rawUrl);
   if (!parsed) return false;
+  const host = parsed.hostname.toLowerCase();
   const lower = parsed.origin.toLowerCase();
   if (
+    host === 'workers.dev' ||
+    host === 'pages.dev' ||
+    host === 'vercel.app' ||
+    host === 'run.app' ||
     lower.includes('localhost') ||
     lower.includes('127.0.0.1') ||
     lower.includes('0.0.0.0') ||

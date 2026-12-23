@@ -12,14 +12,24 @@ import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 
 const SEASONS = [
   { value: 'now', label: 'الموسم الحالي' },
+  { value: 'upcoming', label: 'المواسم القادمة' },
   { value: 'winter', label: 'شتاء' },
   { value: 'spring', label: 'ربيع' },
   { value: 'summer', label: 'صيف' },
   { value: 'fall', label: 'خريف' }
 ];
 
+const SEASON_LABELS_AR: Record<string, string> = {
+  winter: 'شتاء',
+  spring: 'ربيع',
+  summer: 'صيف',
+  fall: 'خريف',
+};
+
 const currentYear = new Date().getFullYear();
-const YEARS = Array.from({ length: currentYear - 1980 + 1 }, (_, i) => currentYear - i);
+const maxFutureYear = currentYear + 20;
+const YEARS = Array.from({ length: maxFutureYear - 1980 + 1 }, (_, i) => maxFutureYear - i);
+const UPCOMING_YEARS = Array.from({ length: maxFutureYear - currentYear + 1 }, (_, i) => currentYear + i);
 
 const resolveSeasonAnimeId = (anime: any): string =>
   String(anime?._id || anime?.id || anime?.malId || (anime?.anilistId ? `al-${anime.anilistId}` : '') || '').trim();
@@ -53,8 +63,8 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
   const buildSeasonUrl = useCallback((season: string, year: number, targetPage: number, forceBypass = false) => {
     const params = new URLSearchParams();
     if (season !== 'now') {
-      params.set('year', String(year));
       params.set('season', season);
+      if (year > 0) params.set('year', String(year));
     }
     params.set('page', String(targetPage));
     if (forceBypass) params.set('_t', String(Date.now()));
@@ -82,13 +92,14 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
     }
 
     try {
-      const isCurrent = season === 'now';
+      const isDynamic = season === 'now' || season === 'upcoming' || year > currentYear;
       let lastHasNext = false;
+      let serverConfirmedEmpty = false;
       const data = await cloudCatalogService.getBundleWithCloud<any[]>({
         bundleId: `season_v2_${season}_${year}`,
         kind: 'season',
-        freshTtlMs: isCurrent ? 6 * 60 * 60 * 1000 : 30 * 24 * 60 * 60 * 1000,
-        staleTtlMs: isCurrent ? 7 * 24 * 60 * 60 * 1000 : 90 * 24 * 60 * 60 * 1000,
+        freshTtlMs: isDynamic ? 6 * 60 * 60 * 1000 : 30 * 24 * 60 * 60 * 1000,
+        staleTtlMs: isDynamic ? 7 * 24 * 60 * 60 * 1000 : 90 * 24 * 60 * 60 * 1000,
         forceRefresh: forceBypass,
         countItems: (arr) => (Array.isArray(arr) ? arr.length : 0),
         fetchLive: async () => {
@@ -99,6 +110,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
           if (!json?.success || !Array.isArray(json.data)) return null;
           const cleaned = sanitizeSeasonList(json.data);
           lastHasNext = typeof json.hasNext === 'boolean' ? json.hasNext : cleaned.length >= 20;
+          if (cleaned.length === 0) serverConfirmedEmpty = true;
           return cleaned.length > 0 ? cleaned : null;
         },
         onData: (list) => {
@@ -114,7 +126,13 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
         },
       });
       if (!data && (!validCached || validCached.length === 0)) {
-        setFetchError(true);
+        if (serverConfirmedEmpty || year > currentYear || season === 'upcoming') {
+          setAnimeList([]);
+          setHasNext(false);
+          setFetchError(false);
+        } else {
+          setFetchError(true);
+        }
       }
     } catch {
       if (!validCached || validCached.length === 0) {
@@ -181,7 +199,15 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
                 <select
                   id="season_select_dropdown"
                   value={selectedSeason}
-                  onChange={(e) => setSelectedSeason(e.target.value)}
+                  onChange={(e) => {
+                    const nextSeason = e.target.value;
+                    setSelectedSeason(nextSeason);
+                    if (nextSeason === 'upcoming') {
+                      setSelectedYear(0);
+                    } else if (nextSeason !== 'now' && selectedYear === 0) {
+                      setSelectedYear(currentYear);
+                    }
+                  }}
                   className="w-full md:w-44 bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-purple-500 cursor-pointer appearance-none text-right pr-8"
                   style={{ backgroundImage: `url("data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E")`, backgroundRepeat: 'no-repeat', backgroundPosition: 'left 8px center', backgroundSize: '12px' }}
                 >
@@ -197,12 +223,25 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
                     id="year_select_dropdown"
                     value={selectedYear}
                     onChange={(e) => setSelectedYear(Number(e.target.value))}
-                    className="w-full md:w-32 bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-purple-500 cursor-pointer appearance-none text-right pr-8"
+                    className="w-full md:w-40 bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-purple-500 cursor-pointer appearance-none text-right pr-8"
                     style={{ backgroundImage: `url("data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E")`, backgroundRepeat: 'no-repeat', backgroundPosition: 'left 8px center', backgroundSize: '12px' }}
                   >
-                    {YEARS.map(y => (
-                      <option key={y} value={y} className="bg-neutral-900 text-white font-bold">{y}</option>
-                    ))}
+                    {selectedSeason === 'upcoming' ? (
+                      <>
+                        <option value={0} className="bg-neutral-900 text-white font-bold">كل السنوات القادمة</option>
+                        {UPCOMING_YEARS.map(y => (
+                          <option key={y} value={y} className="bg-neutral-900 text-white font-bold">
+                            {y === currentYear ? `${y} (الحالي)` : `${y} (قادم)`}
+                          </option>
+                        ))}
+                      </>
+                    ) : (
+                      YEARS.map(y => (
+                        <option key={y} value={y} className="bg-neutral-900 text-white font-bold">
+                          {y === currentYear ? `${y} (الحالي)` : y > currentYear ? `${y} (قادم)` : y}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               )}
@@ -255,10 +294,33 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
                       className="w-full h-full"
                       imgClassName="group-hover:scale-[1.03] transition-all duration-500"
                     />
-                    <span className="absolute top-2 right-2 z-10 bg-black/65 backdrop-blur-md text-white px-2 py-1 rounded text-xs font-bold shadow-lg flex items-center gap-1 pointer-events-none"><Star size={10} className="text-yellow-400" fill="currentColor" /> {anime.rating || 'N/A'}</span>
-                    {selectedSeason === 'now' && (
-                      <span className="absolute top-2 left-2 z-10 bg-purple-600 text-white px-2 py-0.5 rounded text-[10px] font-bold shadow-lg flex items-center gap-1 pointer-events-none"><Tv size={10} /> جديد</span>
-                    )}
+                    <span className="absolute top-2 right-2 z-10 bg-black/65 backdrop-blur-md text-white px-2 py-1 rounded text-xs font-bold shadow-lg flex items-center gap-1 pointer-events-none">
+                      {anime.rating ? (
+                        <><Star size={10} className="text-yellow-400" fill="currentColor" /> {anime.rating}</>
+                      ) : (
+                        <span className="text-amber-300 text-[10px]">قريباً</span>
+                      )}
+                    </span>
+                    {(() => {
+                      const yrNum = Number(anime.releaseYear || anime.year || 0);
+                      const isUpcomingCard = selectedSeason === 'upcoming' || anime.status === 'قادم' || yrNum > currentYear;
+                      if (isUpcomingCard) {
+                        const sKey = String(anime.season || '').toLowerCase();
+                        const sLabel = SEASON_LABELS_AR[sKey] || '';
+                        const badgeText = sLabel && yrNum > 0 ? `${sLabel} ${yrNum}` : yrNum > 0 ? `قادم ${yrNum}` : 'قادم';
+                        return (
+                          <span className="absolute top-2 left-2 z-10 bg-amber-500/90 text-black px-2 py-0.5 rounded text-[10px] font-black shadow-lg flex items-center gap-1 pointer-events-none">
+                            <Calendar size={10} /> {badgeText}
+                          </span>
+                        );
+                      }
+                      if (selectedSeason === 'now') {
+                        return (
+                          <span className="absolute top-2 left-2 z-10 bg-purple-600 text-white px-2 py-0.5 rounded text-[10px] font-bold shadow-lg flex items-center gap-1 pointer-events-none"><Tv size={10} /> جديد</span>
+                        );
+                      }
+                      return null;
+                    })()}
                     <div
                       className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2.5 px-3 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
                       style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
@@ -288,7 +350,11 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
                   <Calendar size={42} className="text-neutral-700" />
                 )}
                 <span className="text-sm font-bold text-neutral-300">
-                  {fetchError ? 'تعذر جلب أنميات الموسم' : 'لا تتوفر أنميات للموسم المحدد حالياً'}
+                  {fetchError
+                    ? 'تعذر جلب أنميات الموسم'
+                    : selectedSeason === 'upcoming' || selectedYear > currentYear
+                    ? 'لا توجد أعمال معلنة لهذا الموسم المستقبلي حتى الآن'
+                    : 'لا تتوفر أنميات للموسم المحدد حالياً'}
                 </span>
                 {fetchError && (
                   <button

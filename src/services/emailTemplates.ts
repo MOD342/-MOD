@@ -66,6 +66,10 @@ export function normalizeSafeHttpLink(rawUrl: unknown, fallback = DEFAULT_PUBLIC
   if (ALLOWED_INLINE_CIDS.has(candidate)) return candidate;
   try {
     const parsed = new URL(candidate);
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'workers.dev' || host === 'pages.dev' || host === 'vercel.app' || host === 'run.app') {
+      return fallback;
+    }
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
       return parsed.toString();
     }
@@ -212,16 +216,18 @@ function renderBrandedEmailShell(opts: {
   const ctaHtml =
     opts.ctaLabel && safeCtaUrl
       ? `
-      <div style="margin:26px 0 16px 0;text-align:center;">
-        <a href="${escapeEmailHtml(safeCtaUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 32px;background:linear-gradient(135deg,${badgeColor} 0%,#e11d48 100%);background-color:${badgeColor};color:#ffffff;text-decoration:none;font-size:15px;font-weight:900;border-radius:14px;box-shadow:0 10px 26px rgba(255,23,68,0.32);">
-          ${escapeEmailHtml(opts.ctaLabel)}
-        </a>
-      </div>
-      <div style="margin:0 0 16px 0;padding:10px 14px;background-color:#090910;border:1px solid #1e1e2e;border-radius:10px;text-align:center;">
-        <div style="font-size:11px;color:#71717a;margin-bottom:4px;">إذا لم يعمل الزر أعلاه يمكنك نسخ الرابط التالي وفتحه في المتصفح:</div>
-        <div style="font-size:11.5px;line-height:1.5;color:#38bdf8;word-break:break-all;font-family:monospace;" dir="ltr">
-          ${escapeEmailHtml(safeCtaUrl)}
-        </div>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:24px 0 14px 0;">
+        <tr>
+          <td align="center">
+            <a href="${escapeEmailHtml(safeCtaUrl)}" target="_blank" rel="noopener noreferrer" class="em-cta" style="display:block;width:100%;max-width:300px;box-sizing:border-box;padding:13px 20px;background-color:${badgeColor};background-image:linear-gradient(135deg,${badgeColor} 0%,#e11d48 100%);color:#ffffff;text-decoration:none;font-size:15px;font-weight:800;border-radius:12px;text-align:center;line-height:1.4;">
+              ${escapeEmailHtml(opts.ctaLabel)}
+            </a>
+          </td>
+        </tr>
+      </table>
+      <div style="margin:0 0 14px 0;padding:10px 12px;background-color:#090910;border:1px solid #1e1e2e;border-radius:10px;text-align:center;">
+        <div style="font-size:11px;line-height:1.5;color:#94a3b8;margin-bottom:4px;">إذا لم يعمل الزر أعلاه، انسخ الرابط وافتحه في المتصفح:</div>
+        <a href="${escapeEmailHtml(safeCtaUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:11px;line-height:1.5;color:#38bdf8;word-break:break-all;text-decoration:none;font-family:monospace;" dir="ltr">${escapeEmailHtml(safeCtaUrl)}</a>
       </div>`
       : '';
 
@@ -230,41 +236,53 @@ function renderBrandedEmailShell(opts: {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
   <title>${escapeEmailHtml(opts.heading)}</title>
+  <style type="text/css">
+    body, table, td, a { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
+    img { -ms-interpolation-mode: bicubic; border: 0; outline: none; text-decoration: none; }
+    @media only screen and (max-width: 520px) {
+      .em-outer { padding: 12px 6px !important; }
+      .em-card { border-radius: 16px !important; }
+      .em-header { padding: 18px 16px !important; }
+      .em-body { padding: 20px 16px 18px 16px !important; }
+      .em-footer { padding: 16px 14px !important; }
+      .em-h1 { font-size: 18px !important; line-height: 1.45 !important; }
+      .em-brand { font-size: 17px !important; }
+      .em-p { font-size: 14px !important; line-height: 1.8 !important; }
+      .em-cta { max-width: 100% !important; padding: 13px 14px !important; font-size: 14px !important; }
+    }
+  </style>
 </head>
-<body style="margin:0;padding:0;background-color:#06060b;font-family:'Segoe UI',Tahoma,Arial,sans-serif;direction:rtl;text-align:right;color:#f4f4f5;">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">
+<body style="margin:0;padding:0;width:100% !important;background-color:#06060b;font-family:'Segoe UI',Tahoma,Arial,sans-serif;direction:rtl;text-align:right;color:#f4f4f5;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;font-size:1px;line-height:1px;">
     ${escapeEmailHtml(opts.preheader)}
   </div>
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#06060b;padding:28px 12px;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="em-outer" style="background-color:#06060b;padding:20px 10px;">
     <tr>
-      <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;background-color:#0e0e16;border:1px solid #232336;border-radius:24px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,0.65);">
+      <td align="center" valign="top">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="em-card" style="width:100%;max-width:560px;background-color:#0e0e16;border:1px solid #232336;border-radius:20px;overflow:hidden;">
           <!-- Top Brand Accent Bar -->
           <tr>
-            <td style="height:4px;background:linear-gradient(90deg,#FF1744 0%,#38bdf8 100%);font-size:0;line-height:0;">&nbsp;</td>
+            <td style="height:4px;background-color:#FF1744;background-image:linear-gradient(90deg,#FF1744 0%,#38bdf8 100%);font-size:0;line-height:0;">&nbsp;</td>
           </tr>
 
-          <!-- Header with Real App Icon & Identity -->
+          <!-- Mobile-Safe Stacked Header (Never squishes on narrow Gmail screens) -->
           <tr>
-            <td style="padding:22px 26px;background:linear-gradient(135deg,#19101d 0%,#0f1320 55%,#0e0e16 100%);border-bottom:1px solid #222234;">
+            <td class="em-header" style="padding:20px 22px;background-color:#13111d;background-image:linear-gradient(135deg,#19101d 0%,#0f1320 60%,#0e0e16 100%);border-bottom:1px solid #222234;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
-                  <td style="vertical-align:middle;">
-                    <table role="presentation" cellspacing="0" cellpadding="0" border="0">
-                      <tr>
-                        <td style="vertical-align:middle;padding-left:12px;">
-                          <img src="${escapeEmailHtml(safeLogoUrl)}" alt="شعار اوتاكو MOD" width="52" height="52" style="display:block;width:52px;height:52px;border-radius:14px;border:2px solid rgba(255,23,68,0.45);background-color:#151520;object-fit:cover;" />
-                        </td>
-                        <td style="vertical-align:middle;">
-                          <div style="font-size:19px;font-weight:900;color:#ffffff;letter-spacing:-0.2px;line-height:1.25;">اوتاكو MOD</div>
-                          <div style="font-size:11.5px;font-weight:600;color:#94a3b8;margin-top:3px;">منصة الأنمي والمانجا والمانهوا</div>
-                        </td>
-                      </tr>
-                    </table>
+                  <td width="56" valign="middle" style="width:56px;min-width:56px;padding-left:12px;">
+                    <img src="${escapeEmailHtml(safeLogoUrl)}" alt="اوتاكو MOD" width="44" height="44" style="display:block;width:44px;height:44px;max-width:44px;border-radius:12px;border:1.5px solid rgba(255,23,68,0.45);background-color:#1c1c2a;" />
                   </td>
-                  <td align="left" style="vertical-align:middle;">
-                    <span style="display:inline-block;padding:6px 13px;border-radius:999px;background-color:rgba(255,23,68,0.14);border:1px solid rgba(255,23,68,0.38);color:#ff7a96;font-size:11.5px;font-weight:800;white-space:nowrap;">
+                  <td valign="middle" style="text-align:right;">
+                    <div class="em-brand" style="font-size:18px;font-weight:900;color:#ffffff;line-height:1.25;">اوتاكو MOD</div>
+                    <div style="font-size:11.5px;font-weight:600;color:#94a3b8;line-height:1.4;margin-top:2px;">منصة الأنمي والمانجا والمانهوا</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td colspan="2" style="padding-top:12px;text-align:right;">
+                    <span style="display:inline-block;padding:5px 12px;border-radius:999px;background-color:rgba(255,23,68,0.14);border:1px solid rgba(255,23,68,0.38);color:#ff7a96;font-size:11px;font-weight:800;line-height:1.3;">
                       ${escapeEmailHtml(opts.badgeText)}
                     </span>
                   </td>
@@ -275,23 +293,27 @@ function renderBrandedEmailShell(opts: {
 
           <!-- Main Content Card -->
           <tr>
-            <td style="padding:28px 26px 24px 26px;">
-              <h1 style="margin:0 0 8px 0;font-size:22px;font-weight:900;color:#ffffff;line-height:1.4;">
+            <td class="em-body" style="padding:24px 22px 20px 22px;">
+              <h1 class="em-h1" style="margin:0 0 8px 0;font-size:20px;font-weight:900;color:#ffffff;line-height:1.45;word-wrap:break-word;">
                 ${escapeEmailHtml(opts.heading)}
               </h1>
               ${
                 opts.subtitle
-                  ? `<div style="margin:0 0 18px 0;font-size:12.5px;font-weight:700;color:#38bdf8;">${escapeEmailHtml(opts.subtitle)}</div>`
+                  ? `<div style="margin:0 0 16px 0;font-size:12.5px;font-weight:700;color:#38bdf8;line-height:1.5;">${escapeEmailHtml(opts.subtitle)}</div>`
                   : ''
               }
               ${
                 safeBannerUrl
-                  ? `<div style="margin:0 0 18px 0;border-radius:16px;overflow:hidden;border:1px solid #26263b;background-color:#13131f;">
-                <img src="${escapeEmailHtml(safeBannerUrl)}" alt="${escapeEmailHtml(opts.heading)}" style="display:block;width:100%;max-height:280px;object-fit:cover;border:0;" />
-              </div>`
+                  ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 18px 0;">
+                <tr>
+                  <td style="border-radius:14px;overflow:hidden;border:1px solid #26263b;background-color:#13131f;font-size:0;line-height:0;">
+                    <img src="${escapeEmailHtml(safeBannerUrl)}" alt="" width="516" style="display:block;width:100%;max-width:100%;height:auto;border:0;border-radius:13px;" />
+                  </td>
+                </tr>
+              </table>`
                   : ''
               }
-              <p style="margin:0 0 14px 0;font-size:15.5px;font-weight:800;color:#f4f4f5;">
+              <p class="em-p" style="margin:0 0 12px 0;font-size:15px;font-weight:800;color:#f4f4f5;line-height:1.6;">
                 ${escapeEmailHtml(opts.greeting)}
               </p>
               ${paragraphsHtml}
@@ -300,8 +322,8 @@ function renderBrandedEmailShell(opts: {
               ${ctaHtml}
               ${securityHtml}
 
-              <div style="margin-top:22px;padding-top:16px;border-top:1px solid #212132;">
-                <p style="margin:0;font-size:12.5px;line-height:1.8;color:#94a3b8;">
+              <div style="margin-top:20px;padding-top:14px;border-top:1px solid #212132;">
+                <p style="margin:0;font-size:12px;line-height:1.75;color:#94a3b8;">
                   ${escapeEmailHtml(opts.footerNote)}
                 </p>
               </div>
@@ -310,16 +332,16 @@ function renderBrandedEmailShell(opts: {
 
           <!-- Footer Identity & Links -->
           <tr>
-            <td style="padding:18px 26px;background-color:#09090f;border-top:1px solid #1e1e2c;text-align:center;">
-              <div style="margin:0 0 8px 0;font-size:12px;color:#71717a;font-weight:600;">
+            <td class="em-footer" style="padding:16px 20px;background-color:#09090f;border-top:1px solid #1e1e2c;text-align:center;">
+              <div style="margin:0 0 8px 0;font-size:11.5px;line-height:1.6;color:#71717a;font-weight:600;">
                 © ${new Date().getFullYear()} اوتاكو MOD — جميع الحقوق محفوظة
               </div>
-              <div style="font-size:12px;">
-                <a href="${escapeEmailHtml(safeAppUrl)}" target="_blank" rel="noopener noreferrer" style="color:#ff6b8b;text-decoration:none;font-weight:800;">فتح المنصة</a>
-                <span style="color:#3f3f46;margin:0 8px;">•</span>
-                <a href="${escapeEmailHtml(`${safeAppUrl}/privacy-policy`)}" target="_blank" rel="noopener noreferrer" style="color:#94a3b8;text-decoration:none;font-weight:600;">سياسة الخصوصية</a>
-                <span style="color:#3f3f46;margin:0 8px;">•</span>
-                <a href="${escapeEmailHtml(`${safeAppUrl}/terms`)}" target="_blank" rel="noopener noreferrer" style="color:#94a3b8;text-decoration:none;font-weight:600;">شروط الاستخدام</a>
+              <div style="font-size:11.5px;line-height:2;">
+                <a href="${escapeEmailHtml(safeAppUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:0 6px;color:#ff6b8b;text-decoration:none;font-weight:800;">فتح المنصة</a>
+                <span style="color:#3f3f46;">•</span>
+                <a href="${escapeEmailHtml(`${safeAppUrl}/privacy-policy`)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:0 6px;color:#94a3b8;text-decoration:none;font-weight:600;">سياسة الخصوصية</a>
+                <span style="color:#3f3f46;">•</span>
+                <a href="${escapeEmailHtml(`${safeAppUrl}/terms`)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:0 6px;color:#94a3b8;text-decoration:none;font-weight:600;">شروط الاستخدام</a>
               </div>
             </td>
           </tr>

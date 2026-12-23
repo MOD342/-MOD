@@ -689,11 +689,15 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           const pool = `${cached.title || ''} ${cached.englishTitle || ''} ${cached.romajiTitle || ''}`.toLowerCase();
           return cleanH.some((w) => pool.includes(w));
         })();
+        const cachedReleaseYear = Number(cached?.releaseYear || 0);
+        const isSuspiciousFutureCompleted =
+          cachedReleaseYear > new Date().getFullYear() && String(cached?.status || '').includes('مكتمل');
         if (
           cached &&
           cachedHasValidTitle &&
           hintMatchesCache &&
-          hasValidEpisodes
+          hasValidEpisodes &&
+          !isSuspiciousFutureCompleted
         ) {
           setAnime(cached);
           setLoading(false);
@@ -2425,26 +2429,30 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             distinctHeroBanner ||
             'https://images.unsplash.com/photo-1614583225154-5fc2d153c391?q=80&w=1000&auto=format&fit=crop';
         const hasDistinctHero = display.isWideOrUnfolded && Boolean(distinctHeroBanner);
+        const currentUtcYear = new Date().getFullYear();
+        const parsedReleaseYear =
+          Number(anime.releaseYear || 0) ||
+          Number(String(anime.season || '').match(/\b(20\d{2})\b/)?.[1] || 0);
         const statusLabel = (() => {
           const st = String(anime.status || '').toLowerCase().trim();
+          if (st.includes('not yet') || st.includes('not_yet') || st.includes('upcoming') || st.includes('قادم')) return 'قادم';
+          if (parsedReleaseYear > currentUtcYear) return 'قادم';
           if (st.includes('now') || st.includes('airing') || st.includes('releasing') || st.includes('ongoing') || st.includes('مستمر') || st.includes('يعرض')) return 'مستمر';
           if (st.includes('finished') || st.includes('complete') || st.includes('مكتمل') || st.includes('منتهي')) return 'مكتمل';
-          if (st.includes('not yet') || st.includes('upcoming') || st.includes('قادم')) return 'قادم';
           return anime.status || 'مستمر';
         })();
         const effectiveTotalEpisodes = statusLabel === 'قادم'
           ? 0
           : activeSeasonEpisodes.length || anime.episodes?.length || Number(anime.episodesCount) || 0;
 
-
         const actionRow = (
-          <div className="flex items-center flex-nowrap gap-2 max-w-xl">
+          <div className="flex items-center flex-nowrap gap-1.5 shrink-0">
             <button
               onClick={() => {
                 if (!user) signIn();
                 else setShowListModal(true);
               }}
-              className={`flex-1 min-w-0 min-h-[46px] px-3 sm:px-5 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 transition text-white shadow-lg cursor-pointer ${
+              className={`min-h-[38px] px-3.5 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 transition text-white cursor-pointer whitespace-nowrap flex-1 sm:flex-initial shadow-[0_4px_16px_rgba(0,0,0,0.65)] ${
                 isSaved
                   ? userEntry.status === 'watching'
                     ? 'bg-green-600 hover:bg-green-500'
@@ -2457,17 +2465,17 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                           : userEntry.status === 'dropped'
                             ? 'bg-neutral-600 hover:bg-neutral-500'
                             : 'bg-[#FF1744] hover:bg-red-600'
-                  : 'bg-[#FF1744] hover:bg-red-600 shadow-[0_0_20px_rgba(255,23,68,0.35)]'
+                  : 'bg-[#FF1744] hover:bg-red-600 shadow-[0_4px_18px_rgba(255,23,68,0.45),0_4px_14px_rgba(0,0,0,0.65)]'
               }`}
             >
               {(() => {
-                if (!isSaved) return <><Plus size={18} className="shrink-0" /><span className="truncate">أضف للقائمة</span></>;
+                if (!isSaved) return <><Plus size={15} className="shrink-0" /><span className="truncate">أضف للقائمة</span></>;
                 const activeList = MAIN_LISTS.find(l => l.id === userEntry.status);
                 if (activeList) {
                   const Icon = activeList.icon;
-                  return <><Icon size={18} className="shrink-0" /><span className="truncate">{activeList.label}</span></>;
+                  return <><Icon size={15} className="shrink-0" /><span className="truncate">{activeList.label}</span></>;
                 }
-                return <><List size={18} className="shrink-0" /><span className="truncate">في قائمتك</span></>;
+                return <><List size={15} className="shrink-0" /><span className="truncate">في قائمتك</span></>;
               })()}
             </button>
 
@@ -2486,11 +2494,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   });
                 }
               }}
-              className="w-[46px] min-h-[46px] p-0 bg-[#141418] rounded-xl flex items-center justify-center text-[#FF1744] hover:bg-neutral-800 hover:border-[#FF1744]/40 transition border border-white/15 shrink-0 cursor-pointer select-none"
+              className="w-[38px] min-h-[38px] p-0 bg-[#17171b]/90 rounded-xl flex items-center justify-center text-[#FF1744] hover:bg-neutral-800 hover:border-[#FF1744]/50 transition border border-white/20 shrink-0 cursor-pointer select-none shadow-[0_4px_16px_rgba(0,0,0,0.65)]"
               title="النقاشات والتعليقات"
               aria-label="النقاشات والتعليقات"
             >
-              <MessageCircle size={19} />
+              <MessageCircle size={16} />
             </button>
 
             {anime.sourceManga?.id && (
@@ -2506,19 +2514,18 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   if (onMangaClick) onMangaClick(targetMangaId);
                   else onNavigate?.('manga_details', { id: targetMangaId });
                 }}
-                className="min-h-[46px] px-3 sm:px-4 rounded-xl bg-[#141418] hover:bg-amber-500/15 border border-amber-400/40 text-amber-300 font-black text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+                className="min-h-[38px] px-3 rounded-xl bg-[#17171b]/90 hover:bg-amber-500/20 border border-amber-400/45 text-amber-300 font-black text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap shadow-[0_4px_16px_rgba(0,0,0,0.65)]"
                 title={`اقرأ ${anime.sourceManga.originLabel || 'المانجا'}`}
               >
-                <BookOpen size={16} className="shrink-0" />
-                <span className="sm:hidden">{anime.sourceManga.originLabel || 'المانجا'}</span>
-                <span className="hidden sm:inline">اقرأ {anime.sourceManga.originLabel || 'المانجا'}</span>
+                <BookOpen size={14} className="shrink-0" />
+                <span>{anime.sourceManga.originLabel || 'المانجا'}</span>
               </button>
             )}
           </div>
         );
 
-        const tabsRow = (
-          <div className="flex gap-2 overflow-x-auto hide-scrollbar border-b border-neutral-800/80 pb-2.5 mt-3">
+        const tabButtons = (withDropShadow = false) => (
+          <div className="flex gap-1.5 overflow-x-auto hide-scrollbar min-w-0">
             {[
               { id: 'story', label: 'البيانات' },
               { id: 'episodes', label: `الحلقات (${effectiveTotalEpisodes})` },
@@ -2529,9 +2536,13 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id as any)}
-                className={`min-h-[40px] px-4 py-1.5 rounded-xl whitespace-nowrap shrink-0 text-xs font-bold transition-colors cursor-pointer ${
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-xl whitespace-nowrap shrink-0 text-xs font-bold transition-colors cursor-pointer ${
+                  withDropShadow ? 'shadow-[0_4px_14px_rgba(0,0,0,0.65)]' : ''
+                } ${
                   activeTab === tab.id
                     ? 'bg-[#FF1744] text-white border border-[#FF1744]'
+                    : withDropShadow
+                    ? 'bg-[#17171b]/88 text-neutral-100 hover:text-white border border-white/20'
                     : 'bg-[#17171b] text-neutral-300 hover:text-white border border-neutral-800'
                 }`}
               >
@@ -2541,76 +2552,81 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           </div>
         );
 
+        const tabsRow = (
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 border-b border-neutral-800/80 pb-2.5 mt-3">
+            {tabButtons(false)}
+            {actionRow}
+          </div>
+        );
+
         if (!display.isWideOrUnfolded) {
           return (
-            <>
+            <div
+              onClick={() => {
+                if (heroBgSrc) setSelectedPhoto(heroBgSrc);
+              }}
+              className="theme-keep-dark relative w-full bg-[#09090d] overflow-hidden cursor-zoom-in border-b border-white/10"
+            >
+              <div className="absolute inset-0">
+                <ContainedArtwork
+                  src={heroBgSrc}
+                  alt={animeDisplayTitle}
+                  loading="eager"
+                  fetchPriority="high"
+                  fit="cover"
+                  imgClassName="object-[center_18%]"
+                  className="w-full h-full"
+                  onErrorFallback={(cur) => {
+                    if (cur.includes('-poster.')) return cur.replace('-poster.', '-thumbnail.');
+                    if (anime.posterUrl && cur !== anime.posterUrl) return anime.posterUrl;
+                    return null;
+                  }}
+                />
+              </div>
+
               <div
-                onClick={() => {
-                  if (heroBgSrc) setSelectedPhoto(heroBgSrc);
-                }}
-                className="theme-keep-dark relative w-full bg-[#09090d] overflow-hidden cursor-zoom-in border-b border-white/10"
+                className={`relative z-20 flex flex-col justify-end px-4 pb-3.5 gap-2.5 ${
+                  display.isCoverScreen ? 'min-h-[380px] pt-[155px]' : 'min-h-[470px] sm:min-h-[500px] pt-[215px]'
+                }`}
               >
-                <div className="absolute inset-0">
-                  <ContainedArtwork
-                    src={heroBgSrc}
-                    alt={animeDisplayTitle}
-                    loading="eager"
-                    fetchPriority="high"
-                    fit="cover"
-                    imgClassName="object-[center_18%]"
-                    className="w-full h-full"
-                    onErrorFallback={(cur) => {
-                      if (cur.includes('-poster.')) return cur.replace('-poster.', '-thumbnail.');
-                      if (anime.posterUrl && cur !== anime.posterUrl) return anime.posterUrl;
-                      return null;
-                    }}
-                  />
-                </div>
-
-                <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black via-black/75 to-transparent pointer-events-none" />
-
                 <div
-                  className={`relative z-20 flex flex-col justify-end px-4 pb-4 space-y-2.5 ${
-                    display.isCoverScreen ? 'min-h-[340px] pt-[150px]' : 'min-h-[420px] sm:min-h-[460px] pt-[210px]'
-                  }`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="space-y-1 text-right"
+                  style={{ textShadow: '0 2px 10px rgba(0,0,0,0.95), 0 0 18px rgba(0,0,0,0.85), 0 1px 3px rgba(0,0,0,1)' }}
                 >
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="space-y-1 text-right"
-                    style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95), 0 0 20px rgba(0,0,0,0.85)' }}
-                  >
-                    <h1 className="text-xl sm:text-2xl font-black text-white leading-tight [text-wrap:balance]">
-                      <LongPressCopy text={animeDisplayTitle}>
-                        {animeDisplayTitle}
-                      </LongPressCopy>
-                    </h1>
-                    {anime.englishTitle && anime.englishTitle !== animeDisplayTitle && (
-                      <p className="text-xs text-neutral-300 font-medium truncate">
-                        {anime.englishTitle}
-                      </p>
-                    )}
-                  </div>
-                  <div onClick={(e) => e.stopPropagation()}>
-                    {actionRow}
-                  </div>
+                  <h1 className="text-xl sm:text-2xl font-black text-white leading-tight [text-wrap:balance]">
+                    <LongPressCopy text={animeDisplayTitle}>
+                      {animeDisplayTitle}
+                    </LongPressCopy>
+                  </h1>
+                  {anime.englishTitle && anime.englishTitle !== animeDisplayTitle && (
+                    <p className="text-xs text-neutral-100 font-bold truncate">
+                      {anime.englishTitle}
+                    </p>
+                  )}
+                </div>
+
+                {/* Actions ABOVE tabs on mobile, both floating over the unobstructed artwork with shadows */}
+                <div onClick={(e) => e.stopPropagation()}>
+                  {actionRow}
+                </div>
+
+                <div onClick={(e) => e.stopPropagation()}>
+                  {tabButtons(true)}
                 </div>
               </div>
-
-              <div className="max-w-6xl mx-auto px-4 mt-2.5 relative z-10">
-                {tabsRow}
-              </div>
-            </>
+            </div>
           );
         }
 
         return (
           <>
-            {/* Desktop atmospheric cover banner with proportionally sized poster seated cleanly INSIDE the cover */}
+            {/* Desktop atmospheric cover banner with compact poster positioned on the LEFT so the right/center artwork stays unobstructed */}
             <div
               onClick={() => {
                 if (heroBgSrc) setSelectedPhoto(heroBgSrc);
               }}
-              className="theme-keep-dark relative w-full bg-[#09090d] overflow-hidden cursor-zoom-in h-[300px] md:h-[360px] lg:h-[420px] xl:h-[460px] border-b border-white/10"
+              className="theme-keep-dark relative w-full bg-[#09090d] overflow-hidden cursor-zoom-in h-[290px] md:h-[340px] lg:h-[390px] xl:h-[430px] border-b border-white/10"
             >
               <ContainedArtwork
                 src={heroBgSrc}
@@ -2626,9 +2642,12 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   return null;
                 }}
               />
-              <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/95 via-black/55 to-transparent pointer-events-none" />
+              <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/95 via-black/50 to-transparent pointer-events-none" />
 
-              <div className="absolute inset-x-0 bottom-0 z-20 max-w-6xl mx-auto px-5 md:px-7 pb-5 flex items-end gap-5 lg:gap-7 pointer-events-none">
+              <div
+                dir="ltr"
+                className="absolute inset-x-0 bottom-0 z-20 max-w-6xl mx-auto px-5 md:px-7 pb-5 flex items-end justify-between gap-5 lg:gap-7 pointer-events-none"
+              >
                 {showCoverCardInHero && anime.posterUrl && (
                   <button
                     type="button"
@@ -2637,7 +2656,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                       if (anime.posterUrl) setSelectedPhoto(anime.posterUrl);
                     }}
                     aria-label="تكبير صورة الأنمي"
-                    className="relative h-[200px] md:h-[250px] lg:h-[300px] xl:h-[340px] aspect-[2/3] rounded-2xl overflow-hidden border border-white/25 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/50 transition"
+                    className="relative h-[156px] md:h-[192px] lg:h-[228px] xl:h-[256px] aspect-[2/3] rounded-2xl overflow-hidden border border-white/25 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/50 transition"
                   >
                     <ContainedArtwork
                       src={anime.posterUrl}
@@ -2652,8 +2671,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 )}
 
                 <div
+                  dir="rtl"
                   onClick={(e) => e.stopPropagation()}
-                  className="pointer-events-auto flex-1 min-w-0 flex flex-col gap-3 pb-1 text-right"
+                  className="pointer-events-auto flex-1 min-w-0 flex flex-col justify-end pb-1 text-right"
                 >
                   <div
                     className="space-y-1"
@@ -2670,13 +2690,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                       </p>
                     )}
                   </div>
-
-                  {actionRow}
                 </div>
               </div>
             </div>
 
-            <div className="max-w-6xl mx-auto px-5 md:px-7 mt-3 relative z-10">
+            <div className="max-w-6xl mx-auto px-5 md:px-7 mt-1 relative z-10">
               {tabsRow}
             </div>
           </>
@@ -2702,150 +2720,164 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         {/* Tab Content */}
         {activeTab === 'story' && (
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-            <div className={`grid gap-4 items-start ${display.isBookPosture || display.isWideOrUnfolded ? 'grid-cols-1 md:grid-cols-12' : 'grid-cols-1'}`} style={display.isBookPosture ? { columnGap: 'calc(var(--fold-hinge-gap, 0px) + 1rem)' } : undefined}>
-              <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'md:col-span-7 lg:col-span-8' : ''} bg-[#1E1E1E] p-4 rounded-2xl border border-neutral-800 space-y-3.5`}>
-                <div className="flex items-center justify-between">
-                  <h3 className="text-white font-bold flex items-center gap-2 text-sm sm:text-base"><Info size={16} className="text-[#FF1744]"/> قصة الأنمي</h3>
-                </div>
-                {(() => {
-                  const rawDesc = cleanSynopsisText(anime.description);
-                  if (!rawDesc) {
-                    if (refreshingDetails || anime.__isPreview) {
-                      return (
-                        <div className="space-y-2 py-1 animate-pulse">
-                          <div className="h-3 bg-neutral-800 rounded w-full" />
-                          <div className="h-3 bg-neutral-800 rounded w-11/12" />
-                          <div className="h-3 bg-neutral-800 rounded w-3/4" />
-                        </div>
-                      );
-                    }
-                    return <p className="text-neutral-300 text-xs sm:text-sm leading-relaxed">لا توجد قصة متاحة لهذا العمل حالياً.</p>;
-                  }
-                  const canCollapseOnSmallScreen = !display.isWideOrUnfolded && rawDesc.length > 220;
-                  let displayDesc = rawDesc;
-                  if (canCollapseOnSmallScreen && !isDescriptionExpanded) {
-                    const sliced = rawDesc.slice(0, 200);
-                    const lastSpace = sliced.lastIndexOf(' ');
-                    displayDesc = (lastSpace > 130 ? sliced.slice(0, lastSpace) : sliced).trimEnd() + '... ';
-                  }
-                  return (
-                    <p className="text-neutral-200 text-xs sm:text-sm leading-7 whitespace-pre-line max-w-[75ch]">
-                      {displayDesc}
-                      {canCollapseOnSmallScreen && (
-                        <button
-                          type="button"
-                          onClick={() => setIsDescriptionExpanded((prev) => !prev)}
-                          className="inline font-black text-[#FF1744] hover:text-rose-400 transition cursor-pointer px-1 align-baseline hover:underline underline-offset-4"
-                        >
-                          {isDescriptionExpanded ? ' عرض أقل' : 'عرض المزيد'}
-                        </button>
-                      )}
-                    </p>
-                  );
-                })()}
-                {Array.isArray(anime.genres) && anime.genres.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-2 border-t border-white/5">
-                    {anime.genres.map((g: string, idx: number) => (
-                      <button
-                        key={`${g}-${idx}`}
-                        type="button"
-                        onClick={() =>
-                          onNavigate?.('watch', {
-                            initialGenre: g,
-                            initialMediaKind: 'anime',
-                          })
-                        }
-                        className="min-h-[34px] text-[11px] bg-[#141418] border border-neutral-800 hover:border-purple-500/60 hover:text-purple-300 px-3 py-1 rounded-lg text-neutral-300 font-bold transition cursor-pointer whitespace-nowrap"
-                      >
-                        {toArabicGenre(g)}
-                      </button>
-                    ))}
-                  </div>
-                )}
+            {/* Story card spans full width so short synopses never leave an empty vertical gap */}
+            <div className="bg-[#1E1E1E] p-4 rounded-2xl border border-neutral-800 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-white font-bold flex items-center gap-2 text-sm sm:text-base"><Info size={16} className="text-[#FF1744]"/> قصة الأنمي</h3>
               </div>
+              {(() => {
+                const rawDesc = cleanSynopsisText(anime.description);
+                if (!rawDesc) {
+                  if (refreshingDetails || anime.__isPreview) {
+                    return (
+                      <div className="space-y-2 py-1 animate-pulse">
+                        <div className="h-3 bg-neutral-800 rounded w-full" />
+                        <div className="h-3 bg-neutral-800 rounded w-11/12" />
+                        <div className="h-3 bg-neutral-800 rounded w-3/4" />
+                      </div>
+                    );
+                  }
+                  return <p className="text-neutral-300 text-xs sm:text-sm leading-relaxed">لا توجد قصة متاحة لهذا العمل حالياً.</p>;
+                }
+                const canCollapseOnSmallScreen = !display.isWideOrUnfolded && rawDesc.length > 220;
+                let displayDesc = rawDesc;
+                if (canCollapseOnSmallScreen && !isDescriptionExpanded) {
+                  const sliced = rawDesc.slice(0, 200);
+                  const lastSpace = sliced.lastIndexOf(' ');
+                  displayDesc = (lastSpace > 130 ? sliced.slice(0, lastSpace) : sliced).trimEnd() + '... ';
+                }
+                return (
+                  <p className="text-neutral-200 text-xs sm:text-sm leading-7 whitespace-pre-line max-w-[85ch]">
+                    {displayDesc}
+                    {canCollapseOnSmallScreen && (
+                      <button
+                        type="button"
+                        onClick={() => setIsDescriptionExpanded((prev) => !prev)}
+                        className="inline font-black text-[#FF1744] hover:text-rose-400 transition cursor-pointer px-1 align-baseline hover:underline underline-offset-4"
+                      >
+                        {isDescriptionExpanded ? ' عرض أقل' : 'عرض المزيد'}
+                      </button>
+                    )}
+                  </p>
+                );
+              })()}
+              {Array.isArray(anime.genres) && anime.genres.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-white/5">
+                  {anime.genres.map((g: string, idx: number) => (
+                    <button
+                      key={`${g}-${idx}`}
+                      type="button"
+                      onClick={() =>
+                        onNavigate?.('watch', {
+                          initialGenre: g,
+                          initialMediaKind: 'anime',
+                        })
+                      }
+                      className="min-h-[34px] text-[11px] bg-[#141418] border border-neutral-800 hover:border-purple-500/60 hover:text-purple-300 px-3 py-1 rounded-lg text-neutral-300 font-bold transition cursor-pointer whitespace-nowrap"
+                    >
+                      {toArabicGenre(g)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
-              <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'md:col-span-5 lg:col-span-4' : ''} flex flex-col gap-4`}>
-                <div className="bg-[#1E1E1E] p-4 rounded-2xl border border-neutral-800 space-y-3">
-                  <h3 className="text-white font-bold flex items-center gap-2 text-sm"><Star size={16} className="text-yellow-500"/> تقييم المستخدمين</h3>
-                  <div className="flex gap-4 items-center">
-                    <div className="flex flex-col items-center justify-center p-3 rounded-xl bg-[#121212] border border-yellow-500/20 min-w-[78px]">
-                       <span className="text-3xl font-black text-yellow-500 leading-none tabular-nums">{appRating.score || '?'}</span>
-                       <span className="text-[10px] font-bold text-neutral-500 mt-1 tabular-nums">من {appRating.count} تقييم</span>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                       <div className="flex gap-0.5 mb-1.5" onMouseLeave={() => setHoverRating(0)}>
-                         {[...Array(10)].map((_, i) => {
-                           const starVal = i + 1;
-                           const isActive = hoverRating ? starVal <= hoverRating : starVal <= (userEntry?.score || 0);
-                           return (
-                             <Star
-                               key={i}
-                               size={14}
-                               className={`cursor-pointer transition-colors ${isActive ? "text-yellow-500" : "text-neutral-700"} hover:scale-110`}
-                               fill={isActive ? "currentColor" : "none"}
-                               onMouseEnter={() => setHoverRating(starVal)}
-                               onClick={() => handleUpdateScore(starVal)}
-                             />
-                           );
-                         })}
-                       </div>
-                       <p className="text-[11px] text-[#B0B0B0] font-bold">
-                         {userEntry?.score ? `تقييمك: ${userEntry.score} من 10` : 'التقييم يعتمد بالكامل على مستخدمي التطبيق فقط.'}
-                       </p>
+            {/* Balanced Details + User Rating row with matched heights */}
+            <div className={`grid gap-4 items-stretch ${display.isBookPosture || display.isWideOrUnfolded ? 'grid-cols-1 md:grid-cols-12' : 'grid-cols-1'}`} style={display.isBookPosture ? { columnGap: 'calc(var(--fold-hinge-gap, 0px) + 1rem)' } : undefined}>
+              {(() => {
+                const parsedYearMeta =
+                  Number(anime.releaseYear || 0) ||
+                  Number(String(anime.season || '').match(/\b(20\d{2})\b/)?.[1] || 0);
+                const statusStrMeta = String(anime.status || '').toLowerCase().trim();
+                const isUpcomingAnime =
+                  statusStrMeta.includes('قادم') ||
+                  statusStrMeta.includes('upcoming') ||
+                  statusStrMeta.includes('not yet') ||
+                  statusStrMeta.includes('not_yet') ||
+                  parsedYearMeta > new Date().getFullYear();
+                const displayStatusMeta = isUpcomingAnime ? 'قادم' : anime.status;
+                const officialEps = Number(anime.totalEpisodes || anime.officialEpisodes || 0);
+                const fallbackEps = Number(anime.episodesCount || 0) || anime.episodes?.length || 0;
+                const isOngoingAnime = !isUpcomingAnime && String(displayStatusMeta || '').includes('مستمر');
+                const totalEpsLabel = isUpcomingAnime
+                  ? officialEps > 0
+                    ? `${officialEps} حلقة (معلنة)`
+                    : 'لم يبدأ العرض بعد'
+                  : officialEps > 0
+                  ? `${officialEps} حلقة`
+                  : fallbackEps > 0
+                  ? isOngoingAnime
+                    ? `${fallbackEps} حلقة (مستمر)`
+                    : `${fallbackEps} حلقة`
+                  : isOngoingAnime
+                  ? 'مستمر'
+                  : undefined;
+                const rankSidebar = Number(anime.rank || anime.popularity || 0);
+                const showSeasonSidebar = !['MOVIE', 'OVA', 'SPECIAL', 'MUSIC'].includes(String(anime.type || 'TV').toUpperCase());
+
+                const metaEntries: { label: string; value: any }[] = [
+                  { label: 'التقييم', value: !isUpcomingAnime && (anime.rating || anime.score) ? `★ ${anime.rating || anime.score} / 10` : anime.rating && anime.rating !== 8.4 ? `★ ${anime.rating} / 10` : undefined },
+                  { label: 'الترتيب العالمي', value: rankSidebar > 0 ? `#${rankSidebar}` : undefined },
+                  { label: 'رقم الموسم', value: showSeasonSidebar ? currentSeasonLabelAr : undefined },
+                  { label: 'النوع', value: anime.type },
+                  { label: 'الحالة', value: displayStatusMeta },
+                  { label: isUpcomingAnime ? 'الحلقات المعلنة' : 'عدد الحلقات', value: totalEpsLabel },
+                  { label: 'الاستوديو', value: anime.studio && anime.studio !== 'Studio' ? anime.studio : undefined },
+                  { label: 'سنة العرض', value: anime.releaseYear && String(anime.releaseYear) !== 'غير معروف' ? String(anime.releaseYear) : undefined },
+                  { label: 'الموسم', value: anime.season },
+                  { label: 'مدة الحلقة', value: anime.duration },
+                  { label: 'المصدر', value: anime.source },
+                ].filter((m) => m.value && String(m.value).trim().length > 0);
+                if (metaEntries.length === 0) return null;
+                return (
+                  <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'md:col-span-7 lg:col-span-8' : ''} bg-[#1E1E1E] p-4 rounded-2xl border border-neutral-800 space-y-2.5 flex flex-col justify-between`}>
+                    <h4 className="text-xs font-bold text-neutral-300">تفاصيل العمل</h4>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-3 pt-2 border-t border-white/5 flex-1">
+                      {metaEntries.map((item) => (
+                        <div
+                          key={item.label}
+                          className="flex flex-col gap-0.5 min-w-0"
+                        >
+                          <span className="text-[10px] font-bold text-neutral-500">{item.label}</span>
+                          <span className="text-xs font-bold text-neutral-200 tabular-nums truncate">
+                            {item.value}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   </div>
+                );
+              })()}
+
+              <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'md:col-span-5 lg:col-span-4' : ''} bg-[#1E1E1E] p-4 rounded-2xl border border-neutral-800 flex flex-col justify-center gap-3`}>
+                <h3 className="text-white font-bold flex items-center gap-2 text-sm"><Star size={16} className="text-yellow-500"/> تقييم المستخدمين</h3>
+                <div className="flex gap-4 items-center">
+                  <div className="flex flex-col items-center justify-center p-3 rounded-xl bg-[#121212] border border-yellow-500/20 min-w-[78px]">
+                     <span className="text-3xl font-black text-yellow-500 leading-none tabular-nums">{appRating.score || '?'}</span>
+                     <span className="text-[10px] font-bold text-neutral-500 mt-1 tabular-nums">من {appRating.count} تقييم</span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                     <div className="flex gap-0.5 mb-1.5 flex-wrap" onMouseLeave={() => setHoverRating(0)}>
+                       {[...Array(10)].map((_, i) => {
+                         const starVal = i + 1;
+                         const isActive = hoverRating ? starVal <= hoverRating : starVal <= (userEntry?.score || 0);
+                         return (
+                           <Star
+                             key={i}
+                             size={14}
+                             className={`cursor-pointer transition-colors ${isActive ? "text-yellow-500" : "text-neutral-700"} hover:scale-110`}
+                             fill={isActive ? "currentColor" : "none"}
+                             onMouseEnter={() => setHoverRating(starVal)}
+                             onClick={() => handleUpdateScore(starVal)}
+                           />
+                         );
+                       })}
+                     </div>
+                     <p className="text-[11px] text-[#B0B0B0] font-bold">
+                       {userEntry?.score ? `تقييمك: ${userEntry.score} من 10` : 'التقييم يعتمد بالكامل على مستخدمي التطبيق فقط.'}
+                     </p>
+                  </div>
                 </div>
-
-                {(() => {
-                  const officialEps = Number(anime.totalEpisodes || anime.officialEpisodes || 0);
-                  const fallbackEps = Number(anime.episodesCount || 0) || anime.episodes?.length || 0;
-                  const isOngoingAnime = String(anime.status || '').includes('مستمر');
-                  const totalEpsLabel =
-                    officialEps > 0
-                      ? `${officialEps} حلقة`
-                      : fallbackEps > 0
-                      ? isOngoingAnime
-                        ? `${fallbackEps} حلقة (مستمر)`
-                        : `${fallbackEps} حلقة`
-                      : isOngoingAnime
-                      ? 'مستمر'
-                      : undefined;
-                  const rankSidebar = Number(anime.rank || anime.popularity || 0);
-                  const showSeasonSidebar = !['MOVIE', 'OVA', 'SPECIAL', 'MUSIC'].includes(String(anime.type || 'TV').toUpperCase());
-
-                  const metaEntries: { label: string; value: any }[] = [
-                    { label: 'التقييم', value: anime.rating || anime.score ? `★ ${anime.rating || anime.score} / 10` : undefined },
-                    { label: 'الترتيب العالمي', value: rankSidebar > 0 ? `#${rankSidebar}` : undefined },
-                    { label: 'رقم الموسم', value: showSeasonSidebar ? currentSeasonLabelAr : undefined },
-                    { label: 'النوع', value: anime.type },
-                    { label: 'الحالة', value: anime.status },
-                    { label: 'عدد الحلقات', value: totalEpsLabel },
-                    { label: 'الاستوديو', value: anime.studio && anime.studio !== 'Studio' ? anime.studio : undefined },
-                    { label: 'سنة العرض', value: anime.releaseYear && String(anime.releaseYear) !== 'غير معروف' ? String(anime.releaseYear) : undefined },
-                    { label: 'الموسم', value: anime.season },
-                    { label: 'مدة الحلقة', value: anime.duration },
-                    { label: 'المصدر', value: anime.source },
-                  ].filter((m) => m.value && String(m.value).trim().length > 0);
-                  if (metaEntries.length === 0) return null;
-                  return (
-                    <div className="bg-[#1E1E1E] p-4 rounded-2xl border border-neutral-800 space-y-2.5">
-                      <h4 className="text-xs font-bold text-neutral-300">تفاصيل العمل</h4>
-                      <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 pt-1 border-t border-white/5">
-                        {metaEntries.map((item) => (
-                          <div
-                            key={item.label}
-                            className="flex flex-col gap-0.5 min-w-0"
-                          >
-                            <span className="text-[10px] font-bold text-neutral-500">{item.label}</span>
-                            <span className="text-xs font-bold text-neutral-200 tabular-nums truncate">
-                              {item.value}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })()}
               </div>
             </div>
 
