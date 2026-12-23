@@ -6,7 +6,7 @@ import {
   Shield, User, ThumbsUp, ThumbsDown, MessageSquare, CheckSquare, Paintbrush,
   AlertCircle, UserPlus, LogIn, Swords, CheckCircle2, Loader2, Award, BookOpen, Share2
 } from 'lucide-react';
-import { shareContent, buildAppSharePayload } from '../utils/shareHelper';
+import { shareContent, buildProfileSharePayload } from '../utils/shareHelper';
 import { useAuth } from '../contexts/AuthContext';
 import { listService, AnimeEntry, computeLibraryStats } from '../services/listService';
 import { mangaListService, MangaEntry, computeMangaStats } from '../services/mangaListService';
@@ -383,9 +383,17 @@ export default function ProfileView({
               >
                 <button
                   type="button"
-                  onClick={() => void shareContent(buildAppSharePayload())}
-                  title="مشاركة التطبيق"
-                  aria-label="مشاركة التطبيق"
+                  onClick={() =>
+                    void shareContent(
+                      buildProfileSharePayload({
+                        uid: targetId || user?.id,
+                        displayName: userData?.displayName || (isCurrentUser ? user?.displayName : undefined) || 'عضو اوتاكو MOD',
+                        level: Number(userData?.level || 0) || undefined,
+                      }),
+                    )
+                  }
+                  title="مشاركة رابط الحساب"
+                  aria-label="مشاركة رابط الحساب"
                   className={`${btnCls} bg-[#0a0a0c]/85 backdrop-blur-md rounded-xl hover:bg-[#141418] border border-white/10 active:scale-95 transition text-white hover:text-emerald-400 flex items-center justify-center cursor-pointer`}
                 >
                   <Share2 size={16} />

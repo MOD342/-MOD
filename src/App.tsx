@@ -23,6 +23,7 @@ import {
   writeCachedSliderSettings,
   type DualHomeConfig,
 } from './types/platformConfig';
+import { parseIncomingAppLink } from './utils/shareHelper';
 import { consumePendingDiagnosticsTab } from './utils/errorTelemetry';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { VIEW_IMPORTERS, preloadViewChunk, warmupCoreViewChunks } from './utils/viewPreloader';
@@ -161,9 +162,17 @@ export default function App() {
       if (pendingTab || hasDiagQuery || hasDiagHash) {
         return [createStackEntry('home'), createStackEntry('diagnostics', { initialTab: pendingTab || 'tests' })];
       }
+      const deepLink = parseIncomingAppLink(window.location.href);
+      if (deepLink) {
+        if (deepLink.isTab) {
+          return [createStackEntry(deepLink.route, deepLink.params)];
+        }
+        return [createStackEntry('home'), createStackEntry(deepLink.route, deepLink.params)];
+      }
     }
     return [createStackEntry('home')];
   });
+  const lastHandledDeepLinkRef = useRef<string>('');
   const [visitedBaseTabs, setVisitedBaseTabs] = useState<StackEntry[]>(() => [viewStack[0]]);
   const visitedBaseTabsRef = useRef<StackEntry[]>(visitedBaseTabs);
   const [activeToasts, setActiveToasts] = useState<any[]>([]);
@@ -1041,6 +1050,70 @@ export default function App() {
     window.addEventListener('popstate', onPopState);
     return () => {
       window.removeEventListener('popstate', onPopState);
+    };
+  }, []);
+
+  // Sync activeTab if initial deep link opened a base tab directly (e.g., /community)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const initial = parseIncomingAppLink(window.location.href);
+    if (initial) {
+      lastHandledDeepLinkRef.current = initial.canonicalKey;
+      if (initial.isTab && BASE_TAB_NAMES.has(initial.route)) {
+        setActiveTab(initial.route);
+      }
+    }
+  }, []);
+
+  // Deep-link handling for Android App Links (https://mod.z-mod342.workers.dev/...) & otakumod:// scheme
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let disposed = false;
+    let urlOpenHandle: { remove: () => Promise<void> } | null = null;
+
+    const handleIncomingUrl = (rawUrl?: string | null) => {
+      const parsed = parseIncomingAppLink(rawUrl);
+      if (!parsed) return;
+      if (lastHandledDeepLinkRef.current === parsed.canonicalKey) return;
+      lastHandledDeepLinkRef.current = parsed.canonicalKey;
+      setTimeout(() => {
+        if (lastHandledDeepLinkRef.current === parsed.canonicalKey) {
+          lastHandledDeepLinkRef.current = '';
+        }
+      }, 4000);
+
+      if (parsed.isTab && BASE_TAB_NAMES.has(parsed.route)) {
+        handleTabChange(parsed.route);
+      } else {
+        navigateTo(parsed.route, parsed.params);
+      }
+    };
+
+    CapacitorApp.getLaunchUrl()
+      .then((res) => {
+        if (!disposed && res?.url) {
+          handleIncomingUrl(res.url);
+        }
+      })
+      .catch(() => {});
+
+    CapacitorApp.addListener('appUrlOpen', (event) => {
+      if (!disposed && event?.url) {
+        handleIncomingUrl(event.url);
+      }
+    })
+      .then((handle) => {
+        if (disposed) {
+          handle.remove().catch(() => {});
+        } else {
+          urlOpenHandle = handle;
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      disposed = true;
+      urlOpenHandle?.remove().catch(() => {});
     };
   }, []);
 

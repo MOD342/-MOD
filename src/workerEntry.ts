@@ -87,6 +87,7 @@ export interface WorkerEnv extends EdgeFcmEnv {
   GMAIL_SENDER_NAME?: string;
   EMAIL_WEBHOOK_URL?: string;
   EMAIL_WEBHOOK_SECRET?: string;
+  ANDROID_APP_SHA256?: string;
 }
 
 type RoleLevel = 'owner' | 'admin' | 'moderator' | 'user';
@@ -2459,6 +2460,178 @@ export default {
     }
     if (pathname === '/about') {
       return htmlResponse(getAboutAppHtml());
+    }
+
+    // 2.1 Android App Links verification (Digital Asset Links)
+    if (pathname === '/.well-known/assetlinks.json' && (method === 'GET' || method === 'HEAD')) {
+      const rawFingerprints = String(env.ANDROID_APP_SHA256 || '')
+        .split(/[\s,;]+/)
+        .map((s) => s.trim().toUpperCase())
+        .filter((s) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(s));
+      if (rawFingerprints.length > 0) {
+        return new Response(
+          JSON.stringify(
+            [
+              {
+                relation: ['delegate_permission/common.handle_all_urls'],
+                target: {
+                  namespace: 'android_app',
+                  package_name: 'com.otakumod.app',
+                  sha256_cert_fingerprints: rawFingerprints,
+                },
+              },
+            ],
+            null,
+            2,
+          ),
+          {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'public, max-age=300',
+              'X-Content-Type-Options': 'nosniff',
+            },
+          },
+        );
+      }
+      if (env.ASSETS) {
+        return env.ASSETS.fetch(request);
+      }
+      return jsonResponse([], 200);
+    }
+
+    // 2.2 Shared Deep-Link HTML routes (/anime/:id, /manga/:id, /user/:uid, etc.) with <base href="/"> & OG tags
+    if (
+      (method === 'GET' || method === 'HEAD') &&
+      env.ASSETS &&
+      /^\/(?:anime|manga|read|watch|user|profile|room)(?:\/|$)|^\/(?:recent|schedule|community|games|rewards)\/?$/.test(
+        pathname,
+      )
+    ) {
+      try {
+        const assetResp = await env.ASSETS.fetch(new Request(new URL('/', url.origin).toString(), { method: 'GET' }));
+        if (assetResp.ok) {
+          let html = await assetResp.text();
+          const escapeHtmlAttr = (val: string): string =>
+            val
+              .replace(/&/g, '&amp;')
+              .replace(/"/g, '&quot;')
+              .replace(/'/g, '&#39;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;');
+
+          const parts = pathname.split('/').filter(Boolean);
+          const safeDecode = (s: string) => {
+            try {
+              return decodeURIComponent(s).trim();
+            } catch {
+              return s.trim();
+            }
+          };
+
+          let ogTitle = 'اوتاكو MOD — متابعة الأنمي والمانجا والمانهوا';
+          let ogDesc = 'شاهد أحدث حلقات الأنمي واقرأ فصول المانجا والمانهوا بالعربية مباشرة على تطبيق اوتاكو MOD.';
+          let ogImage = `${url.origin}/app_icon.png`;
+          const ogUrl = `${url.origin}${pathname}${url.search}`;
+
+          const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T | null> =>
+            Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))]).catch(() => null);
+
+          if ((parts[0] === 'anime' || parts[0] === 'watch') && parts[1]) {
+            const id = safeDecode(parts[1]);
+            const ep = parts[0] === 'watch' ? parts[2] || url.searchParams.get('ep') : url.searchParams.get('ep');
+            const metaUrl = new URL(`${url.origin}/api/anime/details/${encodeURIComponent(id)}?mode=meta`);
+            const detailResp = await withTimeout(
+              handleEdgeAnimeDetails(id, metaUrl, {
+                malClientId: env.MAL_CLIENT_ID,
+                tmdbReadToken: env.TMDB_READ_TOKEN,
+              }),
+              2800,
+            );
+            if (detailResp && detailResp.status === 200) {
+              const json: any = await detailResp.json().catch(() => null);
+              const d = json?.data || json;
+              if (d?.title || d?.titleAr) {
+                const title = String(d.titleAr || d.title).trim();
+                ogTitle = ep ? `${title} — الحلقة ${ep} | اوتاكو MOD` : `${title} | اوتاكو MOD`;
+                const rawDesc = String(d.descriptionAr || d.description || d.synopsis || '').replace(/\s+/g, ' ').trim();
+                if (rawDesc) ogDesc = rawDesc.slice(0, 180);
+                const img = String(d.posterUrl || d.bannerUrl || d.image || '').trim();
+                if (/^https:\/\//i.test(img)) ogImage = img;
+              }
+            }
+          } else if ((parts[0] === 'manga' || parts[0] === 'read') && parts[1]) {
+            const id = safeDecode(parts[1]);
+            const detailResp = await withTimeout(handleEdgeMangaDetails(id), 2800);
+            if (detailResp && detailResp.status === 200) {
+              const json: any = await detailResp.json().catch(() => null);
+              const d = json?.data || json;
+              if (d?.title || d?.titleAr) {
+                const title = String(d.titleAr || d.title).trim();
+                ogTitle = `${title} | اوتاكو MOD`;
+                const rawDesc = String(d.descriptionAr || d.description || d.synopsis || '').replace(/\s+/g, ' ').trim();
+                if (rawDesc) ogDesc = rawDesc.slice(0, 180);
+                const img = String(d.posterUrl || d.coverUrl || d.image || '').trim();
+                if (/^https:\/\//i.test(img)) ogImage = img;
+              }
+            }
+          } else if ((parts[0] === 'user' || parts[0] === 'profile') && parts[1]) {
+            ogTitle = 'ملف عضو | اوتاكو MOD';
+            ogDesc = 'تصفح حساب وقوائم الأنمي والمانجا الخاصة بالعضو على اوتاكو MOD.';
+          } else if (parts[0] === 'room' && parts[1]) {
+            ogTitle = `دعوة لغرفة لعب (${safeDecode(parts[1]).toUpperCase()}) | اوتاكو MOD`;
+            ogDesc = 'انضم الآن لمنافسة الأنمي مباشرة على تطبيق اوتاكو MOD!';
+          }
+
+          const eTitle = escapeHtmlAttr(ogTitle);
+          const eDesc = escapeHtmlAttr(ogDesc);
+          const eImage = escapeHtmlAttr(ogImage);
+          const eUrl = escapeHtmlAttr(ogUrl);
+
+          if (!/<base\s/i.test(html)) {
+            html = html.replace(/<head[^>]*>/i, (m) => `${m}\n    <base href="/" />`);
+          }
+          html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${eTitle}</title>`);
+          html = html.replace(
+            /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+            `<meta name="description" content="${eDesc}" />`,
+          );
+          html = html.replace(
+            /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+            `<meta property="og:title" content="${eTitle}" />`,
+          );
+          html = html.replace(
+            /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+            `<meta property="og:description" content="${eDesc}" />`,
+          );
+          html = html.replace(
+            /<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i,
+            `<meta property="og:image" content="${eImage}" />\n    <meta property="og:url" content="${eUrl}" />`,
+          );
+          html = html.replace(
+            /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
+            `<meta name="twitter:title" content="${eTitle}" />`,
+          );
+          html = html.replace(
+            /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
+            `<meta name="twitter:description" content="${eDesc}" />`,
+          );
+          html = html.replace(
+            /<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i,
+            `<meta name="twitter:image" content="${eImage}" />`,
+          );
+
+          return new Response(method === 'HEAD' ? null : html, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/html; charset=utf-8',
+              'Cache-Control': 'public, max-age=120, s-maxage=300',
+              'X-Content-Type-Options': 'nosniff',
+              'Referrer-Policy': 'strict-origin-when-cross-origin',
+            },
+          });
+        }
+      } catch {}
     }
 
     // 3. API Routes on Cloudflare Workers Edge

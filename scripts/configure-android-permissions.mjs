@@ -201,6 +201,84 @@ function patchAndroidManifest() {
       '<activity\n            android:windowSoftInputMode="adjustResize"'
     );
   }
+  if (!content.includes('android:launchMode')) {
+    content = content.replace(
+      '<activity',
+      '<activity\n            android:launchMode="singleTask"'
+    );
+  } else {
+    content = content.replace(
+      /android:launchMode="(standard|singleTop|singleInstance)"/g,
+      'android:launchMode="singleTask"'
+    );
+  }
+
+  // Android App Links (https://mod.z-mod342.workers.dev) & custom scheme (otakumod://)
+  if (!content.includes('OTAKU_DEEP_LINK_FILTERS') && content.includes('</activity>')) {
+    const deepLinkFilters = `
+            <!-- OTAKU_DEEP_LINK_FILTERS -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="mod.z-mod342.workers.dev"
+                    android:pathPrefix="/anime" />
+                <data
+                    android:scheme="https"
+                    android:host="mod.z-mod342.workers.dev"
+                    android:pathPrefix="/manga" />
+                <data
+                    android:scheme="https"
+                    android:host="mod.z-mod342.workers.dev"
+                    android:pathPrefix="/read" />
+                <data
+                    android:scheme="https"
+                    android:host="mod.z-mod342.workers.dev"
+                    android:pathPrefix="/watch" />
+                <data
+                    android:scheme="https"
+                    android:host="mod.z-mod342.workers.dev"
+                    android:pathPrefix="/user" />
+                <data
+                    android:scheme="https"
+                    android:host="mod.z-mod342.workers.dev"
+                    android:pathPrefix="/profile" />
+                <data
+                    android:scheme="https"
+                    android:host="mod.z-mod342.workers.dev"
+                    android:pathPrefix="/room" />
+                <data
+                    android:scheme="https"
+                    android:host="mod.z-mod342.workers.dev"
+                    android:pathPrefix="/recent" />
+                <data
+                    android:scheme="https"
+                    android:host="mod.z-mod342.workers.dev"
+                    android:pathPrefix="/schedule" />
+                <data
+                    android:scheme="https"
+                    android:host="mod.z-mod342.workers.dev"
+                    android:pathPrefix="/community" />
+                <data
+                    android:scheme="https"
+                    android:host="mod.z-mod342.workers.dev"
+                    android:pathPrefix="/games" />
+                <data
+                    android:scheme="https"
+                    android:host="mod.z-mod342.workers.dev"
+                    android:pathPrefix="/rewards" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="otakumod" />
+            </intent-filter>
+`;
+    content = content.replace('</activity>', `${deepLinkFilters}        </activity>`);
+  }
 
   const missingPermissions = REQUIRED_PERMISSIONS.filter((line) => {
     const match = line.match(/android:name="([^"]+)"/);
