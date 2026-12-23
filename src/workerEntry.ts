@@ -767,6 +767,10 @@ async function handleEdgeAdminRoutes(
       runtime: 'cloudflare-workers',
       registry: getSourcesRegistry(),
       circuits: getCircuitSnapshot(),
+      scheduledJob: {
+        ...lastScheduledJobStatus,
+        inFlight: scheduledRefreshInFlight,
+      },
       results,
       timestamp: Date.now(),
     });
@@ -1992,13 +1996,261 @@ async function handleEdgePushRoutes(
   return null;
 }
 
-export default {
-  async scheduled(_controller: any, env: WorkerEnv, ctx: { waitUntil(promise: Promise<any>): void }): Promise<void> {
-    ctx.waitUntil(
-      runEdgePushCron(env).catch((err) => {
+type EdgeScheduledJobStatus = {
+  trigger: 'cron' | 'none';
+  startedAt: string | null;
+  finishedAt: string | null;
+  durationMs: number;
+  ok: boolean;
+  inFlight: boolean;
+  skippedOverlap: boolean;
+  pushCron: { ok: boolean; error: string | null; summary?: Record<string, unknown> };
+  cacheWarm: {
+    ok: boolean;
+    recentCount: number;
+    recentSource: string;
+    activeSources: string[];
+    scheduleOk: boolean;
+    dashboardOk: boolean;
+    error: string | null;
+  };
+  sourcesProbe: {
+    ok: boolean;
+    total: number;
+    up: number;
+    down: number;
+    degraded: number;
+    error: string | null;
+  };
+  error: string | null;
+};
+
+let scheduledRefreshInFlight = false;
+let lastScheduledJobStatus: EdgeScheduledJobStatus = {
+  trigger: 'none',
+  startedAt: null,
+  finishedAt: null,
+  durationMs: 0,
+  ok: false,
+  inFlight: false,
+  skippedOverlap: false,
+  pushCron: { ok: false, error: null },
+  cacheWarm: {
+    ok: false,
+    recentCount: 0,
+    recentSource: 'none',
+    activeSources: [],
+    scheduleOk: false,
+    dashboardOk: false,
+    error: null,
+  },
+  sourcesProbe: {
+    ok: false,
+    total: 0,
+    up: 0,
+    down: 0,
+    degraded: 0,
+    error: null,
+  },
+  error: null,
+};
+
+async function putCanonicalEdgeCacheIfCacheable(
+  cfCache: any,
+  url: URL,
+  resp: Response,
+  ttlSec: number,
+): Promise<void> {
+  if (!cfCache || !resp.ok || ttlSec <= 0) return;
+  if (resp.headers.get('X-Skip-Edge-Cache') === '1' || resp.headers.get('X-Hybrid-Fallback') === '1') {
+    return;
+  }
+  const cacheControl = resp.headers.get('Cache-Control') || '';
+  if (/no-store/i.test(cacheControl)) return;
+  try {
+    const cacheHeaders = new Headers(resp.headers);
+    cacheHeaders.set('Cache-Control', `public, max-age=${ttlSec}, s-maxage=${ttlSec}`);
+    cacheHeaders.set('X-Edge-Cache', 'WARMED');
+    const toStore = new Response(await resp.clone().arrayBuffer(), {
+      status: resp.status,
+      statusText: resp.statusText,
+      headers: cacheHeaders,
+    });
+    await cfCache.put(new Request(buildCanonicalCacheKey(url), { method: 'GET' }), toStore);
+  } catch {}
+}
+
+async function runEdgeScheduledMaintenance(env: WorkerEnv): Promise<void> {
+  if (scheduledRefreshInFlight) {
+    lastScheduledJobStatus = {
+      ...lastScheduledJobStatus,
+      inFlight: true,
+      skippedOverlap: true,
+    };
+    console.warn('[ScheduledMaintenance] skipped overlapping run');
+    return;
+  }
+
+  scheduledRefreshInFlight = true;
+  const startedMs = Date.now();
+  const startedAt = new Date(startedMs).toISOString();
+  const baseOrigin = (env.PUBLIC_APP_URL || 'https://mod.z-mod342.workers.dev').replace(/\/+$/, '');
+  const metaCreds = {
+    malClientId: env.MAL_CLIENT_ID,
+    tmdbReadToken: env.TMDB_READ_TOKEN,
+  };
+
+  const pushCronStatus: EdgeScheduledJobStatus['pushCron'] = { ok: false, error: null };
+  const cacheWarmStatus: EdgeScheduledJobStatus['cacheWarm'] = {
+    ok: false,
+    recentCount: 0,
+    recentSource: 'none',
+    activeSources: [],
+    scheduleOk: false,
+    dashboardOk: false,
+    error: null,
+  };
+  const sourcesProbeStatus: EdgeScheduledJobStatus['sourcesProbe'] = {
+    ok: false,
+    total: 0,
+    up: 0,
+    down: 0,
+    degraded: 0,
+    error: null,
+  };
+  let topError: string | null = null;
+
+  try {
+    await syncSourcesRegistryFromFirestoreRest(
+      env.FIREBASE_PROJECT_ID || firebaseConfig.projectId,
+      env.FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId,
+      { forceRefresh: true, timeoutMs: 2800 },
+    ).catch(() => null);
+
+    const cfCache = typeof caches !== 'undefined' ? (caches as any).default : null;
+
+    // 1. Push notifications cron (isolated)
+    const pushTask = runEdgePushCron(env)
+      .then((res) => {
+        pushCronStatus.ok = true;
+        pushCronStatus.summary = res && typeof res === 'object' ? (res as Record<string, unknown>) : undefined;
+      })
+      .catch((err) => {
+        pushCronStatus.error = err?.message || String(err);
         console.warn('[EdgePushCron] scheduled run warning:', err);
+      });
+
+    // 2. Cache pre-warm for recent verified Arabic episodes, schedule, and dashboard
+    const warmTask = (async () => {
+      try {
+        const recentUrl = new URL(`${baseOrigin}/api/anime/recent?page=1`);
+        const scheduleUrl = new URL(`${baseOrigin}/api/anime/schedule`);
+        const dashUrl = new URL(`${baseOrigin}/api/dashboard`);
+
+        const [recentResp, scheduleResp, dashResp] = await Promise.all([
+          handleEdgeAnimeRecent(recentUrl).catch(() => null),
+          handleEdgeAnimeSchedule(scheduleUrl).catch(() => null),
+          handleEdgeDashboard(dashUrl, metaCreds).catch(() => null),
+        ]);
+
+        if (recentResp) {
+          const json: any = await recentResp.clone().json().catch(() => null);
+          cacheWarmStatus.recentCount = Array.isArray(json?.data) ? json.data.length : 0;
+          cacheWarmStatus.recentSource = String(json?.source || 'unknown');
+          cacheWarmStatus.activeSources = Array.isArray(json?.activeSources) ? json.activeSources : [];
+          await putCanonicalEdgeCacheIfCacheable(
+            cfCache,
+            recentUrl,
+            recentResp,
+            getEdgeCatalogCacheTtl('/api/anime/recent', 'GET', recentUrl),
+          );
+        }
+        if (scheduleResp && scheduleResp.ok) {
+          cacheWarmStatus.scheduleOk = true;
+          await putCanonicalEdgeCacheIfCacheable(
+            cfCache,
+            scheduleUrl,
+            scheduleResp,
+            getEdgeCatalogCacheTtl('/api/anime/schedule', 'GET', scheduleUrl),
+          );
+        }
+        if (dashResp && dashResp.ok) {
+          cacheWarmStatus.dashboardOk = true;
+          await putCanonicalEdgeCacheIfCacheable(
+            cfCache,
+            dashUrl,
+            dashResp,
+            getEdgeCatalogCacheTtl('/api/dashboard', 'GET', dashUrl),
+          );
+        }
+        cacheWarmStatus.ok =
+          cacheWarmStatus.recentCount > 0 || cacheWarmStatus.scheduleOk || cacheWarmStatus.dashboardOk;
+      } catch (err: any) {
+        cacheWarmStatus.error = err?.message || String(err);
+      }
+    })();
+
+    // 3. Quick source health probe
+    const probeTask = (async () => {
+      try {
+        const results = await probeSourcesRegistryHealth({
+          category: 'anime',
+          includeDisabled: false,
+          timeoutMs: 3500,
+        });
+        sourcesProbeStatus.total = results.length;
+        for (const r of results) {
+          if (r.ok && (r.latencyMs || 0) < 3000) sourcesProbeStatus.up += 1;
+          else if (r.ok) sourcesProbeStatus.degraded += 1;
+          else sourcesProbeStatus.down += 1;
+        }
+        sourcesProbeStatus.ok = results.length > 0;
+      } catch (err: any) {
+        sourcesProbeStatus.error = err?.message || String(err);
+      }
+    })();
+
+    await Promise.all([pushTask, warmTask, probeTask]);
+  } catch (err: any) {
+    topError = err?.message || String(err);
+    console.warn('[ScheduledMaintenance] unexpected error:', err);
+  } finally {
+    scheduledRefreshInFlight = false;
+    const finishedMs = Date.now();
+    lastScheduledJobStatus = {
+      trigger: 'cron',
+      startedAt,
+      finishedAt: new Date(finishedMs).toISOString(),
+      durationMs: Math.max(0, finishedMs - startedMs),
+      ok: !topError && (cacheWarmStatus.ok || sourcesProbeStatus.ok || pushCronStatus.ok),
+      inFlight: false,
+      skippedOverlap: false,
+      pushCron: pushCronStatus,
+      cacheWarm: cacheWarmStatus,
+      sourcesProbe: sourcesProbeStatus,
+      error: topError,
+    };
+    console.log(
+      '[ScheduledMaintenance] done',
+      JSON.stringify({
+        ok: lastScheduledJobStatus.ok,
+        durationMs: lastScheduledJobStatus.durationMs,
+        recentCount: cacheWarmStatus.recentCount,
+        recentSource: cacheWarmStatus.recentSource,
+        activeSources: cacheWarmStatus.activeSources,
+        scheduleOk: cacheWarmStatus.scheduleOk,
+        dashboardOk: cacheWarmStatus.dashboardOk,
+        sourcesUp: sourcesProbeStatus.up,
+        sourcesDown: sourcesProbeStatus.down,
+        pushOk: pushCronStatus.ok,
       }),
     );
+  }
+}
+
+export default {
+  async scheduled(_controller: any, env: WorkerEnv, ctx: { waitUntil(promise: Promise<any>): void }): Promise<void> {
+    ctx.waitUntil(runEdgeScheduledMaintenance(env));
   },
 
   async fetch(

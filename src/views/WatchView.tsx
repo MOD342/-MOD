@@ -59,7 +59,7 @@ import { requestSystemStoragePermission } from '../utils/systemPermissions';
 import { downloadManagerService } from '../services/downloadManagerService';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
-import { isDeadLegacyHostUrl, normalizeArabicHostName } from '../utils/arabicSourcesEdge';
+import { isAnime4upVnxPlayerUrl, isDeadLegacyHostUrl, normalizeArabicHostName } from '../utils/arabicSourcesEdge';
 import { REMOTE_ACTION_EVENT, type RemoteActionDetail } from '../utils/tvRemoteNavigation';
 import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import {
@@ -205,7 +205,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         window.clearTimeout(warmTimerRef.current);
         warmTimerRef.current = null;
       }
-      const serversCacheKey = `servers_v23_${epScopeKey}`;
+      const serversCacheKey = `servers_v25_${epScopeKey}`;
       const cachedServers = clientCache.get<any[]>(serversCacheKey);
       const hasModernWatch = (arr: any[]) =>
         Array.isArray(arr) &&
@@ -431,13 +431,15 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     const u = String(srv?.url || '').toLowerCase();
     if (isDeadLegacyHostUrl(u)) return -100;
     if (n.includes('vk') || u.includes('vk.com') || u.includes('vkvideo')) return 130;
+    if (n.includes('megamax') || u.includes('megamax') || u.includes('share4max')) return 126;
     if (n.includes('ok.ru') || u.includes('ok.ru')) return 122;
-    if (n.includes('مشغل مباشر s1') || u.includes('anime4up-s1')) return 119;
+    if (n.includes('videa') || u.includes('videa')) return 121;
     if (n.includes('dailymotion') || u.includes('dailymotion')) return 118;
-    if (n.includes('مشغل مباشر s2') || u.includes('anime4up-s2')) return 117;
-    if (n.includes('مشغل مباشر') || n.includes('مشغل سحابي') || u.includes('o4zpxow') || u.includes('nku67qv') || u.includes('4g.')) return 115;
-    if (n.includes('videa') || u.includes('videa')) return 115;
-    if (n.includes('megamax') || u.includes('megamax') || u.includes('share4max')) return 112;
+    // VnxPlayer hosts send CSP frame-ancestors blocking external iframes; rank below reliable embeddable hosts
+    if (isAnime4upVnxPlayerUrl(u)) return 76;
+    if (n.includes('مشغل مباشر s1')) return 114;
+    if (n.includes('مشغل مباشر s2')) return 112;
+    if (n.includes('مشغل مباشر') || n.includes('مشغل سحابي')) return 110;
     if (n.includes('mega') && !n.includes('megamax') && !u.includes('share4max')) return 100;
     if (n.includes('sendvid') || u.includes('sendvid')) return 95;
     if (n.includes('mp4upload') || u.includes('mp4upload')) return 90;
@@ -909,7 +911,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               return;
             }
             const pool = explicitServersList || serversRef.current || servers;
-            const nextWatch = failedServerUrlsRef.current.size < 3
+            const maxAutoAttempts = Math.min(8, Math.max(4, pool.filter((s: any) => s && s.category !== 'download').length));
+            const nextWatch = failedServerUrlsRef.current.size < maxAutoAttempts
               ? pool.find(
                   (s: any) => s && s.category !== 'download' && s.url && !failedServerUrlsRef.current.has(s.url),
                 )
@@ -978,9 +981,37 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               url: initialFile,
               type: initialType,
               sources: mappedSources,
-              subtitles: rawSubtitles.filter((sub: any) => sub && typeof sub.file === 'string' && sub.file.startsWith('http')),
+              subtitles: rawSubtitles.filter(
+                (sub: any) => sub && typeof sub.file === 'string' && (sub.file.startsWith('http') || sub.file.startsWith('/api/')),
+              ),
             });
             scheduleNextServerWarm(url, explicitServersList || serversRef.current || servers, epScopeSnapshot);
+          } else if (isAnime4upVnxPlayerUrl(url)) {
+            // Unextracted VnxPlayer cannot play inside an iframe (CSP frame-ancestors); auto-switch to next server
+            failedServerUrlsRef.current.add(url);
+            if (!userInitiated) {
+              const pool = explicitServersList || serversRef.current || servers;
+              const nextWatch = pool.find(
+                (s: any) => s && s.category !== 'download' && s.url && !failedServerUrlsRef.current.has(s.url),
+              );
+              if (nextWatch?.url) {
+                handleServerSelect(nextWatch.url, false, pool);
+                return;
+              }
+              if (
+                activeEpisodeKeyRef.current === epScopeSnapshot &&
+                autoBackupEpRef.current !== epScopeSnapshot &&
+                backupLoadedForEpKey !== epScopeSnapshot &&
+                !loadingBackupServers
+              ) {
+                autoBackupEpRef.current = epScopeSnapshot;
+                setDeadServerError(false);
+                handleFetchBackupServers(true);
+                return;
+              }
+            }
+            setDeadServerError(true);
+            setExtractingStream(false);
           } else if (
             res?.success &&
             typeof directUrl === 'string' &&

@@ -2048,19 +2048,19 @@ export const mangaService = {
 
     const arCount = byChapterKey.size;
 
-    // Arabic always wins for every chapter key; supplement missing/trailing chapters from English
+    // Arabic always wins for every chapter key; supplement missing/trailing chapters from English whenever ANY chapter is missing
     const detectGaps = () => {
       if (arCount === 0) return true;
-      if (arCount < 5 && (expectedChaptersCount === 0 || expectedChaptersCount >= 5)) return true;
-      if (expectedChaptersCount >= 15 && arCount < Math.floor(expectedChaptersCount * 0.55)) return true;
+      if (arCount < 10 && (expectedChaptersCount === 0 || expectedChaptersCount >= 10)) return true;
+      if (expectedChaptersCount > 0 && arCount < expectedChaptersCount) return true;
       const posNums = Array.from(byChapterKey.values())
         .map((c) => Number(c.chapterNumber))
         .filter((n) => Number.isFinite(n) && n >= 0);
       if (posNums.length === 0) return true;
-      if (posNums.length >= 3 && Math.min(...posNums) > 5) return true;
+      if (posNums.length >= 2 && Math.min(...posNums) > 1) return true;
       const intSet = new Set(posNums.filter((n) => n >= 1).map((n) => Math.floor(n)));
       const maxInt = intSet.size > 0 ? Math.max(...Array.from(intSet)) : 0;
-      if (maxInt >= 10 && maxInt - intSet.size > Math.max(8, Math.floor(maxInt * 0.15))) return true;
+      if (maxInt >= 2 && maxInt - intSet.size >= 1) return true;
       return false;
     };
 
@@ -2069,7 +2069,7 @@ export const mangaService = {
     let enExternalTailHighest = 0;
 
     if (mdId && (hasInternalOrExpectedGaps || expectedChaptersCount === 0)) {
-      enRaw = await fetchLangFeed("en", hasInternalOrExpectedGaps ? 3 : 1, hasInternalOrExpectedGaps ? 4500 : 3500).catch(() => []);
+      enRaw = await fetchLangFeed("en", hasInternalOrExpectedGaps ? 5 : 1, hasInternalOrExpectedGaps ? 5500 : 3500).catch(() => []);
       for (const ch of enRaw) {
         const chNum = parseFloat(String(ch?.attributes?.chapter || ""));
         if (Number.isFinite(chNum) && (Number(ch?.attributes?.pages || 0) <= 0 || ch?.attributes?.externalUrl)) {
@@ -2088,15 +2088,15 @@ export const mangaService = {
     // Check remaining gaps AFTER merging Arabic + MangaDex EN so WeebCentral / MangaPill fill every missing chapter range
     const hasRemainingGaps = (() => {
       if (byChapterKey.size === 0 || byChapterKey.size < 5) return true;
-      if (expectedChaptersCount >= 10 && byChapterKey.size < Math.floor(expectedChaptersCount * 0.85)) return true;
+      if (expectedChaptersCount > 0 && byChapterKey.size < expectedChaptersCount) return true;
       const posNums = Array.from(byChapterKey.values())
         .map((c) => Number(c.chapterNumber))
         .filter((n) => Number.isFinite(n) && n >= 0);
       if (posNums.length === 0) return true;
-      if (posNums.length >= 3 && Math.min(...posNums) > 2) return true;
+      if (posNums.length >= 2 && Math.min(...posNums) > 1) return true;
       const intSet = new Set(posNums.filter((n) => n >= 1).map((n) => Math.floor(n)));
       const maxInt = intSet.size > 0 ? Math.max(...Array.from(intSet)) : 0;
-      if (maxInt >= 10 && maxInt - intSet.size >= 3) return true;
+      if (maxInt >= 2 && maxInt - intSet.size >= 1) return true;
       return false;
     })();
 
@@ -2108,7 +2108,7 @@ export const mangaService = {
       arCount < 5 ||
       hasBlockedMdTail ||
       hasRemainingGaps ||
-      (expectedChaptersCount >= 15 && byChapterKey.size < Math.floor(expectedChaptersCount * 0.85)) ||
+      (expectedChaptersCount > 0 && byChapterKey.size < expectedChaptersCount) ||
       (expectedChaptersCount === 0 && !mdId && currentMaxChapter < 150);
 
     if (stillNeedsEnglishScrape && candidateTitles.length > 0) {

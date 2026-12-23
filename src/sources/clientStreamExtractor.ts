@@ -7,6 +7,7 @@ import {
   decodeBase64Utf8Edge,
   decodeHtmlEntitiesEdge,
   extractGoogleDriveFileId,
+  isAnime4upVnxPlayerUrl,
   parseSafeEdgePublicUrl,
   type EdgeSourceFetcher,
 } from '../utils/arabicSourcesEdge';
@@ -395,10 +396,7 @@ export async function extractClientDirectStream(
     }
 
     // 4. VnxPlayer / Anime4up direct CDN (.m3u8 + Arabic .vtt)
-    if (
-      /anime4up-s\d+/i.test(targetUrl) ||
-      /(?:o4zpxow|nku67qv|okvmwyc|4g\.|4q\.|4p\.|4i\.|4u\.)/i.test(targetUrl)
-    ) {
+    if (isAnime4upVnxPlayerUrl(targetUrl)) {
       try {
         const vnxOrigin = `${safeInitial.protocol}//${safeInitial.host}/`;
         const vnxResp = await fetcher(targetUrl, {
@@ -407,11 +405,12 @@ export async function extractClientDirectStream(
             Referer: 'https://animee4up.com/',
             Accept: 'text/html,application/xhtml+xml,*/*',
           },
-          timeoutMs: 4500,
+          timeoutMs: 5000,
         });
         if (vnxResp.ok && vnxResp.text) {
           const vnxHtml = vnxResp.text.replace(/\\\//g, '/').replace(/&amp;/g, '&');
           const cdnRaw =
+            vnxHtml.match(/let\s+streamUrl\s*=\s*["'](https?:\/\/[^"'\s<>]+)["']/i)?.[1] ||
             vnxHtml.match(/(https?:\/\/[^"'\s<>]+\/\?token=[^"'\s<>]+)/i)?.[1] ||
             vnxHtml.match(/(https?:\/\/[^"'\s<>]+\.m3u8(?:\?[^"'\s<>]*)?)/i)?.[1] ||
             '';
@@ -434,15 +433,10 @@ export async function extractClientDirectStream(
               refererHint: vnxOrigin,
             };
           }
-        } else if (vnxResp.status === 404 || vnxResp.status === 410) {
-          return { directUrl: '', type: 'iframe', sources: [], isDead: true };
         }
       } catch {}
-      return {
-        directUrl: targetUrl,
-        type: 'iframe',
-        sources: [{ file: targetUrl, label: 'FHD', type: 'iframe' }],
-      };
+      // Never fall back to iframe: VnxPlayer sends Content-Security-Policy frame-ancestors blocking external embeds
+      return { directUrl: '', type: 'iframe', sources: [], isDead: true };
     }
 
     if (targetUrl.toLowerCase().includes('uqload') && !targetUrl.includes('/embed-')) {

@@ -238,7 +238,7 @@ export default function MangaDetailsView({
       fetchGenRef.current += 1;
       const gen = fetchGenRef.current;
       const detailsCacheKey = `client_manga_details_v12_${mangaId}`;
-      const chaptersCacheKey = `client_manga_chapters_v14_${mangaId}`;
+      const chaptersCacheKey = `client_manga_chapters_v15_${mangaId}`;
 
       // Clean up legacy client caches for this manga if present
       clientCache.delete(`client_manga_details_v5_${mangaId}`);
@@ -255,6 +255,7 @@ export default function MangaDetailsView({
       clientCache.delete(`client_manga_chapters_v11_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v12_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v13_${mangaId}`);
+      clientCache.delete(`client_manga_chapters_v14_${mangaId}`);
 
       let hasShownManga = false;
       if (forceBypass) {
