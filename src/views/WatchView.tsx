@@ -118,6 +118,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const warmTimerRef = React.useRef<number | null>(null);
   const playerStageRef = React.useRef<HTMLDivElement | null>(null);
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
+  const hlsInstanceRef = React.useRef<any>(null);
   // Default to false so video embed servers never fail with "Sandboxed embed is not allowed"
   const [playerAdShield, setPlayerAdShield] = useState(false);
   const [preferDirectPlayer, setPreferDirectPlayer] = useState(true);
@@ -555,6 +556,95 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     };
   }, []);
 
+  // Attach hls.js lazily for .m3u8 streams on Android WebView, Chrome, Firefox, and Edge
+  useEffect(() => {
+    const prev = hlsInstanceRef.current;
+    if (prev) {
+      try { prev.destroy(); } catch {}
+      hlsInstanceRef.current = null;
+    }
+    const videoEl = videoRef.current;
+    const streamUrl = extractedStream?.url || '';
+    const isHls = extractedStream?.type === 'hls' && Boolean(streamUrl);
+    if (!isHls || !videoEl) return;
+
+    const hasNativeHls = Boolean(videoEl.canPlayType('application/vnd.apple.mpegurl'));
+    if (hasNativeHls) {
+      videoEl.src = streamUrl;
+      return;
+    }
+
+    let cancelled = false;
+    let netRetries = 0;
+    let mediaRetries = 0;
+
+    void import('hls.js')
+      .then((mod) => {
+        if (cancelled || !videoRef.current) return;
+        const HlsCtor: any = mod.default || (mod as any).Hls;
+        if (!HlsCtor || !HlsCtor.isSupported()) {
+          if (resolvedIframeUrl || activeServerUrl) {
+            setPreferDirectPlayer(false);
+          }
+          return;
+        }
+        const hls = new HlsCtor({
+          enableWorker: true,
+          lowLatencyMode: false,
+          backBufferLength: 60,
+          fragLoadingMaxRetry: 3,
+          manifestLoadingMaxRetry: 2,
+          manifestLoadingTimeOut: 12000,
+        });
+        hlsInstanceRef.current = hls;
+        hls.loadSource(streamUrl);
+        hls.attachMedia(videoRef.current);
+        hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
+          if (cancelled) return;
+          void videoRef.current?.play().catch(() => {});
+        });
+        hls.on(HlsCtor.Events.ERROR, (_ev: any, data: any) => {
+          if (cancelled || !data?.fatal) return;
+          if (data.type === HlsCtor.ErrorTypes.NETWORK_ERROR && netRetries < 1) {
+            netRetries++;
+            hls.startLoad();
+            return;
+          }
+          if (data.type === HlsCtor.ErrorTypes.MEDIA_ERROR && mediaRetries < 1) {
+            mediaRetries++;
+            hls.recoverMediaError();
+            return;
+          }
+          recordTelemetryError({
+            source: 'network',
+            severity: 'warning',
+            title: 'تعذر تشغيل بث HLS المباشر',
+            message: String(data?.details || data?.type || 'Fatal HLS error'),
+            url: streamUrl,
+          });
+          try { hls.destroy(); } catch {}
+          hlsInstanceRef.current = null;
+          if (resolvedIframeUrl || activeServerUrl) {
+            setPreferDirectPlayer(false);
+            setActionNotice('تعذر بث HLS المباشر، تم التحويل إلى مشغل السيرفر المدمج.');
+          }
+        });
+      })
+      .catch(() => {
+        if (!cancelled && (resolvedIframeUrl || activeServerUrl)) {
+          setPreferDirectPlayer(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (hlsInstanceRef.current) {
+        try { hlsInstanceRef.current.destroy(); } catch {}
+        hlsInstanceRef.current = null;
+      }
+    };
+  }, [extractedStream?.url, extractedStream?.type, preferDirectPlayer, iframeReloadSeed, resolvedIframeUrl, activeServerUrl]);
+
   const toggleStageFullscreen = React.useCallback(async () => {
     const stage = playerStageRef.current;
     if (!stage) return;
@@ -689,8 +779,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     setLoadingBackupServers(true);
     setActionNotice(null);
     void cloudCatalogService
-      .fetchBackupEpisodeServers(lookupParams)
-      .then((backupList) => {
+      .fetchBackupEpisodeServersWithMeta(lookupParams)
+      .then(({ servers: backupList, meta: backupMeta }) => {
         if (activeEpisodeKeyRef.current !== epScopeKey) return;
         setBackupLoadedForEpKey(epScopeKey);
 
@@ -716,7 +806,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           setActionNotice(
             silentAuto
               ? `تم جلب ${newWatchServers.length} سيرفر من المصدر الاحتياطي تلقائياً.`
-              : `تم إضافة ${newWatchServers.length} سيرفر من المصدر الاحتياطي.`,
+              : `تم إضافة ${newWatchServers.length} سيرفر جديد من المصدر الاحتياطي.`,
           );
           if ((!manualServerSelectedRef.current || !silentAuto) && (deadServerError || currentActiveFailed)) {
             const candidate =
@@ -733,7 +823,15 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             setExtractingStream(false);
           }
           if (!silentAuto) {
-            setActionNotice('لم يتم العثور على سيرفرات إضافية في المصدر الاحتياطي لهذه الحلقة.');
+            const checked = backupMeta?.sourcesChecked ?? 0;
+            const skipped = backupMeta?.circuitSkipped ?? 0;
+            const timedOut = backupMeta?.timedOutCount ?? 0;
+            const extraBits: string[] = [];
+            if (checked > 0) extraBits.push(`فُحص ${checked} مصادر`);
+            if (timedOut > 0) extraBits.push(`تأخر ${timedOut}`);
+            if (skipped > 0) extraBits.push(`${skipped} متوقفة مؤقتاً`);
+            const detail = extraBits.length > 0 ? ` (${extraBits.join('، ')})` : '';
+            setActionNotice(`لا توجد سيرفرات إضافية مختلفة عن القائمة الحالية${detail}.`);
           }
         }
       })
@@ -870,7 +968,9 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         lower.includes('yourupload');
       // Tight client timeout so extraction never blocks playback behind an eternal spinner
       const extractTimeoutMs = isInstantCleanIframeHost ? 4200 : 6500;
+      let didTimeout = false;
       const extractTimer = window.setTimeout(() => {
+        didTimeout = true;
         try { ctrl.abort(); } catch (_) {}
       }, extractTimeoutMs);
 
@@ -893,6 +993,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               );
             }
             if (userInitiated) {
+              setActionNotice('هذا السيرفر لا يعمل حالياً، جرّب سيرفراً آخر من القائمة أدناه.');
               setDeadServerError(true);
               setExtractingStream(false);
               return;
@@ -1033,6 +1134,25 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           }
         })
         .catch((extractErr: any) => {
+          if (didTimeout && activeEpisodeKeyRef.current === epScopeSnapshot && extractAbortRef.current === ctrl) {
+            if (isAnime4upVnxPlayerUrl(url)) {
+              failedServerUrlsRef.current.add(url);
+              const pool = explicitServersList || serversRef.current || servers;
+              const nextWatch = pool.find(
+                (s: any) => s && s.category !== 'download' && s.url && !failedServerUrlsRef.current.has(s.url),
+              );
+              if (nextWatch?.url && !userInitiated) {
+                setActionNotice(`تأخر السيرفر الحالي، تم التبديل تلقائياً إلى «${nextWatch.name || 'سيرفر بديل'}».`);
+                handleServerSelect(nextWatch.url, false, pool);
+                return;
+              }
+              setActionNotice('تأخر هذا السيرفر عن الاستجابة، جرّب سيرفراً آخر من القائمة أدناه.');
+              setDeadServerError(true);
+            } else {
+              setActionNotice('تأخر استخراج البث المباشر — تم التبديل إلى مشغل السيرفر فوراً.');
+            }
+            return;
+          }
           const msg = String(extractErr?.message || extractErr || '');
           if (extractErr?.name !== 'AbortError' && !msg.toLowerCase().includes('abort')) {
             recordTelemetryError({
@@ -1900,10 +2020,14 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           {/* Embedded Server Player + Direct Stream + Ad/Redirect Shield + Natural Fullscreen */}
           {(() => {
             const embedUrl = resolvedIframeUrl || activeServerUrl || '';
-            const canDirectHls =
-              extractedStream?.type === 'hls' &&
+            const canNativeHls =
               typeof document !== 'undefined' &&
               Boolean(document.createElement('video').canPlayType('application/vnd.apple.mpegurl'));
+            const canHlsViaMse =
+              typeof window !== 'undefined' &&
+              Boolean((window as any).MediaSource || (window as any).ManagedMediaSource);
+            const canDirectHls =
+              extractedStream?.type === 'hls' && (canNativeHls || canHlsViaMse);
             const canPlayDirectVideo =
               Boolean(extractedStream?.url) &&
               (extractedStream?.type === 'direct' || canDirectHls) &&
@@ -1971,8 +2095,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                     {canPlayDirectVideo ? (
                       <video
                         ref={videoRef}
-                        key={`vid_${extractedStream?.url}_${iframeReloadSeed}`}
-                        src={extractedStream!.url}
+                        key={`vid_${extractedStream?.type}_${extractedStream?.url}_${iframeReloadSeed}`}
+                        src={extractedStream?.type === 'hls' && !canNativeHls ? undefined : extractedStream!.url}
                         poster={watchStageBackdrop || undefined}
                         controls
                         playsInline
@@ -2120,10 +2244,14 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           {/* Row 1: Episode title on the right, Player controls (Shield, Reload, Fullscreen) directly opposite on the left */}
           {(() => {
             const controlEmbedUrl = resolvedIframeUrl || activeServerUrl || '';
-            const controlCanDirectHls =
-              extractedStream?.type === 'hls' &&
+            const controlCanNativeHls =
               typeof document !== 'undefined' &&
               Boolean(document.createElement('video').canPlayType('application/vnd.apple.mpegurl'));
+            const controlCanHlsViaMse =
+              typeof window !== 'undefined' &&
+              Boolean((window as any).MediaSource || (window as any).ManagedMediaSource);
+            const controlCanDirectHls =
+              extractedStream?.type === 'hls' && (controlCanNativeHls || controlCanHlsViaMse);
             const controlCanPlayDirect =
               Boolean(extractedStream?.url) &&
               (extractedStream?.type === 'direct' || controlCanDirectHls) &&

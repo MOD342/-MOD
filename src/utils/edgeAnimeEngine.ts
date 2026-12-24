@@ -3646,65 +3646,106 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
       } catch {}
     }
 
-    const backupSettled = candidateTitles.length > 0
-      ? await Promise.race([
-          Promise.allSettled([
-            isSourceEnabled('animenest') && !isSourceCircuitOpen('animenest')
-              ? extractAnimeNestEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber)
-              : Promise.resolve([]),
-            isSourceEnabled('animetna') && !isSourceCircuitOpen('animetna')
-              ? extractAnimeTnaEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber)
-              : Promise.resolve([]),
-            isSourceEnabled('shahiid') && !isSourceCircuitOpen('shahiid')
-              ? extractShahiidAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber)
-              : Promise.resolve([]),
-            isSourceEnabled('anime4up') && !isSourceCircuitOpen('anime4up')
-              ? extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber)
-              : Promise.resolve([]),
-            isSourceEnabled('egydead') && !isSourceCircuitOpen('egydead')
-              ? extractEgyDeadSubbedEpisodeServersEdge(candidateTitles, epNum, seasonNumber)
-              : Promise.resolve([]),
-            isSourceEnabled('myseed') && !isSourceCircuitOpen('myseed')
-              ? extractMySeedEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber)
-              : Promise.resolve([]),
-            extractGlobalAnimeEpisodeServers(candidateTitles, epNum, seasonNumber, undefined, {
-              includeApkPreferred: false,
-              timeoutMs: 3800,
-            }),
-          ]),
-          new Promise<PromiseSettledResult<any[]>[]>((resolve) =>
-            setTimeout(
-              () =>
-                resolve([
-                  { status: 'fulfilled', value: [] },
-                  { status: 'fulfilled', value: [] },
-                  { status: 'fulfilled', value: [] },
-                  { status: 'fulfilled', value: [] },
-                  { status: 'fulfilled', value: [] },
-                  { status: 'fulfilled', value: [] },
-                  { status: 'fulfilled', value: [] },
-                ]),
-              6200,
-            ),
-          ),
-        ])
-      : [];
-
-    const mergedBackup: EdgeEpisodeServer[] = [];
-    for (const r of backupSettled) {
-      if (r.status === 'fulfilled' && Array.isArray(r.value)) {
-        for (const srv of r.value) {
-          mergedBackup.push({
-            serverName: srv.serverName,
-            url: srv.url,
-            type: srv.type === 'direct' || srv.type === 'hls' ? 'direct' : 'iframe',
-            quality: srv.quality,
-            category: srv.category,
-          });
+    const backupAltEpNums: string[] = [];
+    if (seasonNumber > 1) {
+      const epVal = parseInt(epNum, 10);
+      if (Number.isFinite(epVal) && epVal > 0 && epVal <= 60) {
+        for (const offset of [12, 13, 24, 25, 26]) {
+          backupAltEpNums.push(String(epVal + offset));
         }
       }
     }
-    return finalizeAndRespond(mergedBackup);
+
+    const mergedBackup: EdgeEpisodeServer[] = [];
+    const seenBackupUrls = new Set<string>();
+    const appendBackupServers = (list: any[]) => {
+      if (!Array.isArray(list)) return 0;
+      let added = 0;
+      for (const srv of list) {
+        if (!srv?.url || seenBackupUrls.has(String(srv.url))) continue;
+        seenBackupUrls.add(String(srv.url));
+        mergedBackup.push({
+          serverName: srv.serverName,
+          url: srv.url,
+          type: srv.type === 'direct' || srv.type === 'hls' ? 'direct' : 'iframe',
+          quality: srv.quality,
+          category: srv.category,
+        });
+        added++;
+      }
+      return added;
+    };
+
+    let sourcesChecked = 0;
+    let sourcesWithResults = 0;
+    let circuitSkipped = 0;
+    let timedOutCount = 0;
+
+    if (candidateTitles.length > 0) {
+      const tasks: { name: string; run: () => Promise<any[]> }[] = [];
+      const registerTask = (sourceId: string, fn: () => Promise<any[]>) => {
+        if (!isSourceEnabled(sourceId)) return;
+        if (isSourceCircuitOpen(sourceId)) {
+          circuitSkipped++;
+          return;
+        }
+        tasks.push({ name: sourceId, run: fn });
+      };
+
+      registerTask('animenest', () => extractAnimeNestEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, backupAltEpNums));
+      registerTask('animetna', () => extractAnimeTnaEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, backupAltEpNums));
+      registerTask('shahiid', () => extractShahiidAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, backupAltEpNums));
+      registerTask('anime4up', () => extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, backupAltEpNums));
+      registerTask('egydead', () => extractEgyDeadSubbedEpisodeServersEdge(candidateTitles, epNum, seasonNumber, undefined, backupAltEpNums));
+      registerTask('myseed', () => extractMySeedEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber));
+      tasks.push({
+        name: 'global',
+        run: () =>
+          extractGlobalAnimeEpisodeServers(candidateTitles, epNum, seasonNumber, undefined, {
+            includeApkPreferred: false,
+            alternateEpNums: backupAltEpNums,
+            timeoutMs: 5200,
+          }),
+      });
+
+      sourcesChecked = tasks.length;
+      const doneFlags = new Array(tasks.length).fill(false);
+
+      // Incrementally collect results from every source that finishes before the 8.5s deadline
+      // instead of discarding all results when one slow source stalls.
+      const runners = tasks.map((t, idx) =>
+        Promise.resolve()
+          .then(t.run)
+          .then((res) => {
+            doneFlags[idx] = true;
+            if (appendBackupServers(res) > 0) sourcesWithResults++;
+          })
+          .catch(() => {
+            doneFlags[idx] = true;
+          }),
+      );
+
+      await Promise.race([
+        Promise.allSettled(runners),
+        new Promise<void>((resolve) => setTimeout(resolve, 8500)),
+      ]);
+      timedOutCount = doneFlags.filter((d) => !d).length;
+    }
+
+    const backupResp = finalizeAndRespond(mergedBackup);
+    try {
+      const parsedBody = await backupResp.clone().json();
+      if (parsedBody && typeof parsedBody === 'object') {
+        parsedBody.meta = {
+          sourcesChecked,
+          sourcesWithResults,
+          circuitSkipped,
+          timedOutCount,
+        };
+        return edgeJson(parsedBody, backupResp.status);
+      }
+    } catch {}
+    return backupResp;
   }
 
   let epHtml = '';
@@ -7201,13 +7242,19 @@ export async function handleEdgeDashboard(url: URL, metaCreds?: EdgeMetaCredenti
     return edgeJson({ success: false, hybridFallback: true }, 200, { 'X-Hybrid-Fallback': '1', 'X-Skip-Edge-Cache': '1' });
   }
 
+  const rawTop5 = top5.length > 0 ? top5 : currentSeason.slice(0, 12);
+  const prioritizedTop5 = [
+    ...rawTop5.filter((item: any) => item?.bannerUrl && item.bannerUrl !== item.posterUrl),
+    ...rawTop5.filter((item: any) => !item?.bannerUrl || item.bannerUrl === item.posterUrl),
+  ].slice(0, 12);
+
   return edgeJson(
     {
       success: true,
       catalogSource: aniBundle ? 'anilist' : usedMalDashboard ? 'mal-official' : 'kitsu-fallback',
       recentSource: excludeRecent ? 'excluded' : recentRes.source,
       data: {
-        top5: top5.length > 0 ? top5 : currentSeason.slice(0, 10),
+        top5: prioritizedTop5,
         recentEpisodes: excludeRecent ? [] : recentEpisodes,
         popular: popular.length > 0 ? popular : currentSeason.slice(0, 12),
         currentSeason,

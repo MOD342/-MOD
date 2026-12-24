@@ -256,7 +256,16 @@ export default function CinematicHeroBanner({
     (display.isWideOrUnfolded || display.isLandscapePhone);
 
   const clampedLimit = Math.min(10, Math.max(1, Number(limit) || 5));
-  const visibleItems = items.slice(0, clampedLimit);
+  const wideItems = React.useMemo(() => {
+    const withDistinctBanner = items.filter((it) => {
+      const b = (it?.bannerUrl || '').trim();
+      const p = (it?.posterUrl || '').trim();
+      return Boolean(b && b !== p);
+    });
+    return withDistinctBanner.length > 0 ? withDistinctBanner : items;
+  }, [items]);
+  const isLandscapeHero = useSideRail || display.isTv || display.isWideOrUnfolded;
+  const visibleItems = (isLandscapeHero ? wideItems : items).slice(0, clampedLimit);
   const count = visibleItems.length;
   const hasMultiple = count > 1;
   const isManga = accent === 'manga';

@@ -24,8 +24,8 @@ export const SOURCES_REGISTRY_CHANGED_EVENT = 'otaku:sources-registry-changed';
 export const DEFAULT_FIREBASE_PROJECT_ID = 'gen-lang-client-0027450047';
 export const DEFAULT_FIRESTORE_DATABASE_ID = 'ai-studio-e7753a6d-40ab-46a7-8917-2d049b0d59b5';
 
-export const CIRCUIT_OPEN_DURATION_MS = 20 * 60 * 1000; // 20 minutes
-export const CIRCUIT_FAILURE_THRESHOLD = 2;
+export const CIRCUIT_OPEN_DURATION_MS = 8 * 60 * 1000; // 8 minutes
+export const CIRCUIT_FAILURE_THRESHOLD = 4;
 
 export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
   version: 2,

@@ -2929,12 +2929,46 @@ export async function getEpisodeServersWithCloud(
   return ranked;
 }
 
-export async function fetchBackupEpisodeServers(
+export interface BackupServersMeta {
+  sourcesChecked: number;
+  sourcesWithResults: number;
+  circuitSkipped: number;
+  timedOutCount: number;
+}
+
+export async function fetchBackupEpisodeServersWithMeta(
   params: ServerLookupParams,
-): Promise<any[]> {
+): Promise<{ servers: any[]; meta: BackupServersMeta | null }> {
   const { epKey, localKey } = buildEpisodeServerKeys(params);
-  const list = await fetchLiveServersDeduped(params, 'backup', epKey);
-  if (list.length === 0) return [];
+  let list: any[] = [];
+  let meta: BackupServersMeta | null = null;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const abortTimer = controller ? setTimeout(() => controller.abort(), 11500) : null;
+  try {
+    const res = await fetch('/api/anime/servers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...params, sourceMode: 'backup' }),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    const json = await safeParseJsonResponse(res);
+    if (json?.success && Array.isArray(json.data)) {
+      list = json.data;
+    }
+    if (json?.meta && typeof json.meta === 'object') {
+      meta = {
+        sourcesChecked: Number(json.meta.sourcesChecked || 0),
+        sourcesWithResults: Number(json.meta.sourcesWithResults || 0),
+        circuitSkipped: Number(json.meta.circuitSkipped || 0),
+        timedOutCount: Number(json.meta.timedOutCount || 0),
+      };
+    }
+  } catch {
+    return { servers: [], meta: null };
+  } finally {
+    if (abortTimer) clearTimeout(abortTimer);
+  }
+  if (list.length === 0) return { servers: [], meta };
 
   const sanitizedServers = sanitizeFirestoreData(list.slice(0, 30));
   const ranked = rankServersByIntelligence(sanitizedServers, {});
@@ -2960,7 +2994,14 @@ export async function fetchBackupEpisodeServers(
     });
   }
 
-  return ranked;
+  return { servers: ranked, meta };
+}
+
+export async function fetchBackupEpisodeServers(
+  params: ServerLookupParams,
+): Promise<any[]> {
+  const { servers } = await fetchBackupEpisodeServersWithMeta(params);
+  return servers;
 }
 
 export async function extractStreamWithCache(
@@ -3450,6 +3491,7 @@ export const cloudCatalogService = {
   reportBrokenChapterPages,
   getEpisodeServersWithCloud,
   fetchBackupEpisodeServers,
+  fetchBackupEpisodeServersWithMeta,
   prefetchEpisodeServers,
   extractStreamWithCache,
   tryReadEpisodeServersCacheOrCloud,
