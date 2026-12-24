@@ -817,8 +817,23 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
       const credential = EmailAuthProvider.credential(currentUser.email, currentPassword);
       await reauthenticateWithCredential(currentUser, credential);
     } else if (currentUser.providerData.some(p => p.providerId === 'google.com')) {
-      const provider = new GoogleAuthProvider();
-      await reauthenticateWithPopup(currentUser, provider);
+      if (Capacitor.isNativePlatform()) {
+        const nativeRes = await FirebaseAuthentication.signInWithGoogle({ useCredentialManager: true }).catch(() =>
+          FirebaseAuthentication.signInWithGoogle({ useCredentialManager: false }),
+        );
+        const idToken = nativeRes?.credential?.idToken;
+        const accessToken = nativeRes?.credential?.accessToken;
+        if (!idToken && !accessToken) {
+          throw new Error('تعذر إعادة التحقق عبر حساب Google في النظام.');
+        }
+        const credential = GoogleAuthProvider.credential(idToken || undefined, accessToken || undefined);
+        await reauthenticateWithCredential(currentUser, credential);
+      } else if (runtimeEnv.isAPKOrWebView) {
+        throw new Error('Google تمنع تسجيل الدخول داخل المتصفحات المدمجة (WebView). يرجى فتح التطبيق في Chrome أو استخدام البريد الإلكتروني.');
+      } else {
+        const provider = new GoogleAuthProvider();
+        await reauthenticateWithPopup(currentUser, provider);
+      }
     } else if (currentUser.email && currentPassword) {
       const credential = EmailAuthProvider.credential(currentUser.email, currentPassword);
       await reauthenticateWithCredential(currentUser, credential);
@@ -1316,7 +1331,15 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
         return;
       }
 
-      // 2. المتصفح العادي (Web): استخدام نافذة Google المنبثقة مع تحويل آمن فقط في الويب
+      // 2. منع محاولات OAuth المنبثقة/التحويل داخل المتصفحات المدمجة (WebView) لأن Google تحظرها بسياسة disallowed_useragent
+      if (runtimeEnv.isAPKOrWebView) {
+        setAuthError(
+          'تمنع سياسة OAuth 2.0 في Google تسجيل الدخول داخل المتصفحات المدمجة (WebView). افتح التطبيق في متصفح Chrome/Safari الخارجي أو استخدم تسجيل الدخول بالبريد الإلكتروني وكلمة المرور.',
+        );
+        return;
+      }
+
+      // 3. المتصفح العادي (Web): استخدام نافذة Google المنبثقة مع تحويل آمن فقط في الويب
       try {
         await signInWithPopup(auth, provider);
         setIsAuthModalOpen(false);
@@ -1337,9 +1360,21 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
         throw popupErr;
       }
     } catch (error: any) {
-      if (error?.code !== 'auth/popup-closed-by-user') {
-        if (error?.code === 'auth/unauthorized-domain') {
+      const errCode = String(error?.code || '');
+      const errMsg = String(error?.message || '').toLowerCase();
+      if (errCode !== 'auth/popup-closed-by-user') {
+        if (errMsg.includes('disallowed_useragent') || errMsg.includes('oauth 2.0')) {
+          setAuthError(
+            'حظرت Google تسجيل الدخول بسبب سياسة OAuth 2.0 للمتصفحات المدمجة أو إعدادات النطاق/العميل. افتح التطبيق في Chrome/Safari أو سجّل بالبريد الإلكتروني.',
+          );
+        } else if (errMsg.includes('redirect_uri_mismatch')) {
+          setAuthError(
+            'عنوان إعادة التوجيه (Redirect URI) غير مطابق في Google Cloud Console. تأكد من إضافة نطاق firebaseapp.com/__/auth/handler.',
+          );
+        } else if (errCode === 'auth/unauthorized-domain') {
           setAuthError('النطاق الحالي غير مضاف في إعدادات النطاقات المصرح بها (Authorized Domains) في Firebase Authentication.');
+        } else if (errCode === 'auth/web-storage-unsupported' || errCode === 'auth/operation-not-supported-in-this-environment') {
+          setAuthError('المتصفح الحالي لا يدعم نافذة Google المنبثقة. افتح التطبيق في متصفح Chrome/Safari أو استخدم البريد الإلكتروني.');
         } else {
           setAuthError('تعذر إتمام تسجيل الدخول عبر Google في هذه البيئة. يمكنك الدخول بالبريد الإلكتروني أو الدخول الفوري.');
         }

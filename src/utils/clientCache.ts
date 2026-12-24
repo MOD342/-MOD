@@ -20,7 +20,7 @@ interface CacheEntry<T> {
  * يحافظ على جلسات تسجيل الدخول وحساب المستخدم وتقدم الألعاب والإعدادات في localStorage،
  * مع تخزين مؤقت خفيف في الذاكرة (RAM) لتسريع التنقل الفوري ومنع إعادة الطلبات المكررة.
  */
-const STORAGE_SCHEMA_VERSION = 'otaku_clean_v2026_4';
+const STORAGE_SCHEMA_VERSION = 'otaku_clean_v2026_5';
 const SWR_PERSIST_PREFIX = 'otaku_swr_';
 
 class ClientCacheManager {
@@ -34,8 +34,42 @@ class ClientCacheManager {
   }
 
   /**
+   * يزيل تلقائياً إدخالات SWR المنتهية الصلاحية من localStorage عند الإقلاع
+   * دون المساس ببيانات المستخدم أو الإعدادات أو الجلسة أو التنزيلات.
+   */
+  public sweepExpiredPersisted(): void {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const now = Date.now();
+      const expiredKeys: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(SWR_PERSIST_PREFIX)) continue;
+        try {
+          const raw = localStorage.getItem(k);
+          if (!raw) {
+            expiredKeys.push(k);
+            continue;
+          }
+          const parsed = JSON.parse(raw) as CacheEntry<any>;
+          if (!parsed || typeof parsed.expiresAt !== 'number' || now > parsed.expiresAt) {
+            expiredKeys.push(k);
+          }
+        } catch {
+          expiredKeys.push(k);
+        }
+      }
+      expiredKeys.forEach((k) => {
+        try {
+          localStorage.removeItem(k);
+        } catch {}
+      });
+    } catch {}
+  }
+
+  /**
    * ينظف مفاتيح الكاش المؤقتة والبيانات القديمة المرتبطة بالمتصفح أو المنصة عند التحديث
-   * دون المساس بجلسة مصادقة Firebase الحقيقية للمستخدم.
+   * دون المساس بجلسة مصادقة Firebase أو مكتبة المستخدم أو إعداداته أو التنزيلات.
    */
   public cleanLegacyCacheOnly(): void {
     try {
@@ -61,6 +95,8 @@ class ClientCacheManager {
         if (currentVer !== STORAGE_SCHEMA_VERSION) {
           this.purgeLegacyStorageData();
           localStorage.setItem('otaku_storage_version', STORAGE_SCHEMA_VERSION);
+        } else {
+          this.sweepExpiredPersisted();
         }
       }
     } catch {}
@@ -92,6 +128,9 @@ class ClientCacheManager {
           } catch {}
         });
 
+        // Strictly remove ONLY stale catalog/network caches.
+        // Preserves Firebase auth, user library/lists (local_custom_lists_*, local_anime_entries_*, mod_user_data_*),
+        // preferences, theme, notification guards, and offline downloads.
         const prefixKeysToRemove: string[] = [];
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
@@ -101,9 +140,12 @@ class ClientCacheManager {
               k.startsWith('direct_') ||
               k.startsWith('servers_v') ||
               k.startsWith('elite_') ||
-              k.startsWith('mod_user_data_') ||
-              k.startsWith('local_custom_lists_') ||
-              k.startsWith('local_anime_entries_') ||
+              k.startsWith('edge_mch_') ||
+              k.startsWith('manga_v') ||
+              k.startsWith('manga_chapters_') ||
+              k.startsWith('manga_recent_') ||
+              k.startsWith('anime_v') ||
+              k.startsWith('otaku_banner_') ||
               k.startsWith('last_ad_ts_') ||
               k.startsWith('otaku_recent_episodes_device_') ||
               k.startsWith('otaku_cloud_') ||
@@ -127,7 +169,13 @@ class ClientCacheManager {
       if ('caches' in window) {
         caches
           .keys()
-          .then((names) => Promise.all(names.map((name) => caches.delete(name))))
+          .then((names) =>
+            Promise.all(
+              names
+                .filter((name) => !name.toLowerCase().includes('notif') && !name.toLowerCase().includes('offline'))
+                .map((name) => caches.delete(name)),
+            ),
+          )
           .catch(() => {});
       }
 

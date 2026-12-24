@@ -17,6 +17,7 @@ interface AnimePreviewMeta {
   _id?: string;
   title?: string;
   posterUrl?: string;
+  mediaKind?: 'anime' | 'manga';
 }
 
 interface AnimeCommentsViewProps {
@@ -25,15 +26,28 @@ interface AnimeCommentsViewProps {
   focusCommentId?: string;
   onBack: () => void;
   onAnimeClick?: (id: string) => void;
+  onMangaClick?: (id: string) => void;
   onUserClick?: (userId: string) => void;
 }
 
+function isMangaThreadId(threadId: string, preview?: AnimePreviewMeta): boolean {
+  return String(threadId || '').startsWith('manga:') || preview?.mediaKind === 'manga';
+}
+
+function stripMangaThreadPrefix(threadId: string): string {
+  return String(threadId || '').replace(/^manga:/, '');
+}
+
 function resolveInitialAnimeMeta(animeId: string, preview?: AnimePreviewMeta): any {
-  const fromCache =
-    clientCache.get<any>(`client_anime_details_v15_${animeId}`) ||
-    clientCache.get<any>(`client_anime_details_v12_${animeId}`) ||
-    clientCache.get<any>(`client_anime_details_v11_${animeId}`) ||
-    clientCache.get<any>(`client_anime_details_${animeId}`);
+  const isManga = isMangaThreadId(animeId, preview);
+  const rawId = isManga ? stripMangaThreadPrefix(animeId) : animeId;
+  const fromCache = isManga
+    ? clientCache.get<any>(`client_manga_details_v12_${rawId}`) ||
+      clientCache.get<any>(`client_manga_details_${rawId}`)
+    : clientCache.get<any>(`client_anime_details_v15_${animeId}`) ||
+      clientCache.get<any>(`client_anime_details_v12_${animeId}`) ||
+      clientCache.get<any>(`client_anime_details_v11_${animeId}`) ||
+      clientCache.get<any>(`client_anime_details_${animeId}`);
   if (fromCache) return fromCache;
   if (preview && (preview.title || preview.posterUrl)) {
     return {
@@ -45,7 +59,17 @@ function resolveInitialAnimeMeta(animeId: string, preview?: AnimePreviewMeta): a
   return null;
 }
 
-export default function AnimeCommentsView({ animeId, animePreview, focusCommentId, onBack, onAnimeClick, onUserClick }: AnimeCommentsViewProps) {
+export default function AnimeCommentsView({
+  animeId,
+  animePreview,
+  focusCommentId,
+  onBack,
+  onAnimeClick,
+  onMangaClick,
+  onUserClick,
+}: AnimeCommentsViewProps) {
+  const isManga = isMangaThreadId(animeId, animePreview);
+  const rawWorkId = isManga ? stripMangaThreadPrefix(animeId) : animeId;
   const { user, signIn, userData } = useAuth();
   const {
     anchorRef: commentsHeaderRef,
@@ -107,20 +131,30 @@ export default function AnimeCommentsView({ animeId, animePreview, focusCommentI
           setLoadingAnime(false);
           return;
         }
-        const resolved = await cloudCatalogService.getAnimeDetailsWithCloud(String(animeId), {
-          onData: (data) => {
-            if (!active || !data) return;
-            setAnime(data);
-            setLoadingAnime(false);
-            clientCache.set(`client_anime_details_v15_${animeId}`, data, 12 * 60 * 60 * 1000);
-          },
-        });
-        if (active && resolved) {
-          setAnime(resolved);
-          clientCache.set(`client_anime_details_v15_${animeId}`, resolved, 12 * 60 * 60 * 1000);
+        if (isManga) {
+          const res = await fetch(`/api/manga/details/${encodeURIComponent(rawWorkId)}`);
+          const json = await res.json().catch(() => null);
+          const resolved = json?.success && json?.data ? json.data : null;
+          if (active && resolved) {
+            setAnime(resolved);
+            clientCache.set(`client_manga_details_v12_${rawWorkId}`, resolved, 12 * 60 * 60 * 1000);
+          }
+        } else {
+          const resolved = await cloudCatalogService.getAnimeDetailsWithCloud(String(animeId), {
+            onData: (data) => {
+              if (!active || !data) return;
+              setAnime(data);
+              setLoadingAnime(false);
+              clientCache.set(`client_anime_details_v15_${animeId}`, data, 12 * 60 * 60 * 1000);
+            },
+          });
+          if (active && resolved) {
+            setAnime(resolved);
+            clientCache.set(`client_anime_details_v15_${animeId}`, resolved, 12 * 60 * 60 * 1000);
+          }
         }
       } catch (err) {
-        console.error('Error fetching anime details for comments view:', err);
+        console.error('Error fetching work details for comments view:', err);
       } finally {
         if (active) setLoadingAnime(false);
       }
@@ -132,7 +166,7 @@ export default function AnimeCommentsView({ animeId, animePreview, focusCommentI
     return () => {
       active = false;
     };
-  }, [animeId, animePreview, loadComments]);
+  }, [animeId, animePreview, isManga, rawWorkId, loadComments]);
 
   useEffect(() => {
     if (comments.length > 0 && focusCommentId) {
@@ -182,8 +216,8 @@ export default function AnimeCommentsView({ animeId, animePreview, focusCommentI
     }
   };
 
-  const resolvedAnimeId = anime?._id || animeId;
-  const resolvedAnimeTitle = anime?.title || 'هذا العمل';
+  const resolvedAnimeId = isManga ? `manga:${rawWorkId}` : anime?._id || animeId;
+  const resolvedAnimeTitle = anime?.titleAr || anime?.title || 'هذا العمل';
 
   const handleAddComment = async (e: any, parentCommentId?: string, replyText?: string, replySpoiler?: boolean) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -239,11 +273,11 @@ export default function AnimeCommentsView({ animeId, animePreview, focusCommentI
         if (parentComment && parentComment.userId !== user.id) {
           await notificationsService.createUserNotification(parentComment.userId, {
             title: '💬 رد جديد على تعليقك!',
-            body: `${user.displayName || 'متابع'} رد على تعليقك في أنمي "${resolvedAnimeTitle}": "${textToSubmit.substring(0, 50)}..."`,
+            body: `${user.displayName || 'متابع'} رد على تعليقك في ${isManga ? 'مانجا' : 'أنمي'} "${resolvedAnimeTitle}": "${textToSubmit.substring(0, 50)}..."`,
             type: 'social',
             linkTo: `comment_view:${resolvedAnimeId}:${newId}`,
             metadata: {
-              animeId: resolvedAnimeId,
+              ...(isManga ? { mangaId: rawWorkId } : { animeId: resolvedAnimeId }),
               commentId: newId
             }
           });
@@ -305,24 +339,37 @@ export default function AnimeCommentsView({ animeId, animePreview, focusCommentI
                 />
                 <div className="min-w-0">
                   <h2
-                    onClick={() => onAnimeClick?.(resolvedAnimeId)}
-                    className="text-xs font-black line-clamp-1 text-white hover:text-[#FF1744] transition cursor-pointer"
+                    onClick={() => {
+                      if (isManga) {
+                        if (onMangaClick) onMangaClick(rawWorkId);
+                        else onBack();
+                      } else {
+                        onAnimeClick?.(resolvedAnimeId);
+                      }
+                    }}
+                    className={`text-xs font-black line-clamp-1 text-white transition cursor-pointer ${
+                      isManga ? 'hover:text-amber-400' : 'hover:text-[#FF1744]'
+                    }`}
                   >
-                    {anime.title || 'النقاشات والتعليقات'}
+                    {resolvedAnimeTitle || 'النقاشات والتعليقات'}
                   </h2>
-                  <p className="text-[11px] text-neutral-400 font-bold">نقاش وتعليقات الأعضاء</p>
+                  <p className="text-[11px] text-neutral-400 font-bold">
+                    {isManga ? 'نقاش وتعليقات القراء' : 'نقاش وتعليقات الأعضاء'}
+                  </p>
                 </div>
               </div>
             ) : (
               <div className="min-w-0">
-                <h2 className="text-xs font-black text-white">نقاش وتعليقات الأعضاء</h2>
+                <h2 className="text-xs font-black text-white">
+                  {isManga ? 'نقاش وتعليقات القراء' : 'نقاش وتعليقات الأعضاء'}
+                </h2>
                 {loadingAnime && <div className="h-2.5 w-24 bg-neutral-800/80 rounded mt-1 animate-pulse" />}
               </div>
             )}
           </div>
 
           <div className="flex items-center gap-1.5 text-neutral-300 text-xs font-bold shrink-0 tabular-nums">
-            <MessageCircle size={14} className="text-[#FF1744]" />
+            <MessageCircle size={14} className={isManga ? 'text-amber-400' : 'text-[#FF1744]'} />
             <span>{comments.length}</span>
           </div>
           </div>
@@ -446,7 +493,11 @@ export default function AnimeCommentsView({ animeId, animePreview, focusCommentI
                 <button
                   type="submit"
                   disabled={!newComment.trim() || submittingComment || userData?.isMuted || (userData?.level || 1) < 2}
-                  className="w-9 h-9 rounded-xl bg-[#FF1744] hover:bg-red-600 disabled:opacity-35 text-white flex items-center justify-center transition shrink-0 shadow-md cursor-pointer"
+                  className={`w-9 h-9 rounded-xl disabled:opacity-35 flex items-center justify-center transition shrink-0 shadow-md cursor-pointer ${
+                    isManga
+                      ? 'bg-amber-400 hover:bg-amber-300 text-black'
+                      : 'bg-[#FF1744] hover:bg-red-600 text-white'
+                  }`}
                 >
                   {submittingComment ? (
                     <Loader2 size={14} className="animate-spin" />
@@ -461,7 +512,11 @@ export default function AnimeCommentsView({ animeId, animePreview, focusCommentI
               <span className="text-neutral-300 text-xs font-bold px-1">تسجيل الدخول مطلوب للمشاركة في التعليقات</span>
               <button
                 onClick={() => signIn('login')}
-                className="bg-[#FF1744] hover:bg-red-600 text-white font-black px-4 py-2 rounded-xl text-xs cursor-pointer transition shadow-md shrink-0"
+                className={`font-black px-4 py-2 rounded-xl text-xs cursor-pointer transition shadow-md shrink-0 ${
+                  isManga
+                    ? 'bg-amber-400 hover:bg-amber-300 text-black'
+                    : 'bg-[#FF1744] hover:bg-red-600 text-white'
+                }`}
               >
                 سجل الدخول
               </button>

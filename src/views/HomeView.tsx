@@ -38,6 +38,13 @@ import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import CinematicHeroBanner from '../components/CinematicHeroBanner';
 import ContainedArtwork from '../components/ContainedArtwork';
 import { LongPressCopy } from '../components/LongPressCopy';
+import DailyPickCard, { pickDailyItem } from '../components/DailyPickCard';
+import {
+  LEGENDARY_ANIME_QUOTES,
+  getDailyQuoteIndex,
+  getLocalDateKey,
+  maybeTriggerDailyQuoteNotification,
+} from '../utils/dailyQuoteNotifier';
 import {
   DEFAULT_DUAL_HOME_CONFIG,
   normalizeDualHomeConfig,
@@ -68,67 +75,10 @@ interface HomeViewProps {
   onNavigateToMovies?: () => void;
   onNavigateToTopAnime?: () => void;
   onNavigateToDubbed?: () => void;
+  onNavigateToExploreSort?: (orderBy: 'score' | 'popularity', sortOrder?: 'asc' | 'desc') => void;
 }
 
-interface LegendaryAnimeQuote {
-  id: string;
-  quoteAr: string;
-  characterAr: string;
-  animeTitle: string;
-  animeId: string;
-  accentColor: string;
-}
-
-const LEGENDARY_ANIME_QUOTES: LegendaryAnimeQuote[] = [
-  {
-    id: 'q-luffy',
-    quoteAr: 'لا يهم مدى استحالة الأمر، لا تفقد أبداً شغفك وابتسامتك في وجه العاصفة.',
-    characterAr: 'مونكي دي لوفي',
-    animeTitle: 'One Piece',
-    animeId: '21',
-    accentColor: '#FF1744'
-  },
-  {
-    id: 'q-jinwoo',
-    quoteAr: 'عندما تقف وحيداً أمام الهاوية، إما أن يبتلعك الظلام أو تصبح أنت سيّد الظلال.',
-    characterAr: 'سونغ جين وو',
-    animeTitle: 'Solo Leveling',
-    animeId: '56163',
-    accentColor: '#A855F7'
-  },
-  {
-    id: 'q-ichigo',
-    quoteAr: 'إذا كان القدر حجر رحى يسحقنا، فسنحطّمه بنصلنا ونصنع طريقنا بأيدينا.',
-    characterAr: 'كوروساكي إيتشيغو',
-    animeTitle: 'Bleach: Thousand-Year Blood War',
-    animeId: '41467',
-    accentColor: '#F59E0B'
-  },
-  {
-    id: 'q-tanjiro',
-    quoteAr: 'مهما انكسرت روحك، أشعل قلبك من جديد وانهض، فالضعفاء لا يملكون رفاهية الاستسلام.',
-    characterAr: 'كامادو تانجيرو',
-    animeTitle: 'Demon Slayer',
-    animeId: '38000',
-    accentColor: '#10B981'
-  },
-  {
-    id: 'q-isagi',
-    quoteAr: 'البطل لا ينتظر الفرصة لتسقط أمامه، بل يلتهم الملعب ويعيد تشكيل الواقع لصالحه.',
-    characterAr: 'إيساغي يويتشي',
-    animeTitle: 'Blue Lock',
-    animeId: '58514',
-    accentColor: '#3B82F6'
-  },
-  {
-    id: 'q-subaru',
-    quoteAr: 'حتى لو نسي الجميع كم مرة سقطت ونزفت لأجلهم، سأعيد المحاولة حتى أصل للنهاية السعيدة.',
-    characterAr: 'ناتسوكي سوبارو',
-    animeTitle: 'Re:ZERO',
-    animeId: '54857',
-    accentColor: '#EC4899'
-  }
-];
+// Quotes are now centralized in src/utils/dailyQuoteNotifier.ts for daily rotation & notifications
 
 const WEEK_DAYS = [
   { key: 'sunday', labelAr: 'الأحد' },
@@ -164,7 +114,8 @@ export default function HomeView({
   onNavigateToSeason,
   onNavigateToMovies,
   onNavigateToTopAnime,
-  onNavigateToDubbed
+  onNavigateToDubbed,
+  onNavigateToExploreSort
 }: HomeViewProps) {
   const { user, userData } = useAuth();
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -226,9 +177,33 @@ export default function HomeView({
   // Today's schedule on Home View
   const selectedScheduleDay = todayKey;
 
-  // Interactive Anime Quotes State
-  const [quoteIndex, setQuoteIndex] = useState<number>(0);
+  // Daily Anime Quote State (rotates deterministically every local calendar day)
+  const [quoteDayKey, setQuoteDayKey] = useState<string>(() => getLocalDateKey());
+  const [quoteIndex, setQuoteIndex] = useState<number>(() => getDailyQuoteIndex());
   const currentQuote = LEGENDARY_ANIME_QUOTES[quoteIndex % LEGENDARY_ANIME_QUOTES.length];
+
+  useEffect(() => {
+    const syncDailyQuote = () => {
+      const latestDay = getLocalDateKey();
+      if (latestDay !== quoteDayKey) {
+        setQuoteDayKey(latestDay);
+        setQuoteIndex(getDailyQuoteIndex());
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncDailyQuote();
+    };
+    window.addEventListener('focus', syncDailyQuote);
+    document.addEventListener('visibilitychange', onVis);
+    const notifTimer = window.setTimeout(() => {
+      void maybeTriggerDailyQuoteNotification();
+    }, 3500);
+    return () => {
+      window.removeEventListener('focus', syncDailyQuote);
+      document.removeEventListener('visibilitychange', onVis);
+      window.clearTimeout(notifTimer);
+    };
+  }, [quoteDayKey]);
 
   const prefetchDetails = (id: string | number) => clientCache.prefetchDetails(id);
 
@@ -762,6 +737,11 @@ export default function HomeView({
     return list.filter((a: any) => !isHiddenByAdmin(a));
   }, [dashboard.dubbedAnime, animeCuration]);
 
+  const dailyPickAnime = useMemo(() => {
+    const pool = [...displayTop5, ...displayPopular, ...displayTopAnime, ...displayCurrentSeason];
+    return pickDailyItem(pool, 'anime');
+  }, [displayTop5, displayPopular, displayTopAnime, displayCurrentSeason, quoteDayKey]);
+
   // Compute displayed schedule for today
   const displaySchedule = useMemo(() => {
     return dashboard.schedule && dashboard.schedule.length > 0 ? dashboard.schedule : [];
@@ -1209,6 +1189,31 @@ export default function HomeView({
       </section>
       )}
 
+      {/* 4.5. Daily Pick — اختيار اليوم */}
+      {dailyPickAnime && (
+        <DailyPickCard
+          item={dailyPickAnime}
+          kind="anime"
+          onOpen={() => {
+            const targetId = String(
+              dailyPickAnime._id || dailyPickAnime.slug || dailyPickAnime.id || dailyPickAnime.mal_id || '',
+            );
+            if (!targetId) return;
+            rememberAnimeSlugHint(targetId, {
+              title: dailyPickAnime.title,
+              okanimeSlug: dailyPickAnime.okanimeSlug || dailyPickAnime.slug,
+              anilistId: dailyPickAnime.anilistId,
+              posterUrl: dailyPickAnime.posterUrl,
+              rating: dailyPickAnime.rating,
+              type: dailyPickAnime.type,
+              releaseYear: dailyPickAnime.releaseYear || dailyPickAnime.year,
+              status: dailyPickAnime.status,
+            });
+            onAnimeClick?.(targetId);
+          }}
+        />
+      )}
+
       {/* 5. Daily Trending Today — رائج اليوم */}
       {animeSec.trending && (initialLoading || displayPopular.length > 0) && (
       <section className="cv-auto px-4 md:px-8">
@@ -1407,164 +1412,68 @@ export default function HomeView({
       </section>
       )}
 
-      {/* 7.5. Top Anime Section */}
-      {renderStage >= 2 && animeSec.topAnime && displayTopAnime.length > 0 && (
-        <section className="cv-auto px-4 md:px-8">
-          <div className="flex justify-between items-center mb-2 max-w-7xl mx-auto">
-            <h3 className="text-white font-black text-lg flex items-center gap-2">
-              <span className="w-1 h-5 rounded-full bg-amber-500 shrink-0" aria-hidden="true" />
-              <Crown size={18} className="text-amber-400" />
-              <span>أفضل الأنميات</span>
-            </h3>
+      {/* 7.5. Quick Browse Buttons (أفضل الأنميات • أفلام الأنمي • الأكثر تقييماً • الأكثر شعبية) */}
+      <section className="px-4 md:px-8">
+        <div className="max-w-7xl mx-auto">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={onNavigateToTopAnime}
-              title="عرض الكل"
-              aria-label="عرض كل أفضل الأنميات"
-              className="min-w-[42px] min-h-[42px] p-2 rounded-full bg-transparent border-0 hover:bg-white/5 text-neutral-300 hover:text-white flex items-center justify-center transition active:scale-90 group cursor-pointer"
+              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-amber-500/20 to-amber-950/50 border border-amber-500/35 hover:border-amber-400 text-right flex items-center justify-between gap-2 transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
             >
-              <ChevronLeft size={23} strokeWidth={2.4} className="transition-transform group-hover:-translate-x-0.5" />
-            </button>
-          </div>
-          <div className="flex gap-3 overflow-x-auto pb-1.5 hide-scrollbar max-w-7xl mx-auto snap-x snap-mandatory">
-            {displayTopAnime.map((anime: any, idx: number) => {
-              const targetId = String(anime._id || anime.slug || anime.id || `search-${anime.title}`);
-              return (
-                <div
-                  key={`top-anime-${targetId}-${idx}`}
-                  tabIndex={0}
-                  data-tv-focusable="true"
-                  onClick={() => {
-                    rememberAnimeSlugHint(targetId, {
-                      title: anime.title,
-                      okanimeSlug: anime.okanimeSlug || anime.slug,
-                      anilistId: anime.anilistId,
-                      posterUrl: anime.posterUrl,
-                      rating: anime.rating,
-                      type: anime.type,
-                      releaseYear: anime.releaseYear || anime.year,
-                      status: anime.status,
-                    });
-                    onAnimeClick?.(targetId);
-                  }}
-                  onMouseEnter={() => {
-                    rememberAnimeSlugHint(targetId, {
-                      title: anime.title,
-                      okanimeSlug: anime.okanimeSlug || anime.slug,
-                      anilistId: anime.anilistId,
-                    });
-                    prefetchDetails(targetId);
-                  }}
-                  className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-amber-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
-                >
-                  <ContainedArtwork
-                    src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                    alt={getUnifiedWorkTitle(anime, 'Anime')}
-                    className="w-full h-full"
-                    imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
-                  />
-                  <span className="absolute top-2 right-2 z-10 bg-amber-500 text-black px-2 py-0.5 rounded text-[10px] font-black shadow-lg pointer-events-none tabular-nums">
-                    #{idx + 1}
-                  </span>
-                  {anime.episodesCount && (
-                    <span className="absolute top-2 left-2 z-10 bg-black/80 text-white px-2 py-0.5 rounded text-[10px] font-bold border border-white/15 pointer-events-none tabular-nums">
-                      {anime.episodesCount} حلقة
-                    </span>
-                  )}
-                  <div
-                    className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
-                    style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
-                  >
-                    <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white line-clamp-2 text-right dir-rtl">
-                      {(() => {
-                        const displayTitle = getUnifiedWorkTitle(anime, 'Anime');
-                        return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
-                      })()}
-                    </h5>
-                  </div>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/35 flex items-center justify-center shrink-0">
+                  <Crown size={18} className="text-amber-400" />
                 </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
+                <span className="text-xs sm:text-sm font-black text-white truncate">أفضل الأنميات</span>
+              </div>
+              <ChevronLeft size={16} className="text-amber-300/80 shrink-0 transition-transform group-hover:-translate-x-0.5" />
+            </button>
 
-      {/* 7.6. Anime Movies Section */}
-      {renderStage >= 2 && animeSec.movies && displayMovies.length > 0 && (
-        <section className="cv-auto px-4 md:px-8">
-          <div className="flex justify-between items-center mb-2 max-w-7xl mx-auto">
-            <h3 className="text-white font-black text-lg flex items-center gap-2">
-              <span className="w-1 h-5 rounded-full bg-rose-500 shrink-0" aria-hidden="true" />
-              <Film size={18} className="text-rose-400" />
-              <span>أفلام الأنمي</span>
-            </h3>
             <button
               type="button"
               onClick={onNavigateToMovies}
-              title="عرض الكل"
-              aria-label="عرض كل أفلام الأنمي"
-              className="min-w-[42px] min-h-[42px] p-2 rounded-full bg-transparent border-0 hover:bg-white/5 text-neutral-300 hover:text-white flex items-center justify-center transition active:scale-90 group cursor-pointer"
+              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-rose-500/20 to-rose-950/50 border border-rose-500/35 hover:border-rose-400 text-right flex items-center justify-between gap-2 transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
             >
-              <ChevronLeft size={23} strokeWidth={2.4} className="transition-transform group-hover:-translate-x-0.5" />
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/20 border border-rose-400/35 flex items-center justify-center shrink-0">
+                  <Film size={18} className="text-rose-400" />
+                </div>
+                <span className="text-xs sm:text-sm font-black text-white truncate">أفلام الأنمي</span>
+              </div>
+              <ChevronLeft size={16} className="text-rose-300/80 shrink-0 transition-transform group-hover:-translate-x-0.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateToExploreSort?.('score', 'desc')}
+              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-yellow-500/20 to-neutral-900/80 border border-yellow-500/35 hover:border-yellow-400 text-right flex items-center justify-between gap-2 transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-yellow-500/20 border border-yellow-400/35 flex items-center justify-center shrink-0">
+                  <Star size={18} className="text-yellow-400" fill="currentColor" />
+                </div>
+                <span className="text-xs sm:text-sm font-black text-white truncate">الأكثر تقييماً</span>
+              </div>
+              <ChevronLeft size={16} className="text-yellow-300/80 shrink-0 transition-transform group-hover:-translate-x-0.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateToExploreSort?.('popularity', 'asc')}
+              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-orange-500/20 to-orange-950/50 border border-orange-500/35 hover:border-orange-400 text-right flex items-center justify-between gap-2 transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-orange-500/20 border border-orange-400/35 flex items-center justify-center shrink-0">
+                  <Flame size={18} className="text-orange-400" />
+                </div>
+                <span className="text-xs sm:text-sm font-black text-white truncate">الأكثر شعبية</span>
+              </div>
+              <ChevronLeft size={16} className="text-orange-300/80 shrink-0 transition-transform group-hover:-translate-x-0.5" />
             </button>
           </div>
-          <div className="flex gap-3 overflow-x-auto pb-1.5 hide-scrollbar max-w-7xl mx-auto snap-x snap-mandatory">
-            {displayMovies.map((anime: any, idx: number) => {
-              const targetId = String(anime._id || anime.slug || anime.id || `search-${anime.title}`);
-              return (
-                <div
-                  key={`movie-anime-${targetId}-${idx}`}
-                  tabIndex={0}
-                  data-tv-focusable="true"
-                  onClick={() => {
-                    rememberAnimeSlugHint(targetId, {
-                      title: anime.title,
-                      okanimeSlug: anime.okanimeSlug || anime.slug,
-                      anilistId: anime.anilistId,
-                      posterUrl: anime.posterUrl,
-                      rating: anime.rating,
-                      type: anime.type,
-                      releaseYear: anime.releaseYear || anime.year,
-                      status: anime.status,
-                    });
-                    onAnimeClick?.(targetId);
-                  }}
-                  onMouseEnter={() => {
-                    rememberAnimeSlugHint(targetId, {
-                      title: anime.title,
-                      okanimeSlug: anime.okanimeSlug || anime.slug,
-                      anilistId: anime.anilistId,
-                    });
-                    prefetchDetails(targetId);
-                  }}
-                  className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-rose-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
-                >
-                  <ContainedArtwork
-                    src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
-                    alt={getUnifiedWorkTitle(anime, 'Anime')}
-                    className="w-full h-full"
-                    imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
-                  />
-                  <span className="absolute top-2 left-2 z-10 bg-rose-600 text-white px-2 py-0.5 rounded text-[10px] font-black shadow-lg pointer-events-none">
-                    فيلم
-                  </span>
-                  <div
-                    className="absolute inset-x-0 bottom-0 z-10 pt-5 pb-2.5 px-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col justify-end pointer-events-none"
-                    style={{ textShadow: '0 2px 6px rgba(0,0,0,0.98), 0 0 3px rgba(0,0,0,0.95)' }}
-                  >
-                    <h5 className="pointer-events-auto font-bold text-xs md:text-sm text-white line-clamp-2 text-right dir-rtl">
-                      {(() => {
-                        const displayTitle = getUnifiedWorkTitle(anime, 'Anime');
-                        return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
-                      })()}
-                    </h5>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
+        </div>
+      </section>
 
       {renderStage === 2 && <div ref={stage3SentinelRef} className="h-px w-full" aria-hidden="true" />}
 
@@ -1785,7 +1694,7 @@ export default function HomeView({
                     color: currentQuote.accentColor
                   }}
                 >
-                  اقتباسات خالدة • {currentQuote.animeTitle}
+                  اقتباس اليوم • {currentQuote.animeTitle}
                 </span>
               </div>
               <button

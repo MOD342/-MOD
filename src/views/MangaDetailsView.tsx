@@ -12,7 +12,6 @@ import {
   CheckCircle2,
   Tv,
   MessageCircle,
-  Send,
   Loader2,
   AlertCircle,
   RefreshCw,
@@ -26,7 +25,6 @@ import { useAuth } from '../contexts/AuthContext';
 import { mangaListService, getMangaRewards, type MangaEntry } from '../services/mangaListService';
 import { getEconomyConfig } from '../services/economyConfigService';
 import { listService, type CustomList, type MainListStatus, isActiveLibraryEntry, getCustomListColorOption } from '../services/listService';
-import { getComments, addComment, type Comment } from '../services/animeInteractionService';
 import { downloadManagerService, useDownloadQueue } from '../services/downloadManagerService';
 import { clientCache } from '../utils/clientCache';
 import { cloudCatalogService, rememberAnimeSlugHint, getWorkPreview } from '../services/cloudCatalogService';
@@ -35,7 +33,6 @@ import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import ViewportPortal from '../components/ViewportPortal';
 import PullToRefresh from '../components/PullToRefresh';
-import AnimeCommentItem from '../components/AnimeCommentItem';
 import BatchChapterDownloadModal from '../components/BatchChapterDownloadModal';
 import ImageLightboxModal from '../components/ImageLightboxModal';
 import { LongPressCopy } from '../components/LongPressCopy';
@@ -136,7 +133,7 @@ export default function MangaDetailsView({
   const [chaptersLoading, setChaptersLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'info' | 'chapters' | 'comments'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'chapters'>('info');
   const mangaTabsRef = React.useRef<HTMLDivElement>(null);
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
 
@@ -164,13 +161,6 @@ export default function MangaDetailsView({
   const [newListName, setNewListName] = useState('');
   const [showBatchModal, setShowBatchModal] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; caption?: string } | null>(null);
-
-  // Comments tab state
-  const [comments, setComments] = useState<Comment[]>([]);
-  const [commentsLoading, setCommentsLoading] = useState(false);
-  const [newComment, setNewComment] = useState('');
-  const [isSpoiler, setIsSpoiler] = useState(false);
-  const [submittingComment, setSubmittingComment] = useState(false);
 
   const commentThreadId = `manga:${mangaId}`;
 
@@ -387,22 +377,6 @@ export default function MangaDetailsView({
     window.addEventListener('manga-library-updated', onLibUpdate);
     return () => window.removeEventListener('manga-library-updated', onLibUpdate);
   }, [loadUserState]);
-
-  const loadCommentsList = useCallback(async () => {
-    setCommentsLoading(true);
-    try {
-      const list = await getComments(commentThreadId);
-      setComments(list);
-    } finally {
-      setCommentsLoading(false);
-    }
-  }, [commentThreadId]);
-
-  useEffect(() => {
-    if (activeTab === 'comments') {
-      void loadCommentsList();
-    }
-  }, [activeTab, loadCommentsList]);
 
   const ascSortedChapters = useMemo(() => {
     return [...chapters].sort(
@@ -622,84 +596,6 @@ export default function MangaDetailsView({
     setAppRating(fresh);
     void loadUserState();
   };
-
-  const handlePostComment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user) return signIn();
-    if (!newComment.trim() || submittingComment) return;
-    setSubmittingComment(true);
-    try {
-      await addComment({
-        animeId: commentThreadId,
-        userId: user.id,
-        userDisplayName: userData?.displayName || user.displayName || 'قارئ أوتاكو',
-        userPhotoUrl: user.photoURL || undefined,
-        text: newComment.trim(),
-        likes: 0,
-        dislikes: 0,
-        isSpoiler,
-        equippedAvatar: userData?.equippedAvatar || null,
-        equippedFrame: userData?.equippedFrame || null,
-        equippedTitle: userData?.equippedTitle || null,
-        equippedBadge: userData?.equippedBadge || null,
-      });
-      setNewComment('');
-      setIsSpoiler(false);
-      void loadCommentsList();
-    } finally {
-      setSubmittingComment(false);
-    }
-  };
-
-  const handleAddReply = async (parentId: string, text: string, spoiler: boolean) => {
-    if (!user) return signIn();
-    const newId = await addComment({
-      animeId: commentThreadId,
-      parentCommentId: parentId,
-      userId: user.id,
-      userDisplayName: userData?.displayName || user.displayName || 'قارئ أوتاكو',
-      userPhotoUrl: user.photoURL || undefined,
-      text: text.trim(),
-      likes: 0,
-      dislikes: 0,
-      isSpoiler: spoiler,
-      equippedAvatar: userData?.equippedAvatar || null,
-      equippedFrame: userData?.equippedFrame || null,
-      equippedTitle: userData?.equippedTitle || null,
-      equippedBadge: userData?.equippedBadge || null,
-    });
-    const parentComment = comments.find((c) => c.id === parentId);
-    if (parentComment && parentComment.userId && parentComment.userId !== user.id) {
-      void import('../services/notificationsService')
-        .then(({ notificationsService }) =>
-          notificationsService.createUserNotification(parentComment.userId, {
-            title: '💬 رد جديد على تعليقك!',
-            body: `${userData?.displayName || user.displayName || 'متابع'} رد على تعليقك في "${manga?.titleAr || manga?.title || 'المانجا'}": "${text.trim().slice(0, 50)}"`,
-            type: 'social',
-            imageUrl: manga?.posterUrl || undefined,
-            linkTo: `manga_details:${mangaId}`,
-            metadata: { mangaId, commentId: newId },
-          }),
-        )
-        .catch(() => {});
-    }
-    void loadCommentsList();
-  };
-
-  const topLevelComments = useMemo(
-    () => comments.filter((c) => !c.parentCommentId),
-    [comments],
-  );
-  const repliesByParent = useMemo(() => {
-    const map: Record<string, Comment[]> = {};
-    comments.forEach((c) => {
-      if (c.parentCommentId) {
-        if (!map[c.parentCommentId]) map[c.parentCommentId] = [];
-        map[c.parentCommentId].push(c);
-      }
-    });
-    return map;
-  }, [comments]);
 
   if (loading && !manga) {
     return (
@@ -939,10 +835,15 @@ export default function MangaDetailsView({
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveTab('comments');
-                    setTimeout(() => {
-                      mangaTabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }, 60);
+                    onNavigate?.('anime_comments', {
+                      animeId: commentThreadId,
+                      animePreview: {
+                        _id: commentThreadId,
+                        title: unifiedMangaTitle || manga?.title || '',
+                        posterUrl: manga?.posterUrl || '',
+                        mediaKind: 'manga',
+                      },
+                    });
                   }}
                   className="w-[46px] min-h-[46px] p-0 rounded-xl bg-black/70 hover:bg-neutral-800 border border-white/15 hover:border-amber-400/40 text-amber-300 backdrop-blur-md flex items-center justify-center transition cursor-pointer shrink-0"
                   title="التعليقات والنقاشات"
@@ -977,12 +878,11 @@ export default function MangaDetailsView({
           const tabsBar = (
             <div
               ref={mangaTabsRef}
-              className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#0f0f13] border border-neutral-800"
+              className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0f0f13] border border-neutral-800"
             >
               {[
                 { id: 'info', label: 'البيانات' },
                 { id: 'chapters', label: `الفصول (${chapters.length})` },
-                { id: 'comments', label: 'التعليقات' },
               ].map((t) => (
                 <button
                   key={t.id}
@@ -1624,69 +1524,6 @@ export default function MangaDetailsView({
             </div>
           )}
 
-          {/* Comments Tab */}
-          {activeTab === 'comments' && (
-            <div className="space-y-4">
-              <form
-                onSubmit={handlePostComment}
-                className="bg-[#0f0f13] border border-neutral-800 rounded-2xl p-4 space-y-3"
-              >
-                <textarea
-                  rows={2}
-                  value={newComment}
-                  onChange={(e) => setNewComment(e.target.value)}
-                  placeholder={user ? 'شارك رأيك أو نظرياتك حول هذا العمل...' : 'سجل دخولك لكتابة تعليق...'}
-                  className="w-full bg-black/50 border border-neutral-800 rounded-xl p-3 text-xs sm:text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400 resize-none"
-                />
-                <div className="flex items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 text-xs text-neutral-300 font-bold cursor-pointer select-none min-h-[44px]">
-                    <input
-                      type="checkbox"
-                      checked={isSpoiler}
-                      onChange={(e) => setIsSpoiler(e.target.checked)}
-                      className="rounded accent-amber-400"
-                    />
-                    <span>يحتوي على حرق أحداث</span>
-                  </label>
-                  <button
-                    type="submit"
-                    disabled={submittingComment || !newComment.trim()}
-                    className="min-h-[44px] px-5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-black text-xs font-black flex items-center gap-2 cursor-pointer"
-                  >
-                    <Send size={14} />
-                    <span>إرسال</span>
-                  </button>
-                </div>
-              </form>
-
-              {commentsLoading ? (
-                <div className="py-10 flex justify-center">
-                  <Loader2 className="animate-spin text-amber-400" size={24} />
-                </div>
-              ) : topLevelComments.length === 0 ? (
-                <div className="bg-[#0f0f13] border border-neutral-800 rounded-2xl p-8 text-center text-xs text-neutral-400 font-bold">
-                  لا توجد تعليقات حتى الآن. كن أول من يشارك رأيه!
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {topLevelComments.map((c) => (
-                    <AnimeCommentItem
-                      key={c.id}
-                      comment={c}
-                      user={user}
-                      workPoster={manga?.posterUrl}
-                      replies={repliesByParent[c.id || ''] || []}
-                      onAddReply={handleAddReply}
-                      onUserClick={onUserClick}
-                      onDeleteLocally={(cid: string) =>
-                        setComments((prev) => prev.filter((item) => item.id !== cid))
-                      }
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Reading List Selection Modal */}

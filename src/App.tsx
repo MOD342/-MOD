@@ -1236,6 +1236,14 @@ export default function App() {
                 onNavigateToMovies={() => navigateTo('anime_movies')}
                 onNavigateToTopAnime={() => navigateTo('top_anime')}
                 onNavigateToDubbed={() => navigateTo('dubbed_anime')}
+                onNavigateToExploreSort={(orderBy, sortOrder) => {
+                  setActiveTab('watch');
+                  navigateTo('watch', {
+                    initialMediaKind: 'anime',
+                    initialOrderBy: orderBy,
+                    initialSortOrder: sortOrder || (orderBy === 'popularity' ? 'asc' : 'desc'),
+                  });
+                }}
               />
             )}
           </div>
@@ -1249,6 +1257,8 @@ export default function App() {
             initialGenre={entry.props?.initialGenre}
             initialMediaKind={entry.props?.initialMediaKind}
             initialOrigin={entry.props?.initialOrigin}
+            initialOrderBy={entry.props?.initialOrderBy}
+            initialSortOrder={entry.props?.initialSortOrder}
             onNavigate={navigateTo}
           />
         );
@@ -1410,7 +1420,17 @@ export default function App() {
           />
         );
       case 'anime_comments':
-        return <AnimeCommentsView animeId={entry.props?.animeId} animePreview={entry.props?.animePreview} focusCommentId={entry.props?.focusCommentId} onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} onUserClick={(userId) => navigateTo('other_profile', { userId })} />;
+        return (
+          <AnimeCommentsView
+            animeId={entry.props?.animeId}
+            animePreview={entry.props?.animePreview}
+            focusCommentId={entry.props?.focusCommentId}
+            onBack={goBack}
+            onAnimeClick={(id) => navigateTo('anime_details', { id })}
+            onMangaClick={(id) => navigateTo('manga_details', { id })}
+            onUserClick={(userId) => navigateTo('other_profile', { userId })}
+          />
+        );
       case 'watch_episode':
         return (
           <WatchView
@@ -1619,6 +1639,14 @@ export default function App() {
             onNavigateToMovies={() => navigateTo('anime_movies')}
             onNavigateToTopAnime={() => navigateTo('top_anime')}
             onNavigateToDubbed={() => navigateTo('dubbed_anime')}
+            onNavigateToExploreSort={(orderBy, sortOrder) => {
+              setActiveTab('watch');
+              navigateTo('watch', {
+                initialMediaKind: 'anime',
+                initialOrderBy: orderBy,
+                initialSortOrder: sortOrder || (orderBy === 'popularity' ? 'asc' : 'desc'),
+              });
+            }}
           />
         );
     }

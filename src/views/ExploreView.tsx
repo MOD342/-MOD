@@ -33,6 +33,8 @@ interface ExploreViewProps {
   initialGenre?: string;
   initialMediaKind?: 'anime' | 'manga';
   initialOrigin?: 'ALL' | 'JP' | 'KR' | 'CN';
+  initialOrderBy?: string;
+  initialSortOrder?: 'asc' | 'desc';
   onNavigate?: (view: string, props?: any) => void;
 }
 
@@ -132,6 +134,8 @@ export default function ExploreView({
   initialGenre,
   initialMediaKind,
   initialOrigin,
+  initialOrderBy,
+  initialSortOrder,
   onNavigate,
 }: ExploreViewProps) {
   const display = useDeviceDisplay();
@@ -171,8 +175,8 @@ export default function ExploreView({
   const [minScore, setMinScore] = useState('');
   const [status, setStatus] = useState('');
   const [year, setYear] = useState('');
-  const [orderBy, setOrderBy] = useState('');
-  const [sortOrder, setSortOrder] = useState('desc');
+  const [orderBy, setOrderBy] = useState(initialOrderBy || '');
+  const [sortOrder, setSortOrder] = useState(initialSortOrder || 'desc');
   const [layoutMode, cycleLayoutMode] = useGlobalLayoutMode();
 
   const RECENT_SEARCH_KEY = 'otaku_recent_searches_v1';
