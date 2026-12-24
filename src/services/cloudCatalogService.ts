@@ -1894,8 +1894,21 @@ export async function updateCachedAnimeSynopsis(rawId: string, translatedDesc: s
 // ============================================================================
 // Domain 3: Unified Manga & Chapters (`catalog_manga`)
 // ============================================================================
-const MANGA_CLOUD_SCHEMA_VERSION = 9;
-const MANGA_LOCAL_KEY_PREFIX = 'manga_v12:';
+const MANGA_CLOUD_SCHEMA_VERSION = 11;
+const MANGA_LOCAL_KEY_PREFIX = 'manga_v14:';
+
+function filterArabicOnlyChapters(chapters: any[]): any[] {
+  if (!Array.isArray(chapters)) return [];
+  return chapters.filter((ch) => {
+    const id = String(ch?.id || '').toLowerCase();
+    return (
+      ch?.language !== 'en' &&
+      !id.startsWith('weebcentral::') &&
+      !id.startsWith('mangapill::') &&
+      !id.startsWith('mangafire::')
+    );
+  });
+}
 
 function isMangaCacheIncomplete(details: any, chapters: any[], cloudData?: any): boolean {
   if (!Array.isArray(chapters) || chapters.length === 0) return true;
@@ -1918,7 +1931,7 @@ function isMangaCacheIncomplete(details: any, chapters: any[], cloudData?: any):
 
 function compactMangaPayload(details: any, chapters: any[]): Record<string, any> {
   const cleanDetails = sanitizeFirestoreData(details) || {};
-  const compactChapters = (Array.isArray(chapters) ? chapters : []).slice(0, 5000).map((ch: any) => ({
+  const compactChapters = filterArabicOnlyChapters(chapters).slice(0, 5000).map((ch: any) => ({
     id: String(ch?.id || ''),
     num: ch?.num !== undefined ? String(ch.num) : '1',
     chapterNumber: Number(ch?.chapterNumber || 0),
@@ -1954,13 +1967,14 @@ export async function getMangaWithCloud(
       ramGet<{ details: any; chapters: any[] }>(localKey) ||
       (await idbGet<{ details: any; chapters: any[] }>(localKey));
     if (localHit?.data?.details) {
-      const cachedChapters = Array.isArray(localHit.data.chapters) ? localHit.data.chapters : [];
+      const rawCachedChapters = Array.isArray(localHit.data.chapters) ? localHit.data.chapters : [];
+      const cachedChapters = filterArabicOnlyChapters(rawCachedChapters);
       const incomplete = isMangaCacheIncomplete(localHit.data.details, cachedChapters);
       options?.onDetails?.(localHit.data.details, ramCatalog.has(localKey) ? 'ram' : 'idb');
-      if (cachedChapters.length > 0) {
+      if (cachedChapters.length > 0 && cachedChapters.length === rawCachedChapters.length) {
         options?.onChapters?.(cachedChapters, localHit.data.details.mangadexId, 'local');
         if (!incomplete && Date.now() < localHit.freshUntil) {
-          return localHit.data;
+          return { details: localHit.data.details, chapters: cachedChapters };
         }
         const safeKnownDetails = incomplete
           ? { ...localHit.data.details, mangadexId: undefined }
@@ -2008,7 +2022,7 @@ export async function getMangaWithCloud(
     const cloudDoc = await cloudPromise;
     if (cloudDoc?.data?.details) {
       const details = cloudDoc.data.details;
-      const chapters = Array.isArray(cloudDoc.data.chapters) ? cloudDoc.data.chapters : [];
+      const chapters = filterArabicOnlyChapters(cloudDoc.data.chapters);
       if (!liveDetailsDelivered) options?.onDetails?.(details, 'cloud');
       if (chapters.length > 0 && !liveChaptersDelivered) {
         options?.onChapters?.(chapters, details.mangadexId, 'cloud');
@@ -2021,11 +2035,13 @@ export async function getMangaWithCloud(
   const cloudDoc = firstWinner.doc;
   if (cloudDoc?.data?.details) {
     const details = cloudDoc.data.details;
-    const chapters = Array.isArray(cloudDoc.data.chapters) ? cloudDoc.data.chapters : [];
+    const rawCloudChapters = Array.isArray(cloudDoc.data.chapters) ? cloudDoc.data.chapters : [];
+    const chapters = filterArabicOnlyChapters(rawCloudChapters);
     const now = Date.now();
     const freshUntil = Number(cloudDoc.freshUntil) || now + 2 * 3600 * 1000;
     const staleUntil = Number(cloudDoc.staleUntil) || now + 14 * 24 * 3600 * 1000;
-    const incomplete = isMangaCacheIncomplete(details, chapters, cloudDoc.data);
+    const hadEnglishRemoved = chapters.length !== rawCloudChapters.length;
+    const incomplete = hadEnglishRemoved || isMangaCacheIncomplete(details, chapters, cloudDoc.data);
 
     if (chapters.length > 0) {
       if (!incomplete) {
@@ -2098,10 +2114,11 @@ async function fetchLiveMangaAndSync(
       )
         .then((r) => safeParseJsonResponse(r))
         .then((json) => {
-          if (json?.success && Array.isArray(json.chapters) && json.chapters.length > 0) {
-            options?.onChapters?.(json.chapters, json.mangadexId || mangaHint?.mangadexId, 'live');
+          const arOnly = filterArabicOnlyChapters(json?.chapters);
+          if (json?.success && arOnly.length > 0) {
+            options?.onChapters?.(arOnly, json.mangadexId || mangaHint?.mangadexId, 'live');
           }
-          return json;
+          return json ? { ...json, chapters: arOnly } : json;
         })
         .catch(() => null);
     }
@@ -2156,7 +2173,7 @@ async function fetchLiveMangaAndSync(
       const chRes = await fetch(`/api/manga/chapters?${qs.toString()}`, force ? { cache: 'no-store' } : undefined);
       chJson = await safeParseJsonResponse(chRes);
     }
-    const chapters: any[] = chJson?.success && Array.isArray(chJson.chapters) ? chJson.chapters : [];
+    const chapters: any[] = chJson?.success ? filterArabicOnlyChapters(chJson.chapters) : [];
     const resolvedMdId = chJson?.mangadexId || details.mangadexId;
     if (resolvedMdId && details.mangadexId !== resolvedMdId) {
       details = { ...details, mangadexId: resolvedMdId };
@@ -2247,8 +2264,9 @@ export async function getMangaChaptersOnlyWithCloud(
   const localHit =
     ramGet<{ details: any; chapters: any[] }>(localKey) ||
     (await idbGet<{ details: any; chapters: any[] }>(localKey));
-  if (localHit?.data?.chapters?.length && !isMangaCacheIncomplete(localHit.data.details || manga, localHit.data.chapters)) {
-    return localHit.data.chapters;
+  const localArChapters = filterArabicOnlyChapters(localHit?.data?.chapters);
+  if (localArChapters.length > 0 && !isMangaCacheIncomplete(localHit?.data?.details || manga, localArChapters)) {
+    return localArChapters;
   }
 
   const mappedHint = resolveIdMapping({
@@ -2291,7 +2309,7 @@ export async function getMangaChaptersOnlyWithCloud(
           romajiTitle: effectiveAltTitle || undefined,
         });
       }
-      return Array.isArray(res?.chapters) ? res.chapters : [];
+      return filterArabicOnlyChapters(res?.chapters);
     })
     .catch(() => []);
 
@@ -2302,18 +2320,20 @@ export async function getMangaChaptersOnlyWithCloud(
 
   if (firstWin.kind === 'cloud') {
     const cloudDoc = firstWin.doc;
+    const cloudAr = filterArabicOnlyChapters(cloudDoc?.data?.chapters);
     if (
-      cloudDoc?.data?.chapters?.length &&
-      !isMangaCacheIncomplete(cloudDoc.data.details || manga, cloudDoc.data.chapters, cloudDoc.data)
+      cloudAr.length > 0 &&
+      !isMangaCacheIncomplete(cloudDoc?.data?.details || manga, cloudAr, cloudDoc?.data)
     ) {
-      return cloudDoc.data.chapters;
+      return cloudAr;
     }
     return await liveChPromise;
   }
 
   if (firstWin.list.length > 0) return firstWin.list;
   const fallbackCloud = await cloudPromise;
-  if (fallbackCloud?.data?.chapters?.length) return fallbackCloud.data.chapters;
+  const fallbackAr = filterArabicOnlyChapters(fallbackCloud?.data?.chapters);
+  if (fallbackAr.length > 0) return fallbackAr;
   return [];
 }
 

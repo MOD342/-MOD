@@ -151,15 +151,15 @@ export default function MangaHubView({
   const [fetchError, setFetchError] = useState(false);
 
   const [recentChapters, setRecentChapters] = useState<any[]>(() => {
-    const cached = clientCache.get<any>('client_manga_recent_chapters_v1_ALL');
-    return Array.isArray(cached?.items) ? cached.items : [];
+    const cached = clientCache.get<any>('client_manga_recent_chapters_v2_ALL');
+    return Array.isArray(cached?.items) ? cached.items.filter((ch: any) => ch?.language !== 'en') : [];
   });
   const [recentChaptersFetchedAt, setRecentChaptersFetchedAt] = useState<number | null>(() => {
-    const cached = clientCache.get<any>('client_manga_recent_chapters_v1_ALL');
+    const cached = clientCache.get<any>('client_manga_recent_chapters_v2_ALL');
     return cached?.fetchedAt || null;
   });
   const [recentChaptersLoading, setRecentChaptersLoading] = useState(() => {
-    const cached = clientCache.get<any>('client_manga_recent_chapters_v1_ALL');
+    const cached = clientCache.get<any>('client_manga_recent_chapters_v2_ALL');
     return !(Array.isArray(cached?.items) && cached.items.length > 0);
   });
 
@@ -391,11 +391,12 @@ export default function MangaHubView({
 
   const loadRecentChapters = useCallback(
     async (targetOrigin: OriginTab, forceBypass = false) => {
-      const cacheKey = `client_manga_recent_chapters_v1_${targetOrigin}`;
+      const cacheKey = `client_manga_recent_chapters_v2_${targetOrigin}`;
       if (!forceBypass) {
         const cached = clientCache.get<{ items: any[]; fetchedAt: number }>(cacheKey);
         if (cached && Array.isArray(cached.items) && cached.items.length > 0) {
-          setRecentChapters(cached.items);
+          const arOnlyCached = cached.items.filter((ch: any) => ch?.language !== 'en');
+          setRecentChapters(arOnlyCached);
           setRecentChaptersFetchedAt(cached.fetchedAt || Date.now());
           setRecentChaptersLoading(false);
           if (Date.now() - (cached.fetchedAt || 0) < 3 * 60 * 1000) {
@@ -420,10 +421,13 @@ export default function MangaHubView({
         );
         if (res.ok) {
           const json = await res.json();
-          if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+          const arOnlyItems = (json?.success && Array.isArray(json.data) ? json.data : []).filter(
+            (ch: any) => ch?.language !== 'en',
+          );
+          if (arOnlyItems.length > 0) {
             const now = Date.now();
             cloudCatalogService.rememberMangaHintsBatch(
-              json.data.map((ch: any) => ({
+              arOnlyItems.map((ch: any) => ({
                 _id: ch.mangaId,
                 mangadexId: ch.mangadexId,
                 title: ch.title,
@@ -434,9 +438,9 @@ export default function MangaHubView({
                 defaultReadingMode: ch.defaultReadingMode,
               })),
             );
-            setRecentChapters(json.data);
+            setRecentChapters(arOnlyItems);
             setRecentChaptersFetchedAt(now);
-            clientCache.set(cacheKey, { items: json.data, fetchedAt: now }, 10 * 60 * 1000);
+            clientCache.set(cacheKey, { items: arOnlyItems, fetchedAt: now }, 10 * 60 * 1000);
           } else if (forceBypass) {
             setRecentChapters([]);
           }

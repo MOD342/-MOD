@@ -122,8 +122,13 @@ export default function MangaDetailsView({
     () => clientCache.get(`client_manga_details_v12_${mangaId}`) || getWorkPreview(mangaId) || null,
   );
   const [chapters, setChapters] = useState<any[]>(() => {
-    const cached = clientCache.get(`client_manga_chapters_v14_${mangaId}`);
-    return Array.isArray(cached) && cached.length > 0 ? cached : [];
+    const cached = clientCache.get(`client_manga_chapters_v17_${mangaId}`);
+    return Array.isArray(cached)
+      ? cached.filter((c: any) => {
+          const id = String(c?.id || '').toLowerCase();
+          return c?.language !== 'en' && !id.startsWith('weebcentral::') && !id.startsWith('mangapill::') && !id.startsWith('mangafire::');
+        })
+      : [];
   });
   const [loading, setLoading] = useState(
     () => !clientCache.get(`client_manga_details_v12_${mangaId}`) && !getWorkPreview(mangaId),
@@ -136,21 +141,17 @@ export default function MangaDetailsView({
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
 
   const [chapterQuery, setChapterQuery] = useState('');
-  const [chapterLangFilter, setChapterLangFilter] = useState<'all' | 'ar' | 'en'>('all');
-  const userPickedLangFilterRef = React.useRef(false);
   const [sortDesc, setSortDesc] = useState(true);
   const [chapterPageIdx, setChapterPageIdx] = useState(0);
   const CHAPTERS_CHUNK_SIZE = 100;
 
   useEffect(() => {
     setIsDescriptionExpanded(false);
-    userPickedLangFilterRef.current = false;
-    setChapterLangFilter('all');
   }, [mangaId]);
 
   useEffect(() => {
     setChapterPageIdx(0);
-  }, [mangaId, sortDesc, chapterQuery, chapterLangFilter]);
+  }, [mangaId, sortDesc, chapterQuery]);
 
   const [userEntry, setUserEntry] = useState<MangaEntry | null>(null);
   const [customLists, setCustomLists] = useState<CustomList[]>([]);
@@ -238,7 +239,7 @@ export default function MangaDetailsView({
       fetchGenRef.current += 1;
       const gen = fetchGenRef.current;
       const detailsCacheKey = `client_manga_details_v12_${mangaId}`;
-      const chaptersCacheKey = `client_manga_chapters_v15_${mangaId}`;
+      const chaptersCacheKey = `client_manga_chapters_v17_${mangaId}`;
 
       // Clean up legacy client caches for this manga if present
       clientCache.delete(`client_manga_details_v5_${mangaId}`);
@@ -256,6 +257,8 @@ export default function MangaDetailsView({
       clientCache.delete(`client_manga_chapters_v12_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v13_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v14_${mangaId}`);
+      clientCache.delete(`client_manga_chapters_v15_${mangaId}`);
+      clientCache.delete(`client_manga_chapters_v16_${mangaId}`);
 
       let hasShownManga = false;
       if (forceBypass) {
@@ -322,7 +325,10 @@ export default function MangaDetailsView({
           },
           onChapters: (chList, resolvedMdId) => {
             if (gen !== fetchGenRef.current) return;
-            const safeList = Array.isArray(chList) ? chList : [];
+            const safeList = (Array.isArray(chList) ? chList : []).filter((c: any) => {
+              const id = String(c?.id || '').toLowerCase();
+              return c?.language !== 'en' && !id.startsWith('weebcentral::') && !id.startsWith('mangapill::') && !id.startsWith('mangafire::');
+            });
             setChapters(safeList);
             if (safeList.length > 0) {
               clientCache.set(chaptersCacheKey, safeList, 30 * 60 * 1000);
@@ -360,12 +366,18 @@ export default function MangaDetailsView({
       return;
     }
     const cachedDetails = clientCache.get<any>(`client_manga_details_v12_${cleanId}`);
-    const cachedChapters = clientCache.get<any[]>(`client_manga_chapters_v14_${cleanId}`);
+    const cachedChapters = clientCache.get<any[]>(`client_manga_chapters_v17_${cleanId}`);
+    const safeCachedChapters = Array.isArray(cachedChapters)
+      ? cachedChapters.filter((c: any) => {
+          const id = String(c?.id || '').toLowerCase();
+          return c?.language !== 'en' && !id.startsWith('weebcentral::') && !id.startsWith('mangapill::') && !id.startsWith('mangafire::');
+        })
+      : [];
     const preview = getWorkPreview(cleanId);
     const hasValidCached = Boolean(cachedDetails && String(cachedDetails.title || '').trim());
     setManga(hasValidCached ? cachedDetails : preview || null);
     setLoading(!hasValidCached && !preview);
-    setChapters(Array.isArray(cachedChapters) && cachedChapters.length > 0 ? cachedChapters : []);
+    setChapters(safeCachedChapters);
     void fetchAll(false);
   }, [mangaId]);
 
@@ -398,26 +410,12 @@ export default function MangaDetailsView({
     );
   }, [chapters]);
 
-  const arChaptersCount = useMemo(
-    () => ascSortedChapters.filter((c) => c?.language !== 'en').length,
-    [ascSortedChapters],
-  );
-  const enChaptersCount = useMemo(
-    () => ascSortedChapters.filter((c) => c?.language === 'en').length,
-    [ascSortedChapters],
-  );
-
-  // Keep 'all' selected by default: backend always prefers Arabic per chapter and only merges English for missing/untranslated chapters,
-  // so auto-forcing 'ar' would silently hide gap-filled chapters from the user. Users can still pick 'ar'/'en' manually.
-
   const displayedChapters = useMemo(() => {
-    let list = [...ascSortedChapters];
-    if (chapterLangFilter === 'ar') {
-      list = list.filter((c) => c?.language !== 'en');
-    } else if (chapterLangFilter === 'en') {
-      list = list.filter((c) => c?.language === 'en');
-    }
-    if (sortDesc) list.reverse();
+    let list = ascSortedChapters.filter((c) => {
+      const id = String(c?.id || '').toLowerCase();
+      return c?.language !== 'en' && !id.startsWith('weebcentral::') && !id.startsWith('mangapill::') && !id.startsWith('mangafire::');
+    });
+    if (sortDesc) list = [...list].reverse();
     if (chapterQuery.trim()) {
       const q = chapterQuery.trim().toLowerCase();
       list = list.filter(
@@ -427,7 +425,7 @@ export default function MangaDetailsView({
       );
     }
     return list;
-  }, [ascSortedChapters, chapterLangFilter, sortDesc, chapterQuery]);
+  }, [ascSortedChapters, sortDesc, chapterQuery]);
 
   const offlineMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -1411,32 +1409,6 @@ export default function MangaDetailsView({
                 </div>
               )}
 
-              {arChaptersCount > 0 && enChaptersCount > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  {[
-                    { id: 'all' as const, label: `الكل (${chapters.length})` },
-                    { id: 'ar' as const, label: `عربي (${arChaptersCount})` },
-                    { id: 'en' as const, label: `إنجليزي (${enChaptersCount})` },
-                  ].map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        userPickedLangFilterRef.current = true;
-                        setChapterLangFilter(opt.id);
-                      }}
-                      className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-black transition cursor-pointer tabular-nums whitespace-nowrap ${
-                        chapterLangFilter === opt.id
-                          ? 'bg-amber-400 border-amber-400 text-black shadow-md shadow-amber-500/15'
-                          : 'bg-[#0f0f13] border-neutral-800 text-neutral-300 hover:border-neutral-600 hover:text-white'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-
               {chaptersLoading ? (
                 <div className="space-y-2">
                   {[...Array(6)].map((_, i) => (
@@ -1448,39 +1420,24 @@ export default function MangaDetailsView({
                   <p className="text-xs text-neutral-400 font-bold">
                     {chapterQuery.trim()
                       ? 'لا توجد فصول مطابقة لبحثك حالياً.'
-                      : 'لا توجد فصول متاحة حالياً لهذا العمل.'}
+                      : 'لا توجد فصول مترجمة للعربية متاحة حالياً لهذا العمل.'}
                   </p>
                   <button
                     type="button"
                     onClick={() => {
                       if (chapterQuery.trim()) setChapterQuery('');
-                      else if (chapterLangFilter !== 'all') setChapterLangFilter('all');
                       else void fetchAll(true);
                     }}
                     className="min-h-[44px] px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-black text-white inline-flex items-center gap-2 cursor-pointer transition"
                   >
                     <RefreshCw size={14} />
                     <span>
-                      {chapterQuery.trim()
-                        ? 'مسح البحث'
-                        : chapterLangFilter !== 'all'
-                          ? 'عرض كل اللغات'
-                          : 'تحديث الفصول'}
+                      {chapterQuery.trim() ? 'مسح البحث' : 'تحديث الفصول'}
                     </span>
                   </button>
                 </div>
               ) : (
                 <>
-                  {arChaptersCount === 0 && enChaptersCount > 0 && (
-                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-3.5 py-2.5 text-xs font-bold text-amber-200">
-                      لا تتوفر فصول مترجمة للعربية لهذا العمل من المصادر الحالية؛ يتم عرض الفصول الإنجليزية المتاحة.
-                    </div>
-                  )}
-                  {arChaptersCount > 0 && enChaptersCount > 0 && (
-                    <div className="bg-sky-500/10 border border-sky-500/30 rounded-xl px-3.5 py-2.5 text-xs font-bold text-sky-200">
-                      تم دمج الفصول الإنجليزية لتعويض الفصول الناقصة أو الأحدث غير المترجمة بعد.
-                    </div>
-                  )}
                   {(() => {
                     const { visibleChapters, chunkTabs } = (() => {
                       if (chapterQuery.trim()) {
@@ -1634,7 +1591,7 @@ export default function MangaDetailsView({
                                     </span>
                                   )}
                                   <span className="text-[11px] text-neutral-400 truncate tabular-nums">
-                                    {ch.languageLabel || (ch.language === 'en' ? 'إنجليزي' : 'عربي')}
+                                    {ch.languageLabel || 'عربي'}
                                     {Number(ch.pagesCount) > 0 ? ` · ${ch.pagesCount} صفحة` : ''}
                                     {offlineId ? ' · محفوظ أوفلاين' : ''}
                                   </span>

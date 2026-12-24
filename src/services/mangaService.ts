@@ -1689,7 +1689,7 @@ export const mangaService = {
       if (!fb) return null;
       return {
         ...fb,
-        description: "عمل شهير متوفر للقراءة باللغة العربية والإنجليزية داخل المنصة.",
+        description: "عمل شهير متوفر للقراءة باللغة العربية داخل المنصة.",
         authors: [],
         characters: [],
         related: [],
@@ -1850,7 +1850,7 @@ export const mangaService = {
 
     // Fast path: check numeric AniList chapter cache immediately before any upstream call
     if (!bypassCache && rawId && /^\d+$/.test(rawId)) {
-      const fastCached = await serverCache.get<MangaChapterItem[]>(`manga_chapters_v16_al_${rawId}`, false);
+      const fastCached = await serverCache.get<MangaChapterItem[]>(`manga_chapters_v18_al_${rawId}`, false);
       if (fastCached && fastCached.length > 0) {
         if (!mdId) {
           mdId = (await serverCache.get<string>(`manga_md_map_al_${rawId}`, false).catch(() => null)) || null;
@@ -1931,7 +1931,7 @@ export const mangaService = {
       return { mangadexId: null, chapters: [] };
     }
 
-    const cacheKey = `manga_chapters_v16_${keySuffix}`;
+    const cacheKey = `manga_chapters_v18_${keySuffix}`;
     if (!bypassCache) {
       const cached = await serverCache.get<MangaChapterItem[]>(cacheKey, false);
       if (cached && cached.length > 0) {
@@ -2046,237 +2046,17 @@ export const mangaService = {
       }
     }
 
-    const arCount = byChapterKey.size;
-
-    // Arabic always wins for every chapter key; supplement missing/trailing chapters from English whenever ANY chapter is missing
-    const detectGaps = () => {
-      if (arCount === 0) return true;
-      if (arCount < 10 && (expectedChaptersCount === 0 || expectedChaptersCount >= 10)) return true;
-      if (expectedChaptersCount > 0 && arCount < expectedChaptersCount) return true;
-      const posNums = Array.from(byChapterKey.values())
-        .map((c) => Number(c.chapterNumber))
-        .filter((n) => Number.isFinite(n) && n >= 0);
-      if (posNums.length === 0) return true;
-      if (posNums.length >= 2 && Math.min(...posNums) > 1) return true;
-      const intSet = new Set(posNums.filter((n) => n >= 1).map((n) => Math.floor(n)));
-      const maxInt = intSet.size > 0 ? Math.max(...Array.from(intSet)) : 0;
-      if (maxInt >= 2 && maxInt - intSet.size >= 1) return true;
-      return false;
-    };
-
-    const hasInternalOrExpectedGaps = detectGaps();
-    let enRaw: any[] = [];
-    let enExternalTailHighest = 0;
-
-    if (mdId && (hasInternalOrExpectedGaps || expectedChaptersCount === 0)) {
-      enRaw = await fetchLangFeed("en", hasInternalOrExpectedGaps ? 5 : 1, hasInternalOrExpectedGaps ? 5500 : 3500).catch(() => []);
-      for (const ch of enRaw) {
-        const chNum = parseFloat(String(ch?.attributes?.chapter || ""));
-        if (Number.isFinite(chNum) && (Number(ch?.attributes?.pages || 0) <= 0 || ch?.attributes?.externalUrl)) {
-          enExternalTailHighest = Math.max(enExternalTailHighest, chNum);
-        }
-      }
-      ingest(enRaw, "en", arCount);
-    }
-
-    const currentMaxChapter = Array.from(byChapterKey.values()).reduce(
-      (max, c) => Math.max(max, Number(c.chapterNumber) || 0),
-      0,
-    );
-    const hasBlockedMdTail = enExternalTailHighest > currentMaxChapter + 1;
-
-    // Check remaining gaps AFTER merging Arabic + MangaDex EN so WeebCentral / MangaPill fill every missing chapter range
-    const hasRemainingGaps = (() => {
-      if (byChapterKey.size === 0 || byChapterKey.size < 5) return true;
-      if (expectedChaptersCount > 0 && byChapterKey.size < expectedChaptersCount) return true;
-      const posNums = Array.from(byChapterKey.values())
-        .map((c) => Number(c.chapterNumber))
-        .filter((n) => Number.isFinite(n) && n >= 0);
-      if (posNums.length === 0) return true;
-      if (posNums.length >= 2 && Math.min(...posNums) > 1) return true;
-      const intSet = new Set(posNums.filter((n) => n >= 1).map((n) => Math.floor(n)));
-      const maxInt = intSet.size > 0 ? Math.max(...Array.from(intSet)) : 0;
-      if (maxInt >= 2 && maxInt - intSet.size >= 1) return true;
-      return false;
-    })();
-
-    // Fallback to WeebCentral / MangaPill when MangaDex & Arabic providers yield 0 readable chapters,
-    // leave ANY internal/opening/expected gaps (e.g. One Piece, Sakamoto Days, Lookism, Naruto),
-    // or have newer external-only DMCA stubs on MangaDex
-    const stillNeedsEnglishScrape =
-      arCount === 0 ||
-      arCount < 5 ||
-      hasBlockedMdTail ||
-      hasRemainingGaps ||
-      (expectedChaptersCount > 0 && byChapterKey.size < expectedChaptersCount) ||
-      (expectedChaptersCount === 0 && !mdId && currentMaxChapter < 150);
-
-    if (stillNeedsEnglishScrape && candidateTitles.length > 0) {
-      const englishPool = candidateTitles
-        .map((t) => cleanAnimeTitle(normalizeConfusableLatin(t)).trim())
-        .filter((t) => t.length >= 3 && /[a-zA-Z]/.test(t));
-      const normTargetsEn = englishPool.map((t) => stripTitleWrappers(t)).filter((k) => k.length >= 2);
-      const scoreEnTitle = (cand: string) => {
-        const nc = stripTitleWrappers(normalizeConfusableLatin(cand));
-        if (!nc || nc.length < 2) return 0;
-        let best = 0;
-        for (const nt of normTargetsEn) {
-          if (nc === nt) return 120;
-          const minL = Math.min(nc.length, nt.length);
-          const ratio = minL / Math.max(nc.length, nt.length, 1);
-          if (minL >= 4 && ratio >= 0.45 && (nc.startsWith(nt) || nt.startsWith(nc))) best = Math.max(best, 88);
-        }
-        return best;
-      };
-      const enHeaders = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0" };
-
-      const tryWeebCentral = async (): Promise<MangaChapterItem[]> => {
-        for (const q of englishPool.slice(0, 3)) {
-          try {
-            const sRes = await fetch(
-              `https://weebcentral.com/search/data?text=${encodeURIComponent(q)}&sort=Best%20Match&order=Ascending&official=Any&display_mode=Minimal%20Display`,
-              { headers: enHeaders, signal: AbortSignal.timeout(6000) },
-            );
-            if (!sRes.ok) continue;
-            const $ = cheerio.load(await sRes.text());
-            const cands: { sid: string; score: number }[] = [];
-            $("a[href*='/series/']").each((_, el) => {
-              const href = $(el).attr("href") || "";
-              const m = href.match(/\/series\/([^/?#]+)\//);
-              if (!m) return;
-              const sc = scoreEnTitle($(el).text().replace(/\s+/g, " ").trim());
-              if (sc >= 58) cands.push({ sid: m[1], score: sc });
-            });
-            cands.sort((a, b) => b.score - a.score);
-            for (const cand of cands.slice(0, 2)) {
-              const chRes = await fetch(`https://weebcentral.com/series/${cand.sid}/full-chapter-list`, {
-                headers: { ...enHeaders, Referer: `https://weebcentral.com/series/${cand.sid}` },
-                signal: AbortSignal.timeout(6500),
-              });
-              if (!chRes.ok) continue;
-              const $c = cheerio.load(await chRes.text());
-              const list: MangaChapterItem[] = [];
-              const seen = new Set<string>();
-              $("a[href*='/chapters/']", $c.root()).each((_, el) => {
-                const href = $c(el).attr("href") || "";
-                const cm = href.match(/\/chapters\/([^/?#]+)/);
-                const txt = $c(el).text().replace(/\s+/g, " ").trim();
-                const numStr = extractChapterNumToken(txt);
-                if (!cm || !numStr) return;
-                const chNum = parseFloat(numStr);
-                if (!Number.isFinite(chNum) || seen.has(numStr)) return;
-                seen.add(numStr);
-                list.push({
-                  id: `weebcentral::${cm[1]}`,
-                  num: numStr,
-                  chapterNumber: chNum,
-                  volume: null,
-                  title: `الفصل ${numStr}`,
-                  language: "en",
-                  languageLabel: "إنجليزي",
-                  pagesCount: 0,
-                  publishAt: new Date().toISOString(),
-                });
-              });
-              if (list.length > 0) return list;
-            }
-          } catch {}
-        }
-        return [];
-      };
-
-      const tryMangaPill = async (): Promise<MangaChapterItem[]> => {
-        for (const q of englishPool.slice(0, 3)) {
-          try {
-            const sRes = await fetch(`https://mangapill.com/search?q=${encodeURIComponent(q)}`, {
-              headers: enHeaders,
-              signal: AbortSignal.timeout(6000),
-            });
-            if (!sRes.ok) continue;
-            const $ = cheerio.load(await sRes.text());
-            const cands: { href: string; score: number }[] = [];
-            $("a[href^='/manga/']").each((_, el) => {
-              const href = $(el).attr("href") || "";
-              const sc = scoreEnTitle($(el).text().replace(/\s+/g, " ").trim());
-              if (sc >= 58) cands.push({ href, score: sc });
-            });
-            cands.sort((a, b) => b.score - a.score);
-            for (const cand of cands.slice(0, 2)) {
-              const dRes = await fetch(`https://mangapill.com${cand.href}`, {
-                headers: enHeaders,
-                signal: AbortSignal.timeout(6000),
-              });
-              if (!dRes.ok) continue;
-              const $d = cheerio.load(await dRes.text());
-              const list: MangaChapterItem[] = [];
-              const seen = new Set<string>();
-              $d("a[href^='/chapters/']").each((_, el) => {
-                const href = $d(el).attr("href") || "";
-                const cm = href.match(/^\/chapters\/([^/?#]+)\/([^/?#]+)/);
-                const txt = $d(el).text().replace(/\s+/g, " ").trim();
-                const numStr = cm ? extractChapterNumToken(txt, cm[2] || "") : null;
-                if (!cm || !numStr) return;
-                const chNum = parseFloat(numStr);
-                if (!Number.isFinite(chNum) || seen.has(numStr)) return;
-                seen.add(numStr);
-                list.push({
-                  id: `mangapill::${cm[1]}::${cm[2]}`,
-                  num: numStr,
-                  chapterNumber: chNum,
-                  volume: null,
-                  title: `الفصل ${numStr}`,
-                  language: "en",
-                  languageLabel: "إنجليزي",
-                  pagesCount: 0,
-                  publishAt: new Date().toISOString(),
-                });
-              });
-              if (list.length > 0) return list;
-            }
-          } catch {}
-        }
-        return [];
-      };
-
-      const [wcRes, mpRes, mfGroups] = await Promise.race([
-        Promise.all([
-          tryWeebCentral().catch(() => []),
-          tryMangaPill().catch(() => []),
-          searchDynamicWpAndGlobalMangaChapters(englishPool, {
-            includeApkPreferred: false,
-            includeEnglishGlobal: true,
-            skipBuiltInIds: ["mangatime", "mangatuk", "azora", "olympus", "3asq", "onma", "mangadex", "weebcentral", "mangapill", "swatmanga", "aresnovel", "dilar"],
-            deadlineMs: 4500,
-          }).catch(() => []),
-        ]),
-        new Promise<[MangaChapterItem[], MangaChapterItem[], any[]]>((r) =>
-          setTimeout(() => r([[], [], []]), 6800),
-        ),
-      ]);
-      const mfRes: MangaChapterItem[] = (mfGroups || []).flatMap((g: any) =>
-        (g.items || []).map((item: any) => ({
-          id: item.id,
-          num: item.num,
-          chapterNumber: item.chapterNumber,
-          volume: item.volume || null,
-          title: item.title,
-          language: item.language,
-          languageLabel: item.languageLabel,
-          pagesCount: item.pagesCount || 0,
-          publishAt: item.publishAt,
-        })),
-      );
-      const bestFallback = wcRes.length >= mpRes.length ? wcRes : mpRes;
-      const secondaryFallback = wcRes.length >= mpRes.length ? mpRes : wcRes;
-      for (const ch of [...bestFallback, ...secondaryFallback, ...mfRes]) {
-        const dedupKey = toCanonKey(ch.num, ch.chapterNumber, ch.id);
-        if (!byChapterKey.has(dedupKey)) byChapterKey.set(dedupKey, ch);
-      }
-    }
-
-    const chapters = Array.from(byChapterKey.values()).sort(
-      (a, b) => b.chapterNumber - a.chapterNumber,
-    );
+    const chapters = Array.from(byChapterKey.values())
+      .filter((ch) => {
+        const id = String(ch?.id || "").toLowerCase();
+        return (
+          ch?.language !== "en" &&
+          !id.startsWith("weebcentral::") &&
+          !id.startsWith("mangapill::") &&
+          !id.startsWith("mangafire::")
+        );
+      })
+      .sort((a, b) => b.chapterNumber - a.chapterNumber);
 
     if (mdId && rawId && /^\d+$/.test(rawId)) {
       await serverCache.set(`manga_md_map_al_${rawId}`, mdId, 7 * 24 * 60 * 60 * 1000);
@@ -3813,7 +3593,7 @@ export const mangaService = {
   ): Promise<{ items: MangaRecentChapterItem[]; hasNextPage: boolean; currentPage: number }> {
     const safeOrigin = (String(origin || "ALL").toUpperCase() as MangaOriginFilter) || "ALL";
     const safePage = Math.max(1, Math.floor(Number(page) || 1));
-    const cacheKey = `manga_recent_chapters_v1_${safeOrigin}_p${safePage}`;
+    const cacheKey = `manga_recent_chapters_v2_${safeOrigin}_p${safePage}`;
 
     if (!bypassCache) {
       const cached = await serverCache.get<{ items: MangaRecentChapterItem[]; hasNextPage: boolean; currentPage: number }>(
@@ -4073,15 +3853,10 @@ export const mangaService = {
         fetchMangaDexRecent("ar").catch(() => []),
       ]);
 
-      let mdEnList: MangaRecentChapterItem[] = [];
-      if (azoraList.length + olympusList.length + mdArList.length < 10) {
-        mdEnList = await fetchMangaDexRecent("en").catch(() => []);
-      }
-
       const byKey = new Map<string, MangaRecentChapterItem>();
       const pushMerged = (list: MangaRecentChapterItem[]) => {
         for (const item of list) {
-          if (!item?.title || !item?.chapterId) continue;
+          if (!item?.title || !item?.chapterId || item.language === "en") continue;
           const k = String(item.mangadexId || item.mangaId || stripTitleWrappers(item.title) || normalizeTitleKey(item.title));
           const prev = byKey.get(k);
           if (!prev) {
@@ -4103,7 +3878,6 @@ export const mangaService = {
       pushMerged(azoraList);
       pushMerged(olympusList);
       pushMerged(mdArList);
-      pushMerged(mdEnList);
 
       const merged = Array.from(byKey.values())
         .sort((a, b) => new Date(b.publishAt).getTime() - new Date(a.publishAt).getTime())

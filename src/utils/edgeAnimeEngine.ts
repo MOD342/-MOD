@@ -124,6 +124,7 @@ function inferEdgeKnownSourceId(hostname: string): string {
   if (h.includes('fareeqx') || h.includes('olympustaff')) return 'olympus';
   if (h.includes('3asq')) return '3asq';
   if (h.includes('onma')) return 'onma';
+  if (h.includes('lavascans')) return 'lavascans';
   if (h.includes('swatmanga') || h.includes('mangaswat')) return 'swatmanga';
   if (h.includes('aresnovel')) return 'aresnovel';
   if (h.includes('weebcentral')) return 'weebcentral';
@@ -7986,9 +7987,9 @@ export async function handleEdgeMangaRecentChapters(url: URL): Promise<Response>
       fetchOlympus().catch(() => []),
       fetchMdRecent('ar').catch(() => []),
     ]);
-    const mdEn = azList.length + olList.length + mdAr.length < 10 ? await fetchMdRecent('en').catch(() => []) : [];
     const byKey = new Map<string, EdgeRecentChapter>();
-    for (const item of [...azList, ...olList, ...mdAr, ...mdEn]) {
+    for (const item of [...azList, ...olList, ...mdAr]) {
+      if (item?.language === 'en') continue;
       const k = String(item.mangadexId || item.mangaId || stripEdgeMangaTitleWrappers(item.title) || normMangaTitleKeyEdge(item.title));
       const prev = byKey.get(k);
       if (!prev || (prev.language !== 'ar' && item.language === 'ar')) {
@@ -8712,126 +8713,6 @@ export async function handleEdgeMangaDetails(rawId: string): Promise<Response> {
   });
 }
 
-async function fetchEdgeWeebCentralChapters(titles: string[], scoreTitleMatch: (c: string) => number): Promise<any[]> {
-  for (const q of titles.slice(0, 3)) {
-    try {
-      const sRes = await fetchEdgeTimeout(
-        `https://weebcentral.com/search/data?text=${encodeURIComponent(q)}&sort=Best%20Match&order=Ascending&official=Any&display_mode=Minimal%20Display`,
-        { headers: { 'User-Agent': EDGE_STREAM_UA, Accept: 'text/html' } },
-        5500,
-      );
-      if (!sRes.ok) continue;
-      const sHtml = await sRes.text();
-      const seriesRe = /<a\b[^>]*href=["'](https?:\/\/weebcentral\.com\/series\/([^/"']+)\/[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
-      let m: RegExpExecArray | null;
-      const cands: { seriesId: string; score: number }[] = [];
-      while ((m = seriesRe.exec(sHtml)) !== null) {
-        const sid = m[2];
-        const t = stripTags(m[3]);
-        if (!sid || !t) continue;
-        const sc = scoreTitleMatch(t);
-        if (sc >= 58) cands.push({ seriesId: sid, score: sc });
-      }
-      cands.sort((a, b) => b.score - a.score);
-      for (const top of cands.slice(0, 2)) {
-        const chRes = await fetchEdgeTimeout(
-          `https://weebcentral.com/series/${top.seriesId}/full-chapter-list`,
-          { headers: { 'User-Agent': EDGE_STREAM_UA, Accept: 'text/html', Referer: `https://weebcentral.com/series/${top.seriesId}` } },
-          6500,
-        );
-        if (!chRes.ok) continue;
-        const chHtml = await chRes.text();
-        const list: any[] = [];
-        const seen = new Set<string>();
-        const chRe = /<a\b[^>]*href=["']https?:\/\/weebcentral\.com\/chapters\/([^/"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-        let cm: RegExpExecArray | null;
-        while ((cm = chRe.exec(chHtml)) !== null) {
-          const chId = cm[1];
-          const txt = stripTags(cm[2]);
-          const numStr = extractEdgeChapterNumToken(txt);
-          if (!chId || !numStr) continue;
-          const chNum = parseFloat(numStr);
-          if (!Number.isFinite(chNum) || seen.has(numStr)) continue;
-          seen.add(numStr);
-          list.push({
-            id: `weebcentral::${chId}`,
-            num: numStr,
-            chapterNumber: chNum,
-            volume: null,
-            title: `الفصل ${numStr}`,
-            language: 'en',
-            languageLabel: 'إنجليزي',
-            pagesCount: 0,
-            publishAt: new Date().toISOString(),
-          });
-        }
-        if (list.length > 0) return list;
-      }
-    } catch {}
-  }
-  return [];
-}
-
-async function fetchEdgeMangaPillChapters(titles: string[], scoreTitleMatch: (c: string) => number): Promise<any[]> {
-  for (const q of titles.slice(0, 3)) {
-    try {
-      const sRes = await fetchEdgeTimeout(
-        `https://mangapill.com/search?q=${encodeURIComponent(q)}`,
-        { headers: { 'User-Agent': EDGE_STREAM_UA, Accept: 'text/html' } },
-        5500,
-      );
-      if (!sRes.ok) continue;
-      const sHtml = await sRes.text();
-      const seriesRe = /<a\b[^>]*href=["'](\/manga\/(\d+)\/([^"']+))["'][^>]*>([\s\S]*?)<\/a>/gi;
-      let m: RegExpExecArray | null;
-      const cands: { href: string; score: number }[] = [];
-      while ((m = seriesRe.exec(sHtml)) !== null) {
-        const href = m[1];
-        const t = stripTags(m[4]) || m[3].replace(/-/g, ' ');
-        const sc = scoreTitleMatch(t);
-        if (sc >= 58) cands.push({ href, score: sc });
-      }
-      cands.sort((a, b) => b.score - a.score);
-      for (const top of cands.slice(0, 2)) {
-        const dRes = await fetchEdgeTimeout(
-          `https://mangapill.com${top.href}`,
-          { headers: { 'User-Agent': EDGE_STREAM_UA, Accept: 'text/html' } },
-          6000,
-        );
-        if (!dRes.ok) continue;
-        const dHtml = await dRes.text();
-        const list: any[] = [];
-        const seen = new Set<string>();
-        const chRe = /<a\b[^>]*href=["']\/chapters\/([^/"']+)\/([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-        let cm: RegExpExecArray | null;
-        while ((cm = chRe.exec(dHtml)) !== null) {
-          const partA = cm[1];
-          const partB = cm[2];
-          const txt = stripTags(cm[3]);
-          const numStr = extractEdgeChapterNumToken(txt, partB);
-          if (!numStr) continue;
-          const chNum = parseFloat(numStr);
-          if (!Number.isFinite(chNum) || seen.has(numStr)) continue;
-          seen.add(numStr);
-          list.push({
-            id: `mangapill::${partA}::${partB}`,
-            num: numStr,
-            chapterNumber: chNum,
-            volume: null,
-            title: `الفصل ${numStr}`,
-            language: 'en',
-            languageLabel: 'إنجليزي',
-            pagesCount: 0,
-            publishAt: new Date().toISOString(),
-          });
-        }
-        if (list.length > 0) return list;
-      }
-    } catch {}
-  }
-  return [];
-}
-
 export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
   const rawId = (url.searchParams.get('mangaId') || '').trim();
   const bypassEdgeCache =
@@ -8849,7 +8730,7 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
   const edgeChaptersKey = rawId || mdId || (url.searchParams.get('title') || '').trim().toLowerCase();
   if (!bypassEdgeCache && edgeChaptersKey) {
     const cachedChapters = edgeRamGet<{ success: boolean; mangadexId: string | null; chapters: any[] }>(
-      `edge_mch_v4:${edgeChaptersKey}`,
+      `edge_mch_v6:${edgeChaptersKey}`,
     );
     if (cachedChapters && Array.isArray(cachedChapters.chapters) && cachedChapters.chapters.length > 0) {
       return edgeJson(cachedChapters);
@@ -9497,70 +9378,24 @@ export async function handleEdgeMangaChapters(url: URL): Promise<Response> {
     }
   }
 
-  const arCount = byKey.size;
-
-  // Arabic always wins for every chapter key; supplement from English whenever ANY chapter is missing
-  const detectEdgeGaps = () => {
-    if (arCount === 0) return true;
-    if (arCount < 10 && (expectedChaptersCount === 0 || expectedChaptersCount >= 10)) return true;
-    if (expectedChaptersCount > 0 && arCount < expectedChaptersCount) return true;
-    const pos = Array.from(byKey.values()).map((c) => Number(c.chapterNumber)).filter((n) => Number.isFinite(n) && n >= 0);
-    if (pos.length === 0) return true;
-    if (pos.length >= 2 && Math.min(...pos) > 1) return true;
-    const intSet = new Set(pos.filter((n) => n >= 1).map((n) => Math.floor(n)));
-    const maxInt = intSet.size > 0 ? Math.max(...Array.from(intSet)) : 0;
-    if (maxInt >= 2 && maxInt - intSet.size >= 1) return true;
-    return false;
-  };
-
-  if (mdId && detectEdgeGaps()) {
-    const enRaw = await fetchMdFeed('en').catch(() => []);
-    ingestMd(enRaw, 'en', arCount);
-  }
-
-  const hasRemainingEdgeGaps = (() => {
-    if (byKey.size === 0 || byKey.size < 5) return true;
-    if (expectedChaptersCount > 0 && byKey.size < expectedChaptersCount) return true;
-    const pos = Array.from(byKey.values()).map((c) => Number(c.chapterNumber)).filter((n) => Number.isFinite(n) && n >= 0);
-    if (pos.length === 0) return true;
-    if (pos.length >= 2 && Math.min(...pos) > 1) return true;
-    const intSet = new Set(pos.filter((n) => n >= 1).map((n) => Math.floor(n)));
-    const maxInt = intSet.size > 0 ? Math.max(...Array.from(intSet)) : 0;
-    if (maxInt >= 2 && maxInt - intSet.size >= 1) return true;
-    return false;
-  })();
-
-  if (hasRemainingEdgeGaps && cleanTitles.length > 0) {
-    const [wcList, mpList, mfGroups] = await Promise.race([
-      Promise.all([
-        fetchEdgeWeebCentralChapters(cleanTitles, scoreMatch).catch(() => []),
-        fetchEdgeMangaPillChapters(cleanTitles, scoreMatch).catch(() => []),
-        searchDynamicWpAndGlobalMangaChapters(cleanTitles, {
-          includeApkPreferred: false,
-          includeEnglishGlobal: true,
-          skipBuiltInIds: ['mangatime', 'mangatuk', 'azora', 'olympus', '3asq', 'onma', 'mangadex', 'weebcentral', 'mangapill', 'swatmanga', 'aresnovel', 'dilar'],
-          deadlineMs: 4500,
-        }).catch(() => []),
-      ]),
-      new Promise<[any[], any[], any[]]>((r) => setTimeout(() => r([[], [], []]), 6800)),
-    ]);
-    const bestEn = wcList.length >= mpList.length ? wcList : mpList;
-    const secEn = wcList.length >= mpList.length ? mpList : wcList;
-    const mfEn = (mfGroups || []).flatMap((g) => g.items || []);
-    for (const ch of [...bestEn, ...secEn, ...mfEn]) {
-      const k = toCanonKey(ch.num, ch.chapterNumber, ch.id);
-      if (!byKey.has(k)) byKey.set(k, ch);
-    }
-  }
-
-  const chapters = Array.from(byKey.values()).sort((a, b) => b.chapterNumber - a.chapterNumber);
+  const chapters = Array.from(byKey.values())
+    .filter((ch) => {
+      const id = String(ch?.id || '').toLowerCase();
+      return (
+        ch?.language !== 'en' &&
+        !id.startsWith('weebcentral::') &&
+        !id.startsWith('mangapill::') &&
+        !id.startsWith('mangafire::')
+      );
+    })
+    .sort((a, b) => b.chapterNumber - a.chapterNumber);
   const payload = {
     success: true,
     mangadexId: mdId,
     chapters,
   };
   if (edgeChaptersKey && chapters.length > 0) {
-    edgeRamSet(`edge_mch_v4:${edgeChaptersKey}`, payload, 15 * 60 * 1000);
+    edgeRamSet(`edge_mch_v6:${edgeChaptersKey}`, payload, 15 * 60 * 1000);
   }
   return edgeJson(payload);
 }

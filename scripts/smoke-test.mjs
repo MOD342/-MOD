@@ -215,3 +215,44 @@ test('FCM push service persists dedup IDs and retries unverified topic subscript
   assert.ok(fcm.includes('retryUnverifiedTopics'), 'fcmPushService must retry unverified topics');
   assert.ok(fcm.includes("addEventListener('online'"), 'fcmPushService must retry on reconnect');
 });
+
+test('manga chapter fetching is strictly Arabic-only with English fallbacks disabled', () => {
+  const edge = readText('src/utils/edgeAnimeEngine.ts');
+  const service = readText('src/services/mangaService.ts');
+  const fallback = readText('src/utils/frontendFallback.ts');
+  const registry = readText('src/sources/registry.ts');
+
+  const forbidden = [
+    ["edgeAnimeEngine.ts", edge, "fetchMdRecent('en')"],
+    ["edgeAnimeEngine.ts", edge, "fetchMdFeed('en')"],
+    ["edgeAnimeEngine.ts", edge, "fetchEdgeWeebCentralChapters"],
+    ["edgeAnimeEngine.ts", edge, "fetchEdgeMangaPillChapters"],
+    ["edgeAnimeEngine.ts", edge, "includeEnglishGlobal: true"],
+    ["mangaService.ts", service, 'fetchMangaDexRecent("en")'],
+    ["mangaService.ts", service, 'fetchLangFeed("en"'],
+    ["mangaService.ts", service, "tryWeebCentral"],
+    ["mangaService.ts", service, "tryMangaPill"],
+    ["mangaService.ts", service, "includeEnglishGlobal: true"],
+    ["frontendFallback.ts", fallback, "tryMdRecentClient('en')"],
+    ["frontendFallback.ts", fallback, "ingestMdFb('en'"],
+    ["frontendFallback.ts", fallback, "includeEnglishGlobal: true"],
+  ];
+
+  for (const [file, content, token] of forbidden) {
+    assert.ok(!content.includes(token), `${file} must not contain English chapter fallback: ${token}`);
+  }
+
+  for (const id of ['weebcentral', 'mangapill', 'mangafire', 'dilar']) {
+    const m = registry.match(new RegExp(`id:\\s*'${id}'[\\s\\S]{0,220}?enabled:\\s*(true|false)`));
+    assert.ok(m, `registry.ts must declare source ${id}`);
+    assert.equal(m[1], 'false', `registry.ts source ${id} must be disabled`);
+  }
+
+  const lavaMatch = registry.match(/id:\s*'lavascans'[\s\S]{0,220}?enabled:\s*(true|false)/);
+  assert.ok(lavaMatch, 'registry.ts must declare source lavascans');
+  assert.equal(lavaMatch[1], 'true', 'registry.ts source lavascans must be enabled');
+
+  assert.ok(edge.includes('edge_mch_v6:'), 'edgeAnimeEngine.ts must use bumped edge_mch_v6 cache key');
+  assert.ok(service.includes('manga_chapters_v18_'), 'mangaService.ts must use bumped manga_chapters_v18 cache key');
+});
+

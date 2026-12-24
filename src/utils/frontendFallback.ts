@@ -100,6 +100,7 @@ function inferClientKnownSourceId(hostname: string): string {
   if (h.includes('fareeqx') || h.includes('olympustaff')) return 'olympus';
   if (h.includes('3asq')) return '3asq';
   if (h.includes('onma')) return 'onma';
+  if (h.includes('lavascans')) return 'lavascans';
   if (h.includes('swatmanga') || h.includes('mangaswat')) return 'swatmanga';
   if (h.includes('aresnovel')) return 'aresnovel';
   if (h.includes('weebcentral')) return 'weebcentral';
@@ -5120,8 +5121,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           return out;
         };
         const arItems = await tryMdRecentClient('ar').catch(() => []);
-        const enItems = arItems.length < 10 ? await tryMdRecentClient('en').catch(() => []) : [];
-        const items = [...arItems, ...enItems].slice(0, 28);
+        const items = arItems.filter((item) => item?.language !== 'en').slice(0, 28);
         return createSimulatedResponse({
           success: true,
           data: items,
@@ -6675,157 +6675,17 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           }
         }
 
-        const arCount = byNum.size;
-
-        const detectGapsFb = () => {
-          if (arCount === 0) return true;
-          if (arCount < 5 && (expectedChaptersCount === 0 || expectedChaptersCount >= 5)) return true;
-          if (expectedChaptersCount >= 15 && arCount < Math.floor(expectedChaptersCount * 0.55)) return true;
-          const nums = Array.from(byNum.values()).map((c) => Number(c.chapterNumber)).filter((n) => Number.isFinite(n) && n >= 0);
-          if (nums.length === 0) return true;
-          if (nums.length >= 3 && Math.min(...nums) > 5) return true;
-          const intSet = new Set(nums.filter((n) => n >= 1).map((n) => Math.floor(n)));
-          const maxInt = intSet.size > 0 ? Math.max(...Array.from(intSet)) : 0;
-          if (maxInt >= 10 && maxInt - intSet.size > Math.max(8, Math.floor(maxInt * 0.15))) return true;
-          return false;
-        };
-
-        if (mdId && detectGapsFb()) {
-          await ingestMdFb('en', arCount);
-        }
-
-        const hasRemainingGapsFb = (() => {
-          if (byNum.size === 0 || byNum.size < 5) return true;
-          if (expectedChaptersCount >= 10 && byNum.size < Math.floor(expectedChaptersCount * 0.85)) return true;
-          const nums = Array.from(byNum.values()).map((c) => Number(c.chapterNumber)).filter((n) => Number.isFinite(n) && n >= 0);
-          if (nums.length === 0) return true;
-          if (nums.length >= 3 && Math.min(...nums) > 2) return true;
-          const intSet = new Set(nums.filter((n) => n >= 1).map((n) => Math.floor(n)));
-          const maxInt = intSet.size > 0 ? Math.max(...Array.from(intSet)) : 0;
-          if (maxInt >= 10 && maxInt - intSet.size >= 3) return true;
-          return false;
-        })();
-
-        const stillNeedsEnglishFb =
-          arCount === 0 ||
-          arCount < 5 ||
-          hasRemainingGapsFb ||
-          (expectedChaptersCount >= 15 && byNum.size < Math.floor(expectedChaptersCount * 0.85));
-
-        if (stillNeedsEnglishFb && candidatePool.length > 0 && typeof DOMParser !== 'undefined') {
-          const enPool = candidatePool.filter((t) => /[a-zA-Z]/.test(t)).slice(0, 3);
-          const tryWcFb = async (): Promise<any[]> => {
-            for (const wcQ of enPool) {
-              try {
-                const wcHtml = await fetchTextDirectInClient(
-                  `https://weebcentral.com/search/data?text=${encodeURIComponent(wcQ)}&sort=Best%20Match&order=Ascending&official=Any&display_mode=Minimal%20Display`,
-                  40,
-                );
-                if (!wcHtml) continue;
-                const sDoc = new DOMParser().parseFromString(wcHtml, 'text/html');
-                const cands: { sid: string; sc: number }[] = [];
-                sDoc.querySelectorAll("a[href*='/series/']").forEach((a) => {
-                  const href = a.getAttribute('href') || '';
-                  const m = href.match(/\/series\/([^/?#]+)\//);
-                  if (!m) return;
-                  const sc = scoreMatch((a.textContent || '').replace(/\s+/g, ' ').trim());
-                  if (sc >= 54) cands.push({ sid: m[1], sc });
-                });
-                cands.sort((a, b) => b.sc - a.sc);
-                for (const cand of cands.slice(0, 2)) {
-                  const chHtml = await fetchTextDirectInClient(`https://weebcentral.com/series/${cand.sid}/full-chapter-list`, 100);
-                  if (!chHtml) continue;
-                  const cDoc = new DOMParser().parseFromString(chHtml, 'text/html');
-                  const list: any[] = [];
-                  cDoc.querySelectorAll("a[href*='/chapters/']").forEach((a) => {
-                    const href = a.getAttribute('href') || '';
-                    const cm = href.match(/\/chapters\/([^/?#]+)/);
-                    const numStr = extractChapterNumTokenFb((a.textContent || '').replace(/\s+/g, ' ').trim());
-                    if (!cm || !numStr) return;
-                    const chNum = parseFloat(numStr) || 0;
-                    list.push({
-                      id: `weebcentral::${cm[1]}`,
-                      num: numStr,
-                      chapterNumber: chNum,
-                      title: `الفصل ${numStr}`,
-                      language: 'en',
-                      languageLabel: 'إنجليزي',
-                      pagesCount: 0,
-                      publishAt: new Date().toISOString(),
-                    });
-                  });
-                  if (list.length > 0) return list;
-                }
-              } catch {}
-            }
-            return [];
-          };
-          const tryMpFb = async (): Promise<any[]> => {
-            for (const mpQ of enPool) {
-              try {
-                const mpHtml = await fetchTextDirectInClient(`https://mangapill.com/search?q=${encodeURIComponent(mpQ)}&type=&status=`, 100);
-                if (!mpHtml) continue;
-                const sDoc = new DOMParser().parseFromString(mpHtml, 'text/html');
-                const cands: { href: string; sc: number }[] = [];
-                sDoc.querySelectorAll("a[href*='/manga/']").forEach((a) => {
-                  const href = a.getAttribute('href') || '';
-                  if (!/\/manga\/\d+\//.test(href)) return;
-                  const sc = scoreMatch((a.textContent || '').replace(/\s+/g, ' ').trim());
-                  if (sc >= 54) cands.push({ href, sc });
-                });
-                cands.sort((a, b) => b.sc - a.sc);
-                for (const cand of cands.slice(0, 2)) {
-                  const fullUrl = cand.href.startsWith('http') ? cand.href : `https://mangapill.com${cand.href}`;
-                  const chHtml = await fetchTextDirectInClient(fullUrl, 100);
-                  if (!chHtml) continue;
-                  const cDoc = new DOMParser().parseFromString(chHtml, 'text/html');
-                  const list: any[] = [];
-                  cDoc.querySelectorAll("a[href*='/chapters/']").forEach((a) => {
-                    const href = a.getAttribute('href') || '';
-                    const cm = href.match(/\/chapters\/([^/?#]+)\/([^/?#]+)/);
-                    const numStr = extractChapterNumTokenFb((a.textContent || '').replace(/\s+/g, ' ').trim());
-                    if (!cm || !numStr) return;
-                    const chNum = parseFloat(numStr) || 0;
-                    list.push({
-                      id: `mangapill::${cm[1]}::${cm[2]}`,
-                      num: numStr,
-                      chapterNumber: chNum,
-                      title: `الفصل ${numStr}`,
-                      language: 'en',
-                      languageLabel: 'إنجليزي',
-                      pagesCount: 0,
-                      publishAt: new Date().toISOString(),
-                    });
-                  });
-                  if (list.length > 0) return list;
-                }
-              } catch {}
-            }
-            return [];
-          };
-          try {
-            const [wcList, mpList, mfGroups] = await Promise.all([
-              tryWcFb(),
-              tryMpFb(),
-              searchDynamicWpAndGlobalMangaChapters(enPool, {
-                fetcher: clientMangaFetcher,
-                includeApkPreferred: Capacitor.isNativePlatform(),
-                includeEnglishGlobal: true,
-                skipBuiltInIds: ['mangatime', 'mangatuk', 'azora', 'olympus', '3asq', 'onma', 'mangadex', 'weebcentral', 'mangapill', 'swatmanga', 'aresnovel', 'dilar'],
-                deadlineMs: 5000,
-              }).catch(() => []),
-            ]);
-            const bestEn = wcList.length >= mpList.length ? wcList : mpList;
-            const secEn = wcList.length >= mpList.length ? mpList : wcList;
-            const mfEn = (mfGroups || []).flatMap((g) => g.items || []);
-            for (const ch of [...bestEn, ...secEn, ...mfEn]) {
-              const key = Number.isInteger(ch.chapterNumber) ? String(ch.chapterNumber) : ch.num;
-              if (!byNum.has(key)) byNum.set(key, ch);
-            }
-          } catch {}
-        }
-
-        const chapters = Array.from(byNum.values()).sort((a, b) => b.chapterNumber - a.chapterNumber);
+        const chapters = Array.from(byNum.values())
+          .filter((ch) => {
+            const id = String(ch?.id || '').toLowerCase();
+            return (
+              ch?.language !== 'en' &&
+              !id.startsWith('weebcentral::') &&
+              !id.startsWith('mangapill::') &&
+              !id.startsWith('mangafire::')
+            );
+          })
+          .sort((a, b) => b.chapterNumber - a.chapterNumber);
         return createSimulatedResponse({ success: true, mangadexId: mdId || null, chapters });
       }
 

@@ -218,7 +218,7 @@ function detectLanguageForSource(source: SourceConfig, sampleText = ''): 'ar' | 
   if (/[\u0600-\u06FF]/.test(sampleText) || /[\u0600-\u06FF]/.test(source.notes || '')) {
     return 'ar';
   }
-  const arKnown = ['mangatime', 'mangatuk', 'azora', 'olympus', '3asq', 'onma', 'swatmanga', 'aresnovel', 'dilar'];
+  const arKnown = ['mangatime', 'mangatuk', 'azora', 'olympus', '3asq', 'onma', 'lavascans', 'swatmanga', 'aresnovel', 'dilar'];
   if (arKnown.includes(source.id) || source.adapter === 'madara_wp' || source.adapter === 'mangathemesia_wp') {
     return 'ar';
   }
@@ -338,19 +338,25 @@ function parseThemesiaChaptersFromHtml(
   const lang = detectLanguageForSource(source, html);
 
   // Restrict to chapter container when present to avoid sidebar hot picks
+  const mainAnchorIdx = html.indexOf('class="ch-main-anchor"');
   const listStart =
     html.indexOf('id="chapterlist"') >= 0
       ? html.indexOf('id="chapterlist"')
       : html.indexOf('class="clstyle"') >= 0
         ? html.indexOf('class="clstyle"')
-        : 0;
-  const slice = listStart > 0 ? html.slice(listStart, listStart + 180000) : html;
+        : mainAnchorIdx >= 0
+          ? Math.max(0, mainAnchorIdx - 300)
+          : 0;
+  const sliceLen = mainAnchorIdx >= 0 && html.indexOf('id="chapterlist"') < 0 ? 650000 : 180000;
+  const slice = listStart > 0 ? html.slice(listStart, listStart + sliceLen) : html;
 
   const anchorRe = /<a\b[^>]*href=["'](https?:\/\/[^"']+|\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
   let m: RegExpExecArray | null;
   while ((m = anchorRe.exec(slice)) !== null) {
+    const fullTag = m[0] || '';
     const href = decodeHtmlEntitiesPure(m[1] || '').split(/[?#]/)[0].replace(/\/+$/, '');
-    if (!href || /\/(?:manga|series|manhwa|genre|tag|page)\/?$/i.test(href)) continue;
+    if (!href || /\/(?:manga|series|manhwa|genres?|tag|page|wp-content|wp-json|wp-admin|feed)\/?$/i.test(href)) continue;
+    if (/\/(?:genres?|tag|author|wp-content)\//i.test(href)) continue;
     if (/whatsapp|telegram|facebook|twitter|discord|login|register/i.test(href)) continue;
 
     // Extract chapter path relative to origin
@@ -359,7 +365,10 @@ function parseThemesiaChaptersFromHtml(
     if (!chSlugPath || chSlugPath === seriesSlug) continue;
 
     const innerHtml = m[2] || '';
-    const chapNumSpan = innerHtml.match(/class=["'][^"']*chapternum[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)?.[1];
+    // Skip locked/paid chapters (e.g. LavaScans fa-lock plugin)
+    if (/\bfa-lock\b|\bchapter-locked\b|\bis-locked\b/i.test(fullTag)) continue;
+
+    const chapNumSpan = innerHtml.match(/class=["'][^"']*(?:chapternum|ch-num)[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)?.[1];
     const labelTxt = stripTagsPure(chapNumSpan || innerHtml);
     const numStr = extractMangaChapterNumberToken(labelTxt, chSlugPath.split('/').pop() || chSlugPath);
     if (!numStr) continue;
@@ -402,11 +411,81 @@ async function fetchWpSourceChapters(
   const preferMadara = source.adapter === 'madara_wp';
   const preferThemesia = source.adapter === 'mangathemesia_wp';
 
-  for (const origin of origins) {
-    for (const rawQ of queryTitles.slice(0, 3)) {
-      const cleanQ = cleanSearchQueryUnified(rawQ) || rawQ;
-      if (!cleanQ || cleanQ.length < 2) continue;
+  // Expand alternate titles (e.g. drop non-sequel subtitle after ":") for better Arabic scanlation matching
+  const sequelTermsRe = /\b(ragnarok|arise|sequel|after story|side story|spin off|gaiden|part\s*\d+|season\s*\d+|boruto|shippuden|zero)\b/i;
+  const expandedQueries: string[] = [];
+  const seenQ = new Set<string>();
+  const pushQ = (q: string) => {
+    const cleaned = (cleanSearchQueryUnified(q) || q).trim();
+    const key = cleaned.toLowerCase();
+    if (cleaned.length < 2 || seenQ.has(key)) return;
+    seenQ.add(key);
+    expandedQueries.push(cleaned);
+  };
+  for (const rawQ of queryTitles) {
+    pushQ(rawQ);
+    const parts = String(rawQ || '').split(/\s*[:–—]\s*/);
+    const base = (parts[0] || '').trim();
+    const sub = parts.slice(1).join(' ').trim();
+    if (base.length >= 4 && sub && !sequelTermsRe.test(sub)) {
+      pushQ(base);
+    }
+  }
 
+  const probeCandidateSeries = async (
+    origin: string,
+    cand: { url: string; slug: string; score: number },
+  ): Promise<DynamicMangaProviderGroup | null> => {
+    const cleanSeriesUrl = cand.url.replace(/\/+$/, '');
+    let chapters: DynamicMangaChapterItem[] = [];
+
+    if (!preferThemesia) {
+      // Attempt Madara AJAX chapters endpoint first
+      const ajaxRes = await fetchWithCircuitPure(
+        source.id,
+        origin,
+        `${cleanSeriesUrl}/ajax/chapters/`,
+        fetcher,
+        {
+          method: 'POST',
+          headers: {
+            Referer: `${cleanSeriesUrl}/`,
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+          timeoutMs: 5200,
+        },
+      );
+      if (ajaxRes.ok && ajaxRes.text && /wp-manga-chapter/i.test(ajaxRes.text)) {
+        chapters = parseMadaraChaptersFromHtml(ajaxRes.text, source, cand.slug);
+      }
+    }
+
+    if (chapters.length === 0) {
+      const pageRes = await fetchWithCircuitPure(source.id, origin, `${cleanSeriesUrl}/`, fetcher, {
+        timeoutMs: 5500,
+      });
+      if (pageRes.ok && pageRes.text) {
+        if (!preferThemesia && /wp-manga-chapter/i.test(pageRes.text)) {
+          chapters = parseMadaraChaptersFromHtml(pageRes.text, source, cand.slug);
+        }
+        if (chapters.length === 0) {
+          chapters = parseThemesiaChaptersFromHtml(pageRes.text, source, cand.slug);
+        }
+      }
+    }
+
+    if (chapters.length > 0) {
+      return {
+        sourceId: source.id,
+        score: Math.min(118, Math.max(45, cand.score)),
+        items: chapters,
+      };
+    }
+    return null;
+  };
+
+  for (const origin of origins) {
+    for (const cleanQ of expandedQueries.slice(0, 4)) {
       const searchUrl = preferMadara
         ? `${origin}/?s=${encodeURIComponent(cleanQ)}&post_type=wp-manga`
         : `${origin}/?s=${encodeURIComponent(cleanQ)}`;
@@ -433,52 +512,34 @@ async function fetchWpSourceChapters(
       if (cands.length === 0) continue;
 
       for (const cand of cands.slice(0, 2)) {
-        const cleanSeriesUrl = cand.url.replace(/\/+$/, '');
-        let chapters: DynamicMangaChapterItem[] = [];
-
-        if (!preferThemesia) {
-          // Attempt Madara AJAX chapters endpoint first
-          const ajaxRes = await fetchWithCircuitPure(
-            source.id,
-            origin,
-            `${cleanSeriesUrl}/ajax/chapters/`,
-            fetcher,
-            {
-              method: 'POST',
-              headers: {
-                Referer: `${cleanSeriesUrl}/`,
-                'X-Requested-With': 'XMLHttpRequest',
-              },
-              timeoutMs: 5200,
-            },
-          );
-          if (ajaxRes.ok && ajaxRes.text && /wp-manga-chapter/i.test(ajaxRes.text)) {
-            chapters = parseMadaraChaptersFromHtml(ajaxRes.text, source, cand.slug);
-          }
-        }
-
-        if (chapters.length === 0) {
-          const pageRes = await fetchWithCircuitPure(source.id, origin, `${cleanSeriesUrl}/`, fetcher, {
-            timeoutMs: 5500,
-          });
-          if (pageRes.ok && pageRes.text) {
-            if (!preferThemesia && /wp-manga-chapter/i.test(pageRes.text)) {
-              chapters = parseMadaraChaptersFromHtml(pageRes.text, source, cand.slug);
-            }
-            if (chapters.length === 0) {
-              chapters = parseThemesiaChaptersFromHtml(pageRes.text, source, cand.slug);
-            }
-          }
-        }
-
-        if (chapters.length > 0) {
-          return {
-            sourceId: source.id,
-            score: Math.min(118, Math.max(45, cand.score)),
-            items: chapters,
-          };
-        }
+        const hit = await probeCandidateSeries(origin, cand);
+        if (hit) return hit;
       }
+    }
+
+    // Fallback: direct /manga/<slug>/ probe when search returns no matches or misses exact slug
+    const slugPool = Array.from(
+      new Set(
+        expandedQueries
+          .filter((q) => /[a-zA-Z]/.test(q))
+          .map((q) =>
+            q
+              .toLowerCase()
+              .replace(/['’"`.,:;!?()[\]{}]+/g, '')
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-+|-+$/g, ''),
+          )
+          .filter((s) => s.length >= 3),
+      ),
+    ).slice(0, 2);
+
+    for (const slug of slugPool) {
+      const hit = await probeCandidateSeries(origin, {
+        url: `${origin}/manga/${slug}`,
+        slug,
+        score: 82,
+      });
+      if (hit) return hit;
     }
   }
   return null;
@@ -677,11 +738,12 @@ export async function searchDynamicWpAndGlobalMangaChapters(
       s.toLowerCase(),
     ),
   );
+  const allowEnglishGlobal = options.includeEnglishGlobal === true;
   const sources = getOrderedSources('manga').filter((s) => {
     if (!s.enabled || skipIds.has(s.id)) return false;
     if (isSourceCircuitOpen(s.id)) return false;
     if (s.preferClientInApk && !options.includeApkPreferred) return false;
-    if ((s.id === 'mangafire' || s.adapter === 'global_html') && !s.preferClientInApk && options.includeEnglishGlobal === false) {
+    if (!allowEnglishGlobal && (s.id === 'mangafire' || s.id === 'weebcentral' || s.id === 'mangapill')) {
       return false;
     }
     return true;
@@ -733,7 +795,15 @@ export async function searchDynamicWpAndGlobalMangaChapters(
     }
   });
 
-  return groups.sort((a, b) => b.score - a.score);
+  const filteredGroups = allowEnglishGlobal
+    ? groups
+    : groups
+        .map((g) => ({
+          ...g,
+          items: g.items.filter((item) => item.language !== 'en'),
+        }))
+        .filter((g) => g.items.length > 0);
+  return filteredGroups.sort((a, b) => b.score - a.score);
 }
 
 function extractImagesFromReaderHtml(html: string, origin: string): string[] {
