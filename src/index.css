@@ -788,3 +788,35 @@ html[data-resolved-theme="light"] .customize-scroll::-webkit-scrollbar-thumb {
   }
 }
 
+/* Gallery Frame Banner ("إطار المعرض") — Seamless slow continuous poster marquee */
+@keyframes otakuGalleryMarquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.otaku-gallery-marquee-track {
+  display: flex;
+  flex-wrap: nowrap;
+  width: max-content;
+  will-change: transform;
+  animation: otakuGalleryMarquee var(--gallery-marquee-duration, 64s) linear infinite;
+}
+
+.otaku-gallery-marquee-wrap:hover .otaku-gallery-marquee-track,
+.otaku-gallery-marquee-wrap:focus-within .otaku-gallery-marquee-track,
+.otaku-gallery-marquee-track[data-paused="true"] {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .otaku-gallery-marquee-track {
+    animation: none !important;
+  }
+  .otaku-gallery-marquee-wrap {
+    overflow-x: auto !important;
+  }
+}

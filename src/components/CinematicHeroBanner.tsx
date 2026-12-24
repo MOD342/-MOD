@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, useMotionValue, animate, type AnimationPlaybackControls } from 'motion/react';
-import { Star, ChevronLeft, ChevronRight, Film, ArrowUpLeft } from 'lucide-react';
+import { Star, ChevronLeft, ChevronRight, Film } from 'lucide-react';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { LongPressCopy } from './LongPressCopy';
 import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
@@ -198,34 +198,115 @@ function SmartWideBannerArtwork({
   );
 }
 
+function isNonPortrait(width: number, height: number): boolean {
+  if (width <= 0 || height <= 0) return false;
+  return width / height > 1.25;
+}
+
+/**
+ * Smart portrait banner renderer:
+ * - Full-bleed `object-cover` when the poster is vertical/square (ratio <= 1.25).
+ * - If only a wide image is available, shows it cleanly uncropped over a blurred ambient wash.
+ */
+function SmartPortraitBannerArtwork({
+  posterUrl,
+  bannerUrl,
+  alt,
+  loading = 'lazy',
+  fetchPriority = 'auto',
+}: {
+  posterUrl?: string;
+  bannerUrl?: string;
+  alt: string;
+  loading?: 'eager' | 'lazy';
+  fetchPriority?: 'high' | 'low' | 'auto';
+}) {
+  const cleanPoster = (posterUrl || '').trim();
+  const cleanBanner = (bannerUrl || '').trim();
+  const initialSrc = cleanPoster || cleanBanner;
+
+  const [useFallback, setUseFallback] = useState(false);
+  const [tooWide, setTooWide] = useState(!cleanPoster && Boolean(cleanBanner));
+
+  useEffect(() => {
+    setUseFallback(false);
+    setTooWide(!cleanPoster && Boolean(cleanBanner));
+  }, [cleanPoster, cleanBanner]);
+
+  const activeSrc = useFallback && cleanBanner ? cleanBanner : initialSrc;
+
+  const handleMeta = useCallback(
+    (info: { ok: boolean; width: number; height: number }) => {
+      if (!info.ok) {
+        if (!useFallback && cleanBanner && cleanPoster && cleanBanner !== cleanPoster) {
+          setUseFallback(true);
+        }
+        return;
+      }
+      setTooWide(isNonPortrait(info.width, info.height));
+    },
+    [useFallback, cleanBanner, cleanPoster],
+  );
+
+  if (!activeSrc) {
+    return (
+      <div className="w-full h-full bg-gradient-to-br from-neutral-900 via-neutral-950 to-black flex flex-col items-center justify-center gap-2 text-neutral-600 select-none">
+        <Film size={28} strokeWidth={1.5} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative w-full h-full overflow-hidden bg-[#09090d]">
+      {tooWide && (
+        <img
+          src={activeSrc}
+          alt=""
+          aria-hidden="true"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          draggable={false}
+          className="absolute inset-0 w-full h-full object-cover object-center scale-110 blur-2xl opacity-55 pointer-events-none select-none"
+        />
+      )}
+      <BannerImage
+        src={activeSrc}
+        alt={alt}
+        fallbackTitle={alt}
+        loading={loading}
+        fetchPriority={fetchPriority}
+        onMeta={handleMeta}
+        className={
+          tooWide
+            ? 'relative z-[1] w-full h-full object-contain object-center drop-shadow-[0_14px_34px_rgba(0,0,0,0.85)] pointer-events-none select-none'
+            : 'w-full h-full object-cover object-[center_18%] pointer-events-none select-none'
+        }
+      />
+    </div>
+  );
+}
+
 /**
  * Uniform full-bleed cinema visual layer:
- * Every slide renders with the exact same edge-less full-bleed silhouette
- * (no switching between cinema style and card-box style mid-carousel).
+ * Chooses portrait vs widescreen artwork based on the ACTUAL measured hero container aspect ratio
+ * (width / height), not fragile viewport breakpoints.
  */
 function UniformCinemaArtwork({
   item,
+  isLandscape,
   loading = 'lazy',
   fetchPriority = 'auto',
 }: {
   item: HeroBannerItem;
+  isLandscape: boolean;
   loading?: 'eager' | 'lazy';
   fetchPriority?: 'high' | 'low' | 'auto';
 }) {
-  const posterSrc = item.posterUrl || item.bannerUrl || '';
   const unifiedTitle = getUnifiedWorkTitle(item, 'Anime');
 
-  return (
-    <>
-      <BannerImage
-        src={posterSrc}
-        alt={unifiedTitle}
-        fallbackTitle={unifiedTitle}
-        loading={loading}
-        fetchPriority={fetchPriority}
-        className="sm:hidden absolute inset-0 w-full h-full object-cover object-[center_18%] pointer-events-none select-none"
-      />
-      <div className="hidden sm:block absolute inset-0 w-full h-full pointer-events-none select-none">
+  if (isLandscape) {
+    return (
+      <div className="absolute inset-0 w-full h-full pointer-events-none select-none">
         <SmartWideBannerArtwork
           bannerUrl={item.bannerUrl}
           posterUrl={item.posterUrl}
@@ -234,7 +315,19 @@ function UniformCinemaArtwork({
           fetchPriority={fetchPriority}
         />
       </div>
-    </>
+    );
+  }
+
+  return (
+    <div className="absolute inset-0 w-full h-full pointer-events-none select-none">
+      <SmartPortraitBannerArtwork
+        posterUrl={item.posterUrl}
+        bannerUrl={item.bannerUrl}
+        alt={unifiedTitle}
+        loading={loading}
+        fetchPriority={fetchPriority}
+      />
+    </div>
   );
 }
 
@@ -255,7 +348,20 @@ export default function CinematicHeroBanner({
     !display.isCoverScreen &&
     (display.isWideOrUnfolded || display.isLandscapePhone);
 
-  const clampedLimit = Math.min(10, Math.max(1, Number(limit) || 5));
+  const clampedLimit = Math.min(12, Math.max(1, Number(limit) || 5));
+  const isGalleryStrip = bannerStyle === 'spotlight';
+  const isPeekCarousel = bannerStyle === 'glass';
+
+  const [containerWidth, setContainerWidth] = useState<number>(0);
+  const [containerHeight, setContainerHeight] = useState<number>(0);
+
+  const fallbackIsLandscape =
+    useSideRail || display.isTv || display.isWideOrUnfolded || display.isLandscape;
+  const isContainerLandscape =
+    containerWidth > 0 && containerHeight > 0
+      ? containerWidth / containerHeight >= 1.15
+      : fallbackIsLandscape;
+
   const wideItems = React.useMemo(() => {
     const withDistinctBanner = items.filter((it) => {
       const b = (it?.bannerUrl || '').trim();
@@ -264,20 +370,22 @@ export default function CinematicHeroBanner({
     });
     return withDistinctBanner.length > 0 ? withDistinctBanner : items;
   }, [items]);
-  const isLandscapeHero = useSideRail || display.isTv || display.isWideOrUnfolded;
-  const visibleItems = (isLandscapeHero ? wideItems : items).slice(0, clampedLimit);
+
+  // "إطار المعرض" (spotlight) ignores portrait/landscape completely and always uses all posters.
+  const visibleItems = isGalleryStrip
+    ? items.slice(0, Math.max(clampedLimit, Math.min(items.length, 16)))
+    : (isContainerLandscape && !isPeekCarousel ? wideItems : items).slice(0, clampedLimit);
   const count = visibleItems.length;
   const hasMultiple = count > 1;
   const isManga = accent === 'manga';
   const durationSec = Math.max(2, Number(speedSeconds) || 5);
-  const isPeekCarousel = bannerStyle === 'glass';
 
   // Seamless Infinite Track:
   // Single-slide styles: [last, ...items, first] (padCount = 1)
   // Glass Peek Carousel: [secondLast, last, ...items, first, second] (padCount = 2)
-  const padCount = hasMultiple ? (isPeekCarousel ? 2 : 1) : 0;
+  const padCount = hasMultiple && !isGalleryStrip ? (isPeekCarousel ? 2 : 1) : 0;
   const trackItems = React.useMemo(() => {
-    if (!hasMultiple) return visibleItems;
+    if (!hasMultiple || isGalleryStrip) return visibleItems;
     if (isPeekCarousel) {
       const prev2 = visibleItems[(count - 2 + count) % count];
       const prev1 = visibleItems[count - 1];
@@ -286,13 +394,12 @@ export default function CinematicHeroBanner({
       return [prev2, prev1, ...visibleItems, next1, next2];
     }
     return [visibleItems[count - 1], ...visibleItems, visibleItems[0]];
-  }, [count, hasMultiple, isPeekCarousel, visibleItems]);
+  }, [count, hasMultiple, isGalleryStrip, isPeekCarousel, visibleItems]);
 
   const [trackPos, setTrackPos] = useState<number>(padCount);
   const trackPosRef = useRef<number>(padCount);
   const [isDragging, setIsDragging] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
-  const [containerWidth, setContainerWidth] = useState<number>(0);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const containerWidthRef = useRef<number>(0);
@@ -360,14 +467,18 @@ export default function CinematicHeroBanner({
   }, []);
 
   useEffect(() => {
+    if (isGalleryStrip) return;
     const el = viewportRef.current;
     if (!el) return;
 
     const measure = () => {
-      const w = el.getBoundingClientRect().width || el.offsetWidth;
+      const rect = el.getBoundingClientRect();
+      const w = rect.width || el.offsetWidth;
+      const h = rect.height || el.offsetHeight;
       if (w > 0) {
         containerWidthRef.current = w;
         setContainerWidth(w);
+        if (h > 0) setContainerHeight(h);
         stopActiveAnimation();
         trackX.set(getTrackXForPos(trackPosRef.current, w));
       }
@@ -381,7 +492,7 @@ export default function CinematicHeroBanner({
     }
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [bannerStyle, count, getTrackXForPos, stopActiveAnimation, trackX]);
+  }, [bannerStyle, count, getTrackXForPos, isGalleryStrip, stopActiveAnimation, trackX]);
 
   useEffect(() => {
     stopActiveAnimation();
@@ -487,14 +598,14 @@ export default function CinematicHeroBanner({
     [animateToTrackPos, count, hasMultiple, padCount],
   );
 
-  // Endless Auto-Advance
+  // Endless Auto-Advance (disabled for Gallery Frame CSS marquee)
   useEffect(() => {
-    if (!hasMultiple || isDragging || isPaused) return;
+    if (isGalleryStrip || !hasMultiple || isDragging || isPaused) return;
     const timer = setInterval(() => {
       animateToTrackPos(trackPosRef.current + 1);
     }, durationSec * 1000);
     return () => clearInterval(timer);
-  }, [animateToTrackPos, durationSec, hasMultiple, isDragging, isPaused]);
+  }, [animateToTrackPos, durationSec, hasMultiple, isDragging, isGalleryStrip, isPaused]);
 
   if (count === 0) return null;
 
@@ -724,6 +835,7 @@ export default function CinematicHeroBanner({
               >
                 <UniformCinemaArtwork
                   item={item}
+                  isLandscape={isContainerLandscape}
                   loading={slideLoading}
                   fetchPriority={slideFetchPriority}
                 />
@@ -1070,177 +1182,109 @@ export default function CinematicHeroBanner({
   }
 
   // ===========================================================================
-  // STYLE 4: ARCHITECTURAL GALLERY STAGE + INTEGRATED COVER STRIP DOCK
-  // - Distinct two-part editorial showcase (Framed 16:9 / 16:10 Gallery Window
-  //   with studio art-mount fallback + crisp info column + integrated bottom cover strip)
-  // - Full-bleed atmospheric backdrop spans from top: 0 behind the floating top bar
+  // STYLE 4: GALLERY FRAME ("إطار المعرض")
+  // - Tightly bonded vertical posters (gap-0, zero separation)
+  // - Slow, continuous, GPU-accelerated horizontal marquee scroll
+  // - Completely ignores portrait vs landscape orientation of the banner/device
   // ===========================================================================
-  const activeSpotlightItem = visibleItems[displayIdx] || visibleItems[0];
-  const activeSpotlightBackdrop = getBackdropSrc(activeSpotlightItem);
-  const activeSpotlightMeta = buildMetaParts(activeSpotlightItem);
+  const minHalfCount = Math.max(8, count);
+  const repeatTimes = count > 0 ? Math.ceil(minHalfCount / count) : 1;
+  const galleryHalf: HeroBannerItem[] = [];
+  for (let r = 0; r < repeatTimes; r += 1) {
+    galleryHalf.push(...visibleItems);
+  }
+  const marqueeLoopItems = [...galleryHalf, ...galleryHalf];
+  const marqueeDurationSec = Math.max(36, Math.round(galleryHalf.length * Math.max(5.5, durationSec * 1.4)));
+  const galleryHeightClass = display.isCoverScreen
+    ? 'h-[290px]'
+    : display.isShortLandscape
+    ? 'h-[225px]'
+    : display.isTv || display.isLargeDisplay
+    ? 'h-[470px] lg:h-[540px] xl:h-[560px]'
+    : 'h-[390px] sm:h-[430px] md:h-[470px] lg:h-[510px]';
 
   return (
     <section
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      className="theme-keep-dark relative w-full overflow-hidden bg-[#09090d] select-none"
-      dir="rtl"
+      onTouchStart={() => setIsPaused(true)}
+      onTouchEnd={() => setIsPaused(false)}
+      onTouchCancel={() => setIsPaused(false)}
+      className="theme-keep-dark otaku-gallery-marquee-wrap relative w-full overflow-hidden bg-[#09090d] select-none"
+      aria-label="إطار المعرض"
+      dir="ltr"
     >
-      {/* Full-Bleed Top-to-Bottom Atmospheric Backdrop Behind Floating Header & Gallery */}
-      {activeSpotlightBackdrop && (
-        <div className="absolute inset-0 pointer-events-none overflow-hidden">
-          <img
-            src={activeSpotlightBackdrop}
-            alt=""
-            decoding="async"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover object-center opacity-35 transition-opacity duration-500"
-          />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-[#09090d]/55 to-[#060608]/95" />
-          <div
-            className={`absolute inset-0 opacity-25 ${
-              isManga
-                ? 'bg-[radial-gradient(ellipse_at_top_left,rgba(245,158,11,0.45),transparent_58%)]'
-                : 'bg-[radial-gradient(ellipse_at_top_left,rgba(255,23,68,0.45),transparent_58%)]'
-            }`}
-          />
-        </div>
-      )}
-
-      {/* Architectural Gallery Showcase Area */}
       <div
-        className={`relative z-10 app-shell-container px-3.5 sm:px-6 md:px-10 ${homeOverlayTopPad} pb-3.5 sm:pb-5`}
+        data-paused={isPaused ? 'true' : 'false'}
+        style={{ '--gallery-marquee-duration': `${marqueeDurationSec}s` } as React.CSSProperties}
+        className={`otaku-gallery-marquee-track ${galleryHeightClass}`}
       >
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 sm:gap-5 md:gap-8 items-center">
-          {/* Framed Panoramic Gallery Window (Top on Mobile, Left/End in RTL Desktop) */}
-          <div className="md:col-span-7 md:order-2">
-            <div
-              ref={viewportRef}
-              className={`relative w-full overflow-hidden rounded-2xl border border-white/20 bg-neutral-950 shadow-[0_22px_55px_rgba(0,0,0,0.85)] touch-pan-y group/banner ${
-                display.isCoverScreen ? 'aspect-[16/10]' : 'aspect-[16/9] sm:aspect-[16/10]'
+        {marqueeLoopItems.map((item, idx) => {
+          const unifiedTitle = getUnifiedWorkTitle(item, 'Anime');
+          const posterSrc = getPosterSrc(item);
+          const isDuplicateHalf = idx >= galleryHalf.length;
+
+          return (
+            <button
+              key={`gallery-strip-${item._id}-${idx}`}
+              type="button"
+              onClick={() => onItemClick(item)}
+              tabIndex={isDuplicateHalf ? -1 : 0}
+              aria-hidden={isDuplicateHalf ? true : undefined}
+              data-tv-focusable={isDuplicateHalf ? undefined : 'true'}
+              className={`group/poster relative h-full aspect-[2/3] shrink-0 overflow-hidden bg-neutral-950 p-0 m-0 border-0 rounded-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${
+                isManga ? 'focus-visible:ring-amber-400' : 'focus-visible:ring-[#FF1744]'
               }`}
             >
-              <motion.div
-                {...trackDragProps}
-                className={`flex h-full w-full will-change-transform ${
-                  hasMultiple ? 'cursor-grab active:cursor-grabbing' : ''
-                }`}
-                dir="ltr"
+              <BannerImage
+                src={posterSrc}
+                alt={unifiedTitle}
+                fallbackTitle={unifiedTitle}
+                loading={idx < 6 ? 'eager' : 'lazy'}
+                fetchPriority={idx < 3 ? 'high' : 'auto'}
+                className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover/poster:scale-[1.04] pointer-events-none select-none"
+              />
+              <div
+                dir="rtl"
+                className="absolute inset-x-0 bottom-0 pt-14 pb-3 px-2.5 bg-gradient-to-t from-black/92 via-black/48 to-transparent text-right pointer-events-none"
+                style={{ textShadow: '0 2px 10px rgba(0,0,0,0.98)' }}
               >
-                {trackItems.map((item, rawIdx) => {
-                  const logicalIdx = hasMultiple
-                    ? (((rawIdx - padCount) % count) + count) % count
-                    : 0;
-                  const isNear =
-                    !hasMultiple ||
-                    logicalIdx === displayIdx ||
-                    (logicalIdx + 1) % count === displayIdx ||
-                    (displayIdx + 1) % count === logicalIdx;
-                  const slideLoading: 'eager' | 'lazy' = isNear ? 'eager' : 'lazy';
-                  const slideFetchPriority: 'high' | 'auto' =
-                    logicalIdx === displayIdx ? 'high' : 'auto';
-
-                  return (
-                    <div
-                      key={`spotlight-frame-${item._id}-${rawIdx}`}
-                      onClick={() => {
-                        if (dragPreventClickRef.current) return;
-                        onItemClick(item);
-                      }}
-                      dir="rtl"
-                      className="w-full h-full flex-[0_0_100%] cursor-pointer relative overflow-hidden bg-neutral-950"
-                    >
-                      <SmartWideBannerArtwork
-                        bannerUrl={item.bannerUrl}
-                        posterUrl={item.posterUrl}
-                        alt={getUnifiedWorkTitle(item, 'Anime')}
-                        loading={slideLoading}
-                        fetchPriority={slideFetchPriority}
-                      />
-                    </div>
-                  );
-                })}
-              </motion.div>
-
-              {renderDesktopArrows('right-2.5 left-2.5')}
-            </div>
-          </div>
-
-          {/* Clean Editorial Details Column (Below Gallery Window on Mobile, Right/Start in RTL Desktop) */}
-          <div
-            className="md:col-span-5 md:order-1 text-right space-y-1.5 sm:space-y-2.5"
-            style={{ textShadow: '0 2px 12px rgba(0,0,0,0.9), 0 1px 4px rgba(0,0,0,0.85)' }}
-          >
-            <p
-              className={`text-[11px] sm:text-xs font-bold tracking-wide tabular-nums ${
-                isManga ? 'text-amber-300' : 'text-rose-300'
-              }`}
-            >
-              {renderKickerText(activeSpotlightItem, displayIdx)}
-            </p>
-
-            <h2
-              onClick={() => onItemClick(activeSpotlightItem)}
-              className="text-lg sm:text-2xl md:text-3xl lg:text-[2.15rem] font-black text-white leading-[1.18] line-clamp-2 [text-wrap:balance] cursor-pointer hover:text-neutral-200 transition-colors"
-            >
-              {(() => {
-                const displayTitle = getUnifiedWorkTitle(activeSpotlightItem, 'Anime');
-                return (
-                  <LongPressCopy text={displayTitle}>
-                    {displayTitle}
-                  </LongPressCopy>
-                );
-              })()}
-            </h2>
-
-            <div className="flex items-center flex-wrap gap-x-2 gap-y-1 text-xs sm:text-[13px] text-neutral-100 font-semibold tabular-nums">
-              {activeSpotlightItem.rating && activeSpotlightItem.rating > 0 ? (
-                <span className="inline-flex items-center gap-1 text-yellow-400 font-bold">
-                  <Star size={13} fill="currentColor" />
-                  {Number(activeSpotlightItem.rating).toFixed(1)}
-                </span>
-              ) : null}
-              {activeSpotlightMeta.map((part, pIdx) => (
-                <React.Fragment key={pIdx}>
-                  {(pIdx > 0 || (activeSpotlightItem.rating && activeSpotlightItem.rating > 0)) && (
-                    <span className="text-neutral-300" aria-hidden="true">
-                      ·
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[11px] sm:text-xs font-black text-white line-clamp-1 leading-snug">
+                    {unifiedTitle}
+                  </span>
+                  {item.rating && item.rating > 0 ? (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-yellow-400 shrink-0 tabular-nums">
+                      <Star size={10} fill="currentColor" />
+                      {Number(item.rating).toFixed(1)}
                     </span>
-                  )}
-                  <span className="truncate max-w-[160px] sm:max-w-xs">{part}</span>
-                </React.Fragment>
-              ))}
-            </div>
-
-            {activeSpotlightItem.status && (
-              <p className="hidden sm:block text-xs text-neutral-300 font-medium">
-                {activeSpotlightItem.status}
-              </p>
-            )}
-
-            <div className="pt-1 hidden md:flex items-center">
-              <button
-                type="button"
-                onClick={() => onItemClick(activeSpotlightItem)}
-                className={`min-h-[44px] inline-flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-black transition active:scale-[0.98] cursor-pointer border ${
-                  isManga
-                    ? 'bg-amber-400 hover:bg-amber-300 text-black border-amber-300/60 shadow-lg shadow-amber-500/20'
-                    : 'bg-[#FF1744] hover:bg-rose-500 text-white border-rose-400/40 shadow-lg shadow-[#FF1744]/25'
-                }`}
-              >
-                <span>{isManga ? 'قراءة العمل' : 'مشاهدة الآن'}</span>
-                <ArrowUpLeft size={15} />
-              </button>
-            </div>
-          </div>
-        </div>
+                  ) : null}
+                </div>
+                {item.originLabel && (
+                  <span
+                    className={`block text-[10px] font-bold mt-0.5 ${
+                      isManga ? 'text-amber-300/90' : 'text-rose-300/90'
+                    }`}
+                  >
+                    {item.originLabel}
+                  </span>
+                )}
+              </div>
+            </button>
+          );
+        })}
       </div>
 
-      {hasMultiple && (
-        <div className="relative z-10 flex justify-center pb-2.5">
-          {renderProgressBars()}
-        </div>
-      )}
+      {/* Subtle top scrim so floating Home / Manga header buttons remain legible */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/60 via-black/22 to-transparent z-10"
+      />
+      {/* Subtle bottom blend into app background */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[#09090d]/80 to-transparent z-10"
+      />
     </section>
   );
 }
