@@ -1397,15 +1397,13 @@ public class OtakuBackgroundSyncJobService extends JobService {
             Bitmap posterBitmap = (imageUrl != null && !imageUrl.isEmpty() && !isAppIconAssetUrl(imageUrl))
                 ? downloadBitmapBounded(imageUrl)
                 : null;
-            Bitmap fallbackLargeIcon = null;
-            if (posterBitmap == null) {
-                try {
-                    int largeRes = ctx.getResources().getIdentifier("ic_notification_large", "drawable", ctx.getPackageName());
-                    if (largeRes != 0) {
-                        fallbackLargeIcon = BitmapFactory.decodeResource(ctx.getResources(), largeRes);
-                    }
-                } catch (Throwable ignored) {}
-            }
+            Bitmap appLogoBitmap = null;
+            try {
+                int largeRes = ctx.getResources().getIdentifier("ic_notification_large", "drawable", ctx.getPackageName());
+                if (largeRes != 0) {
+                    appLogoBitmap = BitmapFactory.decodeResource(ctx.getResources(), largeRes);
+                }
+            } catch (Throwable ignored) {}
             String cleanTag = (tag != null && !tag.trim().isEmpty())
                 ? (tag.trim().startsWith("otaku_") ? tag.trim() : ("otaku_" + tag.trim()))
                 : null;
@@ -1428,21 +1426,21 @@ public class OtakuBackgroundSyncJobService extends JobService {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
 
-            if (posterBitmap != null) {
+            if (appLogoBitmap != null) {
+                builder.setLargeIcon(appLogoBitmap);
+            } else if (posterBitmap != null) {
                 builder.setLargeIcon(posterBitmap);
+            }
+
+            if (posterBitmap != null) {
                 NotificationCompat.BigPictureStyle style = new NotificationCompat.BigPictureStyle()
                     .bigPicture(posterBitmap)
-                    .bigLargeIcon((Bitmap) null);
+                    .bigLargeIcon(appLogoBitmap != null ? appLogoBitmap : (Bitmap) null);
                 if (title != null && !title.isEmpty()) style.setBigContentTitle(title);
                 if (body != null && !body.isEmpty()) style.setSummaryText(body);
                 builder.setStyle(style);
-            } else {
-                if (fallbackLargeIcon != null) {
-                    builder.setLargeIcon(fallbackLargeIcon);
-                }
-                if (body != null && body.length() > 40) {
-                    builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
-                }
+            } else if (body != null && body.length() > 40) {
+                builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
             }
 
             Intent tapIntent = new Intent(ctx, MainActivity.class);
@@ -1590,6 +1588,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Build;
 import android.os.IBinder;
 import androidx.core.app.NotificationCompat;
@@ -1702,7 +1702,7 @@ public class OtakuLightweightBgService extends Service {
             }
             PendingIntent pi = PendingIntent.getActivity(this, FOREGROUND_NOTIF_ID, openIntent, piFlags);
 
-            Notification notif = new NotificationCompat.Builder(this, CHANNEL_ID)
+            NotificationCompat.Builder bgBuilder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(smallIconRes)
                 .setColor(0xFFFF1744)
                 .setSubText("اوتاكو MOD")
@@ -1712,8 +1712,15 @@ public class OtakuLightweightBgService extends Service {
                 .setSilent(true)
                 .setPriority(NotificationCompat.PRIORITY_MIN)
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
-                .setContentIntent(pi)
-                .build();
+                .setContentIntent(pi);
+            try {
+                int largeRes = getResources().getIdentifier("ic_notification_large", "drawable", getPackageName());
+                if (largeRes != 0) {
+                    Bitmap appLogo = BitmapFactory.decodeResource(getResources(), largeRes);
+                    if (appLogo != null) bgBuilder.setLargeIcon(appLogo);
+                }
+            } catch (Throwable ignored) {}
+            Notification notif = bgBuilder.build();
 
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(FOREGROUND_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
@@ -2262,6 +2269,8 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -3683,7 +3692,7 @@ public class OtakuDownloadForegroundService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) piFlags |= PendingIntent.FLAG_IMMUTABLE;
         PendingIntent pi = PendingIntent.getActivity(this, DL_FG_NOTIF_ID, openIntent, piFlags);
 
-        return new NotificationCompat.Builder(this, CHANNEL_ID)
+        NotificationCompat.Builder fgBuilder = new NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(smallIconRes)
             .setColor(0xFFFF1744)
             .setSubText("اوتاكو MOD • التنزيل بالخلفية")
@@ -3695,8 +3704,15 @@ public class OtakuDownloadForegroundService extends Service {
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setContentIntent(pi)
-            .build();
+            .setContentIntent(pi);
+        try {
+            int largeRes = getResources().getIdentifier("ic_notification_large", "drawable", getPackageName());
+            if (largeRes != 0) {
+                Bitmap appLogo = BitmapFactory.decodeResource(getResources(), largeRes);
+                if (appLogo != null) fgBuilder.setLargeIcon(appLogo);
+            }
+        } catch (Throwable ignored) {}
+        return fgBuilder.build();
     }
 
     private void tickForegroundProgress() {
@@ -5513,15 +5529,13 @@ public class MainActivity extends BridgeActivity {
             Bitmap posterBitmap = (imageUrl != null && !imageUrl.isEmpty() && !isAppIconAssetUrlNative(imageUrl))
                 ? downloadBitmapBounded(imageUrl)
                 : null;
-            Bitmap fallbackLargeIcon = null;
-            if (posterBitmap == null) {
-                try {
-                    int largeRes = getResources().getIdentifier("ic_notification_large", "drawable", getPackageName());
-                    if (largeRes != 0) {
-                        fallbackLargeIcon = BitmapFactory.decodeResource(getResources(), largeRes);
-                    }
-                } catch (Throwable ignored) {}
-            }
+            Bitmap appLogoBitmap = null;
+            try {
+                int largeRes = getResources().getIdentifier("ic_notification_large", "drawable", getPackageName());
+                if (largeRes != 0) {
+                    appLogoBitmap = BitmapFactory.decodeResource(getResources(), largeRes);
+                }
+            } catch (Throwable ignored) {}
 
             String cleanTag = (tag != null && !tag.trim().isEmpty())
                 ? (tag.trim().startsWith("otaku_") ? tag.trim() : ("otaku_" + tag.trim()))
@@ -5545,21 +5559,21 @@ public class MainActivity extends BridgeActivity {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
 
-            if (posterBitmap != null) {
+            if (appLogoBitmap != null) {
+                builder.setLargeIcon(appLogoBitmap);
+            } else if (posterBitmap != null) {
                 builder.setLargeIcon(posterBitmap);
+            }
+
+            if (posterBitmap != null) {
                 NotificationCompat.BigPictureStyle style = new NotificationCompat.BigPictureStyle()
                     .bigPicture(posterBitmap)
-                    .bigLargeIcon((Bitmap) null);
+                    .bigLargeIcon(appLogoBitmap != null ? appLogoBitmap : (Bitmap) null);
                 if (title != null && !title.isEmpty()) style.setBigContentTitle(title);
                 if (body != null && !body.isEmpty()) style.setSummaryText(body);
                 builder.setStyle(style);
-            } else {
-                if (fallbackLargeIcon != null) {
-                    builder.setLargeIcon(fallbackLargeIcon);
-                }
-                if (body != null && body.length() > 40) {
-                    builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
-                }
+            } else if (body != null && body.length() > 40) {
+                builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
             }
 
             Intent tapIntent = new Intent(MainActivity.this, MainActivity.class);

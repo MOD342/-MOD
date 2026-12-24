@@ -16,6 +16,7 @@ const FCM_TOKEN_STORAGE_KEY = 'otaku_fcm_token_v1';
 const FCM_PREV_TOKEN_STORAGE_KEY = 'otaku_fcm_prev_token_v1';
 const FCM_TRACKED_TOPICS_KEY = 'otaku_fcm_tracked_topics_v1';
 const FCM_SERVER_STATUS_KEY = 'otaku_fcm_server_status_v1';
+const FCM_TOPICS_VERIFIED_KEY = 'otaku_fcm_topics_ok_v1';
 export const FCM_STATUS_CHANGED_EVENT = 'otaku:fcm-status-changed';
 
 export interface FcmClientStatus {
@@ -23,6 +24,7 @@ export interface FcmClientStatus {
   hasToken: boolean;
   tokenPreview: string;
   serverConfigured: boolean;
+  topicsVerified: boolean;
   lastError: string | null;
 }
 
@@ -31,6 +33,10 @@ let cachedFcmToken: string =
 let cachedServerConfigured: boolean =
   typeof window !== 'undefined'
     ? localStorage.getItem(FCM_SERVER_STATUS_KEY) === '1'
+    : false;
+let cachedTopicsVerified: boolean =
+  typeof window !== 'undefined'
+    ? localStorage.getItem(FCM_TOPICS_VERIFIED_KEY) === '1'
     : false;
 let cachedLastError: string | null = null;
 let listenersBound = false;
@@ -106,7 +112,12 @@ export async function refreshFcmServerStatus(): Promise<boolean> {
 }
 
 export function isFcmPushActiveOnDevice(): boolean {
-  return Capacitor.isNativePlatform() && Boolean(cachedFcmToken) && cachedServerConfigured;
+  return (
+    Capacitor.isNativePlatform() &&
+    Boolean(cachedFcmToken) &&
+    cachedServerConfigured &&
+    cachedTopicsVerified
+  );
 }
 
 export function getFcmClientStatus(): FcmClientStatus {
@@ -115,6 +126,7 @@ export function getFcmClientStatus(): FcmClientStatus {
     hasToken: Boolean(cachedFcmToken),
     tokenPreview: cachedFcmToken ? `${cachedFcmToken.slice(0, 12)}...` : '',
     serverConfigured: cachedServerConfigured,
+    topicsVerified: cachedTopicsVerified,
     lastError: cachedLastError,
   };
 }
@@ -124,7 +136,8 @@ const TRACKED_TOPIC_PREFIX = 'otaku_trk_';
 function computeLocalTrackedMediaTopic(titleOrId: string): string | null {
   const clean = String(titleOrId || '')
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s*\(?\s*الحلقة\s*\d+[\d.]*\s*\)?\s*/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, '')
     .trim();
   if (!clean) return null;
   let h = 2166136261;
@@ -279,10 +292,15 @@ export async function syncFcmTokenAndTopics(overrideToken?: string): Promise<voi
         const json: any = await res.json().catch(() => null);
         if (json?.fcmUnconfigured) {
           cachedServerConfigured = false;
+          cachedTopicsVerified = false;
           localStorage.setItem(FCM_SERVER_STATUS_KEY, '0');
-        } else if (json?.success) {
+          localStorage.setItem(FCM_TOPICS_VERIFIED_KEY, '0');
+        } else if (json?.success && json?.topicsVerified !== false) {
           cachedServerConfigured = true;
+          cachedTopicsVerified = true;
+          cachedLastError = null;
           localStorage.setItem(FCM_SERVER_STATUS_KEY, '1');
+          localStorage.setItem(FCM_TOPICS_VERIFIED_KEY, '1');
           if (Array.isArray(json.subscribedTrackedTopics)) {
             const mergedTopics = canPruneTracked
               ? json.subscribedTrackedTopics
@@ -292,7 +310,14 @@ export async function syncFcmTokenAndTopics(overrideToken?: string): Promise<voi
               JSON.stringify(mergedTopics),
             );
           }
+        } else {
+          cachedTopicsVerified = false;
+          cachedLastError = json?.message || 'لم يكتمل تسجيل قنوات الإشعارات بعد.';
+          localStorage.setItem(FCM_TOPICS_VERIFIED_KEY, '0');
         }
+      } else {
+        cachedTopicsVerified = false;
+        localStorage.setItem(FCM_TOPICS_VERIFIED_KEY, '0');
       }
       emitFcmStatusChanged();
     } finally {
@@ -377,7 +402,31 @@ export function initFcmPushEngine(options: {
       });
       handles.push(errHandle);
 
+      const RECENT_PUSH_STORAGE_KEY = 'otaku_recent_push_ids_v1';
+      const RECENT_PUSH_TTL_MS = 6 * 60 * 60 * 1000;
       const recentForegroundIds = new Map<string, number>();
+      try {
+        const stored = JSON.parse(localStorage.getItem(RECENT_PUSH_STORAGE_KEY) || '{}');
+        const initNow = Date.now();
+        if (stored && typeof stored === 'object') {
+          for (const [k, ts] of Object.entries(stored)) {
+            if (typeof ts === 'number' && initNow - ts < RECENT_PUSH_TTL_MS) {
+              recentForegroundIds.set(k, ts);
+            }
+          }
+        }
+      } catch {}
+
+      const persistRecentPushIds = () => {
+        try {
+          const obj: Record<string, number> = {};
+          const entries = Array.from(recentForegroundIds.entries())
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 80);
+          for (const [k, ts] of entries) obj[k] = ts;
+          localStorage.setItem(RECENT_PUSH_STORAGE_KEY, JSON.stringify(obj));
+        } catch {}
+      };
 
       const recvHandle = await PushNotifications.addListener(
         'pushNotificationReceived',
@@ -390,15 +439,16 @@ export function initFcmPushEngine(options: {
           const dedupeKey = rawNotifId || `${title}:${String(data.linkTo || '')}`;
           const now = Date.now();
           const prevTs = recentForegroundIds.get(dedupeKey);
-          if (prevTs && now - prevTs < 90_000) {
+          if (prevTs && now - prevTs < RECENT_PUSH_TTL_MS) {
             return;
           }
           recentForegroundIds.set(dedupeKey, now);
           if (recentForegroundIds.size > 80) {
             for (const [k, ts] of recentForegroundIds.entries()) {
-              if (now - ts > 120_000) recentForegroundIds.delete(k);
+              if (now - ts > RECENT_PUSH_TTL_MS) recentForegroundIds.delete(k);
             }
           }
+          persistRecentPushIds();
 
           let metadata: any;
           if (typeof data.metadataJson === 'string' && data.metadataJson) {
@@ -426,7 +476,27 @@ export function initFcmPushEngine(options: {
             metadata,
           };
 
-          if (options.onForegroundPush) {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+            void import('../utils/systemPermissions')
+              .then(({ dispatchNativeSystemNotification }) =>
+                dispatchNativeSystemNotification({
+                  id: payload.id,
+                  title: payload.title,
+                  body: payload.body,
+                  imageUrl: payload.imageUrl,
+                  tag: payload.id,
+                  channel:
+                    ch === 'animemod_episodes'
+                      ? 'episodes'
+                      : ch === 'animemod_social'
+                      ? 'social'
+                      : 'system',
+                  extra: { linkTo: payload.linkTo, metadata: payload.metadata, notifId: rawNotifId },
+                  onClick: () => options.onNavigateLink?.(payload.linkTo, payload.metadata),
+                }),
+              )
+              .catch(() => {});
+          } else if (options.onForegroundPush) {
             options.onForegroundPush(payload);
           } else {
             window.dispatchEvent(new CustomEvent('otaku:local-episode-toast', { detail: payload }));
@@ -469,6 +539,9 @@ export function initFcmPushEngine(options: {
       if (prefs.systemEnabled && perm.receive === 'granted') {
         await ensureNotificationChannel();
         await PushNotifications.register();
+        if (cachedFcmToken) {
+          void syncFcmTokenAndTopics(cachedFcmToken);
+        }
       }
     } catch {}
   });
@@ -479,9 +552,25 @@ export function initFcmPushEngine(options: {
     }
   });
 
+  let lastUnverifiedRetryAt = 0;
+  const retryUnverifiedTopics = () => {
+    if (disposed || cachedTopicsVerified || !cachedFcmToken) return;
+    const now = Date.now();
+    if (now - lastUnverifiedRetryAt < 60_000) return;
+    const prefs = getNotificationPreferences();
+    if (!prefs.systemEnabled) return;
+    lastUnverifiedRetryAt = now;
+    void syncFcmTokenAndTopics();
+  };
+  const handleVisibilityRetry = () => {
+    if (document.visibilityState === 'visible') retryUnverifiedTopics();
+  };
+
   window.addEventListener(NOTIFICATION_PREFS_CHANGED_EVENT, handlePreferenceOrLibrarySync);
   window.addEventListener('otaku:library-updated', handlePreferenceOrLibrarySync);
   window.addEventListener('manga-library-updated', handlePreferenceOrLibrarySync);
+  window.addEventListener('online', retryUnverifiedTopics);
+  document.addEventListener('visibilitychange', handleVisibilityRetry);
 
   return () => {
     disposed = true;
@@ -490,6 +579,8 @@ export function initFcmPushEngine(options: {
     window.removeEventListener(NOTIFICATION_PREFS_CHANGED_EVENT, handlePreferenceOrLibrarySync);
     window.removeEventListener('otaku:library-updated', handlePreferenceOrLibrarySync);
     window.removeEventListener('manga-library-updated', handlePreferenceOrLibrarySync);
+    window.removeEventListener('online', retryUnverifiedTopics);
+    document.removeEventListener('visibilitychange', handleVisibilityRetry);
     for (const h of handles) {
       h.remove().catch(() => {});
     }

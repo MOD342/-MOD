@@ -32,6 +32,7 @@ import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import { getDataSaverEnabled } from '../utils/appPreferences';
 import { resolveApiUrl } from '../utils/apiUrl';
 import { REMOTE_ACTION_EVENT, type RemoteActionDetail } from '../utils/tvRemoteNavigation';
+import { recordTelemetryError } from '../utils/errorTelemetry';
 
 type ReaderMode = 'webtoon' | 'paged-rtl' | 'paged-ltr';
 type ReaderBg = 'amoled' | 'dark' | 'sepia';
@@ -395,7 +396,14 @@ export default function MangaReaderView({
       } else {
         setErrorMsg('تعذر تحميل صفحات هذا الفصل حالياً.');
       }
-    } catch {
+    } catch (pageErr: any) {
+      recordTelemetryError({
+        source: 'network',
+        severity: 'error',
+        title: 'فشل تحميل صفحات فصل المانجا',
+        message: pageErr?.message || String(pageErr || 'Manga chapter load error'),
+        details: `mangaId=${String(manga?._id || 'unknown')} chapterId=${String(chapter?.id || 'unknown')}`,
+      });
       setErrorMsg('انقطع الاتصال مؤقتاً أثناء تحميل صفحات الفصل.');
     } finally {
       setLoading(false);

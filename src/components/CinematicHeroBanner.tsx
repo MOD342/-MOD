@@ -42,6 +42,7 @@ function BannerImage({
   fallbackTitle,
   loading = 'lazy',
   fetchPriority = 'auto',
+  onMeta,
 }: {
   src?: string;
   alt: string;
@@ -49,6 +50,7 @@ function BannerImage({
   fallbackTitle?: string;
   loading?: 'eager' | 'lazy';
   fetchPriority?: 'high' | 'low' | 'auto';
+  onMeta?: (info: { ok: boolean; width: number; height: number }) => void;
 }) {
   const [failed, setFailed] = useState(false);
 
@@ -80,7 +82,14 @@ function BannerImage({
       fetchPriority={fetchPriority}
       referrerPolicy="no-referrer"
       draggable={false}
-      onError={() => setFailed(true)}
+      onLoad={(e) => {
+        const el = e.currentTarget;
+        onMeta?.({ ok: true, width: el.naturalWidth || 0, height: el.naturalHeight || 0 });
+      }}
+      onError={() => {
+        setFailed(true);
+        onMeta?.({ ok: false, width: 0, height: 0 });
+      }}
       className={className}
     />
   );
@@ -90,10 +99,103 @@ function formatSlideIndex(idx: number): string {
   return String(idx + 1).padStart(2, '0');
 }
 
-function hasGenuineWideBanner(item: HeroBannerItem): boolean {
-  const b = (item.bannerUrl || '').trim();
-  const p = (item.posterUrl || '').trim();
-  return Boolean(b && b !== p);
+function isLowResOrNonWide(width: number, height: number): boolean {
+  if (width <= 0 || height <= 0) return false;
+  return width / height < 1.25 || width < 480;
+}
+
+/**
+ * Smart wide banner renderer:
+ * - Full-bleed crisp `object-cover` ONLY when the image is genuinely widescreen (ratio >= 1.25) and sharp (>= 480px wide).
+ * - If a wide banner is missing, portrait, square, cropped oddly, or low-resolution, it gracefully renders a clean
+ *   blurred ambient wash behind the uncropped artwork (`object-contain`) so nothing looks stretched, cut off, or blurry.
+ */
+function SmartWideBannerArtwork({
+  bannerUrl,
+  posterUrl,
+  alt,
+  loading = 'lazy',
+  fetchPriority = 'auto',
+  className = '',
+  showForegroundOnFallback = true,
+}: {
+  bannerUrl?: string;
+  posterUrl?: string;
+  alt: string;
+  loading?: 'eager' | 'lazy';
+  fetchPriority?: 'high' | 'auto' | 'low';
+  className?: string;
+  showForegroundOnFallback?: boolean;
+}) {
+  const cleanBanner = (bannerUrl || '').trim();
+  const cleanPoster = (posterUrl || '').trim();
+  const distinctBanner = cleanBanner && cleanBanner !== cleanPoster ? cleanBanner : '';
+  const initialSrc = distinctBanner || cleanPoster;
+
+  const [usePosterFallback, setUsePosterFallback] = useState(false);
+  const [nonWide, setNonWide] = useState(!distinctBanner);
+
+  useEffect(() => {
+    setUsePosterFallback(false);
+    setNonWide(!distinctBanner);
+  }, [distinctBanner, cleanPoster]);
+
+  const activeSrc = usePosterFallback || !distinctBanner ? cleanPoster || initialSrc : distinctBanner;
+
+  const handleMeta = useCallback(
+    (info: { ok: boolean; width: number; height: number }) => {
+      if (!info.ok) {
+        if (!usePosterFallback && distinctBanner && cleanPoster) {
+          setUsePosterFallback(true);
+          setNonWide(true);
+        }
+        return;
+      }
+      setNonWide(isLowResOrNonWide(info.width, info.height));
+    },
+    [usePosterFallback, distinctBanner, cleanPoster],
+  );
+
+  if (!activeSrc) {
+    return (
+      <div
+        className={`w-full h-full bg-gradient-to-br from-neutral-900 via-neutral-950 to-black flex flex-col items-center justify-center gap-2 text-neutral-600 select-none ${className}`}
+      >
+        <Film size={28} strokeWidth={1.5} />
+      </div>
+    );
+  }
+
+  return (
+    <div className={`relative w-full h-full overflow-hidden bg-[#09090d] ${className}`}>
+      {nonWide && (
+        <img
+          src={activeSrc}
+          alt=""
+          aria-hidden="true"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          draggable={false}
+          className="absolute inset-0 w-full h-full object-cover object-center scale-110 blur-2xl opacity-55 pointer-events-none select-none"
+        />
+      )}
+      {(!nonWide || showForegroundOnFallback) && (
+        <BannerImage
+          src={activeSrc}
+          alt={alt}
+          fallbackTitle={alt}
+          loading={loading}
+          fetchPriority={fetchPriority === 'low' ? 'auto' : fetchPriority}
+          onMeta={handleMeta}
+          className={
+            nonWide
+              ? 'relative z-[1] w-full h-full object-contain object-center drop-shadow-[0_14px_34px_rgba(0,0,0,0.85)] pointer-events-none select-none'
+              : 'w-full h-full object-cover object-center pointer-events-none select-none'
+          }
+        />
+      )}
+    </div>
+  );
 }
 
 /**
@@ -110,10 +212,7 @@ function UniformCinemaArtwork({
   loading?: 'eager' | 'lazy';
   fetchPriority?: 'high' | 'low' | 'auto';
 }) {
-  const wide = hasGenuineWideBanner(item);
   const posterSrc = item.posterUrl || item.bannerUrl || '';
-  const wideSrc = wide ? item.bannerUrl || posterSrc : posterSrc;
-
   const unifiedTitle = getUnifiedWorkTitle(item, 'Anime');
 
   return (
@@ -124,16 +223,17 @@ function UniformCinemaArtwork({
         fallbackTitle={unifiedTitle}
         loading={loading}
         fetchPriority={fetchPriority}
-        className="sm:hidden absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+        className="sm:hidden absolute inset-0 w-full h-full object-cover object-[center_18%] pointer-events-none select-none"
       />
-      <BannerImage
-        src={wideSrc}
-        alt={unifiedTitle}
-        fallbackTitle={unifiedTitle}
-        loading={loading}
-        fetchPriority={fetchPriority}
-        className={`hidden sm:block absolute inset-0 w-full h-full object-cover ${wide ? 'object-center' : 'object-[center_22%]'} pointer-events-none select-none`}
-      />
+      <div className="hidden sm:block absolute inset-0 w-full h-full pointer-events-none select-none">
+        <SmartWideBannerArtwork
+          bannerUrl={item.bannerUrl}
+          posterUrl={item.posterUrl}
+          alt={unifiedTitle}
+          loading={loading}
+          fetchPriority={fetchPriority}
+        />
+      </div>
     </>
   );
 }
@@ -736,12 +836,14 @@ export default function CinematicHeroBanner({
                 >
                   {/* Full-Bleed Artwork Reaching Screen Top */}
                   <div className="absolute inset-0 pointer-events-none overflow-hidden">
-                    <BannerImage
-                      src={getBackdropSrc(item)}
+                    <SmartWideBannerArtwork
+                      bannerUrl={item.bannerUrl}
+                      posterUrl={item.posterUrl}
                       alt=""
                       loading={slideLoading}
                       fetchPriority={slideFetchPriority === 'high' ? 'auto' : 'low'}
-                      className="w-full h-full object-cover object-center opacity-55"
+                      showForegroundOnFallback={false}
+                      className="opacity-55"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/55 to-black/35" />
                   </div>
@@ -1028,9 +1130,6 @@ export default function CinematicHeroBanner({
                   const slideLoading: 'eager' | 'lazy' = isNear ? 'eager' : 'lazy';
                   const slideFetchPriority: 'high' | 'auto' =
                     logicalIdx === displayIdx ? 'high' : 'auto';
-                  const wide = hasGenuineWideBanner(item);
-                  const posterSrc = getPosterSrc(item);
-                  const wideSrc = wide ? item.bannerUrl || posterSrc : posterSrc;
 
                   return (
                     <div
@@ -1042,13 +1141,12 @@ export default function CinematicHeroBanner({
                       dir="rtl"
                       className="w-full h-full flex-[0_0_100%] cursor-pointer relative overflow-hidden bg-neutral-950"
                     >
-                      <BannerImage
-                        src={wide ? wideSrc : posterSrc}
+                      <SmartWideBannerArtwork
+                        bannerUrl={item.bannerUrl}
+                        posterUrl={item.posterUrl}
                         alt={getUnifiedWorkTitle(item, 'Anime')}
-                        fallbackTitle={getUnifiedWorkTitle(item, 'Anime')}
                         loading={slideLoading}
                         fetchPriority={slideFetchPriority}
-                        className={`w-full h-full object-cover ${wide ? 'object-center' : 'object-[center_22%]'} pointer-events-none select-none`}
                       />
                     </div>
                   );

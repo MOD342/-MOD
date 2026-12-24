@@ -219,7 +219,7 @@ async function runBackgroundNotificationCheck() {
 
     const apiBase = String(cfg.apiBaseUrl || self.location.origin).replace(/\/+$/, '');
     const defaultIconUrl = new URL('./app_icon.png', self.location.origin).toString();
-    const defaultBadgeUrl = new URL('./notif_badge.png?v=3', self.location.origin).toString();
+    const defaultBadgeUrl = new URL('./notif_badge.png?v=4', self.location.origin).toString();
     const skipHeavyImages = Boolean(cfg.dataSaver);
     const trackedAnimeIds = new Set(Array.isArray(cfg.trackedAnimeIds) ? cfg.trackedAnimeIds : []);
     const trackedAnimeTitles = new Set(
@@ -532,7 +532,7 @@ self.addEventListener('push', (event) => {
   }
 
   const defaultIconUrl = new URL('./app_icon.png', self.location.origin).toString();
-  const defaultBadgeUrl = new URL('./notif_badge.png?v=3', self.location.origin).toString();
+  const defaultBadgeUrl = new URL('./notif_badge.png?v=4', self.location.origin).toString();
   const title = payload.title || 'اوتاكو MOD';
   const resolvedImage = resolveSwAssetUrl(payload.imageUrl || payload.image, undefined, undefined, true);
   const options = {
@@ -653,7 +653,7 @@ self.addEventListener('backgroundfetchsuccess', (event) => {
           await self.registration.showNotification('📥 اكتمل التنزيل بالخلفية', {
             body: 'الحلقة جاهزة الآن في مدير التنزيلات للمشاهدة أو الحفظ.',
             icon: new URL('./app_icon.png', self.location.origin).toString(),
-            badge: new URL('./notif_badge.png?v=3', self.location.origin).toString(),
+            badge: new URL('./notif_badge.png?v=4', self.location.origin).toString(),
             dir: 'rtl',
             tag: `dl_live_${itemId}`,
             data: { linkTo: 'downloads', notifId: `dl_${itemId}` },

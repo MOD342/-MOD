@@ -282,7 +282,7 @@ export async function sendFcmV1Message(
   const ctx = authCtx || (await getGoogleServiceAccessToken(env));
   const publicOrigin = (env.PUBLIC_APP_URL || 'https://mod.z-mod342.workers.dev').replace(/\/+$/, '');
   const cleanImage = sanitizeFcmImageUrl(payload.imageUrl, publicOrigin);
-  const channelId = payload.channelId || 'animemod_alerts';
+  const channelId = payload.channelId || 'animemod_episodes';
   const { collapseKey, tag: collapseTag } = buildCollapseIdentifiers(payload.notifId);
 
   const message: Record<string, any> = {
@@ -313,6 +313,7 @@ export async function sendFcmV1Message(
       title: String(payload.title || 'اوتاكو MOD').slice(0, 180),
       body: String(payload.body || '').slice(0, 800),
       channelId,
+      iconUrl: `${publicOrigin}/app_icon.png`,
       linkTo: String(payload.linkTo || 'notifications').slice(0, 256),
       ...(payload.notifId ? { notifId: String(payload.notifId).slice(0, 128) } : {}),
       ...(cleanImage ? { imageUrl: cleanImage } : {}),
@@ -830,6 +831,21 @@ export async function runEdgePushCron(
   let mangaPosted = 0;
 
   if (!wasUninitialized) {
+    const sendTrackedWithRetry = async (payload: FcmSendPayload) => {
+      try {
+        const first = await sendFcmV1Message(env, payload, authCtx);
+        if (first.ok) return true;
+        const retry = await sendFcmV1Message(env, payload, authCtx);
+        if (!retry.ok) {
+          console.warn('[FCM] Tracked topic send failed after retry:', payload.topic, retry.error || 'unknown');
+        }
+        return retry.ok;
+      } catch (err: any) {
+        console.warn('[FCM] Tracked topic send exception:', payload.topic, err?.message || err);
+        return false;
+      }
+    };
+
     for (const ep of episodesToSend) {
       const notifTitle = ep.epStr ? `🔥 حلقة جديدة: ${ep.title}` : `🎬 حلقة متاحة الآن: ${ep.title}`;
       const notifBody = ep.epStr
@@ -851,6 +867,7 @@ export async function runEdgePushCron(
         authCtx,
       );
       if (res.ok) episodesPosted++;
+      else console.warn('[FCM] Episode broadcast failed:', ep.key, res.error || 'unknown');
 
       const epTrackedTopics = Array.from(
         new Set(
@@ -860,20 +877,16 @@ export async function runEdgePushCron(
         ),
       );
       for (const trackedTopic of epTrackedTopics) {
-        await sendFcmV1Message(
-          env,
-          {
-            topic: trackedTopic,
-            title: notifTitle,
-            body: notifBody,
-            imageUrl: ep.poster,
-            channelId: 'animemod_episodes',
-            linkTo: ep.linkTo,
-            notifId: ep.key,
-            metadata: ep.metadata,
-          },
-          authCtx,
-        ).catch(() => null);
+        await sendTrackedWithRetry({
+          topic: trackedTopic,
+          title: notifTitle,
+          body: notifBody,
+          imageUrl: ep.poster,
+          channelId: 'animemod_episodes',
+          linkTo: ep.linkTo,
+          notifId: ep.key,
+          metadata: ep.metadata,
+        });
       }
     }
 
@@ -900,6 +913,7 @@ export async function runEdgePushCron(
         authCtx,
       );
       if (res.ok) mangaPosted++;
+      else console.warn('[FCM] Manga broadcast failed:', mg.key, res.error || 'unknown');
 
       const mgTrackedTopics = Array.from(
         new Set(
@@ -909,20 +923,16 @@ export async function runEdgePushCron(
         ),
       );
       for (const trackedTopic of mgTrackedTopics) {
-        await sendFcmV1Message(
-          env,
-          {
-            topic: trackedTopic,
-            title: notifTitle,
-            body: notifBody,
-            imageUrl: mg.poster,
-            channelId: 'animemod_episodes',
-            linkTo: mg.linkTo,
-            notifId: mg.key,
-            metadata: mg.metadata,
-          },
-          authCtx,
-        ).catch(() => null);
+        await sendTrackedWithRetry({
+          topic: trackedTopic,
+          title: notifTitle,
+          body: notifBody,
+          imageUrl: mg.poster,
+          channelId: 'animemod_episodes',
+          linkTo: mg.linkTo,
+          notifId: mg.key,
+          metadata: mg.metadata,
+        });
       }
     }
   }

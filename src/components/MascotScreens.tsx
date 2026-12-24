@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { RefreshCw, FolderDown, Sparkles, X, Wifi, CheckCircle2 } from 'lucide-react';
-import appIconImg from '../assets/images/app_icon.png';
 import ViewportPortal from './ViewportPortal';
 
 const loadingPhrases = [
@@ -62,7 +61,7 @@ export function MascotLoadingScreen({ authLoading, onComplete }: MascotLoadingSc
                 </div>
               ) : (
                 <img
-                  src={appIconImg}
+                  src="./app_icon.png"
                   onError={() => setIconError(true)}
                   alt="اوتاكو MOD"
                   referrerPolicy="no-referrer"

@@ -2417,17 +2417,22 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           ].find((u) => {
             if (typeof u !== 'string' || !u.trim()) return false;
             if (u === anime.posterUrl) return false;
+            const lower = u.toLowerCase();
+            if (lower.includes('/cover/small') || lower.includes('/cover/medium')) return false;
             if (posterBasename && u.includes(posterBasename) && u.includes('/cover/')) return false;
+            if (u !== anime.bannerUrl && (lower.includes('/images/anime/') || lower.includes('/cover/'))) {
+              return false;
+            }
             return true;
           }) || '';
         const showCoverCardInHero = display.isWideOrUnfolded && Boolean(anime.posterUrl);
         const heroBgSrc = display.isWideOrUnfolded
           ? distinctHeroBanner ||
             anime.posterUrl ||
-            'https://images.unsplash.com/photo-1614583225154-5fc2d153c391?q=80&w=1000&auto=format&fit=crop'
+            FALLBACK_POSTER_DATA_URL
           : anime.posterUrl ||
             distinctHeroBanner ||
-            'https://images.unsplash.com/photo-1614583225154-5fc2d153c391?q=80&w=1000&auto=format&fit=crop';
+            FALLBACK_POSTER_DATA_URL;
         const hasDistinctHero = display.isWideOrUnfolded && Boolean(distinctHeroBanner);
         const currentUtcYear = new Date().getFullYear();
         const parsedReleaseYear =
@@ -2621,7 +2626,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
         return (
           <>
-            {/* Desktop atmospheric cover banner with compact poster positioned on the LEFT so the right/center artwork stays unobstructed */}
+            {/* Desktop atmospheric cover banner with compact poster positioned on the RIGHT (RTL) */}
             <div
               onClick={() => {
                 if (heroBgSrc) setSelectedPhoto(heroBgSrc);
@@ -2634,6 +2639,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 loading="eager"
                 fetchPriority="high"
                 fit="cover"
+                smartWideFallback
                 imgClassName={hasDistinctHero ? 'object-center' : 'object-[center_20%]'}
                 className="w-full h-full"
                 onErrorFallback={(cur) => {
@@ -2645,7 +2651,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/95 via-black/50 to-transparent pointer-events-none" />
 
               <div
-                dir="ltr"
                 className="absolute inset-x-0 bottom-0 z-20 max-w-6xl mx-auto px-5 md:px-7 pb-5 flex items-end justify-between gap-5 lg:gap-7 pointer-events-none"
               >
                 {showCoverCardInHero && anime.posterUrl && (
@@ -2671,7 +2676,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 )}
 
                 <div
-                  dir="rtl"
                   onClick={(e) => e.stopPropagation()}
                   className="pointer-events-auto flex-1 min-w-0 flex flex-col justify-end pb-1 text-right"
                 >

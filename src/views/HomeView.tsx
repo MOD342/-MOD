@@ -49,6 +49,7 @@ import {
   type DualHomeConfig,
 } from '../types/platformConfig';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
+import { recordTelemetryError } from '../utils/errorTelemetry';
 
 interface HomeViewProps {
   onAnimeClick?: (animeId: string, epNum?: string) => void;
@@ -397,7 +398,14 @@ export default function HomeView({
                 };
               }
             }
-          } catch {}
+          } catch (fbErr: any) {
+            recordTelemetryError({
+              source: 'scraper',
+              severity: 'warning',
+              title: 'فشل بديل لوحة الرئيسية',
+              message: fbErr?.message || String(fbErr || 'Unknown fallback error'),
+            });
+          }
         }
 
         return serverData;
@@ -449,7 +457,14 @@ export default function HomeView({
               rescued = fbJson.data;
             }
           }
-        } catch {}
+        } catch (rescueErr: any) {
+          recordTelemetryError({
+            source: 'network',
+            severity: 'warning',
+            title: 'فشل إنقاذ بيانات الرئيسية',
+            message: rescueErr?.message || String(rescueErr || 'Unknown rescue error'),
+          });
+        }
       }
 
       if (gen !== dashboardFetchGenRef.current) return;
@@ -554,7 +569,14 @@ export default function HomeView({
           cachedCloudHistoryRef.current = { uid: user.id, items: cloudItems };
           if (active) setHistory(buildMerged(cloudItems, localList, user.id));
           return;
-        } catch {}
+        } catch (histErr: any) {
+          recordTelemetryError({
+            source: 'firestore',
+            severity: 'warning',
+            title: 'فشل مزامنة سجل المشاهدة السحابي',
+            message: histErr?.message || String(histErr || 'Unknown history sync error'),
+          });
+        }
       } else {
         cachedCloudHistoryRef.current = null;
       }

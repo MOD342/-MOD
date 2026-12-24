@@ -29,6 +29,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { isStaffEmail } from '../services/moderationService';
 import { recordEpisodeWatch } from '../services/gamificationService';
 import { watchHistoryService } from '../services/listService';
+import { recordTelemetryError } from '../utils/errorTelemetry';
 import { db } from '../firebase';
 import {
   collection,
@@ -121,7 +122,6 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const [playerAdShield, setPlayerAdShield] = useState(false);
   const [preferDirectPlayer, setPreferDirectPlayer] = useState(true);
   const [isStageFullscreen, setIsStageFullscreen] = useState(false);
-  const [playerHudVisible, setPlayerHudVisible] = useState(true);
   const [iframeReloadSeed, setIframeReloadSeed] = useState(0);
   const { user, userData, userRole } = useAuth();
   const display = useDeviceDisplay();
@@ -555,27 +555,6 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     };
   }, []);
 
-  // Auto-hide floating player overlay strip after 3.5s of idle
-  useEffect(() => {
-    if (!playerHudVisible) return;
-    const stage = playerStageRef.current;
-    let timerId: number | null = window.setTimeout(() => setPlayerHudVisible(false), 3500);
-    const wakeOverlay = () => {
-      if (timerId !== null) window.clearTimeout(timerId);
-      setPlayerHudVisible(true);
-      timerId = window.setTimeout(() => setPlayerHudVisible(false), 3500);
-    };
-    stage?.addEventListener('pointerdown', wakeOverlay, { passive: true });
-    stage?.addEventListener('pointermove', wakeOverlay, { passive: true });
-    stage?.addEventListener('touchstart', wakeOverlay, { passive: true });
-    return () => {
-      if (timerId !== null) window.clearTimeout(timerId);
-      stage?.removeEventListener('pointerdown', wakeOverlay);
-      stage?.removeEventListener('pointermove', wakeOverlay);
-      stage?.removeEventListener('touchstart', wakeOverlay);
-    };
-  }, [playerHudVisible, activeServerUrl, resolvedIframeUrl, extractedStream?.url]);
-
   const toggleStageFullscreen = React.useCallback(async () => {
     const stage = playerStageRef.current;
     if (!stage) return;
@@ -758,7 +737,14 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           }
         }
       })
-      .catch(() => {
+      .catch((backupErr: any) => {
+        recordTelemetryError({
+          source: 'scraper',
+          severity: 'warning',
+          title: 'فشل جلب السيرفرات الاحتياطية',
+          message: backupErr?.message || String(backupErr || 'Backup server fetch failed'),
+          url: String(activeServerUrl || ''),
+        });
         if (activeEpisodeKeyRef.current === epScopeKey) {
           const currentActiveFailed =
             !activeServerUrl || failedServerUrlsRef.current.has(String(activeServerUrl));
@@ -919,6 +905,9 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                 )
               : null;
             if (nextWatch?.url) {
+              const failedName = pool.find((s: any) => s?.url === url)?.name || 'السيرفر الحالي';
+              const nextName = nextWatch.name || 'سيرفر بديل';
+              setActionNotice(`تعذر تشغيل «${failedName}»، تم التبديل تلقائياً إلى «${nextName}».`);
               handleServerSelect(nextWatch.url, false, pool);
             } else if (
               activeEpisodeKeyRef.current === epScopeSnapshot &&
@@ -928,6 +917,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             ) {
               autoBackupEpRef.current = epScopeSnapshot;
               setDeadServerError(false);
+              setActionNotice('السيرفرات الحالية غير متاحة، جاري البحث تلقائياً عن مصدر بديل...');
               handleFetchBackupServers(true);
             } else {
               setDeadServerError(true);
@@ -990,12 +980,27 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           } else if (isAnime4upVnxPlayerUrl(url)) {
             // Unextracted VnxPlayer cannot play inside an iframe (CSP frame-ancestors); auto-switch to next server
             failedServerUrlsRef.current.add(url);
+            if (episode) {
+              void cloudCatalogService.recordServerOutcome(
+                {
+                  url: episode.id || episode.link || '',
+                  animeId: anime?._id || anime?.malId,
+                  seasonNumber: episode?.seasonNumber || watchSeasonNum || 1,
+                  episodeNum: episode?.num,
+                },
+                url,
+                false,
+              );
+            }
             if (!userInitiated) {
               const pool = explicitServersList || serversRef.current || servers;
               const nextWatch = pool.find(
                 (s: any) => s && s.category !== 'download' && s.url && !failedServerUrlsRef.current.has(s.url),
               );
               if (nextWatch?.url) {
+                const failedName = pool.find((s: any) => s?.url === url)?.name || 'السيرفر الحالي';
+                const nextName = nextWatch.name || 'سيرفر بديل';
+                setActionNotice(`تعذر تشغيل «${failedName}»، تم التبديل تلقائياً إلى «${nextName}».`);
                 handleServerSelect(nextWatch.url, false, pool);
                 return;
               }
@@ -1007,6 +1012,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               ) {
                 autoBackupEpRef.current = epScopeSnapshot;
                 setDeadServerError(false);
+                setActionNotice('السيرفرات الحالية غير متاحة، جاري البحث تلقائياً عن مصدر بديل...');
                 handleFetchBackupServers(true);
                 return;
               }
@@ -1026,7 +1032,18 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             scheduleNextServerWarm(url, explicitServersList || serversRef.current || servers, epScopeSnapshot);
           }
         })
-        .catch(() => {})
+        .catch((extractErr: any) => {
+          const msg = String(extractErr?.message || extractErr || '');
+          if (extractErr?.name !== 'AbortError' && !msg.toLowerCase().includes('abort')) {
+            recordTelemetryError({
+              source: 'scraper',
+              severity: 'warning',
+              title: 'فشل استخراج رابط التشغيل المباشر',
+              message: msg || 'Stream extraction error',
+              url: String(url || ''),
+            });
+          }
+        })
         .finally(() => {
           window.clearTimeout(extractTimer);
           // Only clear spinner if this request is still the active extraction (guards rapid server switching)
@@ -1273,7 +1290,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       }
 
       await downloadViaAuthenticatedFetch(resolvedDownloadUrl, filename, data.sizeBytes);
-    } catch {
+    } catch (dlErr: any) {
+      recordTelemetryError({
+        source: 'network',
+        severity: 'error',
+        title: 'فشل تحميل الحلقة',
+        message: dlErr?.message || String(dlErr || 'Episode download error'),
+      });
       setDownloadFeedback({
         type: 'error',
         text: 'تعذر إكمال التحميل، يرجى المحاولة مرة أخرى أو اختيار خيار آخر.',
@@ -1467,7 +1490,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       });
       void requestSystemStoragePermission();
       await openDownloadManager(targetUrl, filename, data.externalDirectMime || 'video/mp4', dlLoc.relativeDir);
-    } catch {
+    } catch (extDlErr: any) {
+      recordTelemetryError({
+        source: 'network',
+        severity: 'warning',
+        title: 'فشل بدء التنزيل الخارجي',
+        message: extDlErr?.message || String(extDlErr || 'External download error'),
+      });
       setActionNotice('تعذر بدء التنزيل الخارجي، يرجى المحاولة مرة أخرى.');
     } finally {
       setLaunchingExternalDownload(false);
@@ -1884,7 +1913,6 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             return (
               <div
                 ref={playerStageRef}
-                onPointerDown={() => setPlayerHudVisible(true)}
                 className={`theme-keep-dark w-full bg-black relative overflow-hidden ${
                   isStageFullscreen
                     ? 'h-full w-full'
@@ -1954,6 +1982,62 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                         onError={() => {
                           if (embedUrl) {
                             setPreferDirectPlayer(false);
+                            setActionNotice('تعذر البث المباشر، جاري التحويل إلى مشغل السيرفر المدمج...');
+                            return;
+                          }
+                          if (!activeServerUrl) {
+                            setDeadServerError(true);
+                            return;
+                          }
+                          const failedUrl = String(activeServerUrl);
+                          failedServerUrlsRef.current.add(failedUrl);
+                          if (episode) {
+                            void cloudCatalogService.recordServerOutcome(
+                              {
+                                url: episode.id || episode.link || '',
+                                animeId: anime?._id || anime?.malId,
+                                seasonNumber: episode?.seasonNumber || watchSeasonNum || 1,
+                                episodeNum: episode?.num,
+                              },
+                              failedUrl,
+                              false,
+                            );
+                          }
+                          const pool = serversRef.current || servers;
+                          const maxAutoAttempts = Math.min(
+                            8,
+                            Math.max(4, pool.filter((s: any) => s && s.category !== 'download').length),
+                          );
+                          const nextWatch =
+                            failedServerUrlsRef.current.size < maxAutoAttempts
+                              ? pool.find(
+                                  (s: any) =>
+                                    s &&
+                                    s.category !== 'download' &&
+                                    s.url &&
+                                    !failedServerUrlsRef.current.has(s.url),
+                                )
+                              : null;
+                          if (nextWatch?.url) {
+                            manualServerSelectedRef.current = false;
+                            const failedName =
+                              pool.find((s: any) => s?.url === failedUrl)?.name || 'السيرفر الحالي';
+                            const nextName = nextWatch.name || 'سيرفر بديل';
+                            setActionNotice(`توقف «${failedName}»، تم التبديل تلقائياً إلى «${nextName}».`);
+                            handleServerSelect(nextWatch.url, false, pool);
+                          } else if (
+                            activeEpisodeKeyRef.current &&
+                            autoBackupEpRef.current !== activeEpisodeKeyRef.current &&
+                            backupLoadedForEpKey !== activeEpisodeKeyRef.current &&
+                            !loadingBackupServers
+                          ) {
+                            manualServerSelectedRef.current = false;
+                            autoBackupEpRef.current = activeEpisodeKeyRef.current;
+                            setDeadServerError(false);
+                            setActionNotice('تعذر تشغيل السيرفرات الحالية، جاري جلب مصدر بديل...');
+                            handleFetchBackupServers(true);
+                          } else {
+                            setDeadServerError(true);
                           }
                         }}
                       >
@@ -1969,7 +2053,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                         ))}
                       </video>
                     ) : (() => {
-                      const isAntiSandboxHost = /vidmoly|filemoon|dood|ds2play|d0o0d|streamtape|voe\.|mixdrop|megamax|mp4upload|lulustream|luluvid|streamwish|wishfast|embedwish|uqload|vidoza|vtube|netu|hqq|waaw|yourupload|sibnet|ok\.ru|vk\.com|dailymotion|mediafire|sendvid|mega\.nz|drive\.google|fembed|vanfem|upstream|vidspeed|vidshare|sbfast|sbface|emturbovid|turbovid|rubyvid|streamruby|vidhide|earnvids|savefiles|rpmshare|playmogo|anihd|krakenfiles|4shared|vidtube|listeamed|goodstream|videa|myvi|rutube|rumble|hglink|dhcplay|filelions|smoothpre|embed\.su|vidsrc|2embed|autoembed/i.test(
+                      const isAntiSandboxHost = /vidmoly|filemoon|dood|ds2play|d0o0d|d000d|streamtape|voe\.|mixdrop|megamax|share4max|mp4upload|lulustream|luluvid|streamwish|wishfast|embedwish|asnwish|uqload|vidoza|vtube|netu|hqq|waaw|yourupload|sibnet|ok\.ru|vk\.com|vkvideo|dailymotion|mediafire|sendvid|mega\.nz|drive\.google|fembed|vanfem|upstream|vidspeed|vidshare|sbfast|sbface|emturbovid|turbovid|rubyvid|streamruby|vidhide|earnvids|savefiles|rpmshare|playmogo|anihd|krakenfiles|4shared|vidtube|listeamed|goodstream|videa|myvi|rutube|rumble|hglink|dhcplay|filelions|smoothpre|embed\.su|vidsrc|2embed|autoembed|anime4up|witanime|vnx|myseed|spacepowerfan|morencius|player-gateway|\/embed|\/e\/|\/play|stream/i.test(
                         String(embedUrl || ''),
                       );
                       const useSandbox = playerAdShield && !isAntiSandboxHost;
@@ -1990,70 +2074,6 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                         />
                       );
                     })()}
-
-                    {/* Auto-hiding Floating Overlay Controls */}
-                    <div
-                      className={`pointer-events-none absolute top-2 inset-x-2 z-20 flex items-center justify-between gap-2 transition-opacity duration-300 ${
-                        playerHudVisible ? 'opacity-100' : 'opacity-0'
-                      }`}
-                    >
-                      <div className="pointer-events-auto flex items-center gap-1.5 min-w-0">
-                        {activeServerLabel && (
-                          <span className="px-2 py-1 rounded-lg bg-black/75 border border-white/15 text-[10px] font-black text-white/95 truncate max-w-[130px] shadow">
-                            {activeServerLabel}
-                          </span>
-                        )}
-                        {!canPlayDirectVideo && (
-                          <button
-                            type="button"
-                            onClick={() => setPlayerAdShield((v) => !v)}
-                            title={
-                              playerAdShield
-                                ? 'حجب المنبثقات مفعّل (يُعطّل تلقائياً على السيرفرات التي ترفض sandbox)'
-                                : 'وضع التوافق الكامل مع جميع السيرفرات مفعّل (اضغط لتفعيل حجب المنبثقات اختيارياً)'
-                            }
-                            className={`h-8 px-2 rounded-lg border text-[10px] font-black flex items-center gap-1 cursor-pointer transition shadow ${
-                              playerAdShield
-                                ? 'bg-emerald-950/85 border-emerald-400/40 text-emerald-300'
-                                : 'bg-zinc-950/85 border-white/20 text-zinc-200'
-                            }`}
-                          >
-                            {playerAdShield ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
-                            <span className="hidden sm:inline">{playerAdShield ? 'حجب المنبثقات' : 'توافق كامل'}</span>
-                          </button>
-                        )}
-                        {extractedStream?.url && embedUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setPreferDirectPlayer((v) => !v)}
-                            className="h-8 px-2 rounded-lg bg-black/75 hover:bg-black/90 border border-white/15 text-[10px] font-black text-purple-200 cursor-pointer transition shadow"
-                          >
-                            {canPlayDirectVideo ? 'مشغل السيرفر' : 'مشغل مباشر'}
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="pointer-events-auto flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setIframeReloadSeed((n) => n + 1)}
-                          aria-label="إعادة تحميل المشغل"
-                          title="إعادة تحميل المشغل"
-                          className="w-8 h-8 rounded-lg bg-black/75 hover:bg-black/90 border border-white/15 text-white flex items-center justify-center cursor-pointer transition shadow"
-                        >
-                          <RefreshCw size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={toggleStageFullscreen}
-                          aria-label={isStageFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}
-                          title={isStageFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}
-                          className="w-8 h-8 rounded-lg bg-black/75 hover:bg-purple-600/90 border border-white/15 text-white flex items-center justify-center cursor-pointer transition shadow"
-                        >
-                          {isStageFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-                        </button>
-                      </div>
-                    </div>
                   </>
                 ) : (
                   <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-neutral-950 space-y-2.5">
@@ -2096,54 +2116,128 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             : 'p-3.5 sm:p-4 flex-1 overflow-y-auto pb-24 transition-all duration-300'
         }
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-black text-white leading-tight mb-1 tracking-tight">
-                {episode?.title || `الحلقة ${episode?.num}`}
-              </h1>
+        <div className="mb-5 space-y-2.5">
+          {/* Row 1: Episode title on the right, Player controls (Shield, Reload, Fullscreen) directly opposite on the left */}
+          {(() => {
+            const controlEmbedUrl = resolvedIframeUrl || activeServerUrl || '';
+            const controlCanDirectHls =
+              extractedStream?.type === 'hls' &&
+              typeof document !== 'undefined' &&
+              Boolean(document.createElement('video').canPlayType('application/vnd.apple.mpegurl'));
+            const controlCanPlayDirect =
+              Boolean(extractedStream?.url) &&
+              (extractedStream?.type === 'direct' || controlCanDirectHls) &&
+              (preferDirectPlayer || !controlEmbedUrl);
+            return (
+              <div className="flex items-center justify-between gap-2.5">
+                <h1 className="text-xl sm:text-2xl font-black text-white leading-tight tracking-tight truncate min-w-0">
+                  {episode?.title || `الحلقة ${episode?.num}`}
+                </h1>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {extractedStream?.url && controlEmbedUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setPreferDirectPlayer((v) => !v)}
+                      className="h-9 px-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-black text-purple-200 cursor-pointer transition whitespace-nowrap"
+                    >
+                      {controlCanPlayDirect ? 'مشغل السيرفر' : 'مشغل مباشر'}
+                    </button>
+                  )}
+                  {!controlCanPlayDirect && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPlayerAdShield((prev) => {
+                          const next = !prev;
+                          if (next) {
+                            setActionNotice('تم تفعيل الحماية — إذا رفض السيرفر العرض أعد إيقافها للتوافق الكامل.');
+                          }
+                          return next;
+                        })
+                      }
+                      aria-label={playerAdShield ? 'تعطيل الحماية' : 'تفعيل الحماية'}
+                      title={
+                        playerAdShield
+                          ? 'الحماية مفعّلة (تُعطّل تلقائياً على السيرفرات التي ترفض sandbox)'
+                          : 'التوافق الكامل مفعّل (اضغط لتفعيل الحماية اختيارياً)'
+                      }
+                      className={`h-9 px-2.5 rounded-xl border text-[11px] font-black flex items-center gap-1 cursor-pointer transition shrink-0 ${
+                        playerAdShield
+                          ? 'bg-emerald-950/70 border-emerald-400/40 text-emerald-300'
+                          : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-200'
+                      }`}
+                    >
+                      {playerAdShield ? <ShieldCheck size={15} /> : <ShieldAlert size={15} />}
+                      <span className="hidden sm:inline">{playerAdShield ? 'الحماية' : 'توافق كامل'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIframeReloadSeed((n) => n + 1)}
+                    aria-label="إعادة تحميل المشغل"
+                    title="إعادة تحميل المشغل"
+                    className="w-9 h-9 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 hover:text-white flex items-center justify-center cursor-pointer transition shrink-0"
+                  >
+                    <RefreshCw size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleStageFullscreen}
+                    aria-label={isStageFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}
+                    title={isStageFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}
+                    className="w-9 h-9 rounded-xl bg-neutral-900 hover:bg-purple-600/80 border border-neutral-800 hover:border-purple-500/60 text-neutral-200 hover:text-white flex items-center justify-center cursor-pointer transition shrink-0"
+                  >
+                    {isStageFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Row 2: Anime title & Prev/Next episode navigation */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (onAnimeClick) onAnimeClick();
+                else onBack();
+              }}
+              className="text-xs sm:text-sm text-neutral-400 hover:text-purple-400 font-bold transition inline-flex items-center gap-1.5 cursor-pointer min-w-0"
+            >
+              <Tv size={13} className="text-purple-400 shrink-0" />
+              <span className="truncate">{unifiedAnimeTitle}</span>
+              {anime?.seasonsList?.length > 1 ? ` • الموسم ${watchSeasonNum}` : ''}
+            </button>
+
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
+                disabled={!prevEpisode}
                 onClick={() => {
-                  if (onAnimeClick) onAnimeClick();
-                  else onBack();
+                  if (prevEpisode) {
+                    setEpisode(prevEpisode);
+                    if (onEpisodeSelect) onEpisodeSelect(prevEpisode);
+                  }
                 }}
-                className="text-xs sm:text-sm text-neutral-400 hover:text-purple-400 font-bold transition inline-flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 disabled:opacity-35 disabled:pointer-events-none border border-neutral-800 text-xs font-black text-neutral-200 transition cursor-pointer"
               >
-                <Tv size={13} className="text-purple-400 shrink-0" />
-                <span className="truncate">{unifiedAnimeTitle}</span>
-                {anime?.seasonsList?.length > 1 ? ` • الموسم ${watchSeasonNum}` : ''}
+                الحلقة السابقة
+              </button>
+              <button
+                type="button"
+                disabled={!nextEpisode}
+                onClick={() => {
+                  if (nextEpisode) {
+                    setEpisode(nextEpisode);
+                    if (onEpisodeSelect) onEpisodeSelect(nextEpisode);
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-35 disabled:pointer-events-none text-xs font-black text-white shadow-md shadow-purple-600/20 transition cursor-pointer"
+              >
+                الحلقة التالية
               </button>
             </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={!prevEpisode}
-              onClick={() => {
-                if (prevEpisode) {
-                  setEpisode(prevEpisode);
-                  if (onEpisodeSelect) onEpisodeSelect(prevEpisode);
-                }
-              }}
-              className="px-3.5 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 disabled:opacity-35 disabled:pointer-events-none border border-neutral-800 text-xs font-black text-neutral-200 transition cursor-pointer"
-            >
-              الحلقة السابقة
-            </button>
-            <button
-              type="button"
-              disabled={!nextEpisode}
-              onClick={() => {
-                if (nextEpisode) {
-                  setEpisode(nextEpisode);
-                  if (onEpisodeSelect) onEpisodeSelect(nextEpisode);
-                }
-              }}
-              className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-35 disabled:pointer-events-none text-xs font-black text-white shadow-md shadow-purple-600/20 transition cursor-pointer"
-            >
-              الحلقة التالية
-            </button>
           </div>
         </div>
 

@@ -1004,44 +1004,40 @@ export default function MangaDetailsView({
 
           if (!display.isWideOrUnfolded) {
             return (
-              <>
+              <div
+                onClick={() => {
+                  if (heroPosterSrc) setLightboxImage({ src: heroPosterSrc, caption: unifiedMangaTitle });
+                }}
+                className="theme-keep-dark relative w-full bg-[#09090d] overflow-hidden cursor-zoom-in border-b border-white/10"
+              >
+                <div className="absolute inset-0">
+                  {heroPosterSrc && (
+                    <ContainedArtwork
+                      src={heroPosterSrc}
+                      alt={unifiedMangaTitle}
+                      loading="eager"
+                      fetchPriority="high"
+                      fit="cover"
+                      imgClassName="object-[center_18%]"
+                      className="w-full h-full"
+                    />
+                  )}
+                </div>
+
                 <div
-                  onClick={() => {
-                    if (heroPosterSrc) setLightboxImage({ src: heroPosterSrc, caption: unifiedMangaTitle });
-                  }}
-                  className="theme-keep-dark relative w-full bg-[#09090d] overflow-hidden cursor-zoom-in border-b border-white/10"
+                  className={`relative z-20 flex flex-col justify-end px-4 pb-3.5 gap-2.5 ${
+                    display.isCoverScreen ? 'min-h-[380px] pt-[155px]' : 'min-h-[470px] sm:min-h-[500px] pt-[215px]'
+                  }`}
                 >
-                  <div className="absolute inset-0">
-                    {heroPosterSrc && (
-                      <ContainedArtwork
-                        src={heroPosterSrc}
-                        alt={unifiedMangaTitle}
-                        loading="eager"
-                        fetchPriority="high"
-                        fit="cover"
-                        imgClassName="object-[center_18%]"
-                        className="w-full h-full"
-                      />
-                    )}
+                  {titleAndBadges}
+                  <div onClick={(e) => e.stopPropagation()}>
+                    {primaryActionBar}
                   </div>
-                  <div className="absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-black via-black/75 to-transparent pointer-events-none" />
-
-                  <div
-                    className={`relative z-20 flex flex-col justify-end px-4 pb-4 space-y-2.5 ${
-                      display.isCoverScreen ? 'min-h-[340px] pt-[150px]' : 'min-h-[420px] sm:min-h-[460px] pt-[210px]'
-                    }`}
-                  >
-                    {titleAndBadges}
-                    <div onClick={(e) => e.stopPropagation()}>
-                      {primaryActionBar}
-                    </div>
+                  <div onClick={(e) => e.stopPropagation()}>
+                    {tabsBar}
                   </div>
                 </div>
-
-                <div className="max-w-6xl mx-auto px-4 mt-2.5 relative z-10">
-                  {tabsBar}
-                </div>
-              </>
+              </div>
             );
           }
 
@@ -1051,7 +1047,7 @@ export default function MangaDetailsView({
                 onClick={() => {
                   if (heroPosterSrc) setLightboxImage({ src: heroPosterSrc, caption: unifiedMangaTitle });
                 }}
-                className="theme-keep-dark relative w-full bg-[#0c0c10] overflow-hidden cursor-zoom-in h-[300px] md:h-[360px] lg:h-[420px] xl:h-[460px] border-b border-white/10"
+                className="theme-keep-dark relative w-full bg-[#09090d] overflow-hidden cursor-zoom-in h-[290px] md:h-[340px] lg:h-[390px] xl:h-[430px] border-b border-white/10"
               >
                 {heroPosterSrc && (
                   <ContainedArtwork
@@ -1060,13 +1056,14 @@ export default function MangaDetailsView({
                     loading="eager"
                     fetchPriority="high"
                     fit="cover"
+                    smartWideFallback
                     imgClassName={hasDistinctHero ? 'object-center' : 'object-[center_20%]'}
                     className="w-full h-full"
                   />
                 )}
-                <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/95 via-black/55 to-transparent pointer-events-none" />
+                <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/95 via-black/50 to-transparent pointer-events-none" />
 
-                <div className="absolute inset-x-0 bottom-0 z-20 max-w-6xl mx-auto px-5 md:px-7 pb-5 flex items-end gap-5 lg:gap-7 pointer-events-none">
+                <div className="absolute inset-x-0 bottom-0 z-20 max-w-6xl mx-auto px-5 md:px-7 pb-5 flex items-end justify-between gap-5 lg:gap-7 pointer-events-none">
                   {showCoverCardInHero && manga.posterUrl && (
                     <button
                       type="button"
@@ -1075,7 +1072,7 @@ export default function MangaDetailsView({
                         setLightboxImage({ src: manga.posterUrl, caption: unifiedMangaTitle });
                       }}
                       aria-label="تكبير صورة الغلاف"
-                      className="relative hidden md:block h-[200px] md:h-[250px] lg:h-[300px] xl:h-[340px] aspect-[2/3] rounded-2xl overflow-hidden border border-white/25 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/50 transition"
+                      className="relative h-[156px] md:h-[192px] lg:h-[228px] xl:h-[256px] aspect-[2/3] rounded-2xl overflow-hidden border border-white/25 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/50 transition"
                     >
                       <ContainedArtwork
                         src={manga.posterUrl}
@@ -1090,15 +1087,15 @@ export default function MangaDetailsView({
                   )}
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="pointer-events-auto flex-1 min-w-0 flex flex-col gap-3 pb-1 text-right"
+                    className="pointer-events-auto flex-1 min-w-0 flex flex-col justify-end pb-1 text-right"
                   >
                     {titleAndBadges}
-                    {primaryActionBar}
                   </div>
                 </div>
               </div>
 
-              <div className="max-w-6xl mx-auto px-5 md:px-7 pt-3">
+              <div className="max-w-6xl mx-auto px-5 md:px-7 mt-3 relative z-10 space-y-2.5">
+                {primaryActionBar}
                 {tabsBar}
               </div>
             </>

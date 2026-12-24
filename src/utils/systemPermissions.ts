@@ -65,7 +65,7 @@ export function resolveNotificationAppIconUrl(): string {
 
 export function resolveNotificationBadgeUrl(): string {
   if (typeof window === 'undefined') {
-    return `${getEffectivePermanentApiUrl()}/notif_badge.png?v=3`;
+    return `${getEffectivePermanentApiUrl()}/notif_badge.png?v=4`;
   }
   const protocol = window.location.protocol;
   const host = window.location.hostname;
@@ -75,12 +75,12 @@ export function resolveNotificationBadgeUrl(): string {
     (protocol !== 'http:' && protocol !== 'https:') ||
     (host === 'localhost' && !window.location.port)
   ) {
-    return `${getEffectivePermanentApiUrl()}/notif_badge.png?v=3`;
+    return `${getEffectivePermanentApiUrl()}/notif_badge.png?v=4`;
   }
   try {
-    return new URL('notif_badge.png?v=3', `${window.location.origin}/`).toString();
+    return new URL('notif_badge.png?v=4', `${window.location.origin}/`).toString();
   } catch {
-    return `${getEffectivePermanentApiUrl()}/notif_badge.png?v=3`;
+    return `${getEffectivePermanentApiUrl()}/notif_badge.png?v=4`;
   }
 }
 

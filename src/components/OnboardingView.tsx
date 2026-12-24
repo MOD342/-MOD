@@ -21,9 +21,9 @@ import {
   markOnboardingCompleted,
   type HomeMode,
 } from '../utils/appPreferences';
-import heroArtwork from '../assets/images/onboarding_hero_artwork_1795341975256.jpg';
-import animeCardArtwork from '../assets/images/choice_anime_card_1795341976426.jpg';
-import mangaCardArtwork from '../assets/images/choice_manga_card_1795341976327.jpg';
+import heroArtwork from '../assets/images/onboarding_hero_artwork_1795341975256.webp';
+import animeCardArtwork from '../assets/images/choice_anime_card_1795341976426.webp';
+import mangaCardArtwork from '../assets/images/choice_manga_card_1795341976327.webp';
 
 interface OnboardingViewProps {
   onComplete: (chosenHome: HomeMode) => void;

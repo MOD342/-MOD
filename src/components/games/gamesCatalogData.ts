@@ -1,9 +1,9 @@
 import { ANIME_FIGHTER_DECK } from "../../services/arenaCalendarEngine";
-import shinobiDojoBg from '../../assets/images/anime_shinobi_dojo_world_1791458726380.jpg';
-import cosmicBeamBg from '../../assets/images/anime_cosmic_beam_clash_1791458749014.jpg';
-import shadowDungeonBg from '../../assets/images/anime_shadow_dungeon_boss_1791458737559.jpg';
-import colosseumWorldBg from '../../assets/images/anime_arena_colosseum_world_1791458713003.jpg';
-import throneHallBg from '../../assets/images/anime_tournament_throne_hall_1791458763249.jpg';
+import shinobiDojoBg from '../../assets/images/anime_shinobi_dojo_world_1791458726380.webp';
+import cosmicBeamBg from '../../assets/images/anime_cosmic_beam_clash_1791458749014.webp';
+import shadowDungeonBg from '../../assets/images/anime_shadow_dungeon_boss_1791458737559.webp';
+import colosseumWorldBg from '../../assets/images/anime_arena_colosseum_world_1791458713003.webp';
+import throneHallBg from '../../assets/images/anime_tournament_throne_hall_1791458763249.webp';
 
 export const ANIME_WORLD_BACKGROUNDS = {
   colosseum: colosseumWorldBg,

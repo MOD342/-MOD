@@ -1972,31 +1972,47 @@ async function handleEdgePushRoutes(
 
     try {
       const authCtx = await getGoogleServiceAccessToken(env);
-      const jobs: Array<Promise<boolean>> = [
-        updateFcmTopicSubscription(
-          authCtx.accessToken,
-          fcmToken,
-          FCM_TOPICS.ALL_DEVICES,
-          systemEnabled,
-        ),
-        updateFcmTopicSubscription(
-          authCtx.accessToken,
-          fcmToken,
-          FCM_TOPICS.EPISODES_ALL,
-          systemEnabled && episodesScope === 'all',
-        ),
-        updateFcmTopicSubscription(
-          authCtx.accessToken,
-          fcmToken,
-          FCM_TOPICS.MANGA_ALL,
-          systemEnabled && mangaScope === 'all',
-        ),
-        updateFcmTopicSubscription(
-          authCtx.accessToken,
-          fcmToken,
-          FCM_TOPICS.SYSTEM_BROADCASTS,
-          systemEnabled && systemBroadcasts,
-        ),
+      const namedJobs: Array<{ topic: string; core: boolean; promise: Promise<boolean> }> = [
+        {
+          topic: FCM_TOPICS.ALL_DEVICES,
+          core: systemEnabled,
+          promise: updateFcmTopicSubscription(
+            authCtx.accessToken,
+            fcmToken,
+            FCM_TOPICS.ALL_DEVICES,
+            systemEnabled,
+          ),
+        },
+        {
+          topic: FCM_TOPICS.EPISODES_ALL,
+          core: systemEnabled && episodesScope === 'all',
+          promise: updateFcmTopicSubscription(
+            authCtx.accessToken,
+            fcmToken,
+            FCM_TOPICS.EPISODES_ALL,
+            systemEnabled && episodesScope === 'all',
+          ),
+        },
+        {
+          topic: FCM_TOPICS.MANGA_ALL,
+          core: systemEnabled && mangaScope === 'all',
+          promise: updateFcmTopicSubscription(
+            authCtx.accessToken,
+            fcmToken,
+            FCM_TOPICS.MANGA_ALL,
+            systemEnabled && mangaScope === 'all',
+          ),
+        },
+        {
+          topic: FCM_TOPICS.SYSTEM_BROADCASTS,
+          core: systemEnabled && systemBroadcasts,
+          promise: updateFcmTopicSubscription(
+            authCtx.accessToken,
+            fcmToken,
+            FCM_TOPICS.SYSTEM_BROADCASTS,
+            systemEnabled && systemBroadcasts,
+          ),
+        },
       ];
 
       const trackedTitlesRaw: unknown[] = [
@@ -2016,7 +2032,11 @@ async function handleEdgePushRoutes(
       ).slice(0, 15);
       const trackedTopicSet = new Set(trackedTopics);
       for (const topic of trackedTopics) {
-        jobs.push(updateFcmTopicSubscription(authCtx.accessToken, fcmToken, topic, true));
+        namedJobs.push({
+          topic,
+          core: false,
+          promise: updateFcmTopicSubscription(authCtx.accessToken, fcmToken, topic, true),
+        });
       }
 
       if (Array.isArray(body?.untrackedTopics)) {
@@ -2029,18 +2049,33 @@ async function handleEdgePushRoutes(
           ),
         );
         for (const t of toUnsubscribe) {
-          jobs.push(updateFcmTopicSubscription(authCtx.accessToken, fcmToken, t, false));
+          namedJobs.push({
+            topic: t,
+            core: false,
+            promise: updateFcmTopicSubscription(authCtx.accessToken, fcmToken, t, false),
+          });
         }
       }
 
-      await Promise.all(jobs);
-      return jsonResponse({
-        success: true,
-        subscribedTrackedTopics: trackedTopics,
-      });
+      const settled = await Promise.all(
+        namedJobs.map(async (j) => ({ topic: j.topic, core: j.core, ok: await j.promise })),
+      );
+      const failedTopics = settled.filter((r) => !r.ok).map((r) => r.topic);
+      const coreRequired = settled.filter((r) => r.core);
+      const coreOk = coreRequired.length === 0 || coreRequired.every((r) => r.ok);
+
+      return jsonResponse(
+        {
+          success: coreOk,
+          topicsVerified: coreOk,
+          subscribedTrackedTopics: trackedTopics.filter((t) => !failedTopics.includes(t)),
+          ...(failedTopics.length > 0 ? { failedTopics } : {}),
+        },
+        coreOk ? 200 : 502,
+      );
     } catch (err: any) {
       return jsonResponse(
-        { success: false, message: err?.message || 'فشل تسجيل موضوعات الإشعارات.' },
+        { success: false, topicsVerified: false, message: err?.message || 'فشل تسجيل موضوعات الإشعارات.' },
         502,
       );
     }

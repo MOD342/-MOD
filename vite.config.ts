@@ -1,7 +1,21 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'fs';
 import path from 'path';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
+
+function excludeTempAistudioAssets(): Plugin {
+  return {
+    name: 'exclude-temp-aistudio-assets',
+    apply: 'build',
+    closeBundle() {
+      const tempDir = path.resolve(__dirname, 'dist', 'assets', 'aistudio');
+      if (fs.existsSync(tempDir)) {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    },
+  };
+}
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
@@ -12,7 +26,7 @@ export default defineConfig(({ mode }) => {
   return {
     // مسار نسبي إجباري لضمان تحميل الأصول داخل حزمة Capacitor / Android WebView (APK)
     base: './',
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), excludeTempAistudioAssets()],
     define: {
       'import.meta.env.VITE_API_URL': JSON.stringify(resolvedApiUrl),
     },
@@ -47,13 +61,23 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (id.includes('node_modules')) {
-              if (id.includes('firebase')) return 'vendor-firebase';
-              if (id.includes('motion') || id.includes('framer-motion')) return 'vendor-motion';
-              if (id.includes('lucide-react')) return 'vendor-icons';
-              if (id.includes('hls.js')) return 'vendor-hls';
-              if (id.includes('/three/') || id.includes('\\three\\') || id.includes('three/build')) return 'vendor-three';
+            const norm = id.replace(/\\/g, '/');
+            if (norm.includes('node_modules')) {
+              if (norm.includes('firebase')) return 'vendor-firebase';
+              if (norm.includes('motion') || norm.includes('framer-motion')) return 'vendor-motion';
+              if (norm.includes('lucide-react')) return 'vendor-icons';
+              if (norm.includes('hls.js')) return 'vendor-hls';
+              if (norm.includes('/three/') || norm.includes('three/build')) return 'vendor-three';
               return 'vendor-core';
+            }
+            if (norm.includes('/src/services/downloadManagerService') || norm.includes('/src/utils/deviceDownloadStorage')) {
+              return 'app-downloads';
+            }
+            if (norm.includes('/src/services/scraperService') || norm.includes('/src/services/cloudCatalogService')) {
+              return 'app-catalog';
+            }
+            if (norm.includes('/src/services/mangaService')) {
+              return 'app-manga-api';
             }
           },
         },

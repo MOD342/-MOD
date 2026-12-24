@@ -119,12 +119,18 @@
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     
     <script>
-      // وضع الاتصال المباشر بدون تخزين مؤقت: تنظيف وإلغاء أي Service Worker أو CacheStorage قديم في المتصفح
-      if ('caches' in window) {
-        caches.keys().then((names) => {
-          names.forEach((name) => caches.delete(name));
-        }).catch(() => {});
-      }
+      // تنظيف CacheStorage القديم مرة واحدة فقط لتسريع الإقلاع في الزيارات المتكررة
+      try {
+        if ('caches' in window && window.localStorage.getItem('otaku_cache_purged_v2') !== '1') {
+          caches.keys().then((names) => {
+            Promise.all(names.map((name) => caches.delete(name)))
+              .then(() => {
+                try { window.localStorage.setItem('otaku_cache_purged_v2', '1'); } catch (e) {}
+              })
+              .catch(() => {});
+          }).catch(() => {});
+        }
+      } catch (e) {}
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.getRegistrations().then((registrations) => {
           for (const reg of registrations) {
