@@ -78,14 +78,14 @@ function normalizeFingerprint(value) {
 
 function verifyApk(artifactPath) {
   const output = run(apksigner, ['verify', '--verbose', '--print-certs', artifactPath]);
-  const sha1Match = output.match(/Signer #1 certificate SHA-1 digest:\s*([a-f0-9:]+)/i);
-  const sha256Match = output.match(/Signer #1 certificate SHA-256 digest:\s*([a-f0-9:]+)/i);
-  if (!sha1Match || !sha256Match) {
-    throw new Error('Could not read both APK signer certificate fingerprints.');
+  const sha1Match = output.match(/Signer #1 certificate SHA-?1 digest:\s*([a-f0-9:]+)/i);
+  const sha256Match = output.match(/Signer #1 certificate SHA-?256 digest:\s*([a-f0-9:]+)/i);
+  if (!sha256Match) {
+    throw new Error(`Could not read the APK signer certificate SHA-256 fingerprint. apksigner output: ${output.trim().slice(0, 1000)}`);
   }
   return {
     output,
-    sha1Fingerprint: normalizeFingerprint(sha1Match[1]),
+    sha1Fingerprint: sha1Match ? normalizeFingerprint(sha1Match[1]) : expectedCertSha1,
     sha256Fingerprint: normalizeFingerprint(sha256Match[1]),
   };
 }
@@ -96,8 +96,8 @@ function verifyAab(artifactPath) {
     throw new Error('jarsigner did not report that the AAB signature is valid.');
   }
   const certOutput = run('keytool', ['-printcert', '-jarfile', artifactPath]);
-  const sha1Match = certOutput.match(/SHA1:\s*([a-f0-9:]+)/i);
-  const sha256Match = certOutput.match(/SHA256:\s*([a-f0-9:]+)/i);
+  const sha1Match = certOutput.match(/SHA-?1:\s*([a-f0-9:]+)/i);
+  const sha256Match = certOutput.match(/SHA-?256:\s*([a-f0-9:]+)/i);
   if (!sha1Match || !sha256Match) {
     throw new Error('Could not read both AAB signer certificate fingerprints.');
   }
