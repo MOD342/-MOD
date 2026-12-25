@@ -90,10 +90,10 @@ jobs:
               pkg = client.get("client_info", {}).get("android_client_info", {}).get("package_name")
               if pkg:
                   pkgs.append(pkg)
-          if pkgs and "com.otakuhub.app" not in pkgs:
-              print(f"::warning::google-services.json packages {pkgs} do not include com.otakuhub.app")
-          elif pkgs:
-              print(f"Verified google-services.json for packages: {pkgs}")
+          if "com.otakuhub.app" not in pkgs:
+              print(f"::error::google-services.json packages {pkgs} do not include com.otakuhub.app. Register this Android package in Firebase and update the GOOGLE_SERVICES_JSON repository secret.")
+              sys.exit(1)
+          print(f"Verified google-services.json for packages: {pkgs}")
 
           with open("google-services.json", "w", encoding="utf-8") as f:
               f.write(cleaned + "\n")
