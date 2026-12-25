@@ -69,7 +69,12 @@ function findArtifact(metadataPath, expectedType, expectedFile) {
   if (!existsSync(artifactPath)) {
     throw new Error(`${expectedType} artifact not found: ${artifactPath}`);
   }
-  return { artifactPath, versionCode: element.versionCode, versionName: element.versionName };
+  return {
+    artifactPath,
+    package: metadata.applicationId,
+    versionCode: element.versionCode,
+    versionName: element.versionName,
+  };
 }
 
 function normalizeFingerprint(value) {
@@ -112,8 +117,13 @@ function sha256File(filePath) {
   return createHash('sha256').update(readFileSync(filePath)).digest('hex').toUpperCase();
 }
 
-function describeArtifact(format, metadataPath, expectedType, expectedFile, verifySignature) {
-  const artifact = findArtifact(metadataPath, expectedType, expectedFile);
+function describeArtifact(format, artifact, verifySignature) {
+  if (!existsSync(artifact.artifactPath)) {
+    throw new Error(`${format} artifact not found: ${artifact.artifactPath}`);
+  }
+  if (artifact.package !== expectedPackage) {
+    throw new Error(`${format} package is ${artifact.package}, expected ${expectedPackage}.`);
+  }
   const verified = verifySignature(artifact.artifactPath);
   if (verified.sha1Fingerprint !== expectedCertSha1) {
     throw new Error(
@@ -143,16 +153,18 @@ function describeArtifact(format, metadataPath, expectedType, expectedFile, veri
 
 const apk = describeArtifact(
   'APK',
-  path.join(rootDir, 'android/app/build/outputs/apk/release/output-metadata.json'),
-  'APK',
-  'app-release.apk',
+  findArtifact(
+    path.join(rootDir, 'android/app/build/outputs/apk/release/output-metadata.json'),
+    'APK',
+    'app-release.apk',
+  ),
   verifyApk,
 );
+const aabPath = path.join(rootDir, 'android/app/build/outputs/bundle/release/app-release.aab');
+// Gradle does not emit bundle output metadata; both release artifacts share the APK variant metadata.
 const aab = describeArtifact(
   'AAB',
-  path.join(rootDir, 'android/app/build/outputs/bundle/release/output-metadata.json'),
-  'BUNDLE',
-  'app-release.aab',
+  { ...apk, artifactPath: aabPath, file: path.basename(aabPath) },
   verifyAab,
 );
 
