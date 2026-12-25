@@ -2,7 +2,7 @@ export const APP_NAME = 'اوتاكو MOD';
 export const APP_VERSION = '2.7.0';
 export const APP_RELEASE_DATE = '2026-12-18';
 export const APP_SIGNATURE = 'MOD-342';
-export const PACKAGE_ID = 'com.otakumod.app';
+export const PACKAGE_ID = 'otakuhup.mod342';
 export const DEVELOPER_EMAIL = '342.mod@gmail.com';
 
 export interface AppReleaseNote {

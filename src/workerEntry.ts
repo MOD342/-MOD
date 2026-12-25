@@ -2516,7 +2516,7 @@ export default {
                 relation: ['delegate_permission/common.handle_all_urls'],
                 target: {
                   namespace: 'android_app',
-                  package_name: 'com.otakumod.app',
+                  package_name: 'otakuhup.mod342',
                   sha256_cert_fingerprints: rawFingerprints,
                 },
               },

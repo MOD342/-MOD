@@ -85,8 +85,8 @@ jobs:
               pkg = client.get("client_info", {}).get("android_client_info", {}).get("package_name")
               if pkg:
                   pkgs.append(pkg)
-          if pkgs and "com.otakumod.app" not in pkgs:
-              print(f"::warning::google-services.json packages {pkgs} do not include com.otakumod.app")
+          if pkgs and "otakuhup.mod342" not in pkgs:
+              print(f"::warning::google-services.json packages {pkgs} do not include otakuhup.mod342")
           elif pkgs:
               print(f"Verified google-services.json for packages: {pkgs}")
 

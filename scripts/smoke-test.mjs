@@ -269,8 +269,8 @@ test('anti-tampering guards remain wired across Android, CI, Vite, and app entry
   assert.ok(androidCfg.includes('getIntegritySnapshot'), 'AndroidNativeBridge must expose getIntegritySnapshot');
   assert.ok(androidCfg.includes('ZORYX_PROGUARD_RULES_V4'), 'ProGuard rules must be bumped to V4');
   assert.ok(
-    !androidCfg.includes('-keep class com.otakumod.app.** { *; }'),
-    'ProGuard must not keep all internal com.otakumod.app classes unobfuscated'
+    !androidCfg.includes('-keep class otakuhup.mod342.** { *; }'),
+    'ProGuard must not keep all internal otakuhup.mod342 classes unobfuscated'
   );
   assert.ok(workflow.includes('expectedCertSha256'), 'build-apk.yml must pass expectedCertSha256 to Gradle');
   assert.ok(workflow.includes('EXPECTED_CERT_SHA256'), 'build-apk.yml must extract and verify EXPECTED_CERT_SHA256');
