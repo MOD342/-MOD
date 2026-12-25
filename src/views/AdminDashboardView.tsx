@@ -327,6 +327,7 @@ export default function AdminDashboardView({
     dailyViews: {}
   });
   const [isSavingSettings, setIsSavingSettings] = useState(false);
+  const lastHydratedSettingsUidRef = useRef<string | null>(null);
 
   // Scraper Queue & Maintenance States
   const [queueStatus, setQueueStatus] = useState<any>(null);
@@ -471,10 +472,12 @@ export default function AdminDashboardView({
           moderationService.getGlobalSettings('sourcesRegistry')
         ]);
         const activeTag = typeof document !== 'undefined' ? document.activeElement?.tagName : undefined;
-        const isTypingInForm = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+        const isTypingInForm = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
         const isEditingApiUrl =
           typeof document !== 'undefined' &&
           document.activeElement?.getAttribute('data-admin-api-url') === 'true';
+        const currentUid = auth.currentUser?.uid || authUser?.uid || authUser?.id || 'anon';
+        const shouldHydrateSettings = lastHydratedSettingsUidRef.current !== currentUid;
 
         if (sourcesCfg && Array.isArray(sourcesCfg.sources)) {
           const normSources = setRuntimeSourcesRegistry(sourcesCfg, true);
@@ -495,7 +498,8 @@ export default function AdminDashboardView({
           if (apiCfg.updatedAtIso) setApiUrlUpdatedAtIso(String(apiCfg.updatedAtIso));
           if (apiCfg.updatedByEmail) setApiUrlUpdatedBy(String(apiCfg.updatedByEmail));
         }
-        if (sliderCfg && !isTypingInForm) {
+        if (sliderCfg && shouldHydrateSettings && !isTypingInForm) {
+          lastHydratedSettingsUidRef.current = currentUid;
           const normalizedDualHome = normalizeDualHomeConfig(sliderCfg.dualHomeConfig);
           setSliderLimit(Math.min(10, Math.max(1, Number(sliderCfg.limit) || 5)));
           setSliderSeason(sliderCfg.season || 'auto');
@@ -528,12 +532,12 @@ export default function AdminDashboardView({
           setHiddenMangaList(hManga);
           writeCachedMangaCuration({ pinnedManga: pManga, hiddenManga: hManga });
         }
-        if (tgCfg && !isTypingInForm) {
+        if (tgCfg && shouldHydrateSettings && !isTypingInForm) {
           if (tgCfg.helpTelegramUrl) setHelpTelegramUrl(tgCfg.helpTelegramUrl);
           if (tgCfg.groupTelegramUrl) setGroupTelegramUrl(tgCfg.groupTelegramUrl);
           if (tgCfg.donateTelegramUrl) setDonateTelegramUrl(tgCfg.donateTelegramUrl);
         }
-        if (monCfg && !isTypingInForm) {
+        if (monCfg && shouldHydrateSettings && !isTypingInForm) {
           if (monCfg.mode) setMonetizationMode(monCfg.mode);
           if (monCfg.directLinkUrl && !monCfg.directLinkUrl.includes('effectivecpmnetwork.com')) {
             setDirectLinkUrl(monCfg.directLinkUrl);
@@ -1719,8 +1723,8 @@ export default function AdminDashboardView({
         `تحديث القائمة (${pList.length} أنمي مثبت، ${hList.length} أنمي مخفي)`
       );
       notify('تم حفظ وتطبيق إعدادات تثبيت وإخفاء الأنميات فوراً');
-    } catch {
-      notify('تعذر حفظ إعدادات الفلترة والتثبيت', 'error');
+    } catch (err: any) {
+      notify(err?.message || 'تعذر حفظ إعدادات الفلترة والتثبيت', 'error');
     } finally {
       setIsSavingCuration(false);
     }
@@ -1744,8 +1748,8 @@ export default function AdminDashboardView({
         `تحديث القائمة (${pList.length} عمل مثبت، ${hList.length} عمل مخفي)`
       );
       notify('تم حفظ وتطبيق إعدادات تثبيت وإخفاء المانجا والمانهوا فوراً');
-    } catch {
-      notify('تعذر حفظ إعدادات تثبيت المانجا والمانهوا', 'error');
+    } catch (err: any) {
+      notify(err?.message || 'تعذر حفظ إعدادات تثبيت المانجا والمانهوا', 'error');
     } finally {
       setIsSavingCuration(false);
     }
@@ -1846,6 +1850,7 @@ export default function AdminDashboardView({
       setMangaBannerSpeed(clampedMangaSpeed);
       setDualHomeConfig(safeDualHome);
 
+      const updatedAt = new Date().toISOString();
       const payload = {
         limit: clampedAnimeLimit,
         season: sliderSeason,
@@ -1861,19 +1866,15 @@ export default function AdminDashboardView({
         mangaBannerSpeed: clampedMangaSpeed,
         mangaAnnouncement,
         dualHomeConfig: safeDualHome,
-        updatedAt: new Date().toISOString()
+        updatedAt,
       };
-      await moderationService.updateGlobalSettings('slider', payload);
-      writeCachedSliderSettings(payload);
-
-      await moderationService.updateGlobalSettings('telegramLinks', {
+      const tgPayload = {
         helpTelegramUrl,
         groupTelegramUrl,
         donateTelegramUrl,
-        updatedAt: new Date().toISOString()
-      });
-
-      await moderationService.updateGlobalSettings('monetization', {
+        updatedAt,
+      };
+      const monPayload = {
         mode: monetizationMode,
         directLinkUrl,
         backupDirectLinkUrl,
@@ -1890,15 +1891,43 @@ export default function AdminDashboardView({
         enableAdCosmeticTrials,
         enableVipShowcase,
         customAds: customAdsList,
-        updatedAt: new Date().toISOString()
-      });
+        updatedAt,
+      };
+
+      const [sliderRes, tgRes, monRes] = await Promise.allSettled([
+        moderationService.updateGlobalSettings('slider', payload),
+        moderationService.updateGlobalSettings('telegramLinks', tgPayload),
+        moderationService.updateGlobalSettings('monetization', monPayload),
+      ]);
+
+      if (sliderRes.status === 'fulfilled') {
+        writeCachedSliderSettings(payload);
+      }
+
+      const failures: string[] = [];
+      if (sliderRes.status === 'rejected') failures.push(`البانرات والشاشة الرئيسية: ${sliderRes.reason?.message || 'خطأ غير معروف'}`);
+      if (tgRes.status === 'rejected') failures.push(`روابط تيليجرام: ${tgRes.reason?.message || 'خطأ غير معروف'}`);
+      if (monRes.status === 'rejected') failures.push(`الإعلانات: ${monRes.reason?.message || 'خطأ غير معروف'}`);
+
+      if (failures.length === 3) {
+        throw new Error(failures[0]);
+      }
 
       writeAudit(
         'settings',
         'إعدادات الشاشتين والبانرات',
-        `تحديث بانر الأنمي (${animeBannerStyle}/${clampedAnimeLimit}) وبانر المانجا (${mangaBannerStyle}/${clampedMangaLimit}) وإعدادات الشاشتين`
+        `تحديث بانر الأنمي (${animeBannerStyle}/${sliderMode}/${clampedAnimeLimit}) وبانر المانجا (${mangaBannerStyle}/${clampedMangaLimit}) وإعدادات الشاشتين`
       );
-      notify('تم حفظ ومزامنة إعدادات الشاشتين والبانرات والمنصة بنجاح');
+      if (failures.length > 0) {
+        notify(
+          sliderRes.status === 'fulfilled'
+            ? `تم حفظ البانرات، وتعذر حفظ: ${failures.join(' | ')}`
+            : `تعذر حفظ: ${failures.join(' | ')}`,
+          'error',
+        );
+      } else {
+        notify('تم حفظ ومزامنة إعدادات الشاشتين والبانرات والمنصة بنجاح');
+      }
     } catch (err: any) {
       notify(err?.message || 'فشل حفظ الإعدادات', 'error');
     } finally {

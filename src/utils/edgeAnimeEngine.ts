@@ -7191,14 +7191,34 @@ export async function handleEdgeDashboard(url: URL, metaCreds?: EdgeMetaCredenti
   if (!aniBundle) {
     const sLow = win.season.toLowerCase();
     let malPopular: any[] = [];
+    let malStrictSeasonCards: any[] = [];
     if (metaCreds?.malClientId) {
       const [malSeason, malAiring, malTop, malMovies] = await Promise.all([
-        fetchMalSeasonEdge(win.year, win.season, 22, metaCreds).catch(() => []),
+        fetchMalSeasonEdge(win.year, win.season, 50, metaCreds).catch(() => []),
         fetchMalRankingEdge('airing', 16, metaCreds).catch(() => []),
         fetchMalRankingEdge('all', 18, metaCreds).catch(() => []),
         fetchMalRankingEdge('movie', 16, metaCreds).catch(() => []),
       ]);
-      if (malSeason.length > 0) currentSeason = malSeason.map(mapMalNodeToCardEdge);
+      const strictSeasonNodes = malSeason.filter((n) => {
+        const mediaType = String(n?.media_type || '').toLowerCase();
+        if (mediaType === 'music' || mediaType === 'pv' || mediaType === 'cm') return false;
+        const startY = Number(n?.start_season?.year || (String(n?.start_date || '').slice(0, 4) || 0));
+        const startS = String(n?.start_season?.season || '').toLowerCase();
+        return startY === win.year && (!startS || startS === sLow);
+      });
+      if (strictSeasonNodes.length > 0) {
+        malStrictSeasonCards =
+          sliderMode === 'best_season'
+            ? [...strictSeasonNodes]
+                .sort((a, b) => (Number(b?.mean) || 0) - (Number(a?.mean) || 0) || (Number(a?.popularity) || 999999) - (Number(b?.popularity) || 999999))
+                .map(mapMalNodeToCardEdge)
+            : [...strictSeasonNodes]
+                .sort((a, b) => (Number(a?.popularity) || 999999) - (Number(b?.popularity) || 999999) || (Number(b?.mean) || 0) - (Number(a?.mean) || 0))
+                .map(mapMalNodeToCardEdge);
+        currentSeason = strictSeasonNodes.map(mapMalNodeToCardEdge);
+      } else if (malSeason.length > 0) {
+        currentSeason = malSeason.filter((n) => Number(n?.start_season?.year || 0) >= win.year - 1).map(mapMalNodeToCardEdge);
+      }
       if (malAiring.length > 0) malPopular = malAiring.map(mapMalNodeToCardEdge);
       if (malTop.length > 0) topAnime = malTop.map(mapMalNodeToCardEdge);
       if (malMovies.length > 0) movies = malMovies.map(mapMalNodeToCardEdge);
@@ -7237,7 +7257,9 @@ export async function handleEdgeDashboard(url: URL, metaCreds?: EdgeMetaCredenti
             )
           : Promise.resolve({ items: kitsuPopular, hasNext: false }),
         fetchKitsuEdgeList(
-          `https://kitsu.io/api/edge/anime?filter[season]=${sLow}&filter[seasonYear]=${win.year}&sort=-averageRating&page[limit]=14`,
+          sliderMode === 'trending_season'
+            ? `https://kitsu.io/api/edge/anime?filter[season]=${sLow}&filter[seasonYear]=${win.year}&sort=-userCount&page[limit]=14`
+            : `https://kitsu.io/api/edge/anime?filter[season]=${sLow}&filter[seasonYear]=${win.year}&sort=-averageRating&page[limit]=14`,
         ),
         topAnime.length === 0
           ? fetchKitsuEdgeList('https://kitsu.io/api/edge/anime?sort=-averageRating&page[limit]=18')
@@ -7261,7 +7283,14 @@ export async function handleEdgeDashboard(url: URL, metaCreds?: EdgeMetaCredenti
     top5 =
       sliderMode === 'all_time_best' || sliderMode === 'classic_historical'
         ? topAnime.slice(0, 12)
-        : (kitsuSlider.length > 0 ? kitsuSlider : currentSeason.length > 0 ? currentSeason : topAnime).slice(0, 12);
+        : (malStrictSeasonCards.length > 0
+            ? malStrictSeasonCards
+            : kitsuSlider.length > 0
+            ? kitsuSlider
+            : currentSeason.length > 0
+            ? currentSeason
+            : topAnime
+          ).slice(0, 12);
   }
 
   if (

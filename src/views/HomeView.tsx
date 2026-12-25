@@ -126,10 +126,16 @@ export default function HomeView({
     return cached ? { items: cached.items, fetchedAt: cached.fetchedAt } : { items: [], fetchedAt: 0 };
   });
   const todayKey = WEEK_DAYS[new Date().getDay()].key;
+  const initialCachedSlider = useMemo(() => readCachedSliderSettings(), []);
+  const initialSeasonKey = initialCachedSlider?.season || 'auto';
+  const initialModeKey = initialCachedSlider?.sliderMode || 'best_season';
   const ramSeedDashboard = useMemo(() => {
-    const seed = cloudCatalogService.peekBundleRam<any>('dashboard', `dash_v15_${todayKey}_auto_best_season`);
+    const seed = cloudCatalogService.peekBundleRam<any>(
+      'dashboard',
+      `dash_v16_${todayKey}_${initialSeasonKey}_${initialModeKey}`,
+    );
     return hasValidDashboardCore(seed) ? seed : null;
-  }, [todayKey]);
+  }, [todayKey, initialSeasonKey, initialModeKey]);
   const [dashboardError, setDashboardError] = useState(false);
   const [initialLoading, setInitialLoading] = useState(() => !ramSeedDashboard);
   const dashboardFetchGenRef = useRef(0);
@@ -305,7 +311,7 @@ export default function HomeView({
       const clientDay = daysMap[new Date().getDay()];
       const activeSeason = customSeason || sliderSettings.season || 'auto';
       const activeMode = customSliderMode || sliderSettings.sliderMode || 'best_season';
-      const bundleId = `dash_v15_${clientDay}_${activeSeason}_${activeMode}`;
+      const bundleId = `dash_v16_${clientDay}_${activeSeason}_${activeMode}`;
 
       const applyDashboardData = (data: any): boolean => {
         if (!data || !hasValidDashboardCore(data)) return false;
@@ -340,9 +346,13 @@ export default function HomeView({
         const json = await res.json();
         const serverData = json?.success && json?.data && hasValidDashboardCore(json.data) ? json.data : null;
 
-        // When Cloudflare Workers is blocked by AniList (catalogSource === 'kitsu-fallback'),
-        // transparently fetch live AniList catalog directly from the client/APK (works in ~500ms)
-        if (json?.catalogSource === 'kitsu-fallback') {
+        // When Cloudflare Workers falls back away from AniList ('kitsu-fallback' or 'mal-official'),
+        // transparently fetch live AniList catalog directly from the client/APK (works in ~500ms with real banners & trending_season)
+        if (
+          json?.catalogSource === 'kitsu-fallback' ||
+          json?.catalogSource === 'mal-official' ||
+          !serverData?.top5?.length
+        ) {
           try {
             const { handleFrontendFallback } = await import('../utils/frontendFallback');
             const fbRes = await handleFrontendFallback(dashPath);
@@ -579,8 +589,8 @@ export default function HomeView({
   };
 
   useEffect(() => {
-    // Load dashboard immediately via 3-tier Cloud Catalog (Device -> Shared Cloud -> Live Server)
-    void fetchDashboard('auto', 'best_season');
+    // Load dashboard immediately via 3-tier Cloud Catalog using saved admin season/mode
+    void fetchDashboard(initialSeasonKey, initialModeKey);
 
     // Device-only Recent Episodes: auto-fetch on initial visit or background-refresh when cached feed is older than 15m
     const cachedRecent = recentEpisodesLocal.getCached(1);
@@ -588,7 +598,7 @@ export default function HomeView({
       void handleRefreshRecentOnly(false);
     }
 
-    let lastFetchedConfigKey = 'auto|best_season';
+    let lastFetchedConfigKey = `${initialSeasonKey}|${initialModeKey}`;
 
     const unsub = onSnapshot(
       doc(db, 'globalSettings', 'slider'),
@@ -608,7 +618,7 @@ export default function HomeView({
           const nextKey = `${nextSeason}|${nextMode}`;
           if (nextKey !== lastFetchedConfigKey) {
             lastFetchedConfigKey = nextKey;
-            void fetchDashboard(nextSeason, nextMode);
+            void fetchDashboard(nextSeason, nextMode, true);
           }
         }
       },

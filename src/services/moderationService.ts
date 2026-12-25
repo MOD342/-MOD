@@ -118,6 +118,91 @@ export async function getAdminAuthHeaders(forceRefresh = false): Promise<Record<
   };
 }
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object' && value.constructor === Object) {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value as Record<string, any>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+async function ensureSettingsWriteAuthorized(targetId: string): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('يجب تسجيل الدخول بحساب الإدارة أولاً لحفظ التعديلات.');
+  }
+
+  let serverVerified = false;
+  try {
+    let headers = await getAdminAuthHeaders(false);
+    const callAuth = async (hdrs: Record<string, string>) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      try {
+        return await fetch('/api/admin/authorize-action', {
+          method: 'POST',
+          headers: hdrs,
+          body: JSON.stringify({
+            action: 'manage_settings',
+            targetId,
+          }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    let res = await callAuth(headers);
+    if (res.status === 401) {
+      headers = await getAdminAuthHeaders(true);
+      res = await callAuth(headers);
+    }
+
+    if (res.ok) {
+      const body = await res.json().catch(() => null);
+      if (body?.success && body?.authorized) {
+        serverVerified = true;
+      } else if (body?.authorized === false) {
+        throw new Error(
+          body?.message || 'رفض الخادم تنفيذ التعديل لعدم كفاية صلاحيات الإدارة.',
+        );
+      }
+    } else if (res.status === 403 || res.status === 401) {
+      const errBody = await res.json().catch(() => null);
+      throw new Error(
+        errBody?.message || 'رفض الخادم تنفيذ التعديل لعدم كفاية صلاحيات الإدارة.',
+      );
+    }
+  } catch (authErr: any) {
+    const msg = String(authErr?.message || '');
+    if (msg.includes('رفض الخادم') || msg.includes('صلاحيات الإدارة')) {
+      throw authErr;
+    }
+  }
+
+  if (!serverVerified) {
+    const role = await moderationService.getCurrentUserRole(auth.currentUser);
+    if (
+      role !== 'owner' &&
+      role !== 'admin' &&
+      !isPermanentOwnerIdentity(auth.currentUser.uid, auth.currentUser.email)
+    ) {
+      const perms = await moderationService.getModPermissions();
+      if (!perms.canManageSettings) {
+        throw new Error('لا تملك صلاحيات تعديل إعدادات المنصة.');
+      }
+    }
+  }
+}
+
 export const moderationService = {
   /**
    * Verifies the current user's session and role on the backend using Firebase Admin SDK.
@@ -212,10 +297,12 @@ export const moderationService = {
   },
   
   updateModPermissions: async (perms: ModPermissions): Promise<void> => {
-    if (!auth.currentUser) return;
+    if (!auth.currentUser) {
+      throw new Error('يجب تسجيل الدخول بحساب الإدارة أولاً لحفظ الصلاحيات.');
+    }
     await moderationService.authorizeServerModerationAction('manage_mod_permissions', 'modPermissions', perms);
     try {
-      await setDoc(doc(db, 'globalSettings', 'modPermissions'), perms);
+      await setDoc(doc(db, 'globalSettings', 'modPermissions'), stripUndefinedDeep(perms));
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'globalSettings');
     }
@@ -234,12 +321,16 @@ export const moderationService = {
   },
 
   updateGlobalSettings: async (id: string, data: any): Promise<void> => {
-    if (!auth.currentUser) return;
-    await moderationService.authorizeServerModerationAction('manage_settings', id);
+    await ensureSettingsWriteAuthorized(id);
+    const cleanedData = stripUndefinedDeep(data || {});
     try {
-      await setDoc(doc(db, 'globalSettings', id), data, { merge: true });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'globalSettings');
+      await setDoc(doc(db, 'globalSettings', id), cleanedData, { merge: true });
+    } catch (error: any) {
+      if (error?.code === 'permission-denied') {
+        throw new Error(`تم رفض حفظ (${id}) من قواعد Firestore. تأكد من تسجيل الدخول بحساب المالك أو المدير.`);
+      }
+      handleFirestoreError(error, OperationType.WRITE, `globalSettings/${id}`);
+      throw error;
     }
   },
 

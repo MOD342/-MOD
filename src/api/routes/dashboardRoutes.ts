@@ -61,7 +61,7 @@ router.get(
         ? userDay
         : days[new Date().getDay()];
 
-      const cacheKey = `dashboard-v11-${currentDay}-${requestedSeason}-${requestedSliderMode}${excludeRecent ? "-norecent" : ""}`;
+      const cacheKey = `dashboard-v12-${currentDay}-${requestedSeason}-${requestedSliderMode}${excludeRecent ? "-norecent" : ""}`;
       const nowMs = Date.now();
       const lastBypassAt = dashboardBypassTimestamps.get(cacheKey) || 0;
       const bypass = rawBypass && nowMs - lastBypassAt >= DASHBOARD_BYPASS_COOLDOWN_MS;
@@ -121,7 +121,7 @@ router.get(
               const r = await fetchJikan(seasonUrl).catch(() => ({ data: [] }));
               return r.data || [];
             }),
-            3200,
+            4500,
             []
           ),
           fetchWithTimeout(
@@ -129,7 +129,7 @@ router.get(
               const r = await fetchJikan(seasonUrl).catch(() => ({ data: [] }));
               return r.data || [];
             }),
-            3200,
+            4500,
             []
           ),
           excludeRecent
@@ -156,7 +156,7 @@ router.get(
               const r = await fetchJikan(seasonUrl).catch(() => ({ data: [] }));
               return r.data || [];
             }),
-            3500,
+            4500,
             []
           ),
           fetchWithTimeout(
@@ -183,8 +183,10 @@ router.get(
       const sourceSliderAnime =
         Array.isArray(sliderListRaw) && sliderListRaw.length > 0
           ? sliderListRaw
-          : [...(seasonListRaw || [])].sort(
-              (a: any, b: any) => (Number(b.score) || 0) - (Number(a.score) || 0)
+          : [...(seasonListRaw || [])].sort((a: any, b: any) =>
+              requestedSliderMode === "trending_season"
+                ? (Number(b.trending) || Number(b.popularity) || 0) - (Number(a.trending) || Number(a.popularity) || 0)
+                : (Number(b.score) || 0) - (Number(a.score) || 0)
             );
 
       for (const anime of sourceSliderAnime) {
@@ -200,6 +202,8 @@ router.get(
             posterUrl: anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url,
             bannerUrl: anime.bannerUrl || anime.bannerImage || "",
             rating: anime.score || 8.5,
+            season: anime.season ? String(anime.season).toLowerCase() : undefined,
+            releaseYear: anime.year || anime.seasonYear ? String(anime.year || anime.seasonYear) : undefined,
             genres: anime.genres?.map((g: any) => g.name) || ["أكشن", "فانتازيا"],
           });
         }
@@ -389,6 +393,8 @@ router.get(
           posterUrl:
             anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url,
           bannerUrl: anime.bannerUrl || anime.bannerImage || "",
+          season: anime.season ? String(anime.season).toLowerCase() : undefined,
+          releaseYear: anime.year || anime.seasonYear ? String(anime.year || anime.seasonYear) : undefined,
           rating: anime.score || 0,
         }));
 
