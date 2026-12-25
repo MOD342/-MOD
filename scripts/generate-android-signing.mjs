@@ -1,5 +1,5 @@
 /**
- * أداة توليد واستخراج ملف التوقيع (Keystore) وبصمات الشهادة (SHA-1 / SHA-256) لحزمة otakuhup.mod342
+ * أداة توليد واستخراج ملف التوقيع (Keystore) وبصمات الشهادة (SHA-1 / SHA-256) لحزمة com.otakuhub.app
  * الاستخدام:
  *   - توليد ملف توقيع جديد + البصمات:
  *       node scripts/generate-android-signing.mjs
@@ -197,7 +197,7 @@ function updateAssetLinksFile(sha256) {
       relation: ['delegate_permission/common.handle_all_urls'],
       target: {
         namespace: 'android_app',
-        package_name: 'otakuhup.mod342',
+        package_name: 'com.otakuhub.app',
         sha256_cert_fingerprints: [sha256],
       },
     },
@@ -228,7 +228,7 @@ function main() {
       process.exit(1);
     }
     const fp = extractFingerprints(defaultKeystorePath, storePassword);
-    console.log('\n🔐 بصمات شهادة التوقيع لحزمة otakuhup.mod342:');
+    console.log('\n🔐 بصمات شهادة التوقيع لحزمة com.otakuhub.app:');
     console.log(`   SHA-1  : ${fp.sha1}`);
     console.log(`   SHA-256: ${fp.sha256}\n`);
     if (writeAssetLinks) {
@@ -282,7 +282,7 @@ function main() {
 
   console.log('\n✅ تم إنشاء ملف التوقيع الرسمي (PKCS12) بنجاح!');
   console.log(`📁 المسار: ${path.relative(rootDir, defaultKeystorePath)}`);
-  console.log('\n📌 البصمات (أضف SHA-1 و SHA-256 في Firebase Console لتطبيق otakuhup.mod342):');
+  console.log('\n📌 البصمات (أضف SHA-1 و SHA-256 في Firebase Console لتطبيق com.otakuhub.app):');
   console.log(`   SHA-1  : ${fp.sha1}`);
   console.log(`   SHA-256: ${fp.sha256}`);
   console.log('\n🔒 أسرار GitHub Actions (Settings > Secrets and variables > Actions):');

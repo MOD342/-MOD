@@ -17,7 +17,7 @@ export interface SystemPermissionsSummary {
   media: UnifiedPermissionStatus;
 }
 
-const APP_PACKAGE_ID = 'otakuhup.mod342';
+const APP_PACKAGE_ID = 'com.otakuhub.app';
 const SW_NOTIF_SCRIPT = './sw-notifications.js';
 const ANDROID_SMALL_ICON_RES = 'ic_stat_otakumod';
 const ANDROID_LARGE_ICON_RES = 'ic_notification_large';

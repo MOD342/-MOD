@@ -1310,7 +1310,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
               return;
             }
             if (legacyMsg.includes('10') || legacyMsg.toLowerCase().includes('developer_error')) {
-              setAuthError('تعذر التحقق من بصمة التطبيق (SHA-1) في Firebase. أضف بصمة SHA-1 لحزمة otakuhup.mod342 داخل إعدادات تطبيق Android في Firebase Console.');
+              setAuthError('تعذر التحقق من بصمة التطبيق (SHA-1) في Firebase. أضف بصمة SHA-1 لحزمة com.otakuhub.app داخل إعدادات تطبيق Android في Firebase Console.');
               return;
             }
             setAuthError(`تعذر الاتصال بحسابات Google في النظام (${legacyMsg || 'خطأ Play Services'}). يمكنك استخدام الدخول بالبريد أو الدخول الفوري.`);

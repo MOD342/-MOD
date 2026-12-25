@@ -71,7 +71,7 @@ export function parseIncomingAppLink(rawUrl?: string | null): ParsedAppLink | nu
   }
 
   const isCustomScheme =
-    protocol === `${APP_CUSTOM_SCHEME}:` || protocol === 'otakuhup.mod342:';
+    protocol === `${APP_CUSTOM_SCHEME}:` || protocol === 'com.otakuhub.app:';
   const isHttp = protocol === 'https:' || protocol === 'http:';
   if (!isCustomScheme && !isHttp) return null;
 

@@ -333,7 +333,7 @@ function patchAndroidManifest() {
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="otakuhup.mod342.ACTION_PERIODIC_BG_ALARM" />
+                <action android:name="com.otakuhub.app.ACTION_PERIODIC_BG_ALARM" />
             </intent-filter>
         </receiver>
     `;
@@ -465,8 +465,8 @@ function patchStringsXml() {
 <resources>
     <string name="app_name">اوتاكو MOD</string>
     <string name="title_activity_main">اوتاكو MOD</string>
-    <string name="package_name">otakuhup.mod342</string>
-    <string name="custom_url_scheme">otakuhup.mod342</string>
+    <string name="package_name">com.otakuhub.app</string>
+    <string name="custom_url_scheme">com.otakuhub.app</string>
 </resources>
 `;
     fs.writeFileSync(stringsXmlPath, initialStrings, 'utf8');
@@ -1490,7 +1490,7 @@ import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
 public class OtakuBackgroundAlarmReceiver extends BroadcastReceiver {
-    public static final String ACTION_PERIODIC_ALARM = "otakuhup.mod342.ACTION_PERIODIC_BG_ALARM";
+    public static final String ACTION_PERIODIC_ALARM = "com.otakuhub.app.ACTION_PERIODIC_BG_ALARM";
     private static final int ALARM_REQ_CODE = 9402;
     private static final long INTERVAL_MS = 20L * 60L * 1000L;
     private static final ExecutorService RECEIVER_EXECUTOR = Executors.newSingleThreadExecutor();
@@ -1783,7 +1783,7 @@ function patchMainActivityJava() {
 
   const current = fs.readFileSync(mainActivityPath, 'utf8');
   const pkgMatch = current.match(/^package\s+([^;]+);/m);
-  const packageName = pkgMatch?.[1]?.trim() || 'otakuhup.mod342';
+  const packageName = pkgMatch?.[1]?.trim() || 'com.otakuhub.app';
   const targetDir = path.dirname(mainActivityPath);
 
   generateBackgroundSyncJobServiceJava(packageName, targetDir);
@@ -2307,7 +2307,7 @@ import org.json.JSONObject;
 public class OtakuDownloadForegroundService extends Service {
     public static final int DL_FG_NOTIF_ID = 9408;
     public static final String CHANNEL_ID = "animemod_downloads_progress_v2";
-    private static final String ACTION_ENSURE_FG = "otakuhup.mod342.DL_ENSURE_FG";
+    private static final String ACTION_ENSURE_FG = "com.otakuhub.app.DL_ENSURE_FG";
     private static final long CHUNK_SIZE = 2L * 1024L * 1024L;
 
     public static class DlJobState {
@@ -3963,7 +3963,7 @@ public class MainActivity extends BridgeActivity {
     private static final String PREFS_DL_STORAGE = "otakumod_dl_prefs";
     private static final String KEY_SAF_TREE_URI = "saf_tree_uri";
     private static final String KEY_SAF_TREE_LABEL = "saf_tree_label";
-    private static final String EXPECTED_PACKAGE = "otakuhup.mod342";
+    private static final String EXPECTED_PACKAGE = "com.otakuhub.app";
     private static final String STREAM_UA = OtakuDownloadStorageHelper.STREAM_UA;
     private final ExecutorService notifExecutor = Executors.newSingleThreadExecutor();
     private volatile String pendingNotificationExtraJson = null;
@@ -6021,7 +6021,7 @@ function patchProguardRules() {
 # ZORYX_PROGUARD_RULES_V4
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 # Keep only Android Manifest components and the JS bridge entry points; allow R8 to obfuscate internal helpers
--keep public class otakuhup.mod342.MainActivity {
+-keep public class com.otakuhub.app.MainActivity {
     public <init>();
     protected void onCreate(android.os.Bundle);
     protected void onNewIntent(android.content.Intent);
@@ -6031,14 +6031,14 @@ function patchProguardRules() {
     public void onRequestPermissionsResult(int, java.lang.String[], int[]);
     protected void onActivityResult(int, int, android.content.Intent);
 }
--keepclassmembers class otakuhup.mod342.MainActivity$AndroidNativeBridge {
+-keepclassmembers class com.otakuhub.app.MainActivity$AndroidNativeBridge {
     public <init>(...);
     @android.webkit.JavascriptInterface <methods>;
 }
--keep public class otakuhup.mod342.OtakuBackgroundSyncJobService { *; }
--keep public class otakuhup.mod342.OtakuLightweightBgService { *; }
--keep public class otakuhup.mod342.OtakuDownloadForegroundService { *; }
--keep public class otakuhup.mod342.OtakuBackgroundAlarmReceiver { *; }
+-keep public class com.otakuhub.app.OtakuBackgroundSyncJobService { *; }
+-keep public class com.otakuhub.app.OtakuLightweightBgService { *; }
+-keep public class com.otakuhub.app.OtakuDownloadForegroundService { *; }
+-keep public class com.otakuhub.app.OtakuBackgroundAlarmReceiver { *; }
 # Strip verbose/debug/info logs from release bytecode
 -assumenosideeffects class android.util.Log {
     public static int d(...);
