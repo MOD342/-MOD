@@ -6,11 +6,15 @@ import { fileURLToPath } from 'node:url';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const expectedPackage = 'com.otakuhub.app';
+const expectedCertSha1 = (process.env.EXPECTED_CERT_SHA1 || '').replace(/[^a-f0-9]/gi, '').toUpperCase();
 const expectedCertSha256 = (process.env.EXPECTED_CERT_SHA256 || '').replace(/[^a-f0-9]/gi, '').toUpperCase();
 const androidSdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || '/usr/local/lib/android/sdk';
 const buildToolsDir = path.join(androidSdk, 'build-tools');
 const reportPath = path.join(rootDir, 'android-release-report.md');
 
+if (!/^[A-F0-9]{40}$/.test(expectedCertSha1)) {
+  throw new Error('EXPECTED_CERT_SHA1 must contain the release certificate SHA-1 fingerprint.');
+}
 if (!/^[A-F0-9]{64}$/.test(expectedCertSha256)) {
   throw new Error('EXPECTED_CERT_SHA256 must contain the release certificate SHA-256 fingerprint.');
 }
@@ -71,11 +75,16 @@ function normalizeFingerprint(value) {
 
 function verifyApk(artifactPath) {
   const output = run(apksigner, ['verify', '--verbose', '--print-certs', artifactPath]);
-  const match = output.match(/Signer #1 certificate SHA-256 digest:\s*([a-f0-9:]+)/i);
-  if (!match) {
-    throw new Error('Could not read the APK signer certificate SHA-256 fingerprint.');
+  const sha1Match = output.match(/Signer #1 certificate SHA-1 digest:\s*([a-f0-9:]+)/i);
+  const sha256Match = output.match(/Signer #1 certificate SHA-256 digest:\s*([a-f0-9:]+)/i);
+  if (!sha1Match || !sha256Match) {
+    throw new Error('Could not read both APK signer certificate fingerprints.');
   }
-  return { output, fingerprint: normalizeFingerprint(match[1]) };
+  return {
+    output,
+    sha1Fingerprint: normalizeFingerprint(sha1Match[1]),
+    sha256Fingerprint: normalizeFingerprint(sha256Match[1]),
+  };
 }
 
 function verifyAab(artifactPath) {
@@ -84,11 +93,16 @@ function verifyAab(artifactPath) {
     throw new Error('jarsigner did not report that the AAB signature is valid.');
   }
   const certOutput = run('keytool', ['-printcert', '-jarfile', artifactPath]);
-  const match = certOutput.match(/SHA256:\s*([a-f0-9:]+)/i);
-  if (!match) {
-    throw new Error('Could not read the AAB signer certificate SHA-256 fingerprint.');
+  const sha1Match = certOutput.match(/SHA1:\s*([a-f0-9:]+)/i);
+  const sha256Match = certOutput.match(/SHA256:\s*([a-f0-9:]+)/i);
+  if (!sha1Match || !sha256Match) {
+    throw new Error('Could not read both AAB signer certificate fingerprints.');
   }
-  return { output, fingerprint: normalizeFingerprint(match[1]) };
+  return {
+    output,
+    sha1Fingerprint: normalizeFingerprint(sha1Match[1]),
+    sha256Fingerprint: normalizeFingerprint(sha256Match[1]),
+  };
 }
 
 function sha256File(filePath) {
@@ -98,9 +112,14 @@ function sha256File(filePath) {
 function describeArtifact(format, metadataPath, expectedType, expectedFile, verifySignature) {
   const artifact = findArtifact(metadataPath, expectedType, expectedFile);
   const verified = verifySignature(artifact.artifactPath);
-  if (verified.fingerprint !== expectedCertSha256) {
+  if (verified.sha1Fingerprint !== expectedCertSha1) {
     throw new Error(
-      `${format} signing certificate mismatch: expected ${expectedCertSha256}, got ${verified.fingerprint || 'none'}.`,
+      `${format} SHA-1 signing certificate mismatch: expected ${expectedCertSha1}, got ${verified.sha1Fingerprint || 'none'}.`,
+    );
+  }
+  if (verified.sha256Fingerprint !== expectedCertSha256) {
+    throw new Error(
+      `${format} SHA-256 signing certificate mismatch: expected ${expectedCertSha256}, got ${verified.sha256Fingerprint || 'none'}.`,
     );
   }
 
@@ -114,7 +133,8 @@ function describeArtifact(format, metadataPath, expectedType, expectedFile, veri
     sizeBytes,
     sizeMiB: (sizeBytes / 1024 / 1024).toFixed(2),
     sha256: sha256File(artifact.artifactPath),
-    certificateSha256: verified.fingerprint.match(/.{2}/g).join(':'),
+    certificateSha1: verified.sha1Fingerprint.match(/.{2}/g).join(':'),
+    certificateSha256: verified.sha256Fingerprint.match(/.{2}/g).join(':'),
   };
 }
 
@@ -135,7 +155,7 @@ const aab = describeArtifact(
 
 const artifacts = [apk, aab];
 const tableRows = artifacts.map((artifact) =>
-  `| ${artifact.format} | \`${artifact.file}\` | \`${artifact.package}\` | ${artifact.versionName} (${artifact.versionCode}) | ${artifact.sizeMiB} MiB (${artifact.sizeBytes} bytes) | \`${artifact.sha256}\` | \`${artifact.certificateSha256}\` | Verified |`,
+  `| ${artifact.format} | \`${artifact.file}\` | \`${artifact.package}\` | ${artifact.versionName} (${artifact.versionCode}) | ${artifact.sizeMiB} MiB (${artifact.sizeBytes} bytes) | \`${artifact.sha256}\` | \`${artifact.certificateSha1}\` | \`${artifact.certificateSha256}\` | Verified |`,
 );
 const report = [
   `# Android release build`,
@@ -144,8 +164,8 @@ const report = [
   `- **Package:** \`${expectedPackage}\``,
   `- **Build:** both artifacts are signed with the expected release certificate and their signatures were verified.`,
   '',
-  '| Format | File | Package | Version (code) | Size | File SHA-256 | Signing certificate SHA-256 | Signature |',
-  '| --- | --- | --- | --- | ---: | --- | --- | --- |',
+  '| Format | File | Package | Version (code) | Size | File SHA-256 | Certificate SHA-1 | Certificate SHA-256 | Signature |',
+  '| --- | --- | --- | --- | ---: | --- | --- | --- | --- |',
   ...tableRows,
   '',
 ].join('\n');

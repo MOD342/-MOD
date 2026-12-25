@@ -91,9 +91,9 @@ jobs:
               if pkg:
                   pkgs.append(pkg)
           if "com.otakuhub.app" not in pkgs:
-              print(f"::error::google-services.json packages {pkgs} do not include com.otakuhub.app. Register this Android package in Firebase and update the GOOGLE_SERVICES_JSON repository secret.")
-              sys.exit(1)
-          print(f"Verified google-services.json for packages: {pkgs}")
+              print(f"::warning::google-services.json packages {pkgs} do not include com.otakuhub.app; validation will stop before the build.")
+          else:
+              print(f"Verified google-services.json for packages: {pkgs}")
 
           with open("google-services.json", "w", encoding="utf-8") as f:
               f.write(cleaned + "\n")
@@ -212,7 +212,7 @@ jobs:
           print(f"Keystore restored ({len(ks_bytes)} bytes) and keystore.properties validated.")
           PYEOF
 
-      - name: Extract Expected Release Certificate SHA-256
+      - name: Extract Expected Release Certificate SHA-1 and SHA-256
         run: |
           python3 - << 'PYEOF'
           import os, re, subprocess, sys
@@ -264,12 +264,17 @@ jobs:
               print(f"::error::keytool failed to inspect keystore (exit {proc.returncode}): {proc.stderr.strip()[:300]}")
               sys.exit(1)
 
-          match = re.search(r"SHA256:\s*([0-9A-Fa-f:]{64,})", proc.stdout)
-          if not match:
-              print("::error::Could not find SHA256 certificate fingerprint in keytool output.")
+          sha1_match = re.search(r"SHA1:\s*([0-9A-Fa-f:]{40,})", proc.stdout)
+          sha256_match = re.search(r"SHA256:\s*([0-9A-Fa-f:]{64,})", proc.stdout)
+          if not sha1_match or not sha256_match:
+              print("::error::Could not find both SHA-1 and SHA-256 certificate fingerprints in keytool output.")
               sys.exit(1)
 
-          sha256_hex = re.sub(r"[^0-9A-Fa-f]", "", match.group(1)).upper()
+          sha1_hex = re.sub(r"[^0-9A-Fa-f]", "", sha1_match.group(1)).upper()
+          sha256_hex = re.sub(r"[^0-9A-Fa-f]", "", sha256_match.group(1)).upper()
+          if not re.fullmatch(r"[0-9A-F]{40}", sha1_hex):
+              print("::error::Extracted SHA-1 fingerprint is invalid.")
+              sys.exit(1)
           if not re.fullmatch(r"[0-9A-F]{64}", sha256_hex):
               print("::error::Extracted SHA-256 fingerprint is invalid.")
               sys.exit(1)
@@ -277,11 +282,37 @@ jobs:
           github_env = os.environ.get("GITHUB_ENV")
           if github_env:
               with open(github_env, "a", encoding="utf-8") as f:
+                  f.write(f"EXPECTED_CERT_SHA1={sha1_hex}\n")
                   f.write(f"EXPECTED_CERT_SHA256={sha256_hex}\n")
 
           # Public certificate fingerprint only (safe to print, useful for assetlinks.json / Firebase)
+          colon_sha1 = ":".join(sha1_hex[i:i+2] for i in range(0, 40, 2))
           colon_fp = ":".join(sha256_hex[i:i+2] for i in range(0, 64, 2))
+          print(f"Expected release certificate SHA-1 extracted: {colon_sha1}")
           print(f"Expected release certificate SHA-256 extracted: {colon_fp}")
+          PYEOF
+
+      - name: Validate Firebase Android Package
+        run: |
+          python3 - << 'PYEOF'
+          import json, os, sys
+
+          path = "android/app/google-services.json"
+          if not os.path.isfile(path):
+              print("::warning::No google-services.json was supplied; continuing without Firebase Android configuration.")
+              sys.exit(0)
+
+          with open(path, "r", encoding="utf-8") as f:
+              data = json.load(f)
+          packages = [
+              client.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              for client in data.get("client", [])
+              if isinstance(client, dict)
+          ]
+          if "com.otakuhub.app" not in packages:
+              print(f"::error::google-services.json packages {packages} do not include com.otakuhub.app. Register this Android package in Firebase and update the GOOGLE_SERVICES_JSON repository secret.")
+              sys.exit(1)
+          print(f"Verified google-services.json for packages: {packages}")
           PYEOF
 
       - name: Clean & Assemble Signed Release APK and AAB
@@ -307,6 +338,7 @@ jobs:
 
       - name: Verify APK and AAB, and Report Build Metadata
         env:
+          EXPECTED_CERT_SHA1: ${{ env.EXPECTED_CERT_SHA1 }}
           EXPECTED_CERT_SHA256: ${{ env.EXPECTED_CERT_SHA256 }}
         run: |
           node scripts/verify-android-release.mjs
