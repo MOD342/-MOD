@@ -148,7 +148,7 @@ export default function ProfileAppearanceView({
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={onBack}
-              className="w-11 h-11 rounded-xl bg-[#111118] hover:bg-[#191923] border border-white/10 flex items-center justify-center text-white transition cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-xl bg-[#111118] hover:bg-[#191923] flex items-center justify-center text-white transition cursor-pointer shrink-0"
               aria-label="رجوع"
             >
               <ChevronRight size={20} />
@@ -165,7 +165,7 @@ export default function ProfileAppearanceView({
           {onNavigateToStore && (
             <button
               onClick={onNavigateToStore}
-              className="min-h-[42px] px-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-black flex items-center gap-1.5 transition shrink-0 cursor-pointer"
+              className="min-h-[42px] px-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-black flex items-center gap-1.5 transition shrink-0 cursor-pointer"
             >
               <ShoppingBag size={15} />
               <span>المتجر</span>
@@ -176,7 +176,7 @@ export default function ProfileAppearanceView({
 
       <main className="max-w-5xl mx-auto px-4 pt-5 space-y-5">
         {/* Live Interactive Cinematic Preview Card */}
-        <section className="theme-keep-dark rounded-2xl overflow-hidden border border-white/10 bg-[#0d0d13] shadow-2xl">
+        <section className="theme-keep-dark rounded-2xl overflow-hidden bg-[#0d0d13] shadow-2xl">
           <div className="relative h-44 sm:h-52 w-full bg-[#060609] transition-all duration-300 overflow-hidden">
             {equipped.banner?.img ? (
               <img
@@ -189,7 +189,7 @@ export default function ProfileAppearanceView({
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-[#0d0d13] via-black/35 to-transparent" />
             {savingKey && (
-              <span className="absolute top-2.5 left-2.5 bg-black/75 border border-white/10 text-emerald-300 text-[11px] font-bold px-2.5 py-1 rounded-lg">
+              <span className="absolute top-2.5 left-2.5 bg-black/75 text-emerald-300 text-[11px] font-bold px-2.5 py-1 rounded-lg">
                 تم الحفظ
               </span>
             )}
@@ -208,7 +208,7 @@ export default function ProfileAppearanceView({
               <>
                 <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2.5 w-full mb-2">
                   <div className="flex justify-end pb-1 min-w-0">
-                    <span className="inline-flex items-center gap-1 bg-black/70 border border-white/10 rounded-xl px-2 py-1 text-[11px] font-bold text-amber-400 tabular-nums">
+                    <span className="inline-flex items-center gap-1 bg-black/70 rounded-xl px-2 py-1 text-[11px] font-bold text-amber-400 tabular-nums">
                       <Trophy size={12} />
                       <span>{userData?.coins || 0}</span>
                     </span>
@@ -225,7 +225,7 @@ export default function ProfileAppearanceView({
                   />
 
                   <div className="flex justify-start pb-1 min-w-0">
-                    <span className="inline-flex items-center gap-1 bg-black/70 border border-white/10 rounded-xl px-2 py-1 text-[11px] font-bold text-rose-400 tabular-nums">
+                    <span className="inline-flex items-center gap-1 bg-black/70 rounded-xl px-2 py-1 text-[11px] font-bold text-rose-400 tabular-nums">
                       <Flame size={12} />
                       <span>{userData?.streakDays || 0} يوم</span>
                     </span>
@@ -311,9 +311,8 @@ export default function ProfileAppearanceView({
 
             {activeTab === 'cards' && (
               <div
-                className={`relative overflow-hidden mt-3 p-2.5 rounded-xl border text-xs text-neutral-200 max-w-sm ${
-                  equipped.commentCard?.commentCardStyle || 'bg-black/60 border-white/10'
-                }`}
+                className={`relative overflow-hidden mt-3 p-2.5 rounded-xl text-xs text-neutral-200 max-w-sm ${
+                  equipped.commentCard?.commentCardStyle ||'bg-black/60'}`}
               >
                 {equipped.commentCard && <CommentCardDecorLayer card={equipped.commentCard} />}
                 <div className="relative z-10">
@@ -334,11 +333,9 @@ export default function ProfileAppearanceView({
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`min-h-[42px] px-3.5 rounded-xl text-xs font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 border transition cursor-pointer ${
+                className={`min-h-[42px] px-3.5 rounded-xl text-xs font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                   active
-                    ? 'bg-purple-600 text-white border-purple-500 shadow-md'
-                    : 'bg-[#101016] text-neutral-400 hover:text-white border-white/[0.08]'
-                }`}
+                    ? 'bg-purple-600 text-white border-purple-500 shadow-md' : 'bg-[#101016] text-neutral-400 hover:text-white'}`}
               >
                 <IconComp size={14} />
                 <span>{tab.label}</span>
@@ -351,7 +348,7 @@ export default function ProfileAppearanceView({
         {activeTab === 'appearance' && (
           <div className="space-y-4">
             {/* Avatar Alignment */}
-            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 space-y-3">
+            <section className="bg-[#101016] rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-black text-white">موقع الصورة الشخصية</h2>
                 <span className="text-[11px] text-neutral-400">يتكيف تلقائياً مع حجم الشاشة</span>
@@ -366,11 +363,9 @@ export default function ProfileAppearanceView({
                     key={opt.id}
                     type="button"
                     onClick={() => updateField({ avatarAlignment: opt.id }, 'avatarAlignment')}
-                    className={`min-h-[44px] rounded-xl border text-xs font-black transition cursor-pointer ${
+                    className={`min-h-[44px] rounded-xl text-xs font-black transition cursor-pointer ${
                       avatarAlignment === opt.id
-                        ? 'bg-purple-600/20 border-purple-500 text-purple-300'
-                        : 'bg-[#08080c] border-white/[0.08] text-neutral-400 hover:text-white'
-                    }`}
+                        ? 'bg-purple-600/20 border-purple-500 text-purple-300' : 'bg-[#08080c] text-neutral-400 hover:text-white'}`}
                   >
                     {opt.label}
                   </button>
@@ -379,16 +374,14 @@ export default function ProfileAppearanceView({
             </section>
 
             {/* Avatars */}
-            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 space-y-3">
+            <section className="bg-[#101016] rounded-2xl p-4 space-y-3">
               <h2 className="text-sm font-black text-white">الصور الرمزية ({ownedAvatars.length})</h2>
               <div className="flex gap-2.5 overflow-x-auto pb-1 hide-scrollbar snap-x snap-mandatory">
                 <button
                   onClick={() => updateField({ equippedAvatar: null }, 'equippedAvatar')}
-                  className={`snap-start shrink-0 w-16 h-16 rounded-xl border text-[11px] font-black flex items-center justify-center text-center px-1 cursor-pointer transition ${
+                  className={`snap-start shrink-0 w-16 h-16 rounded-xl text-[11px] font-black flex items-center justify-center text-center px-1 cursor-pointer transition ${
                     !userData?.equippedAvatar
-                      ? 'border-pink-500 bg-pink-500/15 text-pink-300'
-                      : 'border-white/[0.08] bg-[#08080c] text-neutral-400'
-                  }`}
+                      ? 'border-pink-500 bg-pink-500/15 text-pink-300' : 'border-white/[0.08] bg-[#08080c] text-neutral-400'}`}
                 >
                   الافتراضية
                 </button>
@@ -398,9 +391,8 @@ export default function ProfileAppearanceView({
                     <button
                       key={item.id}
                       onClick={() => updateField({ equippedAvatar: item.id }, 'equippedAvatar')}
-                      className={`snap-start shrink-0 w-16 h-16 rounded-xl overflow-hidden border relative cursor-pointer transition ${
-                        active ? 'border-pink-500 ring-2 ring-pink-500/30' : 'border-white/[0.08]'
-                      }`}
+                      className={`snap-start shrink-0 w-16 h-16 rounded-xl overflow-hidden relative cursor-pointer transition ${
+                        active ? 'border-pink-500 ring-2 ring-pink-500/30' : 'border-white/[0.08]'}`}
                     >
                       <img src={item.img} alt={item.name} className={`w-full h-full object-cover ${item.imageStyle || ''}`} />
                       {active && (
@@ -415,7 +407,7 @@ export default function ProfileAppearanceView({
             </section>
 
             {/* Frames (with automatic frame-driven shape) */}
-            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 space-y-3">
+            <section className="bg-[#101016] rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-black text-white flex items-center gap-1.5">
                   <ShieldCheck size={16} className="text-amber-400" />
@@ -426,11 +418,9 @@ export default function ProfileAppearanceView({
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
                 <button
                   onClick={() => updateField({ equippedFrame: null }, 'equippedFrame')}
-                  className={`min-h-[76px] p-2 rounded-xl border text-xs font-black flex flex-col items-center justify-center gap-1.5 cursor-pointer transition ${
+                  className={`min-h-[76px] p-2 rounded-xl text-xs font-black flex flex-col items-center justify-center gap-1.5 cursor-pointer transition ${
                     !userData?.equippedFrame
-                      ? 'border-amber-500 bg-amber-500/15 text-amber-300'
-                      : 'border-white/[0.08] bg-[#08080c] text-neutral-400'
-                  }`}
+                      ? 'border-amber-500 bg-amber-500/15 text-amber-300' : 'border-white/[0.08] bg-[#08080c] text-neutral-400'}`}
                 >
                   <div className="w-7 h-7 rounded-full border-2 border-neutral-600" />
                   <span>دائرة قياسية</span>
@@ -441,14 +431,12 @@ export default function ProfileAppearanceView({
                     <button
                       key={item.id}
                       onClick={() => updateField({ equippedFrame: item.id }, 'equippedFrame')}
-                      className={`min-h-[92px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-2 cursor-pointer transition ${
+                      className={`min-h-[92px] p-2.5 rounded-xl flex flex-col items-center justify-center gap-2 cursor-pointer transition ${
                         active
-                          ? 'border-amber-500 bg-amber-500/15 text-white'
-                          : 'border-white/[0.08] bg-[#08080c] text-neutral-300'
-                      }`}
+                          ? 'border-amber-500 bg-amber-500/15 text-white' : 'border-white/[0.08] bg-[#08080c] text-neutral-300'}`}
                     >
                       <div className="relative w-10 h-10 flex items-center justify-center">
-                        <div className={`w-full h-full ${getAvatarShapeClass(item.avatarShape)} bg-[#12121a] border border-white/10`} />
+                        <div className={`w-full h-full ${getAvatarShapeClass(item.avatarShape)} bg-[#12121a] `} />
                         <FrameArtworkLayer frame={item} compact />
                       </div>
                       <span className="text-[11px] font-bold truncate max-w-full">{item.name}</span>
@@ -459,18 +447,16 @@ export default function ProfileAppearanceView({
             </section>
 
             {/* Cinematic Covers */}
-            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 space-y-3">
+            <section className="bg-[#101016] rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-black text-white">أغلفة الخلفية السينمائية ({ownedBanners.length})</h2>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 <button
                   onClick={() => updateField({ equippedBanner: null }, 'equippedBanner')}
-                  className={`h-24 rounded-xl border text-xs font-black flex items-center justify-center cursor-pointer transition ${
+                  className={`h-24 rounded-xl text-xs font-black flex items-center justify-center cursor-pointer transition ${
                     !userData?.equippedBanner
-                      ? 'border-purple-500 bg-purple-600/15 text-purple-300'
-                      : 'border-white/[0.08] bg-[#08080c] text-neutral-400 hover:text-white'
-                  }`}
+                      ? 'border-purple-500 bg-purple-600/15 text-purple-300' : 'border-white/[0.08] bg-[#08080c] text-neutral-400 hover:text-white'}`}
                 >
                   الغلاف الأساسي
                 </button>
@@ -480,9 +466,8 @@ export default function ProfileAppearanceView({
                     <button
                       key={item.id}
                       onClick={() => updateField({ equippedBanner: item.id }, 'equippedBanner')}
-                      className={`h-24 rounded-xl overflow-hidden border relative cursor-pointer transition ${
-                        active ? 'border-purple-500 ring-2 ring-purple-500/30' : 'border-white/[0.08]'
-                      }`}
+                      className={`h-24 rounded-xl overflow-hidden relative cursor-pointer transition ${
+                        active ? 'border-purple-500 ring-2 ring-purple-500/30' : 'border-white/[0.08]'}`}
                     >
                       <img src={item.img} alt={item.name} className={`w-full h-full object-cover object-center ${item.imageStyle || ''}`} />
                       <div className="absolute inset-x-0 bottom-0 bg-black/75 px-2 py-1 text-[11px] font-bold text-white truncate">
@@ -500,7 +485,7 @@ export default function ProfileAppearanceView({
         {/* Tab 2: Titles & Icon-Only Badges */}
         {activeTab === 'badges' && (
           <div className="space-y-4">
-            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 space-y-3">
+            <section className="bg-[#101016] rounded-2xl p-4 space-y-3">
               <h2 className="text-sm font-black text-white flex items-center gap-1.5">
                 <Trophy size={16} className="text-purple-400" />
                 <span>الألقاب المفتوحة ({unlockedTitles.length})</span>
@@ -508,11 +493,9 @@ export default function ProfileAppearanceView({
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 <button
                   onClick={() => updateField({ equippedTitle: null }, 'equippedTitle')}
-                  className={`min-h-[46px] px-3 rounded-xl border text-xs font-black cursor-pointer transition ${
+                  className={`min-h-[46px] px-3 rounded-xl text-xs font-black cursor-pointer transition ${
                     !userData?.equippedTitle
-                      ? 'border-purple-500 bg-purple-500/15 text-purple-300'
-                      : 'border-white/[0.08] bg-[#08080c] text-neutral-400'
-                  }`}
+                      ? 'border-purple-500 bg-purple-500/15 text-purple-300' : 'border-white/[0.08] bg-[#08080c] text-neutral-400'}`}
                 >
                   بدون
                 </button>
@@ -522,11 +505,9 @@ export default function ProfileAppearanceView({
                     <button
                       key={item.id}
                       onClick={() => updateField({ equippedTitle: item.id }, 'equippedTitle')}
-                      className={`min-h-[46px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer transition ${
+                      className={`min-h-[46px] px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer transition ${
                         active
-                          ? 'border-purple-500 bg-purple-500/15 text-white'
-                          : 'border-white/[0.08] bg-[#08080c] text-neutral-300'
-                      }`}
+                          ? 'border-purple-500 bg-purple-500/15 text-white' : 'border-white/[0.08] bg-[#08080c] text-neutral-300'}`}
                     >
                       {item.icon && <item.icon size={13} className="shrink-0" />}
                       <span className="truncate">{cleanTitleName(item.name)}</span>
@@ -537,7 +518,7 @@ export default function ProfileAppearanceView({
                   <div
                     key={item.id}
                     title={`يُكتسب عند المستوى ${item.minLevel || 1}`}
-                    className="min-h-[46px] px-2.5 rounded-xl border border-white/[0.05] bg-[#06060a]/70 text-neutral-500 flex items-center justify-between gap-1.5 text-xs font-semibold opacity-70"
+                    className="min-h-[46px] px-2.5 rounded-xl bg-[#06060a]/70 text-neutral-500 flex items-center justify-between gap-1.5 text-xs font-semibold opacity-70"
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       <Lock size={11} className="shrink-0 text-neutral-500" />
@@ -551,7 +532,7 @@ export default function ProfileAppearanceView({
               </div>
             </section>
 
-            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 space-y-3">
+            <section className="bg-[#101016] rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-black text-white flex items-center gap-1.5">
                   <Award size={16} className="text-amber-400" />
@@ -563,11 +544,9 @@ export default function ProfileAppearanceView({
                 <button
                   onClick={() => updateField({ equippedBadge: null }, 'equippedBadge')}
                   aria-label="إزالة الشارة"
-                  className={`min-h-[54px] rounded-xl border text-xs font-black flex items-center justify-center cursor-pointer transition ${
+                  className={`min-h-[54px] rounded-xl text-xs font-black flex items-center justify-center cursor-pointer transition ${
                     !userData?.equippedBadge
-                      ? 'border-amber-500 bg-amber-500/15 text-amber-300'
-                      : 'border-white/[0.08] bg-[#08080c] text-neutral-400'
-                  }`}
+                      ? 'border-amber-500 bg-amber-500/15 text-amber-300' : 'border-white/[0.08] bg-[#08080c] text-neutral-400'}`}
                 >
                   بدون
                 </button>
@@ -579,11 +558,9 @@ export default function ProfileAppearanceView({
                       onClick={() => updateField({ equippedBadge: item.id }, 'equippedBadge')}
                       title={item.name}
                       aria-label={item.name}
-                      className={`min-h-[54px] rounded-xl border flex items-center justify-center cursor-pointer transition ${
+                      className={`min-h-[54px] rounded-xl flex items-center justify-center cursor-pointer transition ${
                         active
-                          ? 'border-amber-500 bg-amber-500/15 text-white ring-1 ring-amber-500/40'
-                          : 'border-white/[0.08] bg-[#08080c] text-neutral-300 hover:border-white/20'
-                      }`}
+                          ? 'border-amber-500 bg-amber-500/15 text-white ring-1 ring-amber-500/40' : 'border-white/[0.08] bg-[#08080c] text-neutral-300'}`}
                     >
                       {item.icon &&
                         React.createElement(item.icon, {
@@ -598,7 +575,7 @@ export default function ProfileAppearanceView({
                     key={item.id}
                     title={`${item.name} — ${getBadgeRequirementDesc(item.id)}`}
                     aria-label={`${item.name} — مقفول`}
-                    className="relative min-h-[54px] rounded-xl border border-white/[0.05] bg-[#06060a]/70 text-neutral-600 flex items-center justify-center opacity-55"
+                    className="relative min-h-[54px] rounded-xl bg-[#06060a]/70 text-neutral-600 flex items-center justify-center opacity-55"
                   >
                     {item.icon &&
                       React.createElement(item.icon, {
@@ -620,7 +597,7 @@ export default function ProfileAppearanceView({
 
         {/* Tab 3: Comment Cards */}
         {activeTab === 'cards' && (
-          <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 space-y-3">
+          <section className="bg-[#101016] rounded-2xl p-4 space-y-3">
             <h2 className="text-sm font-black text-white flex items-center gap-1.5">
               <MessageSquare size={16} className="text-sky-400" />
               <span>بطاقات التعليق ({ownedCommentCards.length})</span>
@@ -628,11 +605,9 @@ export default function ProfileAppearanceView({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 onClick={() => updateField({ equippedCommentCard: null }, 'equippedCommentCard')}
-                className={`min-h-[56px] px-4 rounded-xl border text-xs font-black text-right flex items-center justify-between cursor-pointer transition ${
+                className={`min-h-[56px] px-4 rounded-xl text-xs font-black text-right flex items-center justify-between cursor-pointer transition ${
                   !userData?.equippedCommentCard
-                    ? 'border-sky-500 bg-sky-500/15 text-sky-300'
-                    : 'border-white/[0.08] bg-[#08080c] text-neutral-400'
-                }`}
+                    ? 'border-sky-500 bg-sky-500/15 text-sky-300' : 'border-white/[0.08] bg-[#08080c] text-neutral-400'}`}
               >
                 <span>البطاقة الكلاسيكية</span>
                 {!userData?.equippedCommentCard && <CheckCircle2 size={16} />}
@@ -643,9 +618,8 @@ export default function ProfileAppearanceView({
                   <button
                     key={item.id}
                     onClick={() => updateField({ equippedCommentCard: item.id }, 'equippedCommentCard')}
-                    className={`relative overflow-hidden min-h-[56px] px-4 rounded-xl border text-right flex items-center justify-between gap-2 cursor-pointer transition ${
-                      item.commentCardStyle || 'bg-[#08080c]'
-                    } ${active ? 'ring-2 ring-sky-500 border-sky-400' : 'border-white/10'}`}
+                    className={`relative overflow-hidden min-h-[56px] px-4 rounded-xl text-right flex items-center justify-between gap-2 cursor-pointer transition ${
+                      item.commentCardStyle ||'bg-[#08080c]'} ${active ? 'ring-2 ring-sky-500 border-sky-400' : 'border-white/10'}`}
                   >
                     <CommentCardDecorLayer card={item} />
                     <div className="min-w-0 relative z-10">
@@ -661,7 +635,7 @@ export default function ProfileAppearanceView({
             {ownedCommentCards.length === 0 && onNavigateToStore && (
               <button
                 onClick={onNavigateToStore}
-                className="w-full min-h-[44px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-neutral-300 flex items-center justify-center gap-2 transition cursor-pointer"
+                className="w-full min-h-[44px] rounded-xl bg-white/5 hover:bg-white/10 text-xs font-bold text-neutral-300 flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <ShoppingBag size={14} className="text-amber-400" />
                 <span>اقتناء بطاقات تعليق من المتجر</span>

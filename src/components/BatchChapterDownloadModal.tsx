@@ -193,7 +193,7 @@ export default function BatchChapterDownloadModal({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 24 }}
               transition={{ duration: 0.2 }}
-              className="relative w-full sm:max-w-2xl max-h-[88dvh] bg-[#0f0f13] border border-neutral-800 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden z-10"
+              className="relative w-full sm:max-w-2xl max-h-[88dvh] bg-[#0f0f13] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden z-10"
             >
               <div className="sm:hidden w-10 h-1.5 bg-neutral-700 rounded-full mx-auto mt-3 shrink-0" />
 
@@ -211,7 +211,7 @@ export default function BatchChapterDownloadModal({
                   type="button"
                   onClick={onClose}
                   aria-label="إغلاق"
-                  className="min-w-[44px] min-h-[44px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 flex items-center justify-center transition cursor-pointer shrink-0"
+                  className="min-w-[44px] min-h-[44px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 flex items-center justify-center transition cursor-pointer shrink-0"
                 >
                   <X size={18} />
                 </button>
@@ -219,7 +219,7 @@ export default function BatchChapterDownloadModal({
 
               {/* Body */}
               <div className="flex-1 overflow-y-auto p-5 space-y-4 customize-scroll">
-                <div className="bg-neutral-900/60 border border-neutral-800/90 rounded-2xl p-3.5 flex items-center gap-3">
+                <div className="bg-neutral-900/60 rounded-2xl p-3.5 flex items-center gap-3">
                   <BookOpen size={18} className="text-[#FF1744] shrink-0" />
                   <p className="text-xs text-neutral-300 leading-relaxed">
                     يتم حفظ صفحات الفصول المحددة داخل الجهاز لتتمكن من قراءتها لاحقاً في أي وقت بدون إنترنت.
@@ -246,11 +246,8 @@ export default function BatchChapterDownloadModal({
                     <button
                       type="button"
                       onClick={() => setChapterQuality('high')}
-                      className={`min-h-[60px] px-3.5 py-2.5 rounded-xl border text-right transition flex flex-col justify-center cursor-pointer ${
-                        chapterQuality === 'high'
-                          ? 'bg-[#FF1744]/15 border-[#FF1744] text-white'
-                          : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:bg-neutral-800/80'
-                      }`}
+                      className={`min-h-[60px] px-3.5 py-2.5 rounded-xl text-right transition flex flex-col justify-center cursor-pointer ${
+                        chapterQuality ==='high' ? 'bg-[#FF1744]/15 border-[#FF1744] text-white' : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:bg-neutral-800/80'}`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs sm:text-sm font-black">جودة أصلية (عالية)</span>
@@ -268,11 +265,8 @@ export default function BatchChapterDownloadModal({
                     <button
                       type="button"
                       onClick={() => setChapterQuality('saver')}
-                      className={`min-h-[60px] px-3.5 py-2.5 rounded-xl border text-right transition flex flex-col justify-center cursor-pointer ${
-                        chapterQuality === 'saver'
-                          ? 'bg-[#FF1744]/15 border-[#FF1744] text-white'
-                          : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:bg-neutral-800/80'
-                      }`}
+                      className={`min-h-[60px] px-3.5 py-2.5 rounded-xl text-right transition flex flex-col justify-center cursor-pointer ${
+                        chapterQuality ==='saver' ? 'bg-[#FF1744]/15 border-[#FF1744] text-white' : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:bg-neutral-800/80'}`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs sm:text-sm font-black">جودة موفرة (مضغوطة)</span>
@@ -298,7 +292,7 @@ export default function BatchChapterDownloadModal({
                     <button
                       type="button"
                       onClick={handleSelectAll}
-                      className="min-h-[38px] px-3 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-bold text-neutral-200 transition cursor-pointer whitespace-nowrap"
+                      className="min-h-[38px] px-3 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-xs font-bold text-neutral-200 transition cursor-pointer whitespace-nowrap"
                     >
                       تحديد الكل
                     </button>
@@ -306,7 +300,7 @@ export default function BatchChapterDownloadModal({
                       <button
                         type="button"
                         onClick={handleSelectUnread}
-                        className="min-h-[38px] px-3 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-bold text-neutral-200 transition cursor-pointer whitespace-nowrap"
+                        className="min-h-[38px] px-3 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-xs font-bold text-neutral-200 transition cursor-pointer whitespace-nowrap"
                       >
                         غير المقروءة فقط
                       </button>
@@ -314,7 +308,7 @@ export default function BatchChapterDownloadModal({
                     <button
                       type="button"
                       onClick={handleClearAll}
-                      className="min-h-[38px] px-3 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-bold text-neutral-400 transition cursor-pointer whitespace-nowrap"
+                      className="min-h-[38px] px-3 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-xs font-bold text-neutral-400 transition cursor-pointer whitespace-nowrap"
                     >
                       إلغاء التحديد
                     </button>
@@ -323,7 +317,7 @@ export default function BatchChapterDownloadModal({
 
                 {/* Range Selector */}
                 {orderedChapters.length > 6 && (
-                  <div className="flex flex-wrap items-center gap-2 bg-neutral-900/50 border border-neutral-800/80 rounded-xl p-2.5">
+                  <div className="flex flex-wrap items-center gap-2 bg-neutral-900/50 rounded-xl p-2.5">
                     <span className="text-xs font-bold text-neutral-400">نطاق سريع:</span>
                     <input
                       type="text"
@@ -368,11 +362,9 @@ export default function BatchChapterDownloadModal({
                         key={ch.id}
                         type="button"
                         onClick={() => toggleChapter(ch.id)}
-                        className={`min-h-[52px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-right transition cursor-pointer ${
+                        className={`min-h-[52px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-right transition cursor-pointer ${
                           isSelected
-                            ? 'bg-[#FF1744]/15 border-[#FF1744]/70 text-white'
-                            : 'bg-neutral-900/60 border-neutral-800/90 text-neutral-300 hover:bg-neutral-800/80'
-                        }`}
+                            ? 'bg-[#FF1744]/15 border-[#FF1744]/70 text-white' : 'bg-neutral-900/60 border-neutral-800/90 text-neutral-300 hover:bg-neutral-800/80'}`}
                       >
                         <div className="min-w-0">
                           <div className="text-xs font-black tabular-nums truncate">

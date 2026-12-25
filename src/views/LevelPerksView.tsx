@@ -131,7 +131,7 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
           <div className="flex items-center gap-3">
             <button
               onClick={onBack}
-              className="w-11 h-11 rounded-xl bg-[#111118] flex items-center justify-center border border-white/10 hover:bg-[#191923] transition cursor-pointer"
+              className="w-11 h-11 rounded-xl bg-[#111118] flex items-center justify-center hover:bg-[#191923] transition cursor-pointer"
               aria-label="رجوع"
             >
               <ChevronRight size={20} className="text-white" />
@@ -148,7 +148,7 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
           {onNavigateToStore && (
             <button
               onClick={onNavigateToStore}
-              className="min-h-[44px] px-3.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-neutral-200 flex items-center gap-1.5 transition cursor-pointer"
+              className="min-h-[44px] px-3.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-xs font-bold text-neutral-200 flex items-center gap-1.5 transition cursor-pointer"
             >
               <ShoppingBag size={14} className="text-amber-400" />
               <span>المتجر</span>
@@ -159,7 +159,7 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
 
       <div className="flex-1 overflow-y-auto px-4 md:px-6 pt-5 pb-24 max-w-5xl w-full mx-auto hide-scrollbar">
         {/* Current Level & Next Perk Banner */}
-        <div className="bg-gradient-to-br from-blue-950/50 via-[#101018] to-[#0c0c12] rounded-2xl p-5 mb-7 border border-blue-500/20 relative overflow-hidden">
+        <div className="bg-gradient-to-br from-blue-950/50 via-[#101018] to-[#0c0c12] rounded-2xl p-5 mb-7 relative overflow-hidden">
           <Sparkles className="absolute -left-4 -bottom-4 text-blue-500/15 w-28 h-28 rotate-12 pointer-events-none" />
           <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
@@ -176,7 +176,7 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
                   : 'وصلت لقمة المستوى 100! تستمر المواسم الشهرية وصناديق الهيبة والمكافآت بلا حدود.'}
               </p>
             </div>
-            <div className="bg-black/45 border border-white/10 rounded-xl px-4 py-2.5 text-center shrink-0">
+            <div className="bg-black/45 rounded-xl px-4 py-2.5 text-center shrink-0">
               <span className="text-lg font-black text-blue-400 font-mono tabular-nums block">
                 {unlockedNodesCount} / {perksRoadmap.length}
               </span>
@@ -201,13 +201,10 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: Math.min(idx, 10) * 0.03 }}
                 key={item.level}
-                className={`relative rounded-2xl p-4 sm:p-5 border transition-all ${
+                className={`relative rounded-2xl p-4 sm:p-5 transition-all ${
                   isUnlocked
-                    ? 'bg-[#111118] border-blue-500/30 shadow-lg'
-                    : isNext
-                    ? 'bg-[#12121b] border-amber-500/40'
-                    : 'bg-[#0c0c12] border-white/[0.06] opacity-75'
-                }`}
+                    ? 'bg-[#111118] border-blue-500/30 shadow-lg' : isNext
+                    ? 'bg-[#12121b] border-amber-500/40' : 'bg-[#0c0c12] opacity-75'}`}
               >
                 {/* Level Node on Timeline */}
                 <div

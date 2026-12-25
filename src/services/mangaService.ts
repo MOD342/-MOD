@@ -353,7 +353,11 @@ function mapAniListMangaItem(media: any): MangaListItem | null {
   const aniId = Number(media.id);
   if (!aniId) return null;
 
-  const rawTitle = media.title?.english || media.title?.romaji || media.title?.native || "Manga";
+  const originCode = String(media.countryOfOrigin || "JP").toUpperCase();
+  const rawTitle =
+    originCode === "KR" || originCode === "CN"
+      ? media.title?.english || media.title?.romaji || media.title?.native || "Manga"
+      : media.title?.romaji || media.title?.english || media.title?.native || "Manga";
   const score = media.averageScore
     ? Number((media.averageScore / 10).toFixed(1))
     : media.meanScore
@@ -612,6 +616,7 @@ export const mangaService = {
               type: MANGA,
               format_in: [MANGA, ONE_SHOT],
               countryOfOrigin: $country,
+              popularity_greater: 1000,
               sort: [SCORE_DESC, POPULARITY_DESC],
               isAdult: false
             ) {

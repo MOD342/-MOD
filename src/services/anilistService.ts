@@ -1,5 +1,5 @@
 import { serverCache } from "./cacheService";
-import { cleanAnimeTitle, isGarbageAnimeBadgeTitle, normalizeConfusableLatin } from "../utils/animeTitleCleaner";
+import { cleanAnimeTitle, isGarbageAnimeBadgeTitle, isNonAnimeMediaMatch, isNonAnimeRecentTitle, normalizeConfusableLatin } from "../utils/animeTitleCleaner";
 import { splitAniListGenresAndTags } from "../utils/genreTaxonomy";
 
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
@@ -304,29 +304,24 @@ export const anilistService = {
   async getSeasonAnime(season?: string, year?: number, limit = 30): Promise<any[]> {
     const validSeasons = ["WINTER", "SPRING", "SUMMER", "FALL"];
     const upperSeason = season ? season.toUpperCase() : "";
-    const isSpecific = validSeasons.includes(upperSeason) && year;
+    const now = new Date();
+    const curYear = year && Number(year) > 1970 ? Number(year) : now.getFullYear();
+    const month = now.getMonth() + 1;
+    const autoSeason =
+      month <= 3 ? "WINTER" : month <= 6 ? "SPRING" : month <= 9 ? "SUMMER" : "FALL";
+    const targetSeason = validSeasons.includes(upperSeason) ? upperSeason : autoSeason;
 
-    const q = isSpecific
-      ? `
-        query ($season: MediaSeason, $year: Int, $perPage: Int) {
-          Page(page: 1, perPage: $perPage) {
-            media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false) {
-              ${MEDIA_FRAGMENT}
-            }
+    const q = `
+      query ($season: MediaSeason, $year: Int, $perPage: Int) {
+        Page(page: 1, perPage: $perPage) {
+          media(type: ANIME, season: $season, seasonYear: $year, format_not: MUSIC, sort: [POPULARITY_DESC, SCORE_DESC], isAdult: false) {
+            ${MEDIA_FRAGMENT}
           }
         }
-      `
-      : `
-        query ($perPage: Int) {
-          Page(page: 1, perPage: $perPage) {
-            media(type: ANIME, status: RELEASING, sort: POPULARITY_DESC, isAdult: false) {
-              ${MEDIA_FRAGMENT}
-            }
-          }
-        }
-      `;
+      }
+    `;
 
-    const vars = isSpecific ? { season: upperSeason, year: Number(year), perPage: limit } : { perPage: limit };
+    const vars = { season: targetSeason, year: curYear, perPage: limit };
     const data = await queryAniList(q, vars, 6 * 60 * 60 * 1000);
     return (data?.Page?.media || []).map(mapAniListToJikan).filter(Boolean);
   },
@@ -503,7 +498,7 @@ export const anilistService = {
     const seenCharIds = new Set<number>();
 
     mediaList.forEach((m: any, mIdx: number) => {
-      const animeTitle = m.title?.english || m.title?.romaji || "Anime";
+      const animeTitle = m.title?.romaji || m.title?.english || "Anime";
       const rawScore = m.averageScore || m.meanScore || 82;
       const score10 = Number((rawScore / 10).toFixed(1));
       const popCount = Number(m.popularity || 50000);
@@ -561,11 +556,25 @@ export const anilistService = {
   async getSliderByMode(mode: string, limit = 10, seasonParam?: string, yearParam?: number): Promise<any[]> {
     const normalizedMode = (mode || "best_season").toLowerCase();
 
+    if (normalizedMode === "trending_today") {
+      const q = `
+        query ($perPage: Int) {
+          Page(page: 1, perPage: $perPage) {
+            media(type: ANIME, format_not: MUSIC, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
+              ${MEDIA_FRAGMENT}
+            }
+          }
+        }
+      `;
+      const data = await queryAniList(q, { perPage: limit }, 60 * 60 * 1000);
+      return (data?.Page?.media || []).map(mapAniListToJikan).filter(Boolean);
+    }
+
     if (normalizedMode === "all_time_best") {
       const q = `
         query ($perPage: Int) {
           Page(page: 1, perPage: $perPage) {
-            media(type: ANIME, sort: SCORE_DESC, isAdult: false) {
+            media(type: ANIME, format_not: MUSIC, sort: [SCORE_DESC, POPULARITY_DESC], isAdult: false) {
               ${MEDIA_FRAGMENT}
             }
           }
@@ -579,7 +588,7 @@ export const anilistService = {
       const q = `
         query ($perPage: Int) {
           Page(page: 1, perPage: $perPage) {
-            media(type: ANIME, endDate_lesser: 20160101, sort: [POPULARITY_DESC, SCORE_DESC], isAdult: false) {
+            media(type: ANIME, endDate_lesser: 20160101, format_not: MUSIC, sort: [POPULARITY_DESC, SCORE_DESC], isAdult: false) {
               ${MEDIA_FRAGMENT}
             }
           }
@@ -603,7 +612,7 @@ export const anilistService = {
       const q = `
         query ($season: MediaSeason, $year: Int, $perPage: Int) {
           Page(page: 1, perPage: $perPage) {
-            media(type: ANIME, season: $season, seasonYear: $year, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
+            media(type: ANIME, season: $season, seasonYear: $year, format_not: MUSIC, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
               ${MEDIA_FRAGMENT}
             }
           }
@@ -621,7 +630,7 @@ export const anilistService = {
     const q = `
       query ($season: MediaSeason, $year: Int, $perPage: Int) {
         Page(page: 1, perPage: $perPage) {
-          media(type: ANIME, season: $season, seasonYear: $year, sort: [SCORE_DESC, POPULARITY_DESC], isAdult: false) {
+          media(type: ANIME, season: $season, seasonYear: $year, format_not: MUSIC, sort: [SCORE_DESC, POPULARITY_DESC], isAdult: false) {
             ${MEDIA_FRAGMENT}
           }
         }
@@ -1638,7 +1647,7 @@ export const anilistService = {
           .map(
             (_, i) => `q${i}: Page(page: 1, perPage: 3) {
               media(search: $s${i}, type: ANIME, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
-                id idMal format seasonYear averageScore
+                id idMal format countryOfOrigin seasonYear averageScore
                 title { english romaji }
                 synonyms
                 coverImage { extraLarge large }
@@ -1736,20 +1745,38 @@ export const anilistService = {
         }
       }
 
-      return items.map((item) => {
-        const key = searchKeyByItem.get(item);
-        const matched = key ? matchedByKey.get(key) : null;
-        const rawHiRes = matched?.coverImage?.extraLarge || matched?.coverImage?.large || "";
-        const hiRes = rawHiRes.replace("/cover/medium/", "/cover/large/");
-        if (!matched || !hiRes) return item;
-        return {
-          ...item,
-          imageUrl: hiRes,
-          malId: item.malId || (matched.idMal ? String(matched.idMal) : undefined),
-          anilistId: matched.id || (item as any).anilistId,
-          rating: matched.averageScore ? Number((matched.averageScore / 10).toFixed(1)) : item.rating,
-        };
-      });
+      return items
+        .map((item) => {
+          const rawTitle = String(item?.title || "").trim();
+          const rawSlug = String((item as any)?.okanimeSlug || (item as any)?.id || "").trim();
+          if (isNonAnimeRecentTitle(rawTitle, rawSlug)) return null;
+          const key = searchKeyByItem.get(item);
+          const matched = key ? matchedByKey.get(key) : null;
+          if (
+            matched &&
+            isNonAnimeMediaMatch({
+              countryOfOrigin: matched.countryOfOrigin,
+              format: matched.format,
+              title: matched?.title?.romaji || matched?.title?.english || rawTitle,
+              slug: rawSlug,
+            })
+          ) {
+            return null;
+          }
+          const rawHiRes = matched?.coverImage?.extraLarge || matched?.coverImage?.large || "";
+          const hiRes = rawHiRes.replace("/cover/medium/", "/cover/large/");
+          if (!matched || !hiRes) return item;
+          return {
+            ...item,
+            imageUrl: hiRes,
+            countryOfOrigin: matched.countryOfOrigin || "JP",
+            type: matched.format || (item as any).type,
+            malId: item.malId || (matched.idMal ? String(matched.idMal) : undefined),
+            anilistId: matched.id || (item as any).anilistId,
+            rating: matched.averageScore ? Number((matched.averageScore / 10).toFixed(1)) : item.rating,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
     } catch {
       return items;
     }

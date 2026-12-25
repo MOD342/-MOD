@@ -49,9 +49,13 @@ export default defineConfig(({ mode }) => {
         'motion/react',
       ],
     },
+    esbuild: {
+      drop: mode === 'production' ? ['debugger'] : [],
+    },
     build: {
       outDir: 'dist',
       emptyOutDir: true,
+      sourcemap: false,
       // توافقية عالية مع محركات Android System WebView في مختلف إصدارات أندرويد
       target: ['es2020', 'chrome87'],
       cssCodeSplit: true,

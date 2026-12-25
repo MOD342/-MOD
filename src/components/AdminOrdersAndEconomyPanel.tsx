@@ -294,11 +294,8 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
         <button
           type="button"
           onClick={() => setSection('orders')}
-          className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 ${
-            section === 'orders'
-              ? 'bg-[#FF1744] text-white border-rose-400'
-              : 'bg-zinc-900 text-zinc-300 border-zinc-800'
-          }`}
+          className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+            section ==='orders' ? 'bg-[#FF1744] text-white border-rose-400' : 'bg-zinc-900 text-zinc-300 border-zinc-800'}`}
         >
           <Package className="w-3.5 h-3.5" />
           <span>طلبات الشراء</span>
@@ -311,11 +308,8 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
         <button
           type="button"
           onClick={() => setSection('offers')}
-          className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 ${
-            section === 'offers'
-              ? 'bg-amber-500 text-black border-amber-400'
-              : 'bg-zinc-900 text-zinc-300 border-zinc-800'
-          }`}
+          className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+            section ==='offers' ? 'bg-amber-500 text-black border-amber-400' : 'bg-zinc-900 text-zinc-300 border-zinc-800'}`}
         >
           <Crown className="w-3.5 h-3.5" />
           <span>العروض وبيانات التاجر</span>
@@ -323,11 +317,8 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
         <button
           type="button"
           onClick={() => setSection('economy')}
-          className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 ${
-            section === 'economy'
-              ? 'bg-purple-600 text-white border-purple-400'
-              : 'bg-zinc-900 text-zinc-300 border-zinc-800'
-          }`}
+          className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+            section ==='economy' ? 'bg-purple-600 text-white border-purple-400' : 'bg-zinc-900 text-zinc-300 border-zinc-800'}`}
         >
           <Sliders className="w-3.5 h-3.5" />
           <span>قواعد الاقتصاد</span>
@@ -349,11 +340,9 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
                   key={f.id}
                   type="button"
                   onClick={() => setOrderFilter(f.id as any)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
                     orderFilter === f.id
-                      ? 'bg-zinc-800 text-white border-zinc-600'
-                      : 'bg-zinc-950 text-zinc-400 border-zinc-800'
-                  }`}
+                      ? 'bg-zinc-800 text-white border-zinc-600' : 'bg-zinc-950 text-zinc-400 border-zinc-800'}`}
                 >
                   {f.label}
                 </button>
@@ -363,7 +352,7 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
               type="button"
               onClick={loadOrders}
               disabled={loadingOrders}
-              className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded-lg bg-zinc-900 text-xs text-zinc-200 flex items-center gap-1.5"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingOrders ? 'animate-spin' : ''}`} />
               <span>تحديث</span>
@@ -375,7 +364,7 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
               <Loader2 className="w-6 h-6 text-rose-400 animate-spin" />
             </div>
           ) : filteredOrders.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-8 text-center text-xs text-zinc-400">
+            <div className="rounded-2xl bg-zinc-950/70 p-8 text-center text-xs text-zinc-400">
               لا توجد طلبات في هذا القسم حالياً.
             </div>
           ) : (
@@ -383,7 +372,7 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
               {filteredOrders.map((ord) => (
                 <div
                   key={ord.id}
-                  className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-3"
+                  className="rounded-2xl bg-zinc-950/90 p-4 space-y-3"
                 >
                   <div className="flex items-start justify-between gap-2 flex-wrap">
                     <div className="space-y-0.5">
@@ -448,7 +437,7 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
                           type="button"
                           disabled={processingOrderId === ord.id}
                           onClick={() => handleReject(ord)}
-                          className="px-4 py-2 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-300 text-xs font-bold flex items-center gap-1.5"
+                          className="px-4 py-2 rounded-xl bg-rose-500/15 text-rose-300 text-xs font-bold flex items-center gap-1.5"
                         >
                           <XCircle className="w-3.5 h-3.5" />
                           <span>رفض</span>
@@ -473,7 +462,7 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
       {section === 'offers' && (
         <div className="space-y-5">
           {/* Merchant Contact Form */}
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-3">
+          <div className="rounded-2xl bg-zinc-950/90 p-4 space-y-3">
             <h3 className="text-sm font-black text-white">بيانات التواصل مع التاجر وطرق الدفع</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="space-y-1 block">
@@ -546,9 +535,8 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
               {offersDraft.map((offer) => (
                 <div
                   key={offer.id}
-                  className={`rounded-2xl border p-4 space-y-2 ${
-                    offer.active ? 'border-zinc-800 bg-zinc-950/90' : 'border-zinc-900 bg-zinc-950/40 opacity-60'
-                  }`}
+                  className={`rounded-2xl p-4 space-y-2 ${
+                    offer.active ? 'border-zinc-800 bg-zinc-950/90' : 'border-zinc-900 bg-zinc-950/40 opacity-60'}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -579,21 +567,21 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
                       <button
                         type="button"
                         onClick={() => openEditOffer(offer)}
-                        className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 hover:text-white border border-zinc-800"
+                        className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 hover:text-white"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => toggleOfferActive(offer.id)}
-                        className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 hover:text-white border border-zinc-800"
+                        className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 hover:text-white"
                       >
                         {offer.active ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                       </button>
                       <button
                         type="button"
                         onClick={() => deleteOffer(offer.id)}
-                        className="p-1.5 rounded-lg bg-rose-500/10 text-rose-400 border border-rose-500/25"
+                        className="p-1.5 rounded-lg bg-rose-500/10 text-rose-400"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -607,7 +595,7 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
 
           {/* Offer Editor Panel */}
           {editingOffer && (
-            <div className="rounded-2xl border border-amber-500/45 bg-[#111014] p-4 space-y-3">
+            <div className="rounded-2xl bg-[#111014] p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-sm font-black text-amber-300">تعديل / إنشاء عرض</h4>
                 <button
@@ -855,7 +843,7 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
       {/* SECTION 3: DYNAMIC ECONOMY TUNING */}
       {section === 'economy' && (
         <div className="space-y-4">
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-3">
+          <div className="rounded-2xl bg-zinc-950/90 p-4 space-y-3">
             <h3 className="text-sm font-black text-white">الأنمي (المشاهدة داخل التطبيق)</h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {numField('episodeXp', 'XP لكل حلقة')}
@@ -867,7 +855,7 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
             </div>
           </div>
 
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-3">
+          <div className="rounded-2xl bg-zinc-950/90 p-4 space-y-3">
             <h3 className="text-sm font-black text-white">المانجا والمانهوا (القراءة داخل التطبيق)</h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {numField('chapterXp', 'XP لكل فصل')}
@@ -879,7 +867,7 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
             </div>
           </div>
 
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-3">
+          <div className="rounded-2xl bg-zinc-950/90 p-4 space-y-3">
             <h3 className="text-sm font-black text-white">الإكمال اليدوي (الأنمي والمانجا معاً) + الإعلانات</h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {numField('manualCompleteDailyCap', 'أعمال مكافَأة/يوم')}
@@ -905,7 +893,7 @@ export const AdminOrdersAndEconomyPanel: React.FC<AdminOrdersAndEconomyPanelProp
             <button
               type="button"
               onClick={() => setEcoDraft(DEFAULT_ECONOMY_CONFIG)}
-              className="px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 text-xs font-bold"
+              className="px-4 py-2.5 rounded-xl bg-zinc-900 text-zinc-300 text-xs font-bold"
             >
               استعادة القيم المتوازنة
             </button>

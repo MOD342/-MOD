@@ -83,9 +83,9 @@ function RecommendationItem({ rec, user, isMod, onDelete }: any) {
   };
 
   return (
-    <div className="bg-[#121212] flex gap-4 p-4 rounded-xl border border-neutral-800 shadow-md relative group">
+    <div className="bg-[#121212] flex gap-4 p-4 rounded-xl shadow-md relative group">
        {isMod && (
-          <button onClick={() => onDelete(rec.id)} className="absolute top-2 left-2 p-2 bg-red-600/10 text-red-500 rounded-lg opacity-0 group-hover:opacity-100 transition hover:bg-red-600/20 border border-red-500/20 z-20">
+          <button onClick={() => onDelete(rec.id)} className="absolute top-2 left-2 p-2 bg-red-600/10 text-red-500 rounded-lg opacity-0 group-hover:opacity-100 transition hover:bg-red-600/20 z-20">
             <Trash2 size={14} />
           </button>
         )}
@@ -96,7 +96,7 @@ function RecommendationItem({ rec, user, isMod, onDelete }: any) {
               <span className="bg-green-500/20 text-green-400 text-[10px] font-bold px-2 py-0.5 rounded-sm line-clamp-1">{rec.targetAnimeTitle}</span>
             </div>
           </div>
-          <p className="text-xs text-neutral-300 leading-relaxed bg-[#1a1a1a] p-3 rounded-lg border border-neutral-800/80">
+          <p className="text-xs text-neutral-300 leading-relaxed bg-[#1a1a1a] p-3 rounded-lg">
             "{rec.reason}"
           </p>
           <div className="flex items-center gap-4 mt-2">
@@ -358,7 +358,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
   const resolvedRecentTitle = anime ? getRecentEpisodeTitleForAnime(anime, id) : null;
   const displayAnimeTitle = anime
-    ? resolvedRecentTitle || getUnifiedWorkTitle(anime, 'Anime')
+    ? getUnifiedWorkTitle(anime, resolvedRecentTitle || 'Anime')
     : '';
   const animeDisplayTitle = displayAnimeTitle || anime?.title || '';
 
@@ -2192,7 +2192,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           </button>
           <button
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-neutral-900 border border-white/10 text-neutral-200 text-xs font-black transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-neutral-900 text-neutral-200 text-xs font-black transition cursor-pointer"
           >
             <ChevronRight size={14} />
             <span>رجوع</span>
@@ -2499,7 +2499,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   });
                 }
               }}
-              className="w-[38px] min-h-[38px] p-0 bg-[#17171b]/90 rounded-xl flex items-center justify-center text-[#FF1744] hover:bg-neutral-800 hover:border-[#FF1744]/50 transition border border-white/20 shrink-0 cursor-pointer select-none shadow-[0_4px_16px_rgba(0,0,0,0.65)]"
+              className="w-[38px] min-h-[38px] p-0 bg-[#17171b]/90 rounded-xl flex items-center justify-center text-[#FF1744] hover:bg-neutral-800 hover:border-[#FF1744]/50 transition shrink-0 cursor-pointer select-none shadow-[0_4px_16px_rgba(0,0,0,0.65)]"
               title="النقاشات والتعليقات"
               aria-label="النقاشات والتعليقات"
             >
@@ -2519,7 +2519,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   if (onMangaClick) onMangaClick(targetMangaId);
                   else onNavigate?.('manga_details', { id: targetMangaId });
                 }}
-                className="min-h-[38px] px-3 rounded-xl bg-[#17171b]/90 hover:bg-amber-500/20 border border-amber-400/45 text-amber-300 font-black text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap shadow-[0_4px_16px_rgba(0,0,0,0.65)]"
+                className="min-h-[38px] px-3 rounded-xl bg-[#17171b]/90 hover:bg-amber-500/20 text-amber-300 font-black text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap shadow-[0_4px_16px_rgba(0,0,0,0.65)]"
                 title={`اقرأ ${anime.sourceManga.originLabel || 'المانجا'}`}
               >
                 <BookOpen size={14} className="shrink-0" />
@@ -2542,14 +2542,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 type="button"
                 onClick={() => setActiveTab(tab.id as any)}
                 className={`min-h-[38px] px-3.5 py-1.5 rounded-xl whitespace-nowrap shrink-0 text-xs font-bold transition-colors cursor-pointer ${
-                  withDropShadow ? 'shadow-[0_4px_14px_rgba(0,0,0,0.65)]' : ''
-                } ${
+                  withDropShadow ? 'shadow-[0_4px_14px_rgba(0,0,0,0.65)]' : ''} ${
                   activeTab === tab.id
-                    ? 'bg-[#FF1744] text-white border border-[#FF1744]'
-                    : withDropShadow
-                    ? 'bg-[#17171b]/88 text-neutral-100 hover:text-white border border-white/20'
-                    : 'bg-[#17171b] text-neutral-300 hover:text-white border border-neutral-800'
-                }`}
+                    ? 'bg-[#FF1744] text-white border-[#FF1744]' : withDropShadow
+                    ? 'bg-[#17171b]/88 text-neutral-100 hover:text-white' : 'bg-[#17171b] text-neutral-300 hover:text-white border-neutral-800'}`}
               >
                 {tab.label}
               </button>
@@ -2661,7 +2657,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                       if (anime.posterUrl) setSelectedPhoto(anime.posterUrl);
                     }}
                     aria-label="تكبير صورة الأنمي"
-                    className="relative h-[156px] md:h-[192px] lg:h-[228px] xl:h-[256px] aspect-[2/3] rounded-2xl overflow-hidden border border-white/25 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/50 transition"
+                    className="relative h-[156px] md:h-[192px] lg:h-[228px] xl:h-[256px] aspect-[2/3] rounded-2xl overflow-hidden shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in transition"
                   >
                     <ContainedArtwork
                       src={anime.posterUrl}
@@ -2707,7 +2703,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
       <div className="max-w-6xl mx-auto px-4 md:px-6 mt-4 relative z-10 space-y-4">
         {loadError && (
-          <div className="flex items-center justify-between gap-3 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3.5 py-2.5 text-xs text-rose-200">
+          <div className="flex items-center justify-between gap-3 bg-rose-500/10 rounded-xl px-3.5 py-2.5 text-xs text-rose-200">
             <span className="font-bold">تم عرض البيانات المتوفرة؛ تعذر تحديث بعض التفاصيل من الخادم الآن.</span>
             <button
               type="button"
@@ -2725,7 +2721,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         {activeTab === 'story' && (
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
             {/* Story card spans full width so short synopses never leave an empty vertical gap */}
-            <div className="bg-[#1E1E1E] p-4 rounded-2xl border border-neutral-800 space-y-3">
+            <div className="bg-[#1E1E1E] p-4 rounded-2xl space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-white font-bold flex items-center gap-2 text-sm sm:text-base"><Info size={16} className="text-[#FF1744]"/> قصة الأنمي</h3>
               </div>
@@ -2777,7 +2773,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                           initialMediaKind: 'anime',
                         })
                       }
-                      className="min-h-[34px] text-[11px] bg-[#141418] border border-neutral-800 hover:border-purple-500/60 hover:text-purple-300 px-3 py-1 rounded-lg text-neutral-300 font-bold transition cursor-pointer whitespace-nowrap"
+                      className="min-h-[34px] text-[11px] bg-[#141418] hover:border-purple-500/60 hover:text-purple-300 px-3 py-1 rounded-lg text-neutral-300 font-bold transition cursor-pointer whitespace-nowrap"
                     >
                       {toArabicGenre(g)}
                     </button>
@@ -2834,7 +2830,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 ].filter((m) => m.value && String(m.value).trim().length > 0);
                 if (metaEntries.length === 0) return null;
                 return (
-                  <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'md:col-span-7 lg:col-span-8' : ''} bg-[#1E1E1E] p-4 rounded-2xl border border-neutral-800 space-y-2.5 flex flex-col justify-between`}>
+                  <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'md:col-span-7 lg:col-span-8' : ''} bg-[#1E1E1E] p-4 rounded-2xl space-y-2.5 flex flex-col justify-between`}>
                     <h4 className="text-xs font-bold text-neutral-300">تفاصيل العمل</h4>
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-3 pt-2 border-t border-white/5 flex-1">
                       {metaEntries.map((item) => (
@@ -2853,10 +2849,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 );
               })()}
 
-              <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'md:col-span-5 lg:col-span-4' : ''} bg-[#1E1E1E] p-4 rounded-2xl border border-neutral-800 flex flex-col justify-center gap-3`}>
+              <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'md:col-span-5 lg:col-span-4' : ''} bg-[#1E1E1E] p-4 rounded-2xl flex flex-col justify-center gap-3`}>
                 <h3 className="text-white font-bold flex items-center gap-2 text-sm"><Star size={16} className="text-yellow-500"/> تقييم المستخدمين</h3>
                 <div className="flex gap-4 items-center">
-                  <div className="flex flex-col items-center justify-center p-3 rounded-xl bg-[#121212] border border-yellow-500/20 min-w-[78px]">
+                  <div className="flex flex-col items-center justify-center p-3 rounded-xl bg-[#121212] min-w-[78px]">
                      <span className="text-3xl font-black text-yellow-500 leading-none tabular-nums">{appRating.score || '?'}</span>
                      <span className="text-[10px] font-bold text-neutral-500 mt-1 tabular-nums">من {appRating.count} تقييم</span>
                   </div>
@@ -3223,13 +3219,13 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6';
 
               return (
-                <div className="bg-[#1E1E1E] p-3.5 rounded-2xl border border-neutral-800 space-y-3">
+                <div className="bg-[#1E1E1E] p-3.5 rounded-2xl space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-white font-bold flex items-center gap-2 text-sm">
                       <List size={16} className="text-[#FF1744]" /> المواسم والأجزاء المرتبطة
                     </h3>
                     {isRelationsLoading && (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-neutral-300 bg-[#121212] border border-neutral-800 px-2.5 py-1 rounded-lg">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-neutral-300 bg-[#121212] px-2.5 py-1 rounded-lg">
                         <Loader2 size={12} className="animate-spin text-[#FF1744]" />
                         <span>{rawCombined.length === 0 ? 'جاري التحميل...' : 'جاري التحديث...'}</span>
                       </span>
@@ -3242,9 +3238,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                         {[0, 1, 2, 3].map((skIdx) => (
                           <div
                             key={skIdx}
-                            className={`w-full aspect-[2/3] rounded-xl bg-neutral-800/50 border border-neutral-800/80 animate-pulse flex flex-col justify-end p-2.5 ${
-                              skIdx >= 2 && display.isCoverScreen ? 'hidden' : ''
-                            }`}
+                            className={`w-full aspect-[2/3] rounded-xl bg-neutral-800/50 animate-pulse flex flex-col justify-end p-2.5 ${
+ skIdx >= 2 && display.isCoverScreen ? 'hidden' : ''}`}
                           >
                             <div className="h-2.5 w-3/4 rounded bg-neutral-700/70 mx-auto" />
                           </div>
@@ -3270,7 +3265,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                               : '';
                             if (onAnimeClick && targetRelId) {
                               rememberAnimeSlugHint(targetRelId, {
-                                title: rel.englishTitle || rel.romajiTitle || rel.name,
+                                title: getUnifiedWorkTitle(rel, rel.name),
                                 anilistId: rel.anilistId,
                               });
                               onAnimeClick(targetRelId);
@@ -3301,7 +3296,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   };
                 }),
                 ...(anime.jikanRecommendations || []).map((jr: any) => ({
-                  title: jr.title,
+                  title: getUnifiedWorkTitle(jr, String(jr.title || 'Anime')),
                   posterUrl: jr.posterUrl,
                   id: jr.id || (jr.anilistId ? `al-${jr.anilistId}` : ''),
                   anilistId: jr.anilistId,
@@ -3360,7 +3355,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               });
 
               return (
-                <div className="bg-[#1E1E1E] p-3.5 rounded-2xl border border-neutral-800 space-y-3">
+                <div className="bg-[#1E1E1E] p-3.5 rounded-2xl space-y-3">
                   <div className="flex justify-between items-center gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <h3 className="text-white font-bold flex items-center gap-2 text-sm">
@@ -3379,7 +3374,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                         if (!user) return signIn();
                         setShowAddRecModal(true);
                       }}
-                      className="text-[11px] bg-[#121212] border border-neutral-700 hover:border-[#FF1744] text-white font-bold px-3 py-1.5 rounded-lg transition flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                      className="text-[11px] bg-[#121212] hover:border-[#FF1744] text-white font-bold px-3 py-1.5 rounded-lg transition flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
                     >
                       <Plus size={12} className="text-[#FF1744]" /> أضف توصية
                     </button>
@@ -3404,7 +3399,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                               <Trash2 size={12} />
                             </button>
                           )}
-                          <div className="w-28 sm:w-32 aspect-[2/3] rounded-xl overflow-hidden bg-[#121212] border border-neutral-800 shadow-lg group-hover:border-[#FF1744] transition-colors relative">
+                          <div className="w-28 sm:w-32 aspect-[2/3] rounded-xl overflow-hidden bg-[#121212] shadow-lg group-hover:border-[#FF1744] transition-colors relative">
                              {rec.posterUrl ? (
                                <ContainedArtwork
                                  src={rec.posterUrl}
@@ -3414,7 +3409,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                                  imgClassName="group-hover:scale-105 transition-transform duration-300"
                                />
                              ) : (
-                               <div className="w-full h-full flex flex-col p-2 items-center justify-center bg-neutral-900 border border-neutral-800">
+                               <div className="w-full h-full flex flex-col p-2 items-center justify-center bg-neutral-900">
                                  <Lightbulb size={24} className="text-[#FF1744] mb-2" />
                                  <span className="text-[9px] text-[#B0B0B0] text-center px-1 font-bold">توصية أنمي</span>
                                </div>
@@ -3437,12 +3432,12 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                       {[0, 1, 2, 3, 4].map((skIdx) => (
                         <div
                           key={skIdx}
-                          className="w-28 sm:w-32 aspect-[2/3] shrink-0 rounded-xl bg-neutral-800/50 border border-neutral-800 animate-pulse"
+                          className="w-28 sm:w-32 aspect-[2/3] shrink-0 rounded-xl bg-neutral-800/50 animate-pulse"
                         />
                       ))}
                     </div>
                   ) : (
-                    <div className="text-center py-6 text-neutral-500 font-bold text-xs bg-neutral-900/50 rounded-xl border border-neutral-800">
+                    <div className="text-center py-6 text-neutral-500 font-bold text-xs bg-neutral-900/50 rounded-xl">
                       لا توجد توصيات حتى الآن. كن أول من يضيف توصية!
                     </div>
                   )}
@@ -3456,7 +3451,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         {activeTab === 'characters' && (
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
             {loadingCharacters && (!anime.characters || anime.characters.length === 0) ? (
-              <div className="flex flex-col items-center justify-center py-12 gap-2 bg-[#1E1E1E] rounded-2xl border border-neutral-800">
+              <div className="flex flex-col items-center justify-center py-12 gap-2 bg-[#1E1E1E] rounded-2xl">
                 <Loader2 className="animate-spin text-[#FF1744]" size={22} />
                 <p className="text-xs text-neutral-400 font-bold">جاري تحميل الشخصيات...</p>
               </div>
@@ -3480,7 +3475,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                           },
                         })
                       }
-                      className="cv-row bg-[#121212] hover:bg-[#17171d] flex justify-between items-stretch rounded-xl overflow-hidden border border-neutral-800 shadow-sm min-h-16 relative group hover:border-[#FF1744] transition-colors cursor-pointer text-right w-full"
+                      className="cv-row bg-[#121212] hover:bg-[#17171d] flex justify-between items-stretch rounded-xl overflow-hidden shadow-sm min-h-16 relative group hover:border-[#FF1744] transition-colors cursor-pointer text-right w-full"
                     >
                       <div className="flex gap-2 w-1/2 overflow-hidden">
                          <ContainedArtwork
@@ -3516,7 +3511,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     <button
                       type="button"
                       onClick={() => setVisibleCharactersLimit((prev) => prev + 30)}
-                      className="min-h-[42px] px-4 rounded-xl bg-[#1E1E1E] hover:bg-neutral-800 border border-neutral-700 text-xs font-black text-white transition cursor-pointer"
+                      className="min-h-[42px] px-4 rounded-xl bg-[#1E1E1E] hover:bg-neutral-800 text-xs font-black text-white transition cursor-pointer"
                     >
                       عرض المزيد (+{Math.min(30, anime.characters.length - visibleCharactersLimit)})
                     </button>
@@ -3524,7 +3519,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                       <button
                         type="button"
                         onClick={() => setVisibleCharactersLimit(anime.characters.length)}
-                        className="min-h-[42px] px-4 rounded-xl bg-[#FF1744]/15 hover:bg-[#FF1744]/25 border border-[#FF1744]/40 text-xs font-black text-[#FF1744] transition cursor-pointer"
+                        className="min-h-[42px] px-4 rounded-xl bg-[#FF1744]/15 hover:bg-[#FF1744]/25 text-xs font-black text-[#FF1744] transition cursor-pointer"
                       >
                         عرض الكل ({anime.characters.length})
                       </button>
@@ -3533,7 +3528,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 )}
               </div>
             ) : (
-              <div className="text-center py-6 text-neutral-500 text-xs font-bold bg-[#1E1E1E] rounded-2xl border border-neutral-800">لا توجد تفاصيل عن الشخصيات حالياً.</div>
+              <div className="text-center py-6 text-neutral-500 text-xs font-bold bg-[#1E1E1E] rounded-2xl">لا توجد تفاصيل عن الشخصيات حالياً.</div>
             )}
           </motion.div>
         )}
@@ -3556,7 +3551,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                      <button
                        type="button"
                        onClick={() => setEpisodeSortDesc(!episodeSortDesc)}
-                       className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1E1E1E] hover:bg-neutral-800 border border-neutral-800 text-xs font-black text-neutral-300 transition shrink-0 cursor-pointer whitespace-nowrap"
+                       className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1E1E1E] hover:bg-neutral-800 text-xs font-black text-neutral-300 transition shrink-0 cursor-pointer whitespace-nowrap"
                      >
                        {episodeSortDesc ? 'الأحدث أولاً ↓' : 'الأقدم أولاً ↑'}
                      </button>
@@ -3673,11 +3668,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                              key={tab.key}
                              type="button"
                              onClick={() => setEpisodePageIdx(chunkIdx)}
-                             className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-black shrink-0 transition cursor-pointer whitespace-nowrap tabular-nums ${
+                             className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-black shrink-0 transition cursor-pointer whitespace-nowrap tabular-nums ${
                                isActiveChunk
-                                 ? 'bg-[#FF1744] border-[#FF1744] text-white shadow-md shadow-red-600/20'
-                                 : 'bg-[#1E1E1E] border-neutral-800 text-neutral-300 hover:border-neutral-600 hover:text-white'
-                             }`}
+                                 ? 'bg-[#FF1744] border-[#FF1744] text-white shadow-md shadow-red-600/20' : 'bg-[#1E1E1E] border-neutral-800 text-neutral-300 hover:border-neutral-600 hover:text-white'}`}
                            >
                              <span dir="ltr">{tab.label}</span>
                            </button>
@@ -3693,7 +3686,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                          <div
                            key={`${ep.id}-${origFallback}-${idx}`}
                            onClick={() => handleEnterEpisode(ep, origFallback)}
-                           className={`cv-row w-full bg-[#1E1E1E] border ${isWatched ? 'border-green-500/35' : 'border-neutral-800 hover:border-neutral-700'} rounded-xl ${display.isCoverScreen ? 'p-3' : 'p-4'} flex justify-between items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.99] group shadow-md cursor-pointer relative overflow-hidden`}
+                           className={`cv-row w-full bg-[#1E1E1E] ${isWatched ? 'border-green-500/35' : 'border-neutral-800 hover:border-neutral-700'} rounded-xl ${display.isCoverScreen ? 'p-3' : 'p-4'} flex justify-between items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.99] group shadow-md cursor-pointer relative overflow-hidden`}
                          >
                            {/* Left Side: Title & Info aligned appropriately */}
                            <div className="flex flex-col text-right dir-rtl min-w-0 pr-1">
@@ -3702,7 +3695,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                                  {ep.title || `الحلقة ${epIdx}`}
                                </h4>
                                {isWatched && (
-                                 <span className="text-[9px] font-black bg-green-500/15 text-green-400 border border-green-500/30 px-1.5 py-0.5 rounded-md shrink-0">
+                                 <span className="text-[9px] font-black bg-green-500/15 text-green-400 border-green-500/30 px-1.5 py-0.5 rounded-md shrink-0">
                                    تمت المشاهدة
                                  </span>
                                )}
@@ -3718,11 +3711,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                                e.stopPropagation();
                                handleToggleWatchedEpisode(epIdx, e);
                              }}
-                             className={`min-w-[42px] min-h-[42px] flex items-center justify-center shrink-0 rounded-xl border transition-all cursor-pointer ${
+                             className={`min-w-[42px] min-h-[42px] flex items-center justify-center shrink-0 rounded-xl transition-all cursor-pointer ${
                                isWatched
-                                 ? 'bg-green-500/20 text-green-500 border-green-500/30'
-                                 : 'bg-neutral-800 text-neutral-400 border-neutral-700 hover:border-neutral-500 hover:text-white'
-                             } z-10 active:scale-95`}
+                                 ? 'bg-green-500/20 text-green-500 border-green-500/30' : 'bg-neutral-800 text-neutral-400 border-neutral-700 hover:border-neutral-500 hover:text-white'} z-10 active:scale-95`}
                              title={isWatched ? "إلغاء تحديد المشاهدة" : "تحديد كمشاهدة"}
                            >
                              {isWatched ? (
@@ -3740,11 +3731,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
              })() : (refreshingDetails || anime.__isPreview) ? (
                <div className={`grid gap-3 ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'}`}>
                  {[...Array(6)].map((_, idx) => (
-                   <div key={idx} className="h-16 rounded-xl bg-[#1E1E1E] border border-neutral-800 animate-pulse" />
+                   <div key={idx} className="h-16 rounded-xl bg-[#1E1E1E] animate-pulse" />
                  ))}
                </div>
              ) : (
-               <div className="text-center py-10 text-sm font-bold text-neutral-400 bg-[#1E1E1E] rounded-2xl border border-neutral-800 space-y-1.5 p-4">
+               <div className="text-center py-10 text-sm font-bold text-neutral-400 bg-[#1E1E1E] rounded-2xl space-y-1.5 p-4">
                  <p className="text-white font-black">
                    {anime.status === 'قادم'
                      ? `هذا الأنمي قادم في ${anime.season || 'الموسم القادم'} ولم يبدأ عرضه بعد!`
@@ -3768,7 +3759,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 <p className="text-xs text-neutral-500 font-bold">جاري تحميل البوم الصور...</p>
               </div>
             ) : pictures.length === 0 ? (
-              <div className="text-center py-10 text-xs font-bold text-neutral-500 bg-[#1E1E1E] rounded-2xl border border-neutral-800">
+              <div className="text-center py-10 text-xs font-bold text-neutral-500 bg-[#1E1E1E] rounded-2xl">
                 لا توجد صور متوفرة لهذا الأنمي حالياً.
               </div>
             ) : (
@@ -3779,7 +3770,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
                     onClick={() => setSelectedPhoto(picUrl)}
-                    className="cv-auto aspect-[4/3] bg-neutral-900 rounded-xl overflow-hidden border border-neutral-800/60 shadow-md cursor-pointer relative group"
+                    className="cv-auto aspect-[4/3] bg-neutral-900 rounded-xl overflow-hidden shadow-md cursor-pointer relative group"
                   >
                     <ContainedArtwork
                       src={picUrl}
@@ -3828,13 +3819,13 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   type="button"
                   onClick={() => setSelectedPhoto(null)}
                   aria-label="إغلاق"
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white hover:bg-red-500/10 hover:border-red-500/20 transition cursor-pointer shrink-0 shadow-md"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-neutral-900 text-neutral-300 hover:text-white hover:bg-red-500/10 hover:border-red-500/20 transition cursor-pointer shrink-0 shadow-md"
                 >
                   <X size={20} />
                 </button>
               </div>
 
-              <div className="w-full max-h-[75vh] flex items-center justify-center rounded-2xl overflow-hidden bg-neutral-950/75 border border-neutral-800/80 shadow-2xl relative select-none p-1">
+              <div className="w-full max-h-[75vh] flex items-center justify-center rounded-2xl overflow-hidden bg-neutral-950/75 shadow-2xl relative select-none p-1">
                 <img 
                   src={selectedPhoto} 
                   alt="Magnified Anime" 
@@ -3879,7 +3870,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.9, y: 20 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm bg-[#1E1E1E] rounded-3xl overflow-hidden shadow-2xl border border-neutral-800 flex flex-col max-h-[88vh]"
+              className="w-full max-w-sm bg-[#1E1E1E] rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[88vh]"
             >
               <div className="flex justify-between items-center p-4 border-b border-neutral-800 shrink-0">
                 <h3 className="font-black text-white text-base">إضافة توصية</h3>
@@ -3892,12 +3883,12 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 </button>
               </div>
               <form onSubmit={handleAddRec} className="p-4 space-y-4 overflow-y-auto flex-1">
-                <div className="bg-[#121212] border border-neutral-800 rounded-xl p-2.5 flex items-center gap-2.5">
+                <div className="bg-[#121212] rounded-xl p-2.5 flex items-center gap-2.5">
                   {anime.posterUrl && (
                     <ContainedArtwork
                       src={anime.posterUrl}
                       alt={anime.title}
-                      className="w-9 h-12 rounded-lg shrink-0 border border-neutral-800"
+                      className="w-9 h-12 rounded-lg shrink-0"
                     />
                   )}
                   <div className="min-w-0 flex-1">
@@ -3936,7 +3927,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                       </div>
 
                       {recSearchQuery.trim().length >= 2 && (
-                        <div className="bg-[#121212] border border-neutral-800 rounded-xl max-h-56 overflow-y-auto overscroll-contain divide-y divide-neutral-800/60 shadow-inner">
+                        <div className="bg-[#121212] rounded-xl max-h-56 overflow-y-auto overscroll-contain divide-y divide-neutral-800/60 shadow-inner">
                           {searchingRecs && recSearchResults.length === 0 ? (
                             <div className="flex items-center justify-center gap-2 py-6 text-xs text-neutral-400 font-bold">
                               <Loader2 size={15} className="animate-spin text-[#FF1744]" />
@@ -3966,7 +3957,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                                   <ContainedArtwork
                                     src={res.posterUrl}
                                     alt={res.title}
-                                    className="w-9 h-12 rounded-lg shrink-0 border border-neutral-800"
+                                    className="w-9 h-12 rounded-lg shrink-0"
                                   />
                                   <div className="min-w-0 flex-1">
                                     <p className="text-xs font-bold text-white line-clamp-1">{res.title}</p>
@@ -3990,7 +3981,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                       )}
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between bg-[#121212] border border-[#FF1744]/50 rounded-xl p-2.5 shrink-0">
+                    <div className="flex items-center justify-between bg-[#121212] rounded-xl p-2.5 shrink-0">
                       <div className="flex items-center gap-3 min-w-0">
                          <ContainedArtwork src={selectedRecAnime.posterUrl} alt={selectedRecAnime.title} className="w-10 h-14 rounded-lg shrink-0" />
                          <span className="text-xs font-bold text-white line-clamp-2">{selectedRecAnime.title}</span>
@@ -4043,7 +4034,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               initial={{ scale: 0.9, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.9, y: 20 }}
-              className="w-full max-w-sm bg-neutral-900 rounded-3xl overflow-hidden shadow-2xl border border-neutral-800 flex flex-col max-h-[85vh]"
+              className="w-full max-w-sm bg-neutral-900 rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[85vh]"
             >
               <div className="flex justify-between items-center p-4 border-b border-white/5">
                 <h3 className="font-black text-white text-md">إدارة القوائم والتصنيف</h3>
@@ -4071,13 +4062,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                                if (isBlockedCompleted) return;
                                handleUpdateStatus(list.id);
                              }}
-                             className={`w-full flex items-center justify-between p-3 rounded-xl border transition-all duration-300 ${
+                             className={`w-full flex items-center justify-between p-3 rounded-xl transition-all duration-300 ${
                                 isBlockedCompleted
-                                  ? 'bg-[#121212]/60 border-neutral-800/60 opacity-50 cursor-not-allowed'
-                                  : isActive
-                                    ? 'bg-neutral-800 border-neutral-600 shadow-md ring-1 ring-white/10 cursor-pointer'
-                                    : 'bg-[#121212] border-neutral-800 hover:border-neutral-700 cursor-pointer'
-                             }`}
+                                  ? 'bg-[#121212]/60 border-neutral-800/60 opacity-50 cursor-not-allowed' : isActive
+                                    ? 'bg-neutral-800 border-neutral-600 shadow-md ring-1 ring-white/10 cursor-pointer' : 'bg-[#121212] border-neutral-800 hover:border-neutral-700 cursor-pointer'}`}
                            >
                               <div className="flex items-center gap-3">
                                 <Icon size={18} className={isBlockedCompleted ? 'text-neutral-600' : list.color} />
@@ -4112,15 +4100,14 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                             <button 
                               key={list.id}
                               onClick={() => handleToggleCustomList(list.id)}
-                              className={`w-full flex items-center justify-between p-3 rounded-xl border transition-all duration-300 cursor-pointer ${
-                                 isActive ? colorOpt.inactiveClass : 'bg-[#121212] border-neutral-800 hover:border-neutral-700'
-                              }`}
+                              className={`w-full flex items-center justify-between p-3 rounded-xl transition-all duration-300 cursor-pointer ${
+                                 isActive ? colorOpt.inactiveClass : 'bg-[#121212] border-neutral-800 hover:border-neutral-700'}`}
                             >
                               <span className="flex items-center gap-2.5 min-w-0">
                                 <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${colorOpt.dotClass}`} />
                                 <span className={`text-sm font-bold truncate ${isActive ? 'text-white' : 'text-neutral-300'}`}>{list.name}</span>
                               </span>
-                              <div className={`w-5 h-5 rounded flex items-center justify-center border transition-all shrink-0 ${isActive ? 'border-white/50 bg-white/15' : 'border-neutral-700'}`}>
+                              <div className={`w-5 h-5 rounded flex items-center justify-center transition-all shrink-0 ${isActive ? 'border-white/50 bg-white/15' : 'border-neutral-700'}`}>
                                  {isActive && <span className="text-white text-xs font-black">✓</span>}
                               </div>
                             </button>
@@ -4170,7 +4157,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             }}
             className="theme-keep-dark fixed inset-0 bg-black/95 z-[150] flex items-center justify-center p-4 backdrop-blur-md"
           >
-            <div className="bg-[#0b0c10] w-full max-w-md rounded-3xl border border-yellow-500/30 overflow-hidden shadow-[0_0_50px_rgba(234,179,8,0.15)] relative text-center text-white font-sans">
+            <div className="bg-[#0b0c10] w-full max-w-md rounded-3xl overflow-hidden shadow-[0_0_50px_rgba(234,179,8,0.15)] relative text-center text-white font-sans">
               <div className="absolute top-0 right-0 left-0 h-1.5 bg-gradient-to-r from-yellow-500 via-amber-400 to-orange-500" />
               
               <div className="p-8 space-y-6">
@@ -4190,7 +4177,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   <p className="text-neutral-400 text-xs text-center leading-relaxed">لقد قمت بإثبات مشاهدة أنمي <span className="text-white font-bold">"{anime?.title}"</span> بنجاح وحصلت على جوائز المشاهد الحقيقية كاملة بعد اجتياز فحص منع الغش!</p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 bg-white/5 p-4 rounded-2xl border border-white/5">
+                <div className="grid grid-cols-2 gap-3 bg-white/5 p-4 rounded-2xl">
                   <div className="flex flex-col items-center p-3 bg-black/40 rounded-xl">
                     <span className="text-2xl font-black text-yellow-500">+{celebrationDetails.coins}</span>
                     <span className="text-[10px] text-neutral-400 font-bold mt-1">كوينز أوتاكو</span>
@@ -4201,7 +4188,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   </div>
                 </div>
 
-                <p className="text-[10px] text-yellow-500/80 bg-yellow-500/10 py-2.5 px-3 rounded-xl border border-yellow-500/20 text-center leading-normal font-bold">
+                <p className="text-[10px] text-yellow-500/80 bg-yellow-500/10 py-2.5 px-3 rounded-xl text-center leading-normal font-bold">
                    🚀 تمت إضافة الجوائز لرصيدك، وتم تصنيف الأنمي في قائمتك كـ "مكتمل" بنجاح!
                 </p>
 
@@ -4231,7 +4218,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             }}
             className="fixed inset-0 bg-black/90 z-[150] flex items-center justify-center p-4 backdrop-blur-sm"
           >
-            <div className="bg-[#0f0f13] w-full max-w-md rounded-2xl border border-red-500/30 overflow-hidden shadow-2xl relative">
+            <div className="bg-[#0f0f13] w-full max-w-md rounded-2xl overflow-hidden shadow-2xl relative">
               <div className="absolute top-0 right-0 left-0 h-1 bg-gradient-to-r from-red-500 to-orange-500 opacity-50" />
               <div className="p-4 border-b border-white/5 flex justify-between items-center bg-[#09090b]">
                 <h3 className="font-black text-white flex items-center gap-2"><ShieldCheck size={18} className="text-red-500" /> نظام منع الغش</h3>
@@ -4262,7 +4249,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                  )}
                  {quizData && !quizLoading && (
                    <div className="space-y-4">
-                      <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-4">
+                      <div className="bg-red-500/10 rounded-xl p-4">
                         <div className="flex items-center justify-between gap-2 mb-2">
                           <span className="text-[10px] text-red-400 font-bold bg-red-400/10 px-2 py-0.5 rounded">
                             إثبات مشاهدة {anime?.title} {currentSeasonNumber > 1 ? `(الموسم ${currentSeasonNumber})` : ''} بالكامل
@@ -4304,7 +4291,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                                  setQuizError('إجابة خاطئة! يبدو أنك لم تشاهد الأنمي جيداً.');
                                }
                              }}
-                             className="w-full bg-[#121212] hover:bg-red-500/20 hover:border-red-500/50 border border-neutral-800 text-right p-3 rounded-xl transition text-sm font-bold text-neutral-300"
+                             className="w-full bg-[#121212] hover:bg-red-500/20 hover:border-red-500/50 text-right p-3 rounded-xl transition text-sm font-bold text-neutral-300"
                            >
                              {opt}
                            </button>
@@ -4324,7 +4311,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                        }
                        setPendingUpdate(null);
                      }}
-                     className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-bold text-neutral-300 hover:text-white transition cursor-pointer"
+                     className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-[11px] font-bold text-neutral-300 hover:text-white transition cursor-pointer"
                    >
                      شاهدته سابقاً / إضافة سريعة للقائمة بدون مكافأة
                    </button>
@@ -4351,10 +4338,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.92, y: 12 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-xs bg-[#16161b] border border-neutral-800 rounded-2xl p-5 shadow-2xl text-right space-y-4"
+              className="w-full max-w-xs bg-[#16161b] rounded-2xl p-5 shadow-2xl text-right space-y-4"
             >
               <div className="flex items-center gap-2.5 text-red-400">
-                <div className="w-9 h-9 rounded-xl bg-red-500/15 border border-red-500/30 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-red-500/15 flex items-center justify-center shrink-0">
                   <Trash2 size={18} />
                 </div>
                 <h3 className="text-sm font-black text-white">حذف التوصية</h3>
@@ -4397,11 +4384,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               className="fixed inset-x-4 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-[200] max-w-md mx-auto pointer-events-auto"
             >
               <div
-                className={`flex items-center gap-2.5 px-4 py-3 rounded-2xl border shadow-2xl backdrop-blur-md text-xs font-bold ${
-                  recFeedback.type === 'success'
-                    ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-100'
-                    : 'bg-red-950/95 border-red-500/40 text-red-100'
-                }`}
+                className={`flex items-center gap-2.5 px-4 py-3 rounded-2xl shadow-2xl backdrop-blur-md text-xs font-bold ${
+                  recFeedback.type ==='success' ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-100' : 'bg-red-950/95 border-red-500/40 text-red-100'}`}
               >
                 {recFeedback.type === 'success' ? (
                   <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />

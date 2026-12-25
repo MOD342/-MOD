@@ -60,7 +60,7 @@ export default function DefaultHomeSelector({
   };
 
   return (
-    <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-4">
+    <section className="bg-[#101016] rounded-2xl p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
         <div className="flex items-center gap-2 min-w-0">
           <Home size={17} className="text-amber-400 shrink-0" />
@@ -81,7 +81,7 @@ export default function DefaultHomeSelector({
               reopenOnboarding();
             }
           }}
-          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-[11px] font-bold text-neutral-300 hover:text-white inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] text-[11px] font-bold text-neutral-300 hover:text-white inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
         >
           <Sparkles size={13} className="text-amber-400 shrink-0" />
           <span>عرض شاشة الترحيب</span>
@@ -106,7 +106,7 @@ export default function DefaultHomeSelector({
               }`}
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-11 h-11 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-xl bg-white/[0.05] flex items-center justify-center shrink-0">
                   <Icon
                     size={20}
                     className={isSelected ? opt.accentClass : 'text-neutral-400'}

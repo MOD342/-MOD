@@ -237,7 +237,7 @@ function doPost(e) {
             style={display.isBookPosture ? { gap: 'var(--fold-hinge-gap, 28px)' } : undefined}
           >
             {/* Composer Form */}
-            <div className={`${display.isBookPosture ? '' : 'lg:col-span-2'} bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-4`}>
+            <div className={`${display.isBookPosture ? '' : 'lg:col-span-2'} bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4`}>
               <div className="border-b border-zinc-800/80 pb-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-black text-white">إرسال إشعار تفاعلي</h2>
@@ -248,7 +248,7 @@ function doPost(e) {
                 <button
                   type="button"
                   onClick={handleToggleRecentPicker}
-                  className="min-h-[38px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-amber-400 flex items-center gap-1.5 transition cursor-pointer"
+                  className="min-h-[38px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-xs font-bold text-amber-400 flex items-center gap-1.5 transition cursor-pointer"
                 >
                   <Tv size={14} />
                   <span>تعبئة من أحدث الحلقات</span>
@@ -256,7 +256,7 @@ function doPost(e) {
               </div>
 
               {recentPickerOpen && (
-                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 space-y-2">
+                <div className="bg-zinc-950 rounded-xl p-3 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-zinc-300">اختر حلقة لتجهيز إشعار فوري لها:</span>
                     <button
@@ -286,7 +286,7 @@ function doPost(e) {
                             type="button"
                             key={`admin-rec-ep-${ep._id || idx}-${idx}`}
                             onClick={() => handleApplyRecentEpisode(ep)}
-                            className="flex items-center gap-2.5 p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800/80 text-right transition cursor-pointer"
+                            className="flex items-center gap-2.5 p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-right transition cursor-pointer"
                           >
                             {poster && (
                               <img
@@ -309,7 +309,7 @@ function doPost(e) {
               )}
 
               {/* Target Audience */}
-              <div className={`grid ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-2'} gap-2 bg-zinc-950 p-1.5 rounded-xl border border-zinc-800`}>
+              <div className={`grid ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-2'} gap-2 bg-zinc-950 p-1.5 rounded-xl`}>
                 <button
                   type="button"
                   onClick={() => setNotifTargetChoice('all')}
@@ -417,7 +417,7 @@ function doPost(e) {
 
               {/* Working Anime Search Linker */}
               {interactiveLinkChoice === 'anime' && (
-                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 space-y-2.5">
+                <div className="bg-zinc-950 rounded-xl p-3.5 space-y-2.5">
                   <label className="block text-[11px] text-zinc-300 font-bold">
                     ابحث عن الأنمي لربط الإشعار به (بالعربية أو الإنجليزية)
                   </label>
@@ -435,7 +435,7 @@ function doPost(e) {
                       </div>
 
                       {animeSearchQuery.trim().length >= 2 && (
-                        <div className="bg-zinc-900 border border-zinc-800 rounded-xl max-h-48 overflow-y-auto divide-y divide-zinc-800/60">
+                        <div className="bg-zinc-900 rounded-xl max-h-48 overflow-y-auto divide-y divide-zinc-800/60">
                           {isSearchingAnime ? (
                             <div className="py-4 text-center text-xs text-zinc-400">جاري البحث...</div>
                           ) : animeSuggestions.length > 0 ? (
@@ -466,7 +466,7 @@ function doPost(e) {
                       )}
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between bg-zinc-900 border border-emerald-500/30 p-2.5 rounded-xl">
+                    <div className="flex items-center justify-between bg-zinc-900 p-2.5 rounded-xl">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <img
                           src={selectedNotifAnime.posterUrl}
@@ -508,22 +508,22 @@ function doPost(e) {
             </div>
 
             {/* Live Notification Card Preview */}
-            <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-4 h-fit">
+            <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4 h-fit">
               <div className="border-b border-zinc-800/80 pb-3">
                 <h3 className="text-sm font-black text-white">معاينة حية للإشعار</h3>
                 <p className="text-[11px] text-zinc-400 mt-0.5">كيف سيظهر الإشعار في صفحة إشعارات العضو</p>
               </div>
 
-              <div className="bg-[#141414] border border-neutral-800 rounded-2xl p-3.5 flex items-start gap-3">
+              <div className="bg-[#141414] rounded-2xl p-3.5 flex items-start gap-3">
                 {notifImageUrl || selectedNotifAnime?.posterUrl ? (
                   <img
                     src={notifImageUrl || selectedNotifAnime?.posterUrl}
                     alt=""
                     referrerPolicy="no-referrer"
-                    className="w-11 h-14 rounded-xl object-cover shrink-0 bg-neutral-900 border border-neutral-800"
+                    className="w-11 h-14 rounded-xl object-cover shrink-0 bg-neutral-900"
                   />
                 ) : (
-                  <div className="w-10 h-10 rounded-xl bg-[#FF1744]/10 border border-[#FF1744]/20 flex items-center justify-center text-[#FF1744] shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#FF1744]/10 flex items-center justify-center text-[#FF1744] shrink-0">
                     <BellRing size={18} />
                   </div>
                 )}
@@ -542,10 +542,10 @@ function doPost(e) {
             </div>
 
             {/* Dedicated App Gmail Dispatch Card */}
-            <div className={`${display.isBookPosture ? '' : 'lg:col-span-3'} bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-4`}>
+            <div className={`${display.isBookPosture ? '' : 'lg:col-span-3'} bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4`}>
               <div className="border-b border-zinc-800/80 pb-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-[#FF1744]/10 border border-[#FF1744]/25 text-[#FF1744] flex items-center justify-center shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#FF1744]/10 text-[#FF1744] flex items-center justify-center shrink-0">
                     <Mail size={16} />
                   </div>
                   <div>
@@ -561,7 +561,7 @@ function doPost(e) {
                     type="button"
                     onClick={refreshEmailStatus}
                     disabled={loadingEmailStatus}
-                    className="min-h-[38px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-zinc-200 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                    className="min-h-[38px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-xs font-bold text-zinc-200 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw size={13} className={loadingEmailStatus ? 'animate-spin' : ''} />
                     <span>تحديث الحالة</span>
@@ -570,7 +570,7 @@ function doPost(e) {
                     type="button"
                     onClick={handleSendTestEmail}
                     disabled={testingEmail}
-                    className="min-h-[38px] px-3.5 rounded-xl bg-[#FF1744]/15 hover:bg-[#FF1744]/25 border border-[#FF1744]/40 text-xs font-black text-rose-300 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                    className="min-h-[38px] px-3.5 rounded-xl bg-[#FF1744]/15 hover:bg-[#FF1744]/25 text-xs font-black text-rose-300 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
                   >
                     <Send size={13} />
                     <span>{testingEmail ? 'جاري الإرسال...' : 'إرسال بريد تجريبي لحسابي'}</span>
@@ -579,7 +579,7 @@ function doPost(e) {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3">
+                <div className="bg-zinc-950 rounded-xl p-3">
                   <div className="text-[11px] text-zinc-400 font-bold">حالة ربط Gmail بالخادم</div>
                   <div className="mt-1 flex items-center gap-1.5 text-xs font-black">
                     {emailStatus?.configured ? (
@@ -596,14 +596,14 @@ function doPost(e) {
                   </div>
                 </div>
 
-                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3">
+                <div className="bg-zinc-950 rounded-xl p-3">
                   <div className="text-[11px] text-zinc-400 font-bold">البريد المرسِل المخصص</div>
                   <div className="mt-1 text-xs font-black text-white font-mono truncate" dir="ltr">
                     {emailStatus?.senderEmail || emailStatus?.maskedSenderEmail || 'غير محدد بعد'}
                   </div>
                 </div>
 
-                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3">
+                <div className="bg-zinc-950 rounded-xl p-3">
                   <div className="text-[11px] text-zinc-400 font-bold">رسائل التحقق واستعادة المرور</div>
                   <div className="mt-1 text-xs font-bold text-zinc-200">
                     {emailStatus?.supportsCustomAuthLinks
@@ -614,7 +614,7 @@ function doPost(e) {
               </div>
 
               {!emailStatus?.configured && !loadingEmailStatus && (
-                <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 text-xs text-amber-100 space-y-2">
+                <div className="bg-amber-500/10 rounded-2xl p-3.5 text-xs text-amber-100 space-y-2">
                   <div className="font-black flex items-center gap-1.5 text-amber-300">
                     <AlertCircle size={15} className="shrink-0" />
                     <span>سبب عدم عمل البريد الإلكتروني حالياً:</span>
@@ -639,11 +639,8 @@ function doPost(e) {
 
               {emailFeedback && (
                 <div
-                  className={`p-3 rounded-xl border text-xs font-bold flex items-start gap-2 ${
-                    emailFeedback.type === 'success'
-                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                      : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-                  }`}
+                  className={`p-3 rounded-xl text-xs font-bold flex items-start gap-2 ${
+                    emailFeedback.type ==='success' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-rose-500/10 border-rose-500/30 text-rose-300'}`}
                 >
                   {emailFeedback.type === 'success' ? (
                     <CheckCircle2 size={15} className="mt-0.5 shrink-0" />
@@ -655,7 +652,7 @@ function doPost(e) {
               )}
 
               <form onSubmit={handleSendCustomEmail} className="space-y-3 pt-1">
-                <div className="bg-zinc-950/60 border border-zinc-800/80 rounded-xl p-3">
+                <div className="bg-zinc-950/60 rounded-xl p-3">
                   <AdminUserPicker
                     users={allUsers || []}
                     value={customEmailTo}
@@ -761,9 +758,7 @@ function doPost(e) {
                         onClick={() => setPreviewTemplateKind(tab.id)}
                         className={`min-h-[34px] px-3 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                           previewTemplateKind === tab.id
-                            ? 'bg-[#FF1744] text-white'
-                            : 'bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800'
-                        }`}
+                            ? 'bg-[#FF1744] text-white' : 'bg-zinc-900 text-zinc-400 hover:text-white border-zinc-800'}`}
                       >
                         {tab.label}
                       </button>
@@ -771,7 +766,7 @@ function doPost(e) {
                     <button
                       type="button"
                       onClick={() => setShowAppsScriptGuide((prev) => !prev)}
-                      className="min-h-[34px] px-3 rounded-lg text-[11px] font-bold bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 flex items-center gap-1.5 transition cursor-pointer"
+                      className="min-h-[34px] px-3 rounded-lg text-[11px] font-bold bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 flex items-center gap-1.5 transition cursor-pointer"
                     >
                       <Code2 size={13} />
                       <span>كود ربط Cloudflare Workers بـ Gmail</span>
@@ -780,7 +775,7 @@ function doPost(e) {
                 </div>
 
                 {showAppsScriptGuide && (
-                  <div className="bg-zinc-950 border border-sky-500/25 rounded-2xl p-4 space-y-3">
+                  <div className="bg-zinc-950 rounded-2xl p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <div className="text-xs font-black text-white">
@@ -793,7 +788,7 @@ function doPost(e) {
                       <button
                         type="button"
                         onClick={handleCopyAppsScript}
-                        className="min-h-[34px] px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[34px] px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-[11px] font-bold text-white flex items-center gap-1.5 cursor-pointer"
                       >
                         {copiedScript ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
                         <span>{copiedScript ? 'تم النسخ' : 'نسخ الكود'}</span>
@@ -801,7 +796,7 @@ function doPost(e) {
                     </div>
                     <pre
                       dir="ltr"
-                      className="p-3 rounded-xl bg-[#07070c] border border-zinc-800 text-[11px] text-sky-200 font-mono overflow-x-auto leading-relaxed"
+                      className="p-3 rounded-xl bg-[#07070c] text-[11px] text-sky-200 font-mono overflow-x-auto leading-relaxed"
                     >
                       {APPS_SCRIPT_CODE}
                     </pre>
@@ -809,8 +804,8 @@ function doPost(e) {
                 )}
 
                 {/* Visual Live Preview of the Branded Email Card */}
-                <div className="bg-[#06060b] border border-zinc-800/90 rounded-2xl p-3 sm:p-5">
-                  <div className="max-w-xl mx-auto bg-[#0e0e16] border border-[#232336] rounded-3xl overflow-hidden shadow-2xl">
+                <div className="bg-[#06060b] rounded-2xl p-3 sm:p-5">
+                  <div className="max-w-xl mx-auto bg-[#0e0e16] rounded-3xl overflow-hidden shadow-2xl">
                     <div
                       className="h-1"
                       style={{ background: 'linear-gradient(90deg, #FF1744 0%, #38bdf8 100%)' }}
@@ -833,13 +828,8 @@ function doPost(e) {
                         </div>
                       </div>
                       <span
-                        className={`px-3 py-1 rounded-full text-[11px] font-extrabold border shrink-0 ${
-                          previewTemplateKind === 'verification'
-                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                            : previewTemplateKind === 'password_reset'
-                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                            : 'bg-[#FF1744]/15 border-[#FF1744]/40 text-rose-300'
-                        }`}
+                        className={`px-3 py-1 rounded-full text-[11px] font-extrabold shrink-0 ${
+                          previewTemplateKind ==='verification' ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : previewTemplateKind ==='password_reset' ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-[#FF1744]/15 border-[#FF1744]/40 text-rose-300'}`}
                       >
                         {previewTemplateKind === 'welcome'
                           ? 'رسالة ترحيب'
@@ -884,9 +874,9 @@ function doPost(e) {
                           ].map((f) => (
                             <div
                               key={f.n}
-                              className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#13131f] border border-[#26263b]"
+                              className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#13131f]"
                             >
-                              <div className="w-7 h-7 rounded-lg bg-[#FF1744]/15 border border-[#FF1744]/35 text-rose-300 text-[11px] font-black flex items-center justify-center shrink-0">
+                              <div className="w-7 h-7 rounded-lg bg-[#FF1744]/15 text-rose-300 text-[11px] font-black flex items-center justify-center shrink-0">
                                 {f.n}
                               </div>
                               <div>

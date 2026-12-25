@@ -165,6 +165,9 @@ export function getUnifiedWorkTitle(
         romajiTitle?: string | null;
         name?: string | null;
         titleAr?: string | null;
+        mediaType?: string | null;
+        countryOfOrigin?: string | null;
+        originCountry?: string | null;
       }
     | string
     | null
@@ -178,18 +181,26 @@ export function getUnifiedWorkTitle(
     const raw = work.trim();
     return raw && !isGarbageAnimeBadgeTitle(raw) ? raw : fallback;
   }
-  const recentRaw = work.recentMatchedTitle ? String(work.recentMatchedTitle).trim() : '';
-  if (recentRaw && !isGarbageAnimeBadgeTitle(recentRaw)) {
-    const cleanedRecent = cleanAnimeTitle(recentRaw);
-    return cleanedRecent && cleanedRecent !== 'Anime' ? cleanedRecent : recentRaw;
-  }
-  const candidates = [
-    work.englishTitle,
-    work.title,
-    work.romajiTitle,
-    work.name,
-    work.titleAr,
-  ];
+  const originCode = String(work.countryOfOrigin || work.originCountry || '').toUpperCase();
+  const preferEnglish =
+    work.mediaType === 'manga' && (originCode === 'KR' || originCode === 'CN');
+  const candidates = preferEnglish
+    ? [
+        work.englishTitle,
+        work.title,
+        work.romajiTitle,
+        work.name,
+        work.recentMatchedTitle,
+        work.titleAr,
+      ]
+    : [
+        work.romajiTitle,
+        work.title,
+        work.englishTitle,
+        work.name,
+        work.recentMatchedTitle,
+        work.titleAr,
+      ];
   for (const raw of candidates) {
     if (!raw || !String(raw).trim() || isGarbageAnimeBadgeTitle(String(raw))) continue;
     const cleaned = cleanAnimeTitle(String(raw));
@@ -202,3 +213,40 @@ export function getUnifiedWorkTitle(
   return fallback;
 }
 
+const NON_ANIME_RECENT_TITLE_RE =
+  /(?:^|[\s\-_:./])(li\s*xiong\s*mao|xiong\s*mao|donghua|wanmei\s*shijie|doupo\s*cangqiong|tunshi\s*xingkong|douluo\s*dalu|xi\s*xing\s*ji|mu\s*shen\s*ji|zhe\s*tian|fanren\s*xiuxian|wu\s*dong\s*qian\s*kun|yuan\s*zun|jian\s*lai|xian\s*ni|shrouding\s*the\s*heavens|battle\s*through\s*the\s*heavens|soul\s*land|perfect\s*world|swallowed\s*star|renegade\s*immortal|martial\s*universe|btth|apotheosis|music\s*video|official\s*mv|teaser\s*pv|trailer)(?:$|[\s\-_:./])|دونغهوا|دونغوا|كرتون\s*صيني/i;
+
+const NON_ANIME_FORMATS = new Set(['MUSIC', 'PV', 'CM']);
+
+/**
+ * Checks whether a scraped recent-episode title/slug represents non-Japanese donghua
+ * (such as "Li Xiongmao"), music videos, or promotional clips rather than anime.
+ */
+export function isNonAnimeRecentTitle(rawTitle?: string | null, slug?: string | null): boolean {
+  const combined = `${String(rawTitle || '').trim()} ${String(slug || '').replace(/[-_]+/g, ' ').trim()}`.trim();
+  if (!combined) return false;
+  if (NON_ANIME_RECENT_TITLE_RE.test(combined)) return true;
+  // Filter standalone Hangul or pure CJK Chinese-script titles leaked from scrapers
+  if (/[\uAC00-\uD7AF]/.test(combined)) return true;
+  return false;
+}
+
+/**
+ * Checks whether an enriched AniList/MAL anime record should be excluded from
+ * the anime recent-episodes feed (non-JP origin such as CN donghua, or MUSIC/PV/CM formats).
+ */
+export function isNonAnimeMediaMatch(meta?: {
+  countryOfOrigin?: string | null;
+  format?: string | null;
+  type?: string | null;
+  title?: string | null;
+  slug?: string | null;
+} | null): boolean {
+  if (!meta) return false;
+  const origin = String(meta.countryOfOrigin || '').trim().toUpperCase();
+  if (origin && origin !== 'JP') return true;
+  const fmt = String(meta.format || meta.type || '').trim().toUpperCase();
+  if (fmt && NON_ANIME_FORMATS.has(fmt)) return true;
+  if (isNonAnimeRecentTitle(meta.title, meta.slug)) return true;
+  return false;
+}

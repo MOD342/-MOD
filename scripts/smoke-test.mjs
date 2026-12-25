@@ -256,3 +256,73 @@ test('manga chapter fetching is strictly Arabic-only with English fallbacks disa
   assert.ok(service.includes('manga_chapters_v18_'), 'mangaService.ts must use bumped manga_chapters_v18 cache key');
 });
 
+test('anti-tampering guards remain wired across Android, CI, Vite, and app entry', () => {
+  const androidCfg = readText('scripts/configure-android-permissions.mjs');
+  const workflow = readText('.github/workflows/build-apk.yml');
+  const viteCfg = readText('vite.config.ts');
+  const mainTsx = readText('src/main.tsx');
+  const guardTs = readText('src/utils/appIntegrityGuard.ts');
+
+  assert.ok(androidCfg.includes('MOD_NATIVE_BRIDGE_V18'), 'MainActivity template must be at MOD_NATIVE_BRIDGE_V18');
+  assert.ok(androidCfg.includes('EXPECTED_CERT_SHA256'), 'build.gradle patch must inject EXPECTED_CERT_SHA256');
+  assert.ok(androidCfg.includes('verifyApkIntegrityOrBlock'), 'MainActivity must invoke verifyApkIntegrityOrBlock');
+  assert.ok(androidCfg.includes('getIntegritySnapshot'), 'AndroidNativeBridge must expose getIntegritySnapshot');
+  assert.ok(androidCfg.includes('ZORYX_PROGUARD_RULES_V4'), 'ProGuard rules must be bumped to V4');
+  assert.ok(
+    !androidCfg.includes('-keep class com.otakumod.app.** { *; }'),
+    'ProGuard must not keep all internal com.otakumod.app classes unobfuscated'
+  );
+  assert.ok(workflow.includes('expectedCertSha256'), 'build-apk.yml must pass expectedCertSha256 to Gradle');
+  assert.ok(workflow.includes('EXPECTED_CERT_SHA256'), 'build-apk.yml must extract and verify EXPECTED_CERT_SHA256');
+  assert.ok(viteCfg.includes('sourcemap: false'), 'vite.config.ts must disable production source maps');
+  assert.ok(mainTsx.includes('initAppIntegrityGuard'), 'src/main.tsx must run initAppIntegrityGuard');
+  assert.ok(guardTs.includes('getIntegritySnapshot'), 'appIntegrityGuard.ts must check getIntegritySnapshot');
+});
+
+test('rankings and seasonal queries stay accurate and titles use unified Romaji-first standard', () => {
+  const home = readText('src/views/HomeView.tsx');
+  const fallback = readText('src/utils/frontendFallback.ts');
+  const edge = readText('src/utils/edgeAnimeEngine.ts');
+  const anilist = readText('src/services/anilistService.ts');
+  const cleaner = readText('src/utils/animeTitleCleaner.ts');
+  const details = readText('src/views/AnimeDetailsView.tsx');
+
+  assert.ok(
+    !home.includes("onNavigateToExploreSort?.('popularity', 'asc')"),
+    'HomeView Most Popular button must not sort ascending (least popular)'
+  );
+  assert.ok(
+    home.includes("onNavigateToExploreSort?.('popularity', 'desc')"),
+    'HomeView Most Popular button must sort descending'
+  );
+  const seasonFnMatch = anilist.match(/async getSeasonAnime[\s\S]*?\n  \},/);
+  assert.ok(seasonFnMatch, 'anilistService.ts must define getSeasonAnime');
+  assert.ok(
+    seasonFnMatch[0].includes('season: $season, seasonYear: $year') &&
+      !seasonFnMatch[0].includes('status: RELEASING'),
+    'anilistService.getSeasonAnime must filter strictly by season + seasonYear, not unfiltered RELEASING'
+  );
+  const fbSeasonMatch = fallback.match(/if \(cleanPath === '\/api\/anime\/season'\)[\s\S]*?(?=\n    \/\/ =+)/);
+  assert.ok(fbSeasonMatch, 'frontendFallback.ts must handle /api/anime/season');
+  assert.ok(
+    fbSeasonMatch[0].includes('season: $season, seasonYear: $year') &&
+      !fbSeasonMatch[0].includes('status: RELEASING'),
+    'frontendFallback /api/anime/season must filter strictly by season + seasonYear'
+  );
+  assert.ok(
+    edge.includes('endDate_lesser: 20160101'),
+    'edgeAnimeEngine classic_historical slider mode must apply endDate_lesser: 20160101'
+  );
+  assert.ok(
+    edge.includes('popularity_greater: 1000'),
+    'edgeAnimeEngine manga topRated must enforce popularity floor'
+  );
+  assert.ok(
+    cleaner.includes('work.romajiTitle'),
+    'getUnifiedWorkTitle must support romajiTitle priority for anime'
+  );
+  assert.ok(
+    details.includes("getUnifiedWorkTitle(anime, resolvedRecentTitle || 'Anime')"),
+    'AnimeDetailsView must not override official anime title with scraped recentMatchedTitle'
+  );
+});

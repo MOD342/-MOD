@@ -800,7 +800,7 @@ export default function MangaHubView({
                         type="button"
                         onClick={onBack}
                         aria-label="رجوع"
-                        className={`${barGeo.isCompact ? 'min-w-[36px] min-h-[36px]' : 'min-w-[40px] min-h-[40px]'} rounded-xl bg-black/55 hover:bg-black/80 backdrop-blur-md border border-white/20 inline-flex items-center justify-center align-middle ml-2 text-white transition cursor-pointer`}
+                        className={`${barGeo.isCompact ? 'min-w-[36px] min-h-[36px]' : 'min-w-[40px] min-h-[40px]'} rounded-xl bg-black/55 hover:bg-black/80 backdrop-blur-md inline-flex items-center justify-center align-middle ml-2 text-white transition cursor-pointer`}
                       >
                         <ChevronRight size={20} />
                       </button>
@@ -827,7 +827,7 @@ export default function MangaHubView({
                         type="button"
                         onClick={onBack}
                         aria-label="رجوع"
-                        className={`${barGeo.isCompact ? 'min-w-[36px] min-h-[36px]' : 'min-w-[40px] min-h-[40px]'} rounded-xl bg-black/55 hover:bg-black/80 backdrop-blur-md border border-white/20 flex items-center justify-center text-white transition cursor-pointer shrink-0`}
+                        className={`${barGeo.isCompact ? 'min-w-[36px] min-h-[36px]' : 'min-w-[40px] min-h-[40px]'} rounded-xl bg-black/55 hover:bg-black/80 backdrop-blur-md flex items-center justify-center text-white transition cursor-pointer shrink-0`}
                       >
                         <ChevronRight size={20} />
                       </button>
@@ -850,7 +850,7 @@ export default function MangaHubView({
         {loading && bannerItems.length === 0 ? (
           <div className="space-y-6">
             <div className="w-full">
-              <div className="bg-neutral-900 animate-pulse border-b border-white/10 w-full h-[440px] sm:h-[410px] md:h-[460px]" />
+              <div className="bg-neutral-900 animate-pulse w-full h-[295px] sm:h-[385px] md:h-[460px]" />
             </div>
             <div className="max-w-7xl mx-auto px-4 space-y-6">
             <div className="flex gap-2 overflow-hidden">
@@ -870,14 +870,14 @@ export default function MangaHubView({
               {[...Array(10)].map((_, i) => (
                 <div
                   key={i}
-                  className={`${isListMode ? 'h-32 rounded-xl' : 'aspect-[3/4]'} bg-neutral-900 animate-pulse border border-white/10`}
+                  className={`${isListMode ? 'h-32 rounded-xl' : 'aspect-[3/4] md:rounded-2xl'} bg-neutral-900/80 animate-pulse`}
                 />
               ))}
             </div>
             </div>
           </div>
         ) : fetchError && trending.length === 0 && latest.length === 0 ? (
-          <div className="max-w-7xl mx-auto text-center py-16 m-4 mt-20 lg:mt-6 bg-neutral-900/30 rounded-2xl border border-neutral-800/50 space-y-3">
+          <div className="max-w-7xl mx-auto text-center py-16 m-4 mt-20 lg:mt-6 bg-neutral-900/45 rounded-2xl space-y-3">
             <AlertCircle className="mx-auto text-rose-500" size={36} />
             <div className="space-y-1">
               <h3 className="text-sm font-black text-white">تعذر تحميل مكتبة القراءة حالياً</h3>
@@ -911,7 +911,7 @@ export default function MangaHubView({
             {/* Admin Manga Announcement Banner (Below hero so banner stays at top: 0) */}
             {bannerCfg.mangaAnnouncement && (
               <div className="mt-2 px-3.5 md:px-6 max-w-7xl mx-auto">
-                <div className="p-3 bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center justify-center gap-2 text-xs font-bold text-amber-200 text-center">
+                <div className="p-3 bg-gradient-to-r from-amber-500/12 via-orange-500/12 to-amber-500/12 rounded-2xl flex items-center justify-center gap-2 text-xs font-bold text-amber-200 text-center">
                   <Sparkles size={14} className="text-amber-400 shrink-0" />
                   <span>{bannerCfg.mangaAnnouncement}</span>
                 </div>
@@ -920,7 +920,7 @@ export default function MangaHubView({
 
             {/* 2. Origin Filter Tabs Directly BELOW Cinematic Banner (Compact spacing) */}
             <section className="mt-2 mb-3 px-3.5 md:px-6 max-w-7xl mx-auto">
-              <div className="bg-neutral-950/90 border border-white/10 rounded-2xl p-1 flex items-center justify-between gap-2 shadow-lg">
+              <div className="bg-neutral-950/90 rounded-2xl p-1 flex items-center justify-between gap-2 shadow-lg">
                 <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar flex-1 snap-x snap-proximity">
                   {ORIGIN_TABS.map((tab) => {
                     const active = origin === tab.id;
@@ -956,7 +956,7 @@ export default function MangaHubView({
                       }
                       aria-label="بحث في المانجا والمانهوا"
                       title="بحث وتصنيفات المانجا والمانهوا"
-                      className="min-w-[44px] min-h-[44px] px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-amber-400 hover:text-amber-300 flex items-center justify-center gap-1.5 text-xs font-black transition cursor-pointer"
+                      className="min-w-[44px] min-h-[44px] px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-amber-400 hover:text-amber-300 flex items-center justify-center gap-1.5 text-xs font-black transition cursor-pointer"
                     >
                       <Search size={15} />
                       {!display.isCoverScreen && <span className="hidden sm:inline">بحث</span>}
@@ -983,7 +983,7 @@ export default function MangaHubView({
                       <span className="w-1 h-5 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
                       <h2 className="text-white font-black text-base md:text-lg flex items-center gap-2">
                         <span>استمر في القراءة</span>
-                        <span className="text-[11px] bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono tabular-nums">
+                        <span className="text-[11px] bg-amber-500/15 text-amber-300 px-2 py-0.5 rounded-full font-mono tabular-nums">
                           {readingHistory.length}
                         </span>
                       </h2>
@@ -1036,7 +1036,7 @@ export default function MangaHubView({
                           }}
                           className={`snap-start theme-keep-dark cursor-pointer ${
                             display.isCoverScreen ? 'w-[162px]' : 'w-[192px] sm:w-[222px] md:w-[248px] lg:w-[268px]'
-                          } flex-shrink-0 group relative rounded-2xl overflow-hidden border border-neutral-800 hover:border-amber-400/70 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[16/9] bg-neutral-900 shadow-lg`}
+                          } flex-shrink-0 group relative rounded-2xl overflow-hidden transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-amber-500/15 active:scale-[0.98] aspect-[16/9] bg-neutral-900 shadow-lg`}
                         >
                           {item.posterUrl ? (
                             <ContainedArtwork
@@ -1057,7 +1057,7 @@ export default function MangaHubView({
                             onPointerDown={(e) => e.stopPropagation()}
                             title="إزالة من استمر في القراءة"
                             aria-label="إزالة من استمر في القراءة"
-                            className="absolute top-2 left-2 z-20 w-8 h-8 rounded-full bg-black/80 hover:bg-red-600 text-neutral-200 hover:text-white border border-white/20 flex items-center justify-center opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+                            className="absolute top-2 left-2 z-20 w-8 h-8 rounded-full bg-black/75 hover:bg-red-600 text-neutral-200 hover:text-white flex items-center justify-center opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
                           >
                             <X size={14} strokeWidth={2.5} />
                           </button>
@@ -1115,7 +1115,7 @@ export default function MangaHubView({
                       <div
                         key={`pinned-manga-${targetId}-${idx}`}
                         onClick={() => targetId && onMangaClick(targetId)}
-                        className={`snap-start cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : 'w-[150px] sm:w-[172px] md:w-[192px]'} flex-shrink-0 rounded-2xl overflow-hidden bg-neutral-900/90 border border-purple-500/35 hover:border-purple-400 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] shadow-lg group`}
+                        className={`snap-start cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : 'w-[150px] sm:w-[172px] md:w-[192px]'} flex-shrink-0 rounded-2xl overflow-hidden bg-neutral-900/90 transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-purple-500/15 active:scale-[0.98] shadow-lg group`}
                       >
                         <div className="relative aspect-[3/4] w-full overflow-hidden bg-neutral-950">
                           <ContainedArtwork
@@ -1186,7 +1186,7 @@ export default function MangaHubView({
                         onClick={() => onMangaClick(String(item._id))}
                         className={`snap-start theme-keep-dark ${
                           display.isCoverScreen ? 'w-[122px]' : 'w-[144px] sm:w-[168px] md:w-[186px] lg:w-[202px] xl:w-[218px]'
-                        } shrink-0 text-right group cursor-pointer relative aspect-[3/4] rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-amber-400/60 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] shadow-lg`}
+                        } shrink-0 text-right group cursor-pointer relative aspect-[3/4] rounded-2xl overflow-hidden bg-neutral-900 transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-amber-500/15 active:scale-[0.98] shadow-lg`}
                       >
                         {item.posterUrl ? (
                           <ContainedArtwork
@@ -1210,7 +1210,7 @@ export default function MangaHubView({
                               ? 'bg-slate-200 text-black'
                               : rank === 3
                               ? 'bg-orange-600 text-white'
-                              : 'bg-black/85 text-amber-300 border border-white/15'
+                              : 'bg-black/75 text-amber-300'
                           }`}
                         >
                           #{rank}
@@ -1257,16 +1257,16 @@ export default function MangaHubView({
               </div>
               <div className="flex gap-2.5 overflow-x-auto pb-1 hide-scrollbar snap-x snap-proximity">
                 {[
-                  { label: 'مانهوا كورية', sub: 'ويبتون ملون', gradient: 'from-sky-600/25 to-indigo-950/60 border-sky-500/30 text-sky-200', action: () => setOrigin('KR') },
-                  { label: 'مانجا يابانية', sub: 'كلاسيكيات وأسبوعيات', gradient: 'from-rose-600/25 to-red-950/60 border-rose-500/30 text-rose-200', action: () => setOrigin('JP') },
-                  { label: 'مانها صينية', sub: 'فنون قتالية وزراعة', gradient: 'from-emerald-600/25 to-teal-950/60 border-emerald-500/30 text-emerald-200', action: () => setOrigin('CN') },
-                  { label: 'إيسيكاي وتجسد', sub: 'عوالم خيالية', gradient: 'from-purple-600/25 to-violet-950/60 border-purple-500/30 text-purple-200', action: () => onOpenSearch?.({ origin, genre: 'إيسيكاي' }) },
+                  { label: 'مانهوا كورية', sub: 'ويبتون ملون', gradient: 'from-sky-600/25 to-indigo-950/75 text-sky-200', action: () => setOrigin('KR') },
+                  { label: 'مانجا يابانية', sub: 'كلاسيكيات وأسبوعيات', gradient: 'from-rose-600/25 to-red-950/75 text-rose-200', action: () => setOrigin('JP') },
+                  { label: 'مانها صينية', sub: 'فنون قتالية وزراعة', gradient: 'from-emerald-600/25 to-teal-950/75 text-emerald-200', action: () => setOrigin('CN') },
+                  { label: 'إيسيكاي وتجسد', sub: 'عوالم خيالية', gradient: 'from-purple-600/25 to-violet-950/75 text-purple-200', action: () => onOpenSearch?.({ origin, genre: 'إيسيكاي' }) },
                 ].map((card) => (
                   <button
                     key={card.label}
                     type="button"
                     onClick={card.action}
-                    className={`theme-keep-dark snap-start shrink-0 min-w-[144px] sm:min-w-[162px] min-h-[58px] px-3.5 py-2.5 rounded-2xl bg-gradient-to-br ${card.gradient} border text-right transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer flex items-center justify-between gap-2`}
+                    className={`theme-keep-dark snap-start shrink-0 min-w-[144px] sm:min-w-[162px] min-h-[58px] px-3.5 py-2.5 rounded-2xl bg-gradient-to-br ${card.gradient} text-right shadow-md transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer flex items-center justify-between gap-2`}
                   >
                     <div className="flex flex-col justify-center min-w-0">
                       <span className="text-xs font-black text-white truncate">{card.label}</span>
@@ -1317,7 +1317,7 @@ export default function MangaHubView({
                             : display.isTv || display.isLargeDisplay
                             ? 'w-[172px] sm:w-[196px] lg:w-[224px] xl:w-[244px]'
                             : 'w-[140px] sm:w-[162px] md:w-[180px] lg:w-[196px]'
-                        } shrink-0 text-right group cursor-pointer relative aspect-[3/4] rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-amber-400/60 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] shadow-lg`}
+                        } shrink-0 text-right group cursor-pointer relative aspect-[3/4] rounded-2xl overflow-hidden bg-neutral-900 transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-amber-500/15 active:scale-[0.98] shadow-lg`}
                       >
                         {item.posterUrl ? (
                           <ContainedArtwork
@@ -1408,7 +1408,7 @@ export default function MangaHubView({
                             : display.isTv || display.isLargeDisplay
                             ? 'w-[172px] sm:w-[196px] lg:w-[224px] xl:w-[244px]'
                             : 'w-[140px] sm:w-[162px] md:w-[180px] lg:w-[196px]'
-                        } shrink-0 text-right group cursor-pointer relative aspect-[3/4] rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-amber-400/60 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] shadow-lg`}
+                        } shrink-0 text-right group cursor-pointer relative aspect-[3/4] rounded-2xl overflow-hidden bg-neutral-900 transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-amber-500/15 active:scale-[0.98] shadow-lg`}
                       >
                         {item.posterUrl ? (
                           <ContainedArtwork
@@ -1499,10 +1499,10 @@ export default function MangaHubView({
                           key={tab.id}
                           type="button"
                           onClick={() => setUpdatesTab(tab.id)}
-                          className={`snap-start min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer border ${
+                          className={`snap-start min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer ${
                             active
-                              ? 'bg-amber-400 text-black border-amber-400 shadow-md shadow-amber-500/20'
-                              : 'bg-neutral-900/75 border-neutral-800 text-neutral-300 hover:text-white'
+                              ? 'bg-amber-400 text-black shadow-md shadow-amber-500/20'
+                              : 'bg-neutral-900/85 text-neutral-300 hover:text-white hover:bg-neutral-800/90'
                           }`}
                         >
                           {tab.label}
@@ -1518,12 +1518,12 @@ export default function MangaHubView({
                       {Array.from({ length: 6 }).map((_, sIdx) => (
                         <div
                           key={`recent-ch-tab-skel-${sIdx}`}
-                          className="aspect-[3/4] rounded-2xl bg-neutral-900/75 border border-white/10 animate-pulse"
+                          className="aspect-[3/4] rounded-2xl bg-neutral-900/80 animate-pulse"
                         />
                       ))}
                     </div>
                   ) : recentChapters.length === 0 ? (
-                    <div className="mx-3.5 md:mx-6 p-8 rounded-2xl bg-neutral-900/40 border border-neutral-800/80 text-center space-y-3">
+                    <div className="mx-3.5 md:mx-6 p-8 rounded-2xl bg-neutral-900/45 text-center space-y-3">
                       <p className="text-xs font-bold text-neutral-300">
                         لا توجد فصول عربية متاحة حالياً في هذا التبويب
                       </p>
@@ -1567,13 +1567,13 @@ export default function MangaHubView({
                             }}
                             className={
                               isListMode
-                                ? 'cv-auto w-full cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-amber-500/60 rounded-xl transition-colors overflow-hidden text-right min-h-[112px]'
-                                : 'cv-auto theme-keep-dark cursor-pointer group relative aspect-[3/4] w-full bg-neutral-950 border-b border-l border-white/10 md:border md:rounded-2xl text-right overflow-hidden'
+                                ? 'cv-auto w-full cursor-pointer group flex items-stretch bg-neutral-900/90 hover:bg-neutral-800/85 rounded-xl transition-colors overflow-hidden text-right min-h-[112px] shadow-md'
+                                : 'cv-auto theme-keep-dark cursor-pointer group relative aspect-[3/4] w-full bg-neutral-950 md:rounded-2xl text-right overflow-hidden shadow-md'
                             }
                           >
                             {isListMode ? (
                               <>
-                                <div className="relative w-24 shrink-0 bg-neutral-950 border-l border-white/10 overflow-hidden flex items-center justify-center">
+                                <div className="relative w-24 shrink-0 bg-neutral-950 overflow-hidden flex items-center justify-center">
                                   {ch.posterUrl ? (
                                     <ContainedArtwork
                                       src={ch.posterUrl}
@@ -1679,7 +1679,7 @@ export default function MangaHubView({
                     </div>
                   )
                 ) : filteredLatest.length === 0 ? (
-                  <div className="mx-3.5 md:mx-6 p-8 rounded-2xl bg-neutral-900/40 border border-neutral-800/80 text-center space-y-3">
+                  <div className="mx-3.5 md:mx-6 p-8 rounded-2xl bg-neutral-900/45 text-center space-y-3">
                     <p className="text-xs font-bold text-neutral-300">
                       لا توجد أعمال متاحة حالياً في هذا القسم
                     </p>
@@ -1713,9 +1713,9 @@ export default function MangaHubView({
                               key={`latest-list-${item._id}-${idx}`}
                               type="button"
                               onClick={() => onMangaClick(String(item._id))}
-                              className="cv-auto w-full cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-amber-500/60 rounded-xl transition-colors overflow-hidden text-right min-h-[124px]"
+                              className="cv-auto w-full cursor-pointer group flex items-stretch bg-neutral-900/90 hover:bg-neutral-800/85 rounded-xl transition-colors overflow-hidden text-right min-h-[124px] shadow-md"
                             >
-                              <div className="relative w-24 sm:w-28 shrink-0 bg-neutral-950 border-l border-white/10 overflow-hidden flex items-center justify-center">
+                              <div className="relative w-24 sm:w-28 shrink-0 bg-neutral-950 overflow-hidden flex items-center justify-center">
                                 {item.posterUrl ? (
                                   <ContainedArtwork
                                     src={item.posterUrl}
@@ -1774,7 +1774,7 @@ export default function MangaHubView({
                             key={`latest-grid-${item._id}-${idx}`}
                             type="button"
                             onClick={() => onMangaClick(String(item._id))}
-                            className="cv-auto theme-keep-dark cursor-pointer group relative aspect-[3/4] w-full bg-neutral-950 border-b border-l border-white/10 md:border md:rounded-2xl text-right overflow-hidden"
+                            className="cv-auto theme-keep-dark cursor-pointer group relative aspect-[3/4] w-full bg-neutral-950 md:rounded-2xl text-right overflow-hidden shadow-md"
                           >
                             {item.posterUrl ? (
                               <ContainedArtwork
@@ -1829,7 +1829,7 @@ export default function MangaHubView({
                       type="button"
                       onClick={handleLoadMore}
                       disabled={loadingMore}
-                      className="min-h-[44px] px-6 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-black text-white flex items-center gap-2 transition cursor-pointer"
+                      className="min-h-[44px] px-6 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-xs font-black text-white shadow-md flex items-center gap-2 transition cursor-pointer"
                     >
                       {loadingMore ? (
                         <>

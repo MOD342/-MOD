@@ -458,9 +458,9 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
       id="support_portal_screen"
     >
       {/* Top Header Bar */}
-      <div className="bg-[#111115] border border-white/5 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-[#111115] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 rounded-2xl bg-[#FF1744]/15 border border-[#FF1744]/30 text-[#FF1744] flex items-center justify-center shrink-0">
+          <div className="w-11 h-11 rounded-2xl bg-[#FF1744]/15 text-[#FF1744] flex items-center justify-center shrink-0">
             <ShieldCheck size={22} />
           </div>
           <div className="min-w-0">
@@ -473,7 +473,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
 
         <div className="flex items-center justify-between sm:justify-end gap-2">
           {isVip && (
-            <div className="min-h-[44px] flex items-center gap-1.5 bg-amber-500/15 border border-amber-400/35 text-amber-300 px-3 rounded-xl text-xs font-black">
+            <div className="min-h-[44px] flex items-center gap-1.5 bg-amber-500/15 text-amber-300 px-3 rounded-xl text-xs font-black">
               <Crown size={14} />
               <span>{userData?.vipTier === 'vip_plus' ? 'VIP+' : 'VIP'} · {vipRemainingLabel}</span>
             </div>
@@ -482,7 +482,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
             <button
               type="button"
               onClick={handleCopyUid}
-              className="min-h-[44px] flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 px-3 rounded-xl text-xs font-bold transition cursor-pointer"
+              className="min-h-[44px] flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 px-3 rounded-xl text-xs font-bold transition cursor-pointer"
               title="نسخ معرّف حسابك للدعم السريع"
             >
               {copiedUid ? (
@@ -502,7 +502,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
           <button
             type="button"
             onClick={onBack}
-            className="min-h-[44px] flex items-center gap-1 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 font-bold px-4 rounded-xl border border-zinc-800 transition text-xs cursor-pointer shrink-0"
+            className="min-h-[44px] flex items-center gap-1 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 font-bold px-4 rounded-xl transition text-xs cursor-pointer shrink-0"
           >
             <span>رجوع</span>
             <ChevronRight size={15} />
@@ -512,7 +512,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
 
       {/* PRIMARY OPT-IN "ادعم التطبيق" HERO CARD */}
       <section
-        className="bg-gradient-to-l from-[#1c1317] via-[#121218] to-[#111115] border border-[#FF1744]/25 rounded-2xl p-4 sm:p-5 shadow-lg"
+        className="bg-gradient-to-l from-[#1c1317] via-[#121218] to-[#111115] rounded-2xl p-4 sm:p-5 shadow-lg"
         id="support_app_hero_card"
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -565,21 +565,21 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
         {(limitError || (cooldownError !== null && cooldownError > 0) || rewardBanner) && (
           <div className="mt-4 pt-3.5 border-t border-white/10 space-y-2">
             {limitError && (
-              <div className="bg-rose-500/10 border border-rose-500/25 text-rose-300 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2">
+              <div className="bg-rose-500/10 text-rose-300 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2">
                 <AlertTriangle size={15} className="shrink-0" />
                 <span>وصلت للحد اليومي ({DAILY_LIMIT} إعلاناً). شكراً لدعمك الكبير اليوم!</span>
               </div>
             )}
 
             {cooldownError !== null && cooldownError > 0 && (
-              <div className="bg-amber-500/10 border border-amber-500/25 text-amber-300 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 tabular-nums">
+              <div className="bg-amber-500/10 text-amber-300 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 tabular-nums">
                 <Clock size={15} className="shrink-0" />
                 <span>يرجى الانتظار {cooldownError} ثانية قبل تشغيل الإعلان التالي لحماية مكافأتك.</span>
               </div>
             )}
 
             {rewardBanner && (
-              <div className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 px-4 py-3 rounded-xl text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+              <div className="bg-emerald-500/10 text-emerald-300 px-4 py-3 rounded-xl text-xs font-bold flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
                   <span>
@@ -597,7 +597,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
 
       {/* Main Segmented Workspace Tabs (>= 44px height) */}
       <div
-        className={`grid ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-3'} gap-2 bg-[#111115] p-1.5 rounded-2xl border border-white/5`}
+        className={`grid ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-3'} gap-2 bg-[#111115] p-1.5 rounded-2xl `}
         id="support_tabs_bar"
       >
         <button
@@ -660,7 +660,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
             style={display.isBookPosture ? { gap: 'var(--fold-hinge-gap, 24px)' } : undefined}
           >
             {/* Create New Ticket Card */}
-            <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-6' : ''} bg-[#111115] border border-white/5 rounded-2xl p-4 sm:p-5 space-y-4`}>
+            <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-6' : ''} bg-[#111115] rounded-2xl p-4 sm:p-5 space-y-4`}>
               <div className="flex items-center justify-between border-b border-white/5 pb-3">
                 <div className="flex items-center gap-2">
                   <MessageSquare size={16} className="text-[#FF1744]" />
@@ -681,11 +681,9 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                         key={cat.id}
                         type="button"
                         onClick={() => setSelectedCategory(cat)}
-                        className={`min-h-[46px] p-2.5 rounded-xl border text-right transition flex items-center gap-2 cursor-pointer ${
+                        className={`min-h-[46px] p-2.5 rounded-xl text-right transition flex items-center gap-2 cursor-pointer ${
                           isSelected
-                            ? 'bg-[#FF1744]/15 border-[#FF1744] text-white'
-                            : 'bg-zinc-900/60 border-zinc-800/80 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
-                        }`}
+                            ? 'bg-[#FF1744]/15 border-[#FF1744] text-white' : 'bg-zinc-900/60 border-zinc-800/80 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'}`}
                       >
                         <Icon size={15} className={isSelected ? 'text-[#FF1744] shrink-0' : 'text-zinc-500 shrink-0'} />
                         <span className="text-xs font-black leading-tight truncate">{cat.label}</span>
@@ -730,7 +728,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                 </div>
 
                 {ticketError && (
-                  <div className="bg-rose-500/10 border border-rose-500/20 text-rose-400 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2">
+                  <div className="bg-rose-500/10 text-rose-400 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2">
                     <AlertTriangle size={14} />
                     <span>{ticketError}</span>
                   </div>
@@ -776,7 +774,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
             </div>
 
             {/* User's Ticket History & Admin Replies */}
-            <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-6' : ''} bg-[#111115] border border-white/5 rounded-2xl p-4 sm:p-5 space-y-4`}>
+            <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-6' : ''} bg-[#111115] rounded-2xl p-4 sm:p-5 space-y-4`}>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/5 pb-3">
                 <div className="flex items-center gap-2">
                   <Ticket size={16} className="text-sky-400" />
@@ -785,7 +783,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                 </div>
 
                 {myTickets.length > 0 && (
-                  <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-xl border border-zinc-800/80">
+                  <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-xl">
                     {[
                       { id: 'all', label: 'الكل' },
                       { id: 'pending', label: 'بانتظار الرد' },
@@ -828,7 +826,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                     return (
                       <div
                         key={ticket.id}
-                        className="bg-zinc-950/80 border border-zinc-800/80 rounded-xl p-4 space-y-3"
+                        className="bg-zinc-950/80 rounded-xl p-4 space-y-3"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
@@ -894,12 +892,12 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                           </div>
                         </div>
 
-                        <p className="text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap bg-zinc-900/50 p-3 rounded-xl border border-zinc-800/50">
+                        <p className="text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap bg-zinc-900/50 p-3 rounded-xl">
                           {ticket.message}
                         </p>
 
                         {ticket.adminReply && (
-                          <div className="bg-emerald-500/10 border border-emerald-500/25 rounded-xl p-3.5 space-y-1.5">
+                          <div className="bg-emerald-500/10 rounded-xl p-3.5 space-y-1.5">
                             <div className="flex items-center gap-1.5 text-emerald-400 text-xs font-black">
                               <ShieldCheck size={14} />
                               <span>رد الإدارة ({ticket.repliedBy || 'فريق الدعم'}):</span>
@@ -931,7 +929,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
           >
             {/* Quick Wallet & Stats Bar */}
             <div className={`grid ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-3'} gap-3`}>
-              <div className="bg-[#111115] border border-white/5 rounded-2xl p-4 flex flex-col items-center justify-center text-center">
+              <div className="bg-[#111115] rounded-2xl p-4 flex flex-col items-center justify-center text-center">
                 <span className="text-zinc-400 text-xs font-bold">رصيدك الحالي</span>
                 <div className="flex items-center gap-1.5 mt-1.5">
                   <Coins size={16} className="text-yellow-400" />
@@ -941,7 +939,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                 </div>
               </div>
 
-              <div className="bg-[#111115] border border-white/5 rounded-2xl p-4 flex flex-col items-center justify-center text-center">
+              <div className="bg-[#111115] rounded-2xl p-4 flex flex-col items-center justify-center text-center">
                 <span className="text-zinc-400 text-xs font-bold">مشاهدات اليوم</span>
                 <div className="text-white font-mono text-lg font-black mt-1.5 tabular-nums">
                   <span className="text-yellow-400">{watchedToday}</span>
@@ -956,7 +954,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                 </div>
               </div>
 
-              <div className="bg-[#111115] border border-white/5 rounded-2xl p-4 flex flex-col items-center justify-center text-center">
+              <div className="bg-[#111115] rounded-2xl p-4 flex flex-col items-center justify-center text-center">
                 <span className="text-zinc-400 text-xs font-bold">عائد كل إعلان</span>
                 <div className="flex items-center gap-1 text-emerald-400 font-black text-base mt-1.5 tabular-nums">
                   <Zap size={15} />
@@ -972,7 +970,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
               style={display.isBookPosture ? { gap: 'var(--fold-hinge-gap, 24px)' } : undefined}
             >
               {/* Video Ad Support & Streak Milestone Card */}
-              <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-7' : ''} bg-[#111115] border border-white/5 rounded-2xl p-5 flex flex-col justify-between gap-5`}>
+              <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-7' : ''} bg-[#111115] rounded-2xl p-5 flex flex-col justify-between gap-5`}>
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/5 pb-3">
                     <div className="flex items-center gap-2">
@@ -983,7 +981,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                   </div>
 
                   {/* Streak Milestone Bar */}
-                  <div className="bg-zinc-950/90 border border-amber-500/20 rounded-xl p-4 space-y-3">
+                  <div className="bg-zinc-950/90 rounded-xl p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h4 className="text-xs font-black text-white">سلسلة الدعم المتواصل</h4>
@@ -998,11 +996,9 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                           return (
                             <div
                               key={idx}
-                              className={`w-8 h-8 rounded-lg text-xs font-black flex items-center justify-center border tabular-nums ${
+                              className={`w-8 h-8 rounded-lg text-xs font-black flex items-center justify-center tabular-nums ${
                                 isCompletedStep
-                                  ? 'bg-amber-400 text-black border-amber-300'
-                                  : 'bg-zinc-900 text-zinc-500 border-zinc-800'
-                              }`}
+                                  ? 'bg-amber-400 text-black border-amber-300' : 'bg-zinc-900 text-zinc-500 border-zinc-800'}`}
                             >
                               {idx === STREAK_STEP - 1 ? <Gift size={14} /> : idx + 1}
                             </div>
@@ -1036,10 +1032,10 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
               </div>
 
               {/* Promo Code Redemption Box */}
-              <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-5' : ''} bg-[#111115] border border-white/5 rounded-2xl p-5 flex flex-col justify-between gap-4`}>
+              <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-5' : ''} bg-[#111115] rounded-2xl p-5 flex flex-col justify-between gap-4`}>
                 <div className="space-y-3">
                   <div className="flex items-center gap-2.5 border-b border-white/5 pb-3">
-                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
                       <KeyRound size={17} />
                     </div>
                     <div>
@@ -1061,7 +1057,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                     <button
                       type="submit"
                       disabled={isRedeemingPromo || !promoInput.trim()}
-                      className="w-full min-h-[44px] bg-zinc-900 hover:bg-zinc-800 border border-amber-500/35 disabled:opacity-45 text-amber-300 font-black text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
+                      className="w-full min-h-[44px] bg-zinc-900 hover:bg-zinc-800 disabled:opacity-45 text-amber-300 font-black text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <Sparkles size={14} />
                       <span>{isRedeemingPromo ? 'جاري التحقق...' : 'تفعيل الكود'}</span>
@@ -1071,11 +1067,8 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
 
                 {promoFeedback && (
                   <div
-                    className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 border ${
-                      promoFeedback.type === 'success'
-                        ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
-                        : 'bg-rose-500/10 border-rose-500/25 text-rose-400'
-                    }`}
+                    className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${
+                      promoFeedback.type ==='success' ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400' : 'bg-rose-500/10 border-rose-500/25 text-rose-400'}`}
                   >
                     {promoFeedback.type === 'success' ? <CheckCircle2 size={15} /> : <AlertTriangle size={15} />}
                     <span>{promoFeedback.message}</span>
@@ -1085,10 +1078,10 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
             </div>
 
             {enableVipShowcase && (
-              <div className="bg-gradient-to-l from-amber-500/10 via-[#141218] to-[#111115] border border-amber-400/30 rounded-2xl p-5 space-y-4">
+              <div className="bg-gradient-to-l from-amber-500/10 via-[#141218] to-[#111115] rounded-2xl p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-3.5">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-amber-400/15 text-amber-300 flex items-center justify-center shrink-0">
                       <Crown size={20} />
                     </div>
                     <div>
@@ -1101,7 +1094,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                     </div>
                   </div>
                   {isVip && (
-                    <span className="inline-flex items-center gap-1.5 self-start sm:self-auto bg-amber-400/20 border border-amber-400/40 text-amber-200 px-3 py-1.5 rounded-xl text-xs font-black">
+                    <span className="inline-flex items-center gap-1.5 self-start sm:self-auto bg-amber-400/20 text-amber-200 px-3 py-1.5 rounded-xl text-xs font-black">
                       <Crown size={13} />
                       <span>عضويتك نشطة · متبقي {vipRemainingLabel}</span>
                     </span>
@@ -1109,19 +1102,19 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                  <div className="bg-zinc-950/80 border border-zinc-800/80 rounded-xl p-3.5 space-y-1">
+                  <div className="bg-zinc-950/80 rounded-xl p-3.5 space-y-1">
                     <div className="font-black text-amber-300">تجاوز قيود المستوى</div>
                     <p className="text-zinc-400 leading-relaxed">
                       شراء وتجهيز مظاهر المتجر الرفيعة دون انتظار الوصول للمستويات العالية.
                     </p>
                   </div>
-                  <div className="bg-zinc-950/80 border border-zinc-800/80 rounded-xl p-3.5 space-y-1">
+                  <div className="bg-zinc-950/80 rounded-xl p-3.5 space-y-1">
                     <div className="font-black text-sky-300">معاينة فورية 24 ساعة</div>
                     <p className="text-zinc-400 leading-relaxed">
                       تجربة المظاهر والبطاقات والإطارات لمدة يوم كامل مباشرة دون الحاجة لمشاهدة إعلان.
                     </p>
                   </div>
-                  <div className="bg-zinc-950/80 border border-zinc-800/80 rounded-xl p-3.5 space-y-1">
+                  <div className="bg-zinc-950/80 rounded-xl p-3.5 space-y-1">
                     <div className="font-black text-emerald-300">تصاميم حصرية بالطلب</div>
                     <p className="text-zinc-400 leading-relaxed">
                       اطلب صورة، إطاراً، لقباً، أو بطاقة تعليق باسمك أو بشخصيتك المفضلة وتُضاف لحسابك مباشرة.
@@ -1139,7 +1132,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                       setSelectedCategory(customCat);
                       setActiveTab('tickets');
                     }}
-                    className="min-h-[44px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-amber-400/35 text-amber-200 text-xs font-black flex items-center gap-2 transition cursor-pointer"
+                    className="min-h-[44px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-amber-200 text-xs font-black flex items-center gap-2 transition cursor-pointer"
                   >
                     <Sparkles size={14} />
                     <span>طلب عنصر خاص بتذكرة</span>
@@ -1172,9 +1165,9 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
             {/* Official Telegram Channels Grid */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
               {/* Tech Support */}
-              <div className="bg-[#111115] border border-white/5 hover:border-sky-500/30 p-4 sm:p-5 rounded-2xl flex flex-col justify-between gap-4 transition">
+              <div className="bg-[#111115] hover:border-sky-500/30 p-4 sm:p-5 rounded-2xl flex flex-col justify-between gap-4 transition">
                 <div className="space-y-2">
-                  <div className="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-400 flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-400 flex items-center justify-center">
                     <MessageCircle size={20} />
                   </div>
                   <h3 className="text-white text-sm font-black">الدعم الفني المباشر</h3>
@@ -1193,9 +1186,9 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
               </div>
 
               {/* Community Group */}
-              <div className="bg-[#111115] border border-white/5 hover:border-emerald-500/30 p-4 sm:p-5 rounded-2xl flex flex-col justify-between gap-4 transition">
+              <div className="bg-[#111115] hover:border-emerald-500/30 p-4 sm:p-5 rounded-2xl flex flex-col justify-between gap-4 transition">
                 <div className="space-y-2">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
                     <Users size={20} />
                   </div>
                   <h3 className="text-white text-sm font-black">مجتمع الأوتاكو والأكواد</h3>
@@ -1214,10 +1207,10 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
               </div>
 
               {/* Owner / Financial Support */}
-              <div className="bg-[#111115] border border-yellow-500/20 hover:border-yellow-500/40 p-4 sm:p-5 rounded-2xl flex flex-col justify-between gap-4 transition">
+              <div className="bg-[#111115] hover:border-yellow-500/40 p-4 sm:p-5 rounded-2xl flex flex-col justify-between gap-4 transition">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <div className="w-10 h-10 rounded-xl bg-yellow-500/10 border border-yellow-500/20 text-yellow-400 flex items-center justify-center">
+                    <div className="w-10 h-10 rounded-xl bg-yellow-500/10 text-yellow-400 flex items-center justify-center">
                       <HeartHandshake size={20} />
                     </div>
                     <span className="text-[11px] font-black text-yellow-400">إدارة المنصة</span>
@@ -1239,7 +1232,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
             </div>
 
             {/* Interactive Accordion FAQ */}
-            <div className="bg-[#111115] border border-white/5 rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="bg-[#111115] rounded-2xl p-4 sm:p-5 space-y-3">
               <div className="flex items-center gap-2 border-b border-white/5 pb-3">
                 <HelpCircle size={16} className="text-[#FF1744]" />
                 <h3 className="text-sm font-black text-white">الأسئلة الشائعة</h3>
@@ -1251,7 +1244,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                   return (
                     <div
                       key={idx}
-                      className="bg-zinc-950/70 border border-zinc-800/80 rounded-xl overflow-hidden transition"
+                      className="bg-zinc-950/70 rounded-xl overflow-hidden transition"
                     >
                       <button
                         type="button"

@@ -171,7 +171,7 @@ export function AppLayout({
                   if (activeTab !== 'home') setActiveTab('home');
                   if (canToggleHomeMode) onToggleHomeMode?.();
                 }}
-                className="min-h-[48px] px-4 py-2 rounded-2xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 transition cursor-pointer flex items-center gap-2 shrink-0"
+                className="min-h-[48px] px-4 py-2 rounded-2xl bg-white/[0.04] hover:bg-white/[0.1] transition cursor-pointer flex items-center gap-2 shrink-0"
               >
                 <span
                   className={`text-base font-black whitespace-nowrap text-transparent bg-clip-text ${
@@ -197,9 +197,7 @@ export function AppLayout({
                       onClick={() => setActiveTab(tab.id)}
                       className={`min-h-[48px] px-4 py-2 rounded-2xl flex items-center gap-2 text-sm font-black transition cursor-pointer whitespace-nowrap ${
                         isActive
-                          ? 'bg-[#FF1744] text-white shadow-[0_0_24px_rgba(255,23,68,0.4)]'
-                          : 'bg-white/[0.03] text-neutral-300 hover:text-white hover:bg-white/[0.08] border border-white/5'
-                      }`}
+                          ? 'bg-[#FF1744] text-white shadow-[0_0_24px_rgba(255,23,68,0.4)]' : 'bg-white/[0.03] text-neutral-300 hover:text-white hover:bg-white/[0.08]'}`}
                     >
                       <Icon size={18} strokeWidth={isActive ? 2.4 : 2} className="shrink-0" />
                       <span>{tab.label}</span>
@@ -216,7 +214,7 @@ export function AppLayout({
                 onMouseEnter={() => preloadViewChunk('anime_details')}
                 onClick={handleRandomAnime}
                 title="أنمي عشوائي"
-                className="min-h-[48px] px-3.5 py-2 rounded-2xl bg-amber-500/12 hover:bg-amber-500/20 border border-amber-500/25 text-amber-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                className="min-h-[48px] px-3.5 py-2 rounded-2xl bg-amber-500/12 hover:bg-amber-500/20 text-amber-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 <Shuffle size={17} />
                 <span>عشوائي</span>
@@ -228,7 +226,7 @@ export function AppLayout({
                 onMouseEnter={() => preloadViewChunk('ai_chat')}
                 onClick={() => window.dispatchEvent(new Event('open-ai-chat'))}
                 title="مود (MOD)"
-                className="min-h-[48px] px-3.5 py-2 rounded-2xl bg-rose-500/12 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                className="min-h-[48px] px-3.5 py-2 rounded-2xl bg-rose-500/12 hover:bg-rose-500/20 text-rose-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 <Bot size={17} />
                 <span>MOD</span>
@@ -241,11 +239,11 @@ export function AppLayout({
                   onMouseEnter={() => preloadViewChunk('notifications')}
                   onClick={() => onNavigateTo('notifications')}
                   aria-label="الإشعارات"
-                  className="min-h-[48px] min-w-[48px] px-3 rounded-2xl bg-blue-500/12 hover:bg-blue-500/20 border border-blue-500/25 text-blue-300 flex items-center justify-center relative transition cursor-pointer"
+                  className="min-h-[48px] min-w-[48px] px-3 rounded-2xl bg-blue-500/12 hover:bg-blue-500/20 text-blue-300 flex items-center justify-center relative transition cursor-pointer"
                 >
                   <Bell size={18} />
                   {unreadNotifsCount > 0 && (
-                    <span className="absolute -top-1 -left-1 bg-red-600 text-white text-[10px] font-black min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center border border-black tabular-nums">
+                    <span className="absolute -top-1 -left-1 bg-red-600 text-white text-[10px] font-black min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center tabular-nums">
                       {unreadNotifsCount > 99 ? '99+' : unreadNotifsCount}
                     </span>
                   )}
@@ -257,7 +255,7 @@ export function AppLayout({
                 onPointerDown={() => user && preloadViewChunk('profile')}
                 onMouseEnter={() => user && preloadViewChunk('profile')}
                 onClick={() => (user ? onNavigateTo('profile') : signIn('login'))}
-                className="min-h-[48px] px-3.5 py-1.5 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 flex items-center gap-2 transition cursor-pointer"
+                className="min-h-[48px] px-3.5 py-1.5 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] flex items-center gap-2 transition cursor-pointer"
               >
                 {user ? (
                   navAvatarUrl ? (
@@ -323,8 +321,7 @@ export function AppLayout({
                   : 'اوتاكو MOD'
               }
               className={`w-full flex items-center justify-center ${
-                isCompactSideRail ? 'px-1.5 py-2' : 'xl:justify-start gap-2 px-3 py-2.5'
-              } rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/10 transition cursor-pointer`}
+                isCompactSideRail ? 'px-1.5 py-2' : 'xl:justify-start gap-2 px-3 py-2.5'} rounded-xl bg-white/[0.03] hover:bg-white/[0.07] transition cursor-pointer`}
             >
               <span
                 className={`text-sm font-black truncate hidden ${
@@ -379,7 +376,7 @@ export function AppLayout({
                   </div>
                 )
               ) : (
-                <div className={`${isCompactSideRail ? 'w-8 h-8' : 'w-9 h-9'} rounded-full bg-[#FF1744]/15 border border-[#FF1744]/30 flex items-center justify-center text-[#FF1744] shrink-0`}>
+                <div className={`${isCompactSideRail ? 'w-8 h-8' : 'w-9 h-9'} rounded-full bg-[#FF1744]/15 flex items-center justify-center text-[#FF1744] shrink-0`}>
                   <UserCircle size={isCompactSideRail ? 18 : 20} />
                 </div>
               )}
@@ -409,13 +406,9 @@ export function AppLayout({
                     title={tab.label}
                     className={`w-full ${
                       isCompactSideRail
-                        ? 'min-h-[38px] px-2 py-1.5 justify-center'
-                        : 'min-h-[44px] px-3 py-2.5 justify-center xl:justify-start'
-                    } flex items-center gap-3 rounded-xl transition cursor-pointer ${
+                        ? 'min-h-[38px] px-2 py-1.5 justify-center' : 'min-h-[44px] px-3 py-2.5 justify-center xl:justify-start'} flex items-center gap-3 rounded-xl transition cursor-pointer ${
                       isActive
-                        ? 'bg-[#FF1744]/15 text-white border border-[#FF1744]/35 font-black'
-                        : 'text-neutral-400 hover:text-white hover:bg-white/5 font-bold border border-transparent'
-                    }`}
+                        ? 'bg-[#FF1744]/15 text-white border-[#FF1744]/35 font-black' : 'text-neutral-400 hover:text-white hover:bg-white/5 font-bold'}`}
                   >
                     <Icon
                       strokeWidth={isActive ? 2.4 : 2}
@@ -461,7 +454,7 @@ export function AppLayout({
                 <div className="relative shrink-0">
                   <Bell size={isCompactSideRail ? 16 : 18} />
                   {unreadNotifsCount > 0 && (
-                    <span className="absolute -top-1.5 -left-1.5 bg-red-600 text-white text-[10px] font-black min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center border border-black tabular-nums">
+                    <span className="absolute -top-1.5 -left-1.5 bg-red-600 text-white text-[10px] font-black min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center tabular-nums">
                       {unreadNotifsCount > 99 ? '99+' : unreadNotifsCount}
                     </span>
                   )}
@@ -569,7 +562,7 @@ export function AppLayout({
                   >
                     <Bell size={isCompact ? 16 : 18} strokeWidth={2.2} />
                     {unreadNotifsCount > 0 && (
-                      <span className="absolute -top-0.5 -left-0.5 bg-red-600 text-white text-[9px] font-black min-w-[15px] h-[15px] px-1 rounded-full flex items-center justify-center border border-black/80 tabular-nums shadow">
+                      <span className="absolute -top-0.5 -left-0.5 bg-red-600 text-white text-[9px] font-black min-w-[15px] h-[15px] px-1 rounded-full flex items-center justify-center tabular-nums shadow">
                         {unreadNotifsCount > 99 ? '99+' : unreadNotifsCount}
                       </span>
                     )}
@@ -593,9 +586,8 @@ export function AppLayout({
                 className="flex items-center justify-start min-w-0"
               >
                 <div
-                  className={`inline-flex items-center rounded-full bg-black/55 backdrop-blur-md border border-white/20 shadow-[0_4px_16px_rgba(0,0,0,0.65)] pointer-events-auto max-w-full overflow-hidden hover:border-white/35 transition-colors ${
-                    isCompact ? 'min-h-[36px] p-0.5 gap-0.5' : 'min-h-[40px] p-0.5 gap-1'
-                  }`}
+                  className={`inline-flex items-center rounded-full bg-black/55 backdrop-blur-md shadow-[0_4px_16px_rgba(0,0,0,0.65)] pointer-events-auto max-w-full overflow-hidden transition-colors ${
+                    isCompact ? 'min-h-[36px] p-0.5 gap-0.5' : 'min-h-[40px] p-0.5 gap-1'}`}
                 >
                   <button
                     type="button"

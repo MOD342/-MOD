@@ -183,7 +183,7 @@ export default function HistoryView({
             <button
               type="button"
               onClick={() => setConfirmClearAll(true)}
-              className="min-h-[38px] px-2.5 sm:px-3.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-[#FF1744] text-[11px] sm:text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+              className="min-h-[38px] px-2.5 sm:px-3.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-[#FF1744] text-[11px] sm:text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
             >
               <Trash2 size={14} />
               <span>مسح السجل</span>
@@ -214,7 +214,7 @@ export default function HistoryView({
       <div className="max-w-5xl mx-auto px-3.5 md:px-6 pt-4 space-y-4">
         {/* تأكيد المسح داخل الصفحة */}
         {confirmClearAll && (
-          <div className="bg-[#111115] border border-red-500/30 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="bg-[#111115] rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-xs text-neutral-200">
               <AlertTriangle size={18} className="text-[#FF1744] shrink-0" />
               <span className="font-bold">
@@ -262,7 +262,7 @@ export default function HistoryView({
 
         {/* قائمة السجل */}
         {filteredEntries.length === 0 ? (
-          <div className="bg-[#111115] border border-white/5 rounded-2xl py-16 px-4 text-center space-y-3">
+          <div className="bg-[#111115] rounded-2xl py-16 px-4 text-center space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-white/5 mx-auto flex items-center justify-center text-neutral-400">
               <History size={24} />
             </div>
@@ -280,7 +280,7 @@ export default function HistoryView({
                 return (
                   <article
                     key={entry.key}
-                    className="bg-[#111115] border border-white/5 hover:border-white/15 rounded-2xl p-3 flex gap-3 transition-colors"
+                    className="bg-[#111115] rounded-2xl p-3 flex gap-3 transition-colors"
                   >
                     <button
                       type="button"
@@ -350,7 +350,7 @@ export default function HistoryView({
               return (
                 <article
                   key={entry.key}
-                  className="bg-[#111115] border border-white/5 hover:border-white/15 rounded-2xl p-3 flex gap-3 transition-colors"
+                  className="bg-[#111115] rounded-2xl p-3 flex gap-3 transition-colors"
                 >
                   <button
                     type="button"

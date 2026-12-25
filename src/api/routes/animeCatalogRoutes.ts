@@ -1325,7 +1325,7 @@ router.get(
 
       if (year && season) {
         url = `https://api.jikan.moe/v4/seasons/${year}/${season}`;
-        cacheKey = `season-v3-${year}-${season}`;
+        cacheKey = `season-v4-${year}-${season}`;
       } else {
         url = `https://api.jikan.moe/v4/seasons/now`;
         const currentYear = new Date().getFullYear();
@@ -1334,7 +1334,7 @@ router.get(
           (Date.now() - oneJan.getTime()) / (24 * 60 * 60 * 1000),
         );
         const resultWeek = Math.ceil((numberOfDays + oneJan.getDay() + 1) / 7);
-        cacheKey = `season-now-v3-${currentYear}-W${resultWeek}`;
+        cacheKey = `season-now-v4-${currentYear}-W${resultWeek}`;
       }
 
       const cached = await serverCache.get<any>(cacheKey);
@@ -1362,7 +1362,9 @@ router.get(
       const results = rawList.map((anime: any) => ({
         _id: anime.canonicalId || anime.mal_id.toString(),
         anilistId: anime.anilist_id || undefined,
-        title: anime.title_english || anime.title,
+        title: anime.title || anime.title_english,
+        romajiTitle: anime.title || undefined,
+        englishTitle: anime.title_english || undefined,
         posterUrl:
           anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url,
         rating: anime.score || 0,

@@ -145,10 +145,10 @@ export const DirectItemOrderModal: React.FC<DirectItemOrderModalProps> = ({
           onClick={onClose}
           className="absolute inset-0 bg-black/85 backdrop-blur-sm"
         />
-        <div className="relative z-10 w-full max-w-md rounded-3xl bg-[#0e0e13] border border-emerald-500/35 shadow-2xl overflow-hidden max-h-[88dvh] flex flex-col">
+        <div className="relative z-10 w-full max-w-md rounded-3xl bg-[#0e0e13] shadow-2xl overflow-hidden max-h-[88dvh] flex flex-col">
           <div className="p-4 border-b border-white/[0.07] flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300 shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-300 shrink-0">
                 <CreditCard size={18} />
               </div>
               <div className="min-w-0">
@@ -168,7 +168,7 @@ export const DirectItemOrderModal: React.FC<DirectItemOrderModalProps> = ({
 
           <div className="p-4 space-y-4 overflow-y-auto">
             {/* Selected item preview */}
-            <div className="flex items-center gap-3 p-3 rounded-2xl bg-white/[0.03] border border-white/[0.07]">
+            <div className="flex items-center gap-3 p-3 rounded-2xl bg-white/[0.03]">
               {item.img ? (
                 <img
                   src={item.img}
@@ -181,7 +181,7 @@ export const DirectItemOrderModal: React.FC<DirectItemOrderModalProps> = ({
                   referrerPolicy="no-referrer"
                 />
               ) : (
-                <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-400/25 flex items-center justify-center text-emerald-300 shrink-0">
+                <div className="w-12 h-12 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-300 shrink-0">
                   <Shield size={18} />
                 </div>
               )}
@@ -191,14 +191,14 @@ export const DirectItemOrderModal: React.FC<DirectItemOrderModalProps> = ({
                   {item.animeOrigin || 'إصدار مميز'}
                 </div>
               </div>
-              <span className="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-xs font-black font-mono shrink-0">
+              <span className="px-2.5 py-1 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs font-black font-mono shrink-0">
                 {priceLabel}
               </span>
             </div>
 
             {!createdOrder ? (
               <>
-                <div className="rounded-2xl bg-white/[0.03] border border-white/[0.06] p-3 text-[11px] text-neutral-300 leading-relaxed space-y-1">
+                <div className="rounded-2xl bg-white/[0.03] p-3 text-[11px] text-neutral-300 leading-relaxed space-y-1">
                   <div className="font-bold text-white">طرق الدفع المتاحة:</div>
                   <p className="text-neutral-400">{merchant.paymentMethodsText}</p>
                   <p className="text-amber-300/90 font-semibold pt-1">
@@ -221,11 +221,9 @@ export const DirectItemOrderModal: React.FC<DirectItemOrderModalProps> = ({
                           key={ch.id}
                           type="button"
                           onClick={() => setContactChannel(ch.id as OrderContactChannel)}
-                          className={`min-h-[42px] rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                          className={`min-h-[42px] rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                             active
-                              ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300'
-                              : 'bg-white/[0.03] border-white/[0.08] text-neutral-400 hover:text-white'
-                          }`}
+                              ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300' : 'bg-white/[0.03] text-neutral-400 hover:text-white'}`}
                         >
                           <Icon size={13} />
                           <span>{ch.label}</span>
@@ -258,7 +256,7 @@ export const DirectItemOrderModal: React.FC<DirectItemOrderModalProps> = ({
               </>
             ) : (
               <div className="space-y-3">
-                <div className="rounded-2xl bg-emerald-500/10 border border-emerald-400/30 p-3.5 text-center space-y-1">
+                <div className="rounded-2xl bg-emerald-500/10 p-3.5 text-center space-y-1">
                   <div className="text-[11px] font-bold text-emerald-300">تم تسجيل طلبك بنجاح!</div>
                   <div className="text-lg font-black font-mono tracking-wider text-white">
                     {createdOrder.orderCode}
@@ -294,7 +292,7 @@ export const DirectItemOrderModal: React.FC<DirectItemOrderModalProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleCopy(createdOrder.prefillMessage)}
-                    className="w-full min-h-[42px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-neutral-200 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+                    className="w-full min-h-[42px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-neutral-200 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
                   >
                     {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
                     <span>{copied ? 'تم النسخ!' : 'نسخ رسالة الطلب كاملة'}</span>

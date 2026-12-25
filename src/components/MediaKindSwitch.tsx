@@ -23,7 +23,7 @@ export function MediaKindSwitch({
     <div
       role="group"
       aria-label="تبديل القسم بين الأنمي والمانجا"
-      className={`inline-flex items-center bg-neutral-900 border border-neutral-800 rounded-xl p-0.5 shrink-0 ${className}`}
+      className={`inline-flex items-center bg-neutral-900 rounded-xl p-0.5 shrink-0 ${className}`}
     >
       <button
         type="button"
@@ -114,7 +114,7 @@ export function TriMediaFilterSwitch({
     <div
       role="group"
       aria-label="تصفية حسب النوع"
-      className={`inline-flex items-center bg-[#111115] border border-white/10 rounded-xl p-1 gap-1 shrink-0 ${className}`}
+      className={`inline-flex items-center bg-[#111115] rounded-xl p-1 gap-1 shrink-0 ${className}`}
     >
       {options.map(({ id, label, Icon, activeClass, count }) => {
         const active = value === id;

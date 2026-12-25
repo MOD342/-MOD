@@ -358,8 +358,8 @@ export default function AnimeCommentItem({
         <div
           className={`mb-2 px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center justify-between ${
             feedbackToast.tone === "error"
-              ? "bg-red-500/15 text-red-300 border border-red-500/25"
-              : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25"
+              ? "bg-red-500/15 text-red-300 border-red-500/25"
+              : "bg-emerald-500/15 text-emerald-300 border-emerald-500/25"
           }`}
         >
           <span>{feedbackToast.text}</span>
@@ -469,7 +469,7 @@ export default function AnimeCommentItem({
         <div className="relative mb-1.5 pr-10 text-right">
           {!isRevealed && (
             <div
-              className="absolute inset-0 z-10 backdrop-blur-sm bg-black/75 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer border border-neutral-800"
+              className="absolute inset-0 z-10 backdrop-blur-sm bg-black/75 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer"
               onClick={() => setIsRevealed(true)}
             >
               <EyeOff size={13} className="text-[#FF1744]" />
@@ -558,7 +558,7 @@ export default function AnimeCommentItem({
                   setConfirmDelete(false);
                 }}
               />
-              <div className="absolute left-0 top-full mt-1 bg-[#161b26] border border-neutral-700/70 rounded-xl shadow-2xl py-1 w-44 z-40 text-xs text-right">
+              <div className="absolute left-0 top-full mt-1 bg-[#161b26] rounded-xl shadow-2xl py-1 w-44 z-40 text-xs text-right">
                 <button
                   onClick={handleCopy}
                   className="w-full text-right px-3 py-2 hover:bg-white/5 text-neutral-200 transition flex items-center gap-2 justify-start cursor-pointer"
@@ -654,7 +654,7 @@ export default function AnimeCommentItem({
 
       {/* Inline Reply Form */}
       {showReplyForm && (
-        <div className="mt-2 mr-10 bg-[#12161E] p-2.5 rounded-xl border border-neutral-800/80 space-y-2">
+        <div className="mt-2 mr-10 bg-[#12161E] p-2.5 rounded-xl space-y-2">
           <form onSubmit={handleAddReplySubmit} className="flex flex-col gap-2">
             <div className="flex gap-2 items-center">
               <input
@@ -726,7 +726,7 @@ export default function AnimeCommentItem({
             }}
             dir="rtl"
           >
-            <div className="bg-[#1A2230] border border-neutral-700 rounded-2xl p-5 shadow-2xl max-w-sm w-full text-right">
+            <div className="bg-[#1A2230] rounded-2xl p-5 shadow-2xl max-w-sm w-full text-right">
               <h3 className="text-white font-bold text-sm mb-2 flex items-center gap-2">
                 <Flag size={16} className="text-amber-400" />
                 إبلاغ عن مخالفة تعليق
@@ -747,7 +747,7 @@ export default function AnimeCommentItem({
                     key={reasonCategory}
                     type="button"
                     onClick={() => setReportReason(reasonCategory)}
-                    className={`w-full text-right px-3 py-2 text-xs rounded-lg transition border ${
+                    className={`w-full text-right px-3 py-2 text-xs rounded-lg transition ${
                       reportReason === reasonCategory
                         ? "bg-amber-500/15 border-amber-500 text-white"
                         : "bg-black/35 border-neutral-800 text-neutral-300 hover:border-neutral-700 hover:text-white"
@@ -806,7 +806,7 @@ export default function AnimeCommentItem({
             }}
             dir="rtl"
           >
-            <div className="bg-[#1A2230] border border-neutral-700 rounded-2xl p-5 shadow-2xl max-w-sm w-full text-right">
+            <div className="bg-[#1A2230] rounded-2xl p-5 shadow-2xl max-w-sm w-full text-right">
               <h3 className="text-white font-bold text-sm mb-2 flex items-center gap-2">
                 <Trash2 size={16} className="text-red-500" />
                 حذف التعليق كمشرف
@@ -829,7 +829,7 @@ export default function AnimeCommentItem({
                     key={modReason}
                     type="button"
                     onClick={() => setModDeleteReason(modReason)}
-                    className={`w-full text-right px-3 py-2 text-xs rounded-lg transition border ${
+                    className={`w-full text-right px-3 py-2 text-xs rounded-lg transition ${
                       modDeleteReason === modReason
                         ? "bg-red-500/15 border-red-500 text-white"
                         : "bg-black/35 border-neutral-800 text-neutral-300 hover:border-neutral-700 hover:text-white"

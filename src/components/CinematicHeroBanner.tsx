@@ -101,7 +101,7 @@ function formatSlideIndex(idx: number): string {
 
 function isLowResOrNonWide(width: number, height: number): boolean {
   if (width <= 0 || height <= 0) return false;
-  return width / height < 1.25 || width < 480;
+  return width / height < 1.12 || width < 320;
 }
 
 /**
@@ -195,6 +195,378 @@ function SmartWideBannerArtwork({
         />
       )}
     </div>
+  );
+}
+
+/**
+ * Crisp unblurred cover backdrop for the Editorial ("البطاقات التحريرية") banner:
+ * Always displays the actual work artwork directly (never a blurred fog wash).
+ */
+function EditorialCoverBackdrop({
+  bannerUrl,
+  posterUrl,
+  loading = 'lazy',
+  fetchPriority = 'auto',
+}: {
+  bannerUrl?: string;
+  posterUrl?: string;
+  loading?: 'eager' | 'lazy';
+  fetchPriority?: 'high' | 'low' | 'auto';
+}) {
+  const cleanBanner = (bannerUrl || '').trim();
+  const cleanPoster = (posterUrl || '').trim();
+  const hasDistinctBanner = Boolean(cleanBanner && cleanBanner !== cleanPoster);
+  const initialSrc = hasDistinctBanner ? cleanBanner : cleanPoster;
+
+  const [usePosterFallback, setUsePosterFallback] = useState(false);
+  const [isPortraitImg, setIsPortraitImg] = useState(!hasDistinctBanner);
+
+  useEffect(() => {
+    setUsePosterFallback(false);
+    setIsPortraitImg(!hasDistinctBanner);
+  }, [hasDistinctBanner, cleanPoster]);
+
+  const activeSrc = usePosterFallback || !hasDistinctBanner ? cleanPoster || initialSrc : cleanBanner;
+
+  const handleMeta = useCallback(
+    (info: { ok: boolean; width: number; height: number }) => {
+      if (!info.ok) {
+        if (!usePosterFallback && hasDistinctBanner && cleanPoster) {
+          setUsePosterFallback(true);
+          setIsPortraitImg(true);
+        }
+        return;
+      }
+      if (info.width > 0 && info.height > 0) {
+        setIsPortraitImg(info.width / info.height < 1.12);
+      }
+    },
+    [usePosterFallback, hasDistinctBanner, cleanPoster],
+  );
+
+  if (!activeSrc) {
+    return (
+      <div className="w-full h-full bg-gradient-to-br from-neutral-900 via-neutral-950 to-black" />
+    );
+  }
+
+  return (
+    <BannerImage
+      src={activeSrc}
+      alt=""
+      loading={loading}
+      fetchPriority={fetchPriority === 'low' ? 'auto' : fetchPriority}
+      onMeta={handleMeta}
+      className={`w-full h-full object-cover pointer-events-none select-none ${
+        isPortraitImg ? 'object-[center_20%]' : 'object-center'
+      }`}
+    />
+  );
+}
+
+/**
+ * Gallery Frame ("إطار المعرض") seamless continuous horizontal poster strip:
+ * - Uses a real overflow-x-auto scrollable container (dir="ltr") so native touch swipe & desktop drag work freely.
+ * - Driven by requestAnimationFrame with a float accumulator so slow scroll never stalls on Android WebView.
+ * - Pauses only during active user pointer/touch/wheel interaction and reliably resumes after a short idle delay.
+ */
+function GalleryMarqueeStrip({
+  items,
+  isManga,
+  speedSeconds,
+  heightClass,
+  prefersReducedMotion,
+  onItemClick,
+}: {
+  items: HeroBannerItem[];
+  isManga: boolean;
+  speedSeconds: number;
+  heightClass: string;
+  prefersReducedMotion: boolean;
+  onItemClick: (item: HeroBannerItem) => void;
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const exactScrollRef = useRef<number>(0);
+  const isInteractingRef = useRef<boolean>(false);
+  const resumeTimerRef = useRef<number | null>(null);
+  const isMouseDraggingRef = useRef<boolean>(false);
+  const dragStartXRef = useRef<number>(0);
+  const dragStartScrollRef = useRef<number>(0);
+  const dragMovedRef = useRef<boolean>(false);
+
+  const count = items.length;
+  const minHalfCount = Math.max(8, count);
+  const repeatTimes = count > 0 ? Math.ceil(minHalfCount / count) : 1;
+  const galleryHalf = React.useMemo(() => {
+    const out: HeroBannerItem[] = [];
+    for (let r = 0; r < repeatTimes; r += 1) {
+      out.push(...items);
+    }
+    return out;
+  }, [items, repeatTimes]);
+  const marqueeLoopItems = React.useMemo(
+    () => [...galleryHalf, ...galleryHalf],
+    [galleryHalf],
+  );
+
+  const scheduleResume = useCallback((delayMs = 1300) => {
+    if (resumeTimerRef.current !== null) {
+      window.clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
+    }
+    resumeTimerRef.current = window.setTimeout(() => {
+      resumeTimerRef.current = null;
+      const el = scrollRef.current;
+      if (el) {
+        const half = el.scrollWidth / 2;
+        let current = el.scrollLeft;
+        if (half > 0) {
+          while (current >= half) current -= half;
+          while (current < 0) current += half;
+          if (Math.abs(current - el.scrollLeft) > 1) {
+            el.scrollLeft = current;
+          }
+        }
+        exactScrollRef.current = current;
+      }
+      isInteractingRef.current = false;
+    }, delayMs);
+  }, []);
+
+  const pauseTemporarily = useCallback(
+    (delayMs = 1300) => {
+      isInteractingRef.current = true;
+      if (delayMs > 0) {
+        scheduleResume(delayMs);
+      } else if (resumeTimerRef.current !== null) {
+        window.clearTimeout(resumeTimerRef.current);
+        resumeTimerRef.current = null;
+      }
+    },
+    [scheduleResume],
+  );
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || prefersReducedMotion || count === 0) return;
+
+    exactScrollRef.current = el.scrollLeft;
+    // Gentle continuous speed in px/sec scaled modestly by admin speed setting
+    const pxPerSec = Math.max(22, Math.min(48, 170 / Math.max(2, speedSeconds)));
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const step = (ts: number) => {
+      const dt = Math.min(0.1, Math.max(0, (ts - lastTs) / 1000));
+      lastTs = ts;
+
+      if (!isInteractingRef.current && !isMouseDraggingRef.current && !document.hidden) {
+        const half = el.scrollWidth / 2;
+        if (half > 20) {
+          exactScrollRef.current += pxPerSec * dt;
+          if (exactScrollRef.current >= half) {
+            exactScrollRef.current -= half;
+          } else if (exactScrollRef.current < 0) {
+            exactScrollRef.current += half;
+          }
+          el.scrollLeft = exactScrollRef.current;
+        }
+      }
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    const handleVisibility = () => {
+      lastTs = performance.now();
+      if (!document.hidden) {
+        exactScrollRef.current = el.scrollLeft;
+      }
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (resumeTimerRef.current !== null) {
+        window.clearTimeout(resumeTimerRef.current);
+        resumeTimerRef.current = null;
+      }
+    };
+  }, [count, prefersReducedMotion, speedSeconds]);
+
+  const handleNativeScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (isInteractingRef.current || isMouseDraggingRef.current) {
+      const half = el.scrollWidth / 2;
+      if (half > 20) {
+        if (el.scrollLeft >= half + 2) {
+          el.scrollLeft -= half;
+        } else if (el.scrollLeft <= 1 && dragMovedRef.current) {
+          // Allow seamless backwards wrap only while actively dragging
+          el.scrollLeft += half;
+        }
+      }
+      exactScrollRef.current = el.scrollLeft;
+      if (!isMouseDraggingRef.current) {
+        scheduleResume(1200);
+      }
+    }
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    dragMovedRef.current = false;
+    pauseTemporarily(0);
+
+    if (e.pointerType === 'mouse' && e.button === 0) {
+      isMouseDraggingRef.current = true;
+      dragStartXRef.current = e.clientX;
+      dragStartScrollRef.current = el.scrollLeft;
+      el.setPointerCapture?.(e.pointerId);
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = scrollRef.current;
+    if (!el || !isMouseDraggingRef.current) return;
+    const dx = e.clientX - dragStartXRef.current;
+    if (Math.abs(dx) > 6) {
+      dragMovedRef.current = true;
+    }
+    const half = el.scrollWidth / 2;
+    let nextScroll = dragStartScrollRef.current - dx;
+    if (half > 20) {
+      while (nextScroll >= half) {
+        nextScroll -= half;
+        dragStartScrollRef.current -= half;
+      }
+      while (nextScroll < 0) {
+        nextScroll += half;
+        dragStartScrollRef.current += half;
+      }
+    }
+    el.scrollLeft = nextScroll;
+    exactScrollRef.current = nextScroll;
+  };
+
+  const handlePointerRelease = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isMouseDraggingRef.current) {
+      isMouseDraggingRef.current = false;
+      scrollRef.current?.releasePointerCapture?.(e.pointerId);
+    }
+    scheduleResume(1200);
+    window.setTimeout(() => {
+      dragMovedRef.current = false;
+    }, 80);
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const absX = Math.abs(e.deltaX);
+    const absY = Math.abs(e.deltaY);
+    // Convert horizontal wheel or shift+wheel seamlessly; leave pure vertical scroll for page scrolling
+    if (absX > 0 || e.shiftKey) {
+      pauseTemporarily(1300);
+      if (e.shiftKey && absX === 0 && absY > 0) {
+        el.scrollLeft += e.deltaY;
+      }
+      exactScrollRef.current = el.scrollLeft;
+    }
+  };
+
+  return (
+    <section
+      className="theme-keep-dark relative w-full overflow-hidden bg-[#09090d] select-none"
+      aria-label="إطار المعرض"
+      dir="ltr"
+    >
+      <div
+        ref={scrollRef}
+        onScroll={handleNativeScroll}
+        onTouchStart={() => pauseTemporarily(0)}
+        onTouchEnd={() => scheduleResume(1300)}
+        onTouchCancel={() => scheduleResume(1000)}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerRelease}
+        onPointerCancel={handlePointerRelease}
+        onWheel={handleWheel}
+        className={`flex flex-nowrap overflow-x-auto hide-scrollbar touch-pan-x cursor-grab active:cursor-grabbing ${heightClass}`}
+      >
+        {marqueeLoopItems.map((item, idx) => {
+          const unifiedTitle = getUnifiedWorkTitle(item, 'Anime');
+          const posterSrc = item.posterUrl || item.bannerUrl || '';
+          const isDuplicateHalf = idx >= galleryHalf.length;
+
+          return (
+            <button
+              key={`gallery-strip-${item._id}-${idx}`}
+              type="button"
+              onClick={() => {
+                if (dragMovedRef.current) return;
+                onItemClick(item);
+              }}
+              tabIndex={isDuplicateHalf ? -1 : 0}
+              aria-hidden={isDuplicateHalf ? true : undefined}
+              data-tv-focusable={isDuplicateHalf ? undefined : 'true'}
+              className={`group/poster relative h-full aspect-[2/3] shrink-0 overflow-hidden bg-neutral-950 p-0 m-0 border-0 rounded-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${
+                isManga ? 'focus-visible:ring-amber-400' : 'focus-visible:ring-[#FF1744]'
+              }`}
+            >
+              <BannerImage
+                src={posterSrc}
+                alt={unifiedTitle}
+                fallbackTitle={unifiedTitle}
+                loading={idx < 6 ? 'eager' : 'lazy'}
+                fetchPriority={idx < 3 ? 'high' : 'auto'}
+                className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover/poster:scale-[1.04] pointer-events-none select-none"
+              />
+              <div
+                dir="rtl"
+                className="absolute inset-x-0 bottom-0 pt-14 pb-3 px-2.5 bg-gradient-to-t from-black/92 via-black/48 to-transparent text-right pointer-events-none"
+                style={{ textShadow: '0 2px 10px rgba(0,0,0,0.98)' }}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[11px] sm:text-xs font-black text-white line-clamp-1 leading-snug">
+                    {unifiedTitle}
+                  </span>
+                  {item.rating && item.rating > 0 ? (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-yellow-400 shrink-0 tabular-nums">
+                      <Star size={10} fill="currentColor" />
+                      {Number(item.rating).toFixed(1)}
+                    </span>
+                  ) : null}
+                </div>
+                {item.originLabel && (
+                  <span
+                    className={`block text-[10px] font-bold mt-0.5 ${
+                      isManga ? 'text-amber-300/90' : 'text-rose-300/90'
+                    }`}
+                  >
+                    {item.originLabel}
+                  </span>
+                )}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Subtle top scrim so floating Home / Manga header buttons remain legible */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/60 via-black/22 to-transparent z-10"
+      />
+      {/* Subtle bottom blend into app background */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[#09090d]/80 to-transparent z-10"
+      />
+    </section>
   );
 }
 
@@ -362,6 +734,16 @@ export default function CinematicHeroBanner({
       ? containerWidth / containerHeight >= 1.15
       : fallbackIsLandscape;
 
+  const isClassicBanner = bannerStyle === 'classic';
+  const isWideViewport =
+    display.isTv ||
+    display.isWideOrUnfolded ||
+    display.isLandscape ||
+    (!display.isCoverScreen &&
+      (containerWidth >= 640 ||
+        (containerWidth === 0 && typeof window !== 'undefined' && window.innerWidth >= 640)));
+  const useWideClassicArtwork = isClassicBanner && isWideViewport;
+
   const wideItems = React.useMemo(() => {
     const withDistinctBanner = items.filter((it) => {
       const b = (it?.bannerUrl || '').trim();
@@ -372,9 +754,13 @@ export default function CinematicHeroBanner({
   }, [items]);
 
   // "إطار المعرض" (spotlight) ignores portrait/landscape completely and always uses all posters.
+  // "المسرح الكامل" (classic): vertical posters on phones (< 640px portrait), horizontal banners on wide/landscape/tablet/desktop/TV devices.
   const visibleItems = isGalleryStrip
     ? items.slice(0, Math.max(clampedLimit, Math.min(items.length, 16)))
-    : (isContainerLandscape && !isPeekCarousel ? wideItems : items).slice(0, clampedLimit);
+    : (useWideClassicArtwork || (!isClassicBanner && isContainerLandscape && !isPeekCarousel)
+        ? wideItems
+        : items
+      ).slice(0, clampedLimit);
   const count = visibleItems.length;
   const hasMultiple = count > 1;
   const isManga = accent === 'manga';
@@ -754,7 +1140,7 @@ export default function CinematicHeroBanner({
           type="button"
           onClick={goPrev}
           aria-label="الشريحة السابقة"
-          className={`${visibilityClass} absolute ${insetClass.split(' ')[0]} top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/75 hover:bg-black/95 border border-white/15 text-white items-center justify-center transition-opacity duration-200 cursor-pointer`}
+          className={`${visibilityClass} absolute ${insetClass.split(' ')[0]} top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/65 hover:bg-black/90 text-white shadow-lg items-center justify-center transition-opacity duration-200 cursor-pointer`}
         >
           <ChevronRight size={20} />
         </button>
@@ -762,7 +1148,7 @@ export default function CinematicHeroBanner({
           type="button"
           onClick={goNext}
           aria-label="الشريحة التالية"
-          className={`${visibilityClass} absolute ${insetClass.split(' ')[1]} top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/75 hover:bg-black/95 border border-white/15 text-white items-center justify-center transition-opacity duration-200 cursor-pointer`}
+          className={`${visibilityClass} absolute ${insetClass.split(' ')[1]} top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/65 hover:bg-black/90 text-white shadow-lg items-center justify-center transition-opacity duration-200 cursor-pointer`}
         >
           <ChevronLeft size={20} />
         </button>
@@ -823,21 +1209,30 @@ export default function CinematicHeroBanner({
                 data-tv-focusable="true"
                 className={`theme-keep-dark w-full flex-[0_0_100%] cursor-pointer relative overflow-hidden ${
                   display.isCoverScreen
-                    ? 'h-[325px]'
+                    ? 'h-[345px]'
                     : display.isShortLandscape
                     ? 'h-[235px]'
                     : display.isTv || display.isLargeDisplay
                     ? 'h-[500px] lg:h-[570px] xl:h-[600px]'
-                    : isHomeMode && !useSideRail
-                    ? 'h-[500px] sm:h-[440px] md:h-[490px] lg:h-[540px]'
-                    : 'h-[450px] sm:h-[410px] md:h-[455px] lg:h-[495px]'
+                    : useWideClassicArtwork
+                    ? 'h-[320px] sm:h-[395px] md:h-[470px] lg:h-[535px]'
+                    : 'h-[470px]'
                 }`}
               >
                 <UniformCinemaArtwork
                   item={item}
-                  isLandscape={isContainerLandscape}
+                  isLandscape={useWideClassicArtwork}
                   loading={slideLoading}
                   fetchPriority={slideFetchPriority}
+                />
+                {/* Top & bottom cinema scrims for crisp floating header and title legibility */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/62 via-black/20 to-transparent z-[5]"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[#09090d] via-black/52 to-transparent z-[5]"
                 />
 
                 <div
@@ -955,18 +1350,16 @@ export default function CinematicHeroBanner({
                       : 'min-h-[305px] sm:min-h-[315px] md:min-h-[340px] lg:min-h-[360px]'
                   }`}
                 >
-                  {/* Full-Bleed Artwork Reaching Screen Top */}
+                  {/* Full-Bleed Crisp Cover Artwork Reaching Screen Top */}
                   <div className="absolute inset-0 pointer-events-none overflow-hidden">
-                    <SmartWideBannerArtwork
+                    <EditorialCoverBackdrop
                       bannerUrl={item.bannerUrl}
                       posterUrl={item.posterUrl}
-                      alt=""
                       loading={slideLoading}
                       fetchPriority={slideFetchPriority === 'high' ? 'auto' : 'low'}
-                      showForegroundOnFallback={false}
-                      className="opacity-55"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/55 to-black/35" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#09090d] via-black/48 to-black/26" />
+                    <div className="absolute inset-0 bg-gradient-to-l from-black/68 via-black/28 to-transparent" />
                   </div>
 
                   {/* Crisp Foreground Poster + Editorial Typography */}
@@ -977,7 +1370,7 @@ export default function CinematicHeroBanner({
                     <div
                       className={`relative ${
                         display.isCoverScreen ? 'w-22' : 'w-26 sm:w-32 md:w-38'
-                      } aspect-[2/3] rounded-2xl overflow-hidden ring-1 ring-white/25 shadow-[0_18px_40px_rgba(0,0,0,0.85)] shrink-0 bg-neutral-950`}
+                      } aspect-[2/3] rounded-2xl overflow-hidden shadow-[0_20px_44px_rgba(0,0,0,0.88)] shrink-0 bg-neutral-950`}
                     >
                       <BannerImage
                         src={getPosterSrc(item)}
@@ -1117,12 +1510,12 @@ export default function CinematicHeroBanner({
                     }}
                     style={{ width: `${geo.cardWidth}px` }}
                     dir="rtl"
-                    className={`theme-keep-dark shrink-0 cursor-pointer relative aspect-[3/4] rounded-[24px] overflow-hidden border transition-[transform,opacity,border-color,box-shadow] duration-300 bg-neutral-900 ${
+                    className={`theme-keep-dark shrink-0 cursor-pointer relative aspect-[3/4] rounded-[24px] overflow-hidden transition-[transform,opacity,box-shadow] duration-300 bg-neutral-900 ${
                       isCentered
                         ? isManga
-                          ? 'scale-100 opacity-100 border-amber-400/50 shadow-[0_22px_50px_rgba(0,0,0,0.75)] z-10'
-                          : 'scale-100 opacity-100 border-white/25 shadow-[0_22px_50px_rgba(0,0,0,0.75)] z-10'
-                        : 'scale-[0.88] opacity-85 border-white/10 hover:opacity-100'
+                          ? 'scale-100 opacity-100 shadow-[0_24px_54px_rgba(0,0,0,0.82),0_0_0_1px_rgba(251,191,36,0.35)] z-10'
+                          : 'scale-100 opacity-100 shadow-[0_24px_54px_rgba(0,0,0,0.82)] z-10'
+                        : 'scale-[0.88] opacity-80 hover:opacity-100 shadow-[0_12px_28px_rgba(0,0,0,0.55)]'
                     }`}
                   >
                     <BannerImage
@@ -1135,8 +1528,8 @@ export default function CinematicHeroBanner({
                     />
 
                     <div
-                      className="absolute inset-x-0 bottom-0 z-10 bg-black/82 border-t border-white/15 px-3.5 py-2.5 space-y-1"
-                      style={{ textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}
+                      className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/92 via-black/68 to-transparent pt-8 px-3.5 pb-3 space-y-1"
+                      style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}
                     >
                       <div className="flex items-center justify-between gap-2 text-[11px] font-bold tabular-nums">
                         <span className={isManga ? 'text-amber-300' : 'text-rose-300'}>
@@ -1184,17 +1577,9 @@ export default function CinematicHeroBanner({
   // ===========================================================================
   // STYLE 4: GALLERY FRAME ("إطار المعرض")
   // - Tightly bonded vertical posters (gap-0, zero separation)
-  // - Slow, continuous, GPU-accelerated horizontal marquee scroll
+  // - Real scrollable horizontal strip with continuous smooth auto-scroll
   // - Completely ignores portrait vs landscape orientation of the banner/device
   // ===========================================================================
-  const minHalfCount = Math.max(8, count);
-  const repeatTimes = count > 0 ? Math.ceil(minHalfCount / count) : 1;
-  const galleryHalf: HeroBannerItem[] = [];
-  for (let r = 0; r < repeatTimes; r += 1) {
-    galleryHalf.push(...visibleItems);
-  }
-  const marqueeLoopItems = [...galleryHalf, ...galleryHalf];
-  const marqueeDurationSec = Math.max(36, Math.round(galleryHalf.length * Math.max(5.5, durationSec * 1.4)));
   const galleryHeightClass = display.isCoverScreen
     ? 'h-[290px]'
     : display.isShortLandscape
@@ -1204,87 +1589,13 @@ export default function CinematicHeroBanner({
     : 'h-[390px] sm:h-[430px] md:h-[470px] lg:h-[510px]';
 
   return (
-    <section
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
-      onTouchStart={() => setIsPaused(true)}
-      onTouchEnd={() => setIsPaused(false)}
-      onTouchCancel={() => setIsPaused(false)}
-      className="theme-keep-dark otaku-gallery-marquee-wrap relative w-full overflow-hidden bg-[#09090d] select-none"
-      aria-label="إطار المعرض"
-      dir="ltr"
-    >
-      <div
-        data-paused={isPaused ? 'true' : 'false'}
-        style={{ '--gallery-marquee-duration': `${marqueeDurationSec}s` } as React.CSSProperties}
-        className={`otaku-gallery-marquee-track ${galleryHeightClass}`}
-      >
-        {marqueeLoopItems.map((item, idx) => {
-          const unifiedTitle = getUnifiedWorkTitle(item, 'Anime');
-          const posterSrc = getPosterSrc(item);
-          const isDuplicateHalf = idx >= galleryHalf.length;
-
-          return (
-            <button
-              key={`gallery-strip-${item._id}-${idx}`}
-              type="button"
-              onClick={() => onItemClick(item)}
-              tabIndex={isDuplicateHalf ? -1 : 0}
-              aria-hidden={isDuplicateHalf ? true : undefined}
-              data-tv-focusable={isDuplicateHalf ? undefined : 'true'}
-              className={`group/poster relative h-full aspect-[2/3] shrink-0 overflow-hidden bg-neutral-950 p-0 m-0 border-0 rounded-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${
-                isManga ? 'focus-visible:ring-amber-400' : 'focus-visible:ring-[#FF1744]'
-              }`}
-            >
-              <BannerImage
-                src={posterSrc}
-                alt={unifiedTitle}
-                fallbackTitle={unifiedTitle}
-                loading={idx < 6 ? 'eager' : 'lazy'}
-                fetchPriority={idx < 3 ? 'high' : 'auto'}
-                className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover/poster:scale-[1.04] pointer-events-none select-none"
-              />
-              <div
-                dir="rtl"
-                className="absolute inset-x-0 bottom-0 pt-14 pb-3 px-2.5 bg-gradient-to-t from-black/92 via-black/48 to-transparent text-right pointer-events-none"
-                style={{ textShadow: '0 2px 10px rgba(0,0,0,0.98)' }}
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="text-[11px] sm:text-xs font-black text-white line-clamp-1 leading-snug">
-                    {unifiedTitle}
-                  </span>
-                  {item.rating && item.rating > 0 ? (
-                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-yellow-400 shrink-0 tabular-nums">
-                      <Star size={10} fill="currentColor" />
-                      {Number(item.rating).toFixed(1)}
-                    </span>
-                  ) : null}
-                </div>
-                {item.originLabel && (
-                  <span
-                    className={`block text-[10px] font-bold mt-0.5 ${
-                      isManga ? 'text-amber-300/90' : 'text-rose-300/90'
-                    }`}
-                  >
-                    {item.originLabel}
-                  </span>
-                )}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Subtle top scrim so floating Home / Manga header buttons remain legible */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/60 via-black/22 to-transparent z-10"
-      />
-      {/* Subtle bottom blend into app background */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[#09090d]/80 to-transparent z-10"
-      />
-    </section>
+    <GalleryMarqueeStrip
+      items={visibleItems}
+      isManga={isManga}
+      speedSeconds={durationSec}
+      heightClass={galleryHeightClass}
+      prefersReducedMotion={prefersReducedMotion}
+      onItemClick={onItemClick}
+    />
   );
 }

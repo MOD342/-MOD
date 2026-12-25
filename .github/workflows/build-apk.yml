@@ -207,7 +207,81 @@ jobs:
           print(f"Keystore restored ({len(ks_bytes)} bytes) and keystore.properties validated.")
           PYEOF
 
+      - name: Extract Expected Release Certificate SHA-256
+        run: |
+          python3 - << 'PYEOF'
+          import os, re, subprocess, sys
+
+          repo_root = os.path.realpath(os.getcwd())
+          android_dir = os.path.join(repo_root, "android")
+          android_app_dir = os.path.join(android_dir, "app")
+          props_path = os.path.join(android_dir, "keystore.properties")
+
+          props = {}
+          with open(props_path, "r", encoding="utf-8") as f:
+              for line in f:
+                  s = line.strip()
+                  if not s or s.startswith("#") or "=" not in s:
+                      continue
+                  k, v = s.split("=", 1)
+                  props[k.strip()] = v.strip().strip('"').strip("'")
+
+          raw_store_file = props.get("storeFile", "")
+          store_pass = props.get("storePassword", "")
+          key_alias = props.get("keyAlias", "")
+
+          candidates = []
+          if raw_store_file:
+              candidates.append(os.path.join(android_dir, raw_store_file))
+              candidates.append(os.path.join(android_app_dir, raw_store_file))
+          candidates.append(os.path.join(android_dir, "اوتاكو-MOD"))
+
+          ks_path = next((p for p in candidates if os.path.isfile(p)), None)
+          if not ks_path:
+              print("::error::Could not locate restored keystore file to extract SHA-256.")
+              sys.exit(1)
+
+          env = os.environ.copy()
+          env["OTAKU_STORE_PASS"] = store_pass
+
+          cmd = [
+              "keytool",
+              "-J-Dfile.encoding=UTF-8",
+              "-list",
+              "-v",
+              "-keystore", ks_path,
+              "-storepass:env", "OTAKU_STORE_PASS",
+              "-alias", key_alias,
+          ]
+          proc = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+          if proc.returncode != 0:
+              # Do not log passwords or full env
+              print(f"::error::keytool failed to inspect keystore (exit {proc.returncode}): {proc.stderr.strip()[:300]}")
+              sys.exit(1)
+
+          match = re.search(r"SHA256:\s*([0-9A-Fa-f:]{64,})", proc.stdout)
+          if not match:
+              print("::error::Could not find SHA256 certificate fingerprint in keytool output.")
+              sys.exit(1)
+
+          sha256_hex = re.sub(r"[^0-9A-Fa-f]", "", match.group(1)).upper()
+          if not re.fullmatch(r"[0-9A-F]{64}", sha256_hex):
+              print("::error::Extracted SHA-256 fingerprint is invalid.")
+              sys.exit(1)
+
+          github_env = os.environ.get("GITHUB_ENV")
+          if github_env:
+              with open(github_env, "a", encoding="utf-8") as f:
+                  f.write(f"EXPECTED_CERT_SHA256={sha256_hex}\n")
+
+          # Public certificate fingerprint only (safe to print, useful for assetlinks.json / Firebase)
+          colon_fp = ":".join(sha256_hex[i:i+2] for i in range(0, 64, 2))
+          print(f"Expected release certificate SHA-256 extracted: {colon_fp}")
+          PYEOF
+
       - name: Clean & Assemble Signed Release APK
+        env:
+          EXPECTED_CERT_SHA256: ${{ env.EXPECTED_CERT_SHA256 }}
         run: |
           if [ ! -f "android/gradlew" ]; then
             echo "::error::android/gradlew not found after sync."
@@ -215,7 +289,7 @@ jobs:
           fi
           chmod +x android/gradlew
           cd android
-          ./gradlew clean assembleRelease --no-daemon --stacktrace
+          ./gradlew clean assembleRelease --no-daemon --stacktrace -PexpectedCertSha256="$EXPECTED_CERT_SHA256"
 
       - name: Print R8 Missing Rules (on failure)
         if: failure()
@@ -227,6 +301,8 @@ jobs:
           fi
 
       - name: Verify Signed Release APK
+        env:
+          EXPECTED_CERT_SHA256: ${{ env.EXPECTED_CERT_SHA256 }}
         run: |
           APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
           if [ ! -f "$APK_PATH" ]; then
@@ -239,7 +315,15 @@ jobs:
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)"
           if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs "$APK_PATH"
+            SIGNER_OUT="$("$APKSIGNER" verify --print-certs "$APK_PATH")"
+            echo "$SIGNER_OUT"
+            ACTUAL_SHA="$(echo "$SIGNER_OUT" | grep -i "SHA-256 digest" | head -n 1 | sed -E 's/.*SHA-256 digest:\s*//I' | tr -cd '0-9a-fA-F' | tr '[:lower:]' '[:upper:]')"
+            EXPECTED_SHA="$(echo "${EXPECTED_CERT_SHA256:-}" | tr -cd '0-9a-fA-F' | tr '[:lower:]' '[:upper:]')"
+            if [ -n "$EXPECTED_SHA" ] && [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+              echo "::error::APK signing certificate SHA-256 mismatch! Expected $EXPECTED_SHA but got ${ACTUAL_SHA:-EMPTY}"
+              exit 1
+            fi
+            echo "Verified APK signing certificate matches EXPECTED_CERT_SHA256."
           else
             echo "::warning::apksigner not found; checking APK zip signature entries via unzip."
             unzip -l "$APK_PATH" | grep -E "META-INF/.*\.(RSA|DSA|EC|SF)$"

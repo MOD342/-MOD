@@ -255,8 +255,8 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
     <div className="space-y-5" dir="rtl">
       {/* Merchant Notice Banner */}
       {merchant.storeBannerNote && (
-        <div className="rounded-2xl border border-amber-500/30 bg-gradient-to-l from-amber-950/35 via-[#12100d] to-zinc-950/90 p-4 flex items-start gap-3">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center shrink-0">
+        <div className="rounded-2xl bg-gradient-to-l from-amber-950/35 via-[#12100d] to-zinc-950/90 p-4 flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
             <Crown className="w-4.5 h-4.5 text-amber-300" />
           </div>
           <div className="min-w-0 flex-1">
@@ -277,11 +277,8 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('paid')}
-            className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
-              subTab === 'paid'
-                ? 'bg-amber-500 text-black border-amber-400'
-                : 'bg-zinc-900/90 text-zinc-300 border-zinc-800 hover:border-zinc-700'
-            }`}
+            className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+              subTab ==='paid' ? 'bg-amber-500 text-black border-amber-400' : 'bg-zinc-900/90 text-zinc-300 border-zinc-800 hover:border-zinc-700'}`}
           >
             <Crown className="w-3.5 h-3.5" />
             <span>باقات VIP والمدفوع</span>
@@ -289,11 +286,8 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('modpoints')}
-            className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
-              subTab === 'modpoints'
-                ? 'bg-purple-600 text-white border-purple-400'
-                : 'bg-zinc-900/90 text-zinc-300 border-zinc-800 hover:border-zinc-700'
-            }`}
+            className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+              subTab ==='modpoints' ? 'bg-purple-600 text-white border-purple-400' : 'bg-zinc-900/90 text-zinc-300 border-zinc-800 hover:border-zinc-700'}`}
           >
             <Gem className="w-3.5 h-3.5" />
             <span>متجر الهيبة (ModPoints)</span>
@@ -301,11 +295,8 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('orders')}
-            className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
-              subTab === 'orders'
-                ? 'bg-[#FF1744] text-white border-rose-400'
-                : 'bg-zinc-900/90 text-zinc-300 border-zinc-800 hover:border-zinc-700'
-            }`}
+            className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+              subTab ==='orders' ? 'bg-[#FF1744] text-white border-rose-400' : 'bg-zinc-900/90 text-zinc-300 border-zinc-800 hover:border-zinc-700'}`}
           >
             <Package className="w-3.5 h-3.5" />
             <span>طلباتي</span>
@@ -317,7 +308,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-purple-950/35 border border-purple-500/30 self-start sm:self-auto">
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-purple-950/35 self-start sm:self-auto">
           <Gem className="w-4 h-4 text-purple-300" />
           <span className="text-xs text-purple-200 font-bold tabular-nums">
             {modPoints.toLocaleString('en-US')} نقطة هيبة
@@ -329,7 +320,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
       {subTab === 'paid' && (
         <div className="space-y-4">
           {paidOffers.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-8 text-center">
+            <div className="rounded-2xl bg-zinc-950/70 p-8 text-center">
               <Crown className="w-8 h-8 text-zinc-600 mx-auto mb-2" />
               <p className="text-sm font-bold text-zinc-300">لا توجد باقات مدفوعة مفعّلة حالياً</p>
               <p className="text-xs text-zinc-500 mt-1">يمكنك التواصل مباشرة مع الدعم لأي طلب خاص.</p>
@@ -345,26 +336,24 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
                 return (
                   <div
                     key={offer.id}
-                    className={`rounded-2xl border p-5 flex flex-col justify-between transition-all ${
+                    className={`rounded-2xl p-5 flex flex-col justify-between transition-all ${
                       offer.featured
-                        ? 'border-amber-500/45 bg-gradient-to-b from-amber-950/25 via-[#100f12] to-[#0a0a0d] shadow-[0_0_24px_rgba(245,158,11,0.12)]'
-                        : 'border-zinc-800 bg-zinc-950/85 hover:border-zinc-700'
-                    }`}
+                        ? 'border-amber-500/45 bg-gradient-to-b from-amber-950/25 via-[#100f12] to-[#0a0a0d] shadow-[0_0_24px_rgba(245,158,11,0.12)]' : 'border-zinc-800 bg-zinc-950/85 hover:border-zinc-700'}`}
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2 mb-3">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap mb-1">
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-zinc-800 text-zinc-300 border border-zinc-700">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-zinc-800 text-zinc-300">
                               {OFFER_TYPE_LABELS[offer.type] || 'عرض خاص'}
                             </span>
                             {offer.badgeLabel && (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-400/35">
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300">
                                 {offer.badgeLabel}
                               </span>
                             )}
                             {offer.discountTag && (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-400/35">
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-300">
                                 {offer.discountTag}
                               </span>
                             )}
@@ -431,7 +420,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
           )}
 
           {/* Direct Contact Card */}
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-950/75 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="rounded-2xl bg-zinc-950/75 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h4 className="text-sm font-black text-white">تحتاج طلباً مخصصاً أو لديك استفسار؟</h4>
               <p className="text-xs text-zinc-400 mt-0.5">
@@ -450,7 +439,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
                       ),
                     )
                   }
-                  className="px-3.5 py-2 rounded-xl bg-sky-500/15 text-sky-300 border border-sky-400/35 text-xs font-bold flex items-center gap-1.5 hover:bg-sky-500/25"
+                  className="px-3.5 py-2 rounded-xl bg-sky-500/15 text-sky-300 text-xs font-bold flex items-center gap-1.5 hover:bg-sky-500/25"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>تيليجرام التاجر</span>
@@ -467,7 +456,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
                       ),
                     )
                   }
-                  className="px-3.5 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 border border-emerald-400/35 text-xs font-bold flex items-center gap-1.5 hover:bg-emerald-500/25"
+                  className="px-3.5 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs font-bold flex items-center gap-1.5 hover:bg-emerald-500/25"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
                   <span>واتساب</span>
@@ -477,7 +466,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('support_suggestions')}
-                  className="px-3.5 py-2 rounded-xl bg-zinc-900 text-zinc-200 border border-zinc-700 text-xs font-bold flex items-center gap-1.5 hover:bg-zinc-800"
+                  className="px-3.5 py-2 rounded-xl bg-zinc-900 text-zinc-200 text-xs font-bold flex items-center gap-1.5 hover:bg-zinc-800"
                 >
                   <Shield className="w-3.5 h-3.5" />
                   <span>الدعم الداخلي</span>
@@ -491,13 +480,13 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
       {/* 2. PRESTIGE MODPOINTS SHOP */}
       {subTab === 'modpoints' && (
         <div className="space-y-4">
-          <div className="rounded-2xl border border-purple-500/30 bg-purple-950/20 p-4 text-xs text-purple-100 leading-relaxed">
+          <div className="rounded-2xl bg-purple-950/20 p-4 text-xs text-purple-100 leading-relaxed">
             <strong className="text-purple-300">متجر نقاط الهيبة (ModPoints):</strong> استبدل النقاط التي تكسبها من
             الترقيات والمواسم وسلاسل الحضور والإنجازات الكبرى بمكافآت فورية داخل حسابك بدون أي مدفوعات.
           </div>
 
           {modPointsOffers.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-8 text-center">
+            <div className="rounded-2xl bg-zinc-950/70 p-8 text-center">
               <Gem className="w-8 h-8 text-zinc-600 mx-auto mb-2" />
               <p className="text-sm font-bold text-zinc-300">لا توجد عناصر متاحة بنقاط الهيبة حالياً</p>
             </div>
@@ -510,11 +499,11 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
                 return (
                   <div
                     key={offer.id}
-                    className="rounded-2xl border border-purple-500/25 bg-zinc-950/90 p-4 flex flex-col justify-between"
+                    className="rounded-2xl bg-zinc-950/90 p-4 flex flex-col justify-between"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-2">
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-purple-500/20 text-purple-300 border border-purple-400/30">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-purple-500/20 text-purple-300">
                           {offer.badgeLabel || 'هيبة'}
                         </span>
                         <span className="text-sm font-black text-purple-300 tabular-nums flex items-center gap-1">
@@ -565,7 +554,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
       {subTab === 'orders' && (
         <div className="space-y-3">
           {!user?.id ? (
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/80 p-8 text-center">
+            <div className="rounded-2xl bg-zinc-950/80 p-8 text-center">
               <p className="text-sm font-bold text-zinc-300 mb-3">سجّل دخولك لمتابعة طلباتك</p>
               {onRequireSignIn && (
                 <button
@@ -582,7 +571,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
               <Loader2 className="w-6 h-6 text-rose-400 animate-spin" />
             </div>
           ) : orders.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/80 p-8 text-center">
+            <div className="rounded-2xl bg-zinc-950/80 p-8 text-center">
               <Package className="w-8 h-8 text-zinc-600 mx-auto mb-2" />
               <p className="text-sm font-bold text-zinc-300">لا توجد طلبات حتى الآن</p>
               <p className="text-xs text-zinc-500 mt-1">أي باقة أو عنصر مدفوع تطلبه سيظهر هنا مع رقم المتابعة.</p>
@@ -594,13 +583,13 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
               return (
                 <div
                   key={ord.id}
-                  className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-2"
+                  className="rounded-2xl bg-zinc-950/90 p-4 space-y-2"
                 >
                   <div className="flex items-start justify-between gap-2 flex-wrap">
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-black text-amber-300 tabular-nums">{ord.orderCode}</span>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-lg border flex items-center gap-1 ${meta.cls}`}>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-lg flex items-center gap-1 ${meta.cls}`}>
                           <Icon className="w-3 h-3" />
                           {meta.label}
                         </span>
@@ -613,7 +602,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
                       <button
                         type="button"
                         onClick={() => handleCopy(ord.orderCode, ord.id)}
-                        className="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-[11px] font-bold text-zinc-200 flex items-center gap-1"
+                        className="px-2.5 py-1.5 rounded-lg bg-zinc-900 text-[11px] font-bold text-zinc-200 flex items-center gap-1"
                       >
                         {copiedKey === ord.id ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                         <span>نسخ الرقم</span>
@@ -622,7 +611,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
                         <button
                           type="button"
                           onClick={() => handleCancelOrder(ord.id)}
-                          className="p-1.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-400 hover:bg-rose-500/20"
+                          className="p-1.5 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20"
                           title="إلغاء الطلب"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -636,7 +625,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
                     </p>
                   )}
                   {ord.adminNote && (
-                    <p className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1.5">
+                    <p className="text-xs text-emerald-300 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
                       رد الإدارة: {ord.adminNote}
                     </p>
                   )}
@@ -656,7 +645,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
             onClick={() => setSelectedOffer(null)}
           >
             <div
-              className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#0e0e12] border border-zinc-800 p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+              className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#0e0e12] p-5 space-y-4 max-h-[90vh] overflow-y-auto"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-3">
@@ -669,7 +658,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectedOffer(null)}
-                  className="p-1.5 rounded-xl bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800"
+                  className="p-1.5 rounded-xl bg-zinc-900 text-zinc-400 hover:text-white"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -677,7 +666,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
 
               {!createdOrder ? (
                 <>
-                  <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-3 text-xs text-zinc-300 space-y-1">
+                  <div className="rounded-2xl bg-zinc-900/70 p-3 text-xs text-zinc-300 space-y-1">
                     <p className="font-bold text-zinc-200">طرق الدفع المتاحة:</p>
                     <p className="text-zinc-400">{merchant.paymentMethodsText}</p>
                   </div>
@@ -688,11 +677,8 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
                       <button
                         type="button"
                         onClick={() => setContactChannel('telegram')}
-                        className={`py-2.5 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 ${
-                          contactChannel === 'telegram'
-                            ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
-                            : 'bg-zinc-900 text-zinc-400 border-zinc-800'
-                        }`}
+                        className={`py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1 ${
+                          contactChannel ==='telegram' ? 'bg-sky-500/20 text-sky-200 border-sky-400/50' : 'bg-zinc-900 text-zinc-400 border-zinc-800'}`}
                       >
                         <Send className="w-3.5 h-3.5" />
                         <span>تيليجرام</span>
@@ -700,11 +686,8 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
                       <button
                         type="button"
                         onClick={() => setContactChannel('whatsapp')}
-                        className={`py-2.5 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 ${
-                          contactChannel === 'whatsapp'
-                            ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50'
-                            : 'bg-zinc-900 text-zinc-400 border-zinc-800'
-                        }`}
+                        className={`py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1 ${
+                          contactChannel ==='whatsapp' ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50' : 'bg-zinc-900 text-zinc-400 border-zinc-800'}`}
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
                         <span>واتساب</span>
@@ -712,11 +695,8 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
                       <button
                         type="button"
                         onClick={() => setContactChannel('support')}
-                        className={`py-2.5 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 ${
-                          contactChannel === 'support'
-                            ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
-                            : 'bg-zinc-900 text-zinc-400 border-zinc-800'
-                        }`}
+                        className={`py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1 ${
+                          contactChannel ==='support' ? 'bg-amber-500/20 text-amber-200 border-amber-400/50' : 'bg-zinc-900 text-zinc-400 border-zinc-800'}`}
                       >
                         <Shield className="w-3.5 h-3.5" />
                         <span>الدعم</span>
@@ -749,7 +729,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
                 </>
               ) : (
                 <div className="space-y-4">
-                  <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4 text-center">
+                  <div className="rounded-2xl bg-emerald-500/10 p-4 text-center">
                     <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto mb-1.5" />
                     <p className="text-xs text-emerald-200 font-bold">تم تسجيل طلبك بنجاح</p>
                     <div className="mt-2 flex items-center justify-center gap-2">
@@ -816,7 +796,7 @@ export const PaidOffersTab: React.FC<PaidOffersTabProps> = ({
                           setSelectedOffer(null);
                           onNavigate('support_suggestions');
                         }}
-                        className="w-full py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 text-xs font-bold flex items-center justify-center gap-2"
+                        className="w-full py-2.5 rounded-xl bg-zinc-900 text-zinc-300 text-xs font-bold flex items-center justify-center gap-2"
                       >
                         <Shield className="w-4 h-4" />
                         <span>فتح بوابة الدعم داخل التطبيق</span>

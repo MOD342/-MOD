@@ -591,7 +591,7 @@ export default function DownloadsView({
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-3.5 space-y-3.5">
         {isNativePlatform && permSnap && permSnap.storage !== 'granted' && (
-          <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <div className="bg-amber-500/10 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
             <p className="text-[11px] sm:text-xs font-bold text-amber-200 leading-snug">
               يلزم السماح بإذن التخزين لحفظ الحلقات والفصول في مجلد التنزيلات بالجهاز.
             </p>
@@ -606,7 +606,7 @@ export default function DownloadsView({
         )}
 
         {isNativePlatform && batteryOpt.supported && !batteryOpt.ignoring && (
-          <div className="bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <div className="bg-emerald-500/10 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
             <p className="text-[11px] sm:text-xs font-bold text-emerald-200 leading-snug">
               لاستمرار التنزيلات في الخلفية وعند إطفاء الشاشة دون أن يوقفها النظام، فعّل استثناء البطارية.
             </p>
@@ -624,7 +624,7 @@ export default function DownloadsView({
         )}
 
         {feedback && (
-          <div className="bg-neutral-900 border border-neutral-800 rounded-xl px-4 py-3 text-xs font-bold text-neutral-200 flex items-center justify-between gap-3">
+          <div className="bg-neutral-900 rounded-xl px-4 py-3 text-xs font-bold text-neutral-200 flex items-center justify-between gap-3">
             <span>{feedback}</span>
             <button
               type="button"
@@ -670,7 +670,7 @@ export default function DownloadsView({
 
         {/* Filter Controls */}
         <div className="flex flex-col sm:flex-row gap-2.5">
-          <div className="flex-1 grid grid-cols-4 bg-neutral-900/90 border border-neutral-800/80 rounded-xl p-1 gap-1">
+          <div className="flex-1 grid grid-cols-4 bg-neutral-900/90 rounded-xl p-1 gap-1">
             {(
               [
                 { id: 'all', label: `الكل (${counts.all})` },
@@ -714,8 +714,8 @@ export default function DownloadsView({
 
         {/* Grouped Works List */}
         {groupedWorks.length === 0 ? (
-          <div className="bg-[#0f0f13] border border-neutral-800/80 rounded-2xl p-10 text-center flex flex-col items-center gap-3">
-            <div className="w-14 h-14 rounded-2xl bg-neutral-900 border border-neutral-800 flex items-center justify-center text-neutral-400">
+          <div className="bg-[#0f0f13] rounded-2xl p-10 text-center flex flex-col items-center gap-3">
+            <div className="w-14 h-14 rounded-2xl bg-neutral-900 flex items-center justify-center text-neutral-400">
               <Download size={26} />
             </div>
             <h2 className="text-base font-black text-white">
@@ -778,7 +778,7 @@ export default function DownloadsView({
               return (
                 <section
                   key={group.groupKey}
-                  className="bg-[#0f0f13] border border-neutral-800/90 rounded-2xl overflow-hidden"
+                  className="bg-[#0f0f13] rounded-2xl overflow-hidden"
                 >
                   {/* Series / Work Group Header */}
                   <div className="p-3.5 sm:p-4 space-y-2.5">
@@ -793,7 +793,7 @@ export default function DownloadsView({
                           }
                         }}
                         aria-label={`فتح صفحة ${group.title}`}
-                        className="relative w-20 h-28 sm:w-24 sm:h-32 md:w-28 md:h-36 rounded-xl bg-neutral-900 border border-white/10 overflow-hidden shrink-0 cursor-pointer flex items-center justify-center mt-0.5 shadow-lg shadow-black/40"
+                        className="relative w-20 h-28 sm:w-24 sm:h-32 md:w-28 md:h-36 rounded-xl bg-neutral-900 overflow-hidden shrink-0 cursor-pointer flex items-center justify-center mt-0.5 shadow-lg shadow-black/40"
                       >
                         {group.posterUrl ? (
                           <ContainedArtwork
@@ -822,7 +822,7 @@ export default function DownloadsView({
                             {metaParts.join(' · ')}
                           </p>
                           {totalGroupBytes > 0 && (
-                            <span className="text-[10px] sm:text-[11px] font-black text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-2 py-0.5 rounded-lg tabular-nums shrink-0">
+                            <span className="text-[10px] sm:text-[11px] font-black text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded-lg tabular-nums shrink-0">
                               الإجمالي: {groupHasEstimated ? '~' : ''}{formatBytes(totalGroupBytes)}
                             </span>
                           )}
@@ -865,7 +865,7 @@ export default function DownloadsView({
                           onClick={() => void handleOpenWorkFolder(group)}
                           title={`فتح مجلد ${group.title}`}
                           aria-label={`فتح مجلد ${group.title}`}
-                          className="h-9 min-h-[36px] px-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 text-emerald-400 hover:text-emerald-300 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer"
+                          className="h-9 min-h-[36px] px-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 hover:text-emerald-300 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer"
                         >
                           <FolderOpen size={15} />
                           <span className="hidden xs:inline">المجلد</span>
@@ -875,7 +875,7 @@ export default function DownloadsView({
                           onClick={() => handleRemoveGroup(group)}
                           title="حذف تنزيلات هذا العمل"
                           aria-label={`حذف تنزيلات ${group.title}`}
-                          className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl bg-white/[0.03] hover:bg-red-950/50 border border-white/[0.07] text-neutral-400 hover:text-red-400 flex items-center justify-center transition cursor-pointer"
+                          className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl bg-white/[0.03] hover:bg-red-950/50 text-neutral-400 hover:text-red-400 flex items-center justify-center transition cursor-pointer"
                         >
                           <Trash2 size={15} />
                         </button>
@@ -967,7 +967,7 @@ export default function DownloadsView({
                                     {rowTitle}
                                   </span>
                                   {itemBytes > 0 && (
-                                    <span className="text-[10px] font-bold text-neutral-300 bg-neutral-900 border border-neutral-800 px-1.5 py-0.5 rounded-md tabular-nums shrink-0 mt-0.5">
+                                    <span className="text-[10px] font-bold text-neutral-300 bg-neutral-900 px-1.5 py-0.5 rounded-md tabular-nums shrink-0 mt-0.5">
                                       {itemIsEst ? '~' : ''}{formatBytes(itemBytes)}
                                     </span>
                                   )}
@@ -1009,7 +1009,7 @@ export default function DownloadsView({
                                   onClick={() => downloadManagerService.pauseItem(item.id)}
                                   title="إيقاف مؤقت"
                                   aria-label="إيقاف مؤقت"
-                                  className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 flex items-center justify-center transition cursor-pointer"
+                                  className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 flex items-center justify-center transition cursor-pointer"
                                 >
                                   <Pause size={15} />
                                 </button>
@@ -1044,7 +1044,7 @@ export default function DownloadsView({
                                     onClick={() => downloadManagerService.retryItem(item.id, true)}
                                     title="إعادة من البداية"
                                     aria-label="إعادة من البداية"
-                                    className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 flex items-center justify-center transition cursor-pointer"
+                                    className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 flex items-center justify-center transition cursor-pointer"
                                   >
                                     <RotateCcw size={14} />
                                   </button>
@@ -1068,7 +1068,7 @@ export default function DownloadsView({
                                   onClick={() => void handleSaveDevice(item)}
                                   title="حفظ في مجلد التنزيلات"
                                   aria-label="حفظ في مجلد التنزيلات"
-                                  className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 flex items-center justify-center transition cursor-pointer"
+                                  className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 flex items-center justify-center transition cursor-pointer"
                                 >
                                   <FolderDown size={15} />
                                 </button>
@@ -1080,7 +1080,7 @@ export default function DownloadsView({
                                   onClick={() => void handleExternalHandoff(item)}
                                   title="تنزيل خارجي"
                                   aria-label="تنزيل خارجي"
-                                  className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 flex items-center justify-center transition cursor-pointer"
+                                  className="min-w-[38px] min-h-[38px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 flex items-center justify-center transition cursor-pointer"
                                 >
                                   <ExternalLink size={15} />
                                 </button>
@@ -1118,14 +1118,14 @@ export default function DownloadsView({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md bg-[#111116] border-t sm:border border-white/10 rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl max-h-[86dvh] overflow-y-auto"
+              className="w-full sm:max-w-md bg-[#111116] border-t rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl max-h-[86dvh] overflow-y-auto"
               style={{ paddingBottom: 'calc(var(--safe-bottom, 0px) + 1.25rem)' }}
             >
               <div className="w-10 h-1 bg-white/15 rounded-full mx-auto sm:hidden" />
 
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-neutral-200">
+                  <div className="w-9 h-9 rounded-xl bg-white/5 flex items-center justify-center text-neutral-200">
                     <Settings size={18} />
                   </div>
                   <div>
@@ -1144,10 +1144,10 @@ export default function DownloadsView({
               </div>
 
               {/* Smart Queue & Multi-Segment Speed Controls */}
-              <div className="bg-black/40 border border-white/10 rounded-2xl p-3.5 space-y-3.5">
+              <div className="bg-black/40 rounded-2xl p-3.5 space-y-3.5">
                 <div className="space-y-1.5">
                   <span className="text-xs font-black text-white block">نظام طابور التنزيل</span>
-                  <div className="grid grid-cols-2 gap-1.5 bg-neutral-950 p-1 rounded-xl border border-white/5">
+                  <div className="grid grid-cols-2 gap-1.5 bg-neutral-950 p-1 rounded-xl">
                     <button
                       type="button"
                       onClick={() => updateDlSettings({ queueMode: 'sequential' })}
@@ -1191,11 +1191,9 @@ export default function DownloadsView({
                         key={String(opt.id)}
                         type="button"
                         onClick={() => updateDlSettings({ segmentConcurrency: opt.id })}
-                        className={`min-h-[36px] rounded-xl text-[11px] font-black border transition cursor-pointer ${
+                        className={`min-h-[36px] rounded-xl text-[11px] font-black transition cursor-pointer ${
                           dlSettings.segmentConcurrency === opt.id
-                            ? 'bg-white text-black border-white'
-                            : 'bg-neutral-900 border-white/10 text-neutral-300 hover:border-white/25'
-                        }`}
+                            ? 'bg-white text-black' : 'bg-neutral-900 text-neutral-300'}`}
                       >
                         {opt.label}
                       </button>
@@ -1230,7 +1228,7 @@ export default function DownloadsView({
                 </div>
               </div>
 
-              <div className="bg-black/40 border border-white/10 rounded-2xl p-3.5 space-y-2.5">
+              <div className="bg-black/40 rounded-2xl p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-black text-white">
                     <FolderOpen size={15} className="text-emerald-400 shrink-0" />
@@ -1269,7 +1267,7 @@ export default function DownloadsView({
                     <button
                       type="button"
                       onClick={() => void handleSelectNativeSafFolder()}
-                      className="min-h-[38px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-black text-white transition cursor-pointer mr-auto"
+                      className="min-h-[38px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-black text-white transition cursor-pointer mr-auto"
                     >
                       {nativeSafLabel ? 'تغيير مجلد الحفظ' : 'اختيار مجلد حفظ مخصص'}
                     </button>
@@ -1284,7 +1282,7 @@ export default function DownloadsView({
                     <button
                       type="button"
                       onClick={() => void handleLinkBrowserFolder()}
-                      className="min-h-[40px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-black text-white shrink-0 transition cursor-pointer"
+                      className="min-h-[40px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-black text-white shrink-0 transition cursor-pointer"
                     >
                       {linkedFolderName ? 'تغيير المجلد' : 'ربط مجلد الجهاز'}
                     </button>
@@ -1303,7 +1301,7 @@ export default function DownloadsView({
                           downloadManagerService.pauseAll();
                           setShowSettingsSheet(false);
                         }}
-                        className="min-h-[44px] px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-bold text-neutral-200 flex items-center justify-center gap-2 transition cursor-pointer"
+                        className="min-h-[44px] px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-xs font-bold text-neutral-200 flex items-center justify-center gap-2 transition cursor-pointer"
                       >
                         <PauseCircle size={15} />
                         <span>إيقاف الكل</span>
@@ -1342,7 +1340,7 @@ export default function DownloadsView({
                           downloadManagerService.clearCompleted();
                           setShowSettingsSheet(false);
                         }}
-                        className="min-h-[44px] px-3 rounded-xl bg-neutral-900 hover:bg-red-950/50 border border-neutral-800 text-xs font-bold text-neutral-300 hover:text-red-300 flex items-center justify-center gap-2 transition cursor-pointer"
+                        className="min-h-[44px] px-3 rounded-xl bg-neutral-900 hover:bg-red-950/50 text-xs font-bold text-neutral-300 hover:text-red-300 flex items-center justify-center gap-2 transition cursor-pointer"
                       >
                         <Trash2 size={15} />
                         <span>مسح المكتملة</span>

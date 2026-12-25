@@ -425,7 +425,7 @@ export default function CommunityView({
         <div
           key={`${anime._id}-${idx}`}
           onClick={() => onAnimeClick && onAnimeClick(String(anime._id))}
-          className="cursor-pointer group flex items-stretch bg-[#111216] hover:bg-[#171920] border border-white/5 hover:border-purple-500/30 rounded-2xl overflow-hidden transition-all shadow-md"
+          className="cursor-pointer group flex items-stretch bg-[#111216] hover:bg-[#171920] hover:border-purple-500/30 rounded-2xl overflow-hidden transition-all shadow-md"
         >
           <div className="w-28 sm:w-32 shrink-0 relative overflow-hidden bg-neutral-900 self-stretch">
             <img
@@ -437,7 +437,7 @@ export default function CommunityView({
             />
             {showRankBadge && (
               <span
-                className={`absolute top-1.5 right-1.5 min-w-[24px] h-6 px-1.5 rounded-lg text-[10px] font-black flex items-center justify-center border ${getRankBadgeStyle(
+                className={`absolute top-1.5 right-1.5 min-w-[24px] h-6 px-1.5 rounded-lg text-[10px] font-black flex items-center justify-center ${getRankBadgeStyle(
                   rankNum
                 )}`}
               >
@@ -454,30 +454,30 @@ export default function CommunityView({
             </h3>
 
             <div className="flex flex-wrap items-center justify-start gap-1.5 mt-2">
-              <span className="bg-purple-600/20 text-purple-400 border border-purple-500/30 text-[10px] font-black px-2 py-0.5 rounded-md flex items-center gap-1">
+              <span className="bg-purple-600/20 text-purple-400 text-[10px] font-black px-2 py-0.5 rounded-md flex items-center gap-1">
                 {typeCode}
               </span>
               {ratingVal && (
-                <span className="bg-yellow-500/15 text-yellow-400 border border-yellow-500/25 text-[10px] font-black px-2 py-0.5 rounded-md flex items-center gap-1">
+                <span className="bg-yellow-500/15 text-yellow-400 text-[10px] font-black px-2 py-0.5 rounded-md flex items-center gap-1">
                   <Star size={10} className="fill-yellow-400" />
                   {ratingVal}
                 </span>
               )}
               {seasonLabel && (
-                <span className="bg-white/5 text-neutral-300 border border-white/10 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+                <span className="bg-white/5 text-neutral-300 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
                   <Calendar size={10} className="text-blue-400" />
                   {seasonLabel}
                 </span>
               )}
               {anime.episodesCount ? (
-                <span className="bg-blue-500/10 text-blue-400 border border-blue-500/20 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+                <span className="bg-blue-500/10 text-blue-400 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
                   <Layers size={10} />
                   {anime.episodesCount} حلقة
                 </span>
               ) : null}
               {statusInfo && (
                 <span
-                  className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${statusInfo.colorClass}`}
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${statusInfo.colorClass}`}
                 >
                   {statusInfo.label}
                 </span>
@@ -489,7 +489,7 @@ export default function CommunityView({
                 {anime.genres.slice(0, 3).map((g: string, gi: number) => (
                   <span
                     key={gi}
-                    className="text-[10px] font-bold text-neutral-400 bg-black/40 px-2 py-0.5 rounded border border-white/5"
+                    className="text-[10px] font-bold text-neutral-400 bg-black/40 px-2 py-0.5 rounded"
                   >
                     {GENRE_TRANSLATIONS[g] || g}
                   </span>
@@ -522,19 +522,19 @@ export default function CommunityView({
           <div className="flex items-center gap-1">
             {showRankBadge && (
               <span
-                className={`px-1.5 py-0.5 rounded text-[9px] font-black border leading-none ${getRankBadgeStyle(
+                className={`px-1.5 py-0.5 rounded text-[9px] font-black leading-none ${getRankBadgeStyle(
                   rankNum
                 )}`}
               >
                 #{rankNum}
               </span>
             )}
-            <span className="bg-black/85 text-white text-[9px] font-black px-1.5 py-0.5 rounded border border-white/15 uppercase tracking-wider leading-none">
+            <span className="bg-black/85 text-white text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-wider leading-none">
               {typeCode}
             </span>
           </div>
           {ratingVal && (
-            <span className="bg-black/85 text-yellow-400 text-[9px] font-black px-1.5 py-0.5 rounded border border-yellow-500/30 flex items-center gap-0.5 leading-none">
+            <span className="bg-black/85 text-yellow-400 text-[9px] font-black px-1.5 py-0.5 rounded flex items-center gap-0.5 leading-none">
               ★ {ratingVal}
             </span>
           )}
@@ -583,12 +583,12 @@ export default function CommunityView({
                   type="button"
                   onClick={onBack}
                   aria-label="رجوع"
-                  className="w-10 h-10 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center text-white transition cursor-pointer shrink-0"
+                  className="w-10 h-10 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-white transition cursor-pointer shrink-0"
                 >
                   <ArrowRight size={18} />
                 </button>
               )}
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-purple-600/25 to-amber-500/20 border border-purple-500/30 flex items-center justify-center text-amber-400 shadow-md">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-purple-600/25 to-amber-500/20 flex items-center justify-center text-amber-400 shadow-md">
                 <Crown size={18} />
               </div>
               <div>
@@ -605,7 +605,7 @@ export default function CommunityView({
                   <button
                     onClick={() => onNavigate('games')}
                     title="ساحة الألعاب والتحديات"
-                    className="min-h-[42px] px-3 rounded-xl bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/25 flex items-center gap-1.5 text-xs font-black transition cursor-pointer active:scale-95"
+                    className="min-h-[42px] px-3 rounded-xl bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 flex items-center gap-1.5 text-xs font-black transition cursor-pointer active:scale-95"
                   >
                     <Gamepad2 size={15} />
                     <span className="hidden sm:inline">الألعاب</span>
@@ -613,7 +613,7 @@ export default function CommunityView({
                   <button
                     onClick={() => onNavigate('leaderboard')}
                     title="لوحة المتصدرين"
-                    className="min-h-[42px] px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/25 flex items-center gap-1.5 text-xs font-black transition cursor-pointer active:scale-95"
+                    className="min-h-[42px] px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 flex items-center gap-1.5 text-xs font-black transition cursor-pointer active:scale-95"
                   >
                     <Trophy size={15} />
                     <span className="hidden sm:inline">المتصدرين</span>
@@ -630,7 +630,7 @@ export default function CommunityView({
           </div>
 
           {/* التبويبات الثلاثة الرئيسية */}
-          <div className="grid grid-cols-3 gap-1.5 bg-[#12141c] p-1 rounded-2xl border border-white/5">
+          <div className="grid grid-cols-3 gap-1.5 bg-[#12141c] p-1 rounded-2xl">
             {[
               { id: 'discover', label: 'بوصلة المزاج', icon: Compass },
               { id: 'hall_of_fame', label: 'قاعة الأساطير', icon: Crown },
@@ -680,9 +680,8 @@ export default function CommunityView({
                     >
                       <div className="flex items-center justify-between w-full">
                         <div
-                          className={`w-8 h-8 rounded-xl flex items-center justify-center border ${
-                            isSelected ? mood.badgeBg : 'bg-white/5 border-white/10 text-neutral-400'
-                          }`}
+                          className={`w-8 h-8 rounded-xl flex items-center justify-center ${
+                            isSelected ? mood.badgeBg : 'bg-white/5 text-neutral-400'}`}
                         >
                           <Icon size={16} />
                         </div>
@@ -709,7 +708,7 @@ export default function CommunityView({
                   key={spotlightAnime._id}
                   initial={{ opacity: 0, scale: 0.98 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  className="theme-keep-dark relative rounded-2xl overflow-hidden border border-purple-500/25 bg-[#12141c] shadow-xl"
+                  className="theme-keep-dark relative rounded-2xl overflow-hidden bg-[#12141c] shadow-xl"
                 >
                   <div className="absolute inset-0 opacity-20 pointer-events-none">
                     <img
@@ -724,7 +723,7 @@ export default function CommunityView({
                   <div className="relative z-10 flex items-stretch gap-3 p-3 sm:p-4">
                     <div
                       onClick={() => onAnimeClick && onAnimeClick(String(spotlightAnime._id))}
-                      className="w-24 sm:w-28 aspect-[2/3] rounded-xl overflow-hidden shrink-0 border border-white/15 shadow-lg cursor-pointer group"
+                      className="w-24 sm:w-28 aspect-[2/3] rounded-xl overflow-hidden shrink-0 shadow-lg cursor-pointer group"
                     >
                       <img
                         src={spotlightAnime.posterUrl}
@@ -737,7 +736,7 @@ export default function CommunityView({
                     <div className="flex-1 min-w-0 flex flex-col justify-between text-right">
                       <div>
                         <div className="flex items-center justify-between gap-2 mb-1">
-                          <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                          <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300">
                             <Zap size={11} className="fill-purple-400 text-purple-400" />
                             اختيار الذكاء لمزاجك
                           </span>
@@ -745,7 +744,7 @@ export default function CommunityView({
                           <button
                             onClick={handleSpinRandomPick}
                             disabled={spinningRoulette}
-                            className="inline-flex items-center gap-1 text-[11px] font-black px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/15 text-white border border-white/10 transition cursor-pointer active:scale-95"
+                            className="inline-flex items-center gap-1 text-[11px] font-black px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/15 text-white transition cursor-pointer active:scale-95"
                           >
                             <Shuffle
                               size={12}
@@ -764,11 +763,11 @@ export default function CommunityView({
                         </h2>
 
                         <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                          <span className="bg-purple-600/20 text-purple-300 border border-purple-500/30 text-[10px] font-black px-2 py-0.5 rounded">
+                          <span className="bg-purple-600/20 text-purple-300 text-[10px] font-black px-2 py-0.5 rounded">
                             {getShortTypeCode(spotlightAnime.type)}
                           </span>
                           {spotlightAnime.rating > 0 && (
-                            <span className="bg-yellow-500/15 text-yellow-400 border border-yellow-500/30 text-[10px] font-black px-2 py-0.5 rounded flex items-center gap-1">
+                            <span className="bg-yellow-500/15 text-yellow-400 text-[10px] font-black px-2 py-0.5 rounded flex items-center gap-1">
                               <Star size={10} className="fill-yellow-400" />
                               {Number(spotlightAnime.rating).toFixed(1)}
                             </span>
@@ -777,7 +776,7 @@ export default function CommunityView({
                             spotlightAnime.season,
                             spotlightAnime.releaseYear || spotlightAnime.year
                           ) && (
-                            <span className="bg-white/5 text-neutral-300 border border-white/10 text-[10px] font-bold px-2 py-0.5 rounded">
+                            <span className="bg-white/5 text-neutral-300 text-[10px] font-bold px-2 py-0.5 rounded">
                               {getArabicSeasonLabel(
                                 spotlightAnime.season,
                                 spotlightAnime.releaseYear || spotlightAnime.year
@@ -785,7 +784,7 @@ export default function CommunityView({
                             </span>
                           )}
                           {spotlightAnime.episodesCount && (
-                            <span className="bg-blue-500/10 text-blue-400 border border-blue-500/20 text-[10px] font-bold px-2 py-0.5 rounded">
+                            <span className="bg-blue-500/10 text-blue-400 text-[10px] font-bold px-2 py-0.5 rounded">
                               {spotlightAnime.episodesCount} حلقة
                             </span>
                           )}
@@ -797,7 +796,7 @@ export default function CommunityView({
                           {(spotlightAnime.genres || []).slice(0, 3).map((g: string, i: number) => (
                             <span
                               key={i}
-                              className="text-[10px] font-bold text-neutral-300 bg-black/50 px-2 py-0.5 rounded border border-white/5"
+                              className="text-[10px] font-bold text-neutral-300 bg-black/50 px-2 py-0.5 rounded"
                             >
                               {GENRE_TRANSLATIONS[g] || g}
                             </span>
@@ -846,7 +845,7 @@ export default function CommunityView({
                   ))}
                 </div>
               ) : moodAnimeList.length === 0 ? (
-                <div className="text-center py-14 m-4 bg-[#12141c] rounded-2xl border border-white/5 space-y-3">
+                <div className="text-center py-14 m-4 bg-[#12141c] rounded-2xl space-y-3">
                   <AlertCircle className={`mx-auto ${tabError ? 'text-rose-500' : 'text-neutral-500'}`} size={34} />
                   <p className="text-xs font-bold text-neutral-300">
                     {tabError ? 'تعذر تحميل ترشيحات المزاج حالياً' : 'لا توجد ترشيحات حالياً'}
@@ -888,11 +887,9 @@ export default function CommunityView({
                     <button
                       key={f.id}
                       onClick={() => setFameFilter(f.id as any)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap border ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
                         active
-                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-sm'
-                          : 'bg-[#12141c] text-neutral-400 border-white/5 hover:text-white'
-                      }`}
+                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-sm' : 'bg-[#12141c] text-neutral-400 hover:text-white'}`}
                     >
                       <Icon size={13} />
                       <span>{f.label}</span>
@@ -917,7 +914,7 @@ export default function CommunityView({
                   ))}
                 </div>
               ) : fameAnimeList.length === 0 ? (
-                <div className="text-center py-14 m-4 bg-[#12141c] rounded-2xl border border-white/5 space-y-3">
+                <div className="text-center py-14 m-4 bg-[#12141c] rounded-2xl space-y-3">
                   <AlertCircle className={`mx-auto ${tabError ? 'text-rose-500' : 'text-neutral-500'}`} size={34} />
                   <p className="text-xs font-bold text-neutral-300">
                     {tabError ? 'تعذر تحميل قائمة الأساطير حالياً' : 'لا توجد بيانات متاحة حالياً'}
@@ -981,11 +978,9 @@ export default function CommunityView({
                     key={f.id}
                     type="button"
                     onClick={() => setCharFilter(f.id)}
-                    className={`min-h-[36px] px-3 rounded-xl border text-[11px] font-black whitespace-nowrap transition cursor-pointer shrink-0 ${
+                    className={`min-h-[36px] px-3 rounded-xl text-[11px] font-black whitespace-nowrap transition cursor-pointer shrink-0 ${
                       charFilter === f.id
-                        ? 'bg-purple-600 text-white border-purple-400 shadow'
-                        : 'bg-[#12141c] border-white/10 text-neutral-400 hover:text-white'
-                    }`}
+                        ? 'bg-purple-600 text-white border-purple-400 shadow' : 'bg-[#12141c] text-neutral-400 hover:text-white'}`}
                   >
                     {f.label}
                   </button>
@@ -1003,7 +998,7 @@ export default function CommunityView({
                       key={pick.query}
                       type="button"
                       onClick={() => setCharacterSearch(pick.query)}
-                      className="min-h-[36px] px-2.5 rounded-xl bg-white/[0.04] hover:bg-purple-500/15 border border-white/10 hover:border-purple-500/35 text-[11px] font-bold text-neutral-300 hover:text-purple-200 whitespace-nowrap transition cursor-pointer shrink-0"
+                      className="min-h-[36px] px-2.5 rounded-xl bg-white/[0.04] hover:bg-purple-500/15 hover:border-purple-500/35 text-[11px] font-bold text-neutral-300 hover:text-purple-200 whitespace-nowrap transition cursor-pointer shrink-0"
                     >
                       {pick.label}
                     </button>
@@ -1027,7 +1022,7 @@ export default function CommunityView({
                   ))}
                 </div>
               ) : charactersList.length === 0 ? (
-                <div className="text-center py-16 m-4 bg-[#12141c] rounded-2xl border border-white/5 text-neutral-400 space-y-3">
+                <div className="text-center py-16 m-4 bg-[#12141c] rounded-2xl text-neutral-400 space-y-3">
                   <Users size={40} className="mx-auto opacity-40" />
                   <p className="text-xs font-bold">
                     {tabError ? 'تعذر جلب شخصيات الأنمي حالياً' : 'لم يتم العثور على شخصيات مطابقة'}
@@ -1059,7 +1054,7 @@ export default function CommunityView({
                           <div
                             key={`${char.id}-${idx}`}
                             onClick={() => setSelectedCharacter(char)}
-                            className="cursor-pointer group flex items-stretch bg-[#111216] hover:bg-[#171920] border border-white/5 hover:border-purple-500/30 rounded-2xl overflow-hidden transition-all shadow-md"
+                            className="cursor-pointer group flex items-stretch bg-[#111216] hover:bg-[#171920] hover:border-purple-500/30 rounded-2xl overflow-hidden transition-all shadow-md"
                           >
                             <div className="w-28 sm:w-32 shrink-0 relative overflow-hidden bg-neutral-900 self-stretch">
                               <ContainedArtwork
@@ -1070,7 +1065,7 @@ export default function CommunityView({
                                 imgClassName="group-hover:scale-105 transition-transform duration-500"
                               />
                               {hasValidRank && (
-                                <span className="absolute top-1.5 right-1.5 z-10 bg-black/85 text-amber-400 border border-amber-500/30 text-[10px] font-black px-1.5 py-0.5 rounded-md">
+                                <span className="absolute top-1.5 right-1.5 z-10 bg-black/85 text-amber-400 text-[10px] font-black px-1.5 py-0.5 rounded-md">
                                   #{char.rank}
                                 </span>
                               )}
@@ -1092,23 +1087,23 @@ export default function CommunityView({
                               </div>
 
                               <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                                <span className="bg-rose-500/15 text-rose-400 border border-rose-500/30 text-[10px] font-black px-2 py-0.5 rounded-md flex items-center gap-1">
+                                <span className="bg-rose-500/15 text-rose-400 text-[10px] font-black px-2 py-0.5 rounded-md flex items-center gap-1">
                                   <Heart size={10} className="fill-rose-400" />
                                   {favCount} معجب
                                 </span>
                                 {char.role && (
-                                  <span className="bg-purple-500/15 text-purple-300 border border-purple-500/30 text-[10px] font-bold px-2 py-0.5 rounded-md">
+                                  <span className="bg-purple-500/15 text-purple-300 text-[10px] font-bold px-2 py-0.5 rounded-md">
                                     {char.role}
                                   </span>
                                 )}
                                 {char.voiceActor?.name && (
-                                  <span className="bg-white/5 text-neutral-300 border border-white/10 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+                                  <span className="bg-white/5 text-neutral-300 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
                                     <Mic size={10} className="text-cyan-400" />
                                     {char.voiceActor.name}
                                   </span>
                                 )}
                                 {storeHits.length > 0 && (
-                                  <span className="bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+                                  <span className="bg-amber-500/15 text-amber-300 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
                                     <ShoppingBag size={10} />
                                     بالمتجر ({storeHits.length})
                                   </span>
@@ -1146,7 +1141,7 @@ export default function CommunityView({
                             dir="ltr"
                           >
                             {hasValidRank ? (
-                              <span className="bg-black/85 text-amber-400 text-[9px] font-black px-1.5 py-0.5 rounded border border-amber-500/30 leading-none">
+                              <span className="bg-black/85 text-amber-400 text-[9px] font-black px-1.5 py-0.5 rounded leading-none">
                                 #{char.rank}
                               </span>
                             ) : (
@@ -1158,7 +1153,7 @@ export default function CommunityView({
                                   <ShoppingBag size={9} />
                                 </span>
                               )}
-                              <span className="bg-black/85 text-rose-400 text-[9px] font-black px-1.5 py-0.5 rounded border border-rose-500/30 flex items-center gap-0.5 leading-none">
+                              <span className="bg-black/85 text-rose-400 text-[9px] font-black px-1.5 py-0.5 rounded flex items-center gap-0.5 leading-none">
                                 ♥ {favCount}
                               </span>
                             </div>
@@ -1194,7 +1189,7 @@ export default function CommunityView({
                         type="button"
                         disabled={loadingMoreChars}
                         onClick={() => void loadCharactersTab(false, charPage + 1, true)}
-                        className="min-h-[44px] px-6 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/35 text-purple-200 text-xs font-black flex items-center gap-2 transition cursor-pointer disabled:opacity-50"
+                        className="min-h-[44px] px-6 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 text-purple-200 text-xs font-black flex items-center gap-2 transition cursor-pointer disabled:opacity-50"
                       >
                         {loadingMoreChars ? (
                           <Loader2 size={14} className="animate-spin" />

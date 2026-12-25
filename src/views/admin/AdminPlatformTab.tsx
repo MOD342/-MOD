@@ -56,7 +56,7 @@ const BannerShapePreview: React.FC<{ styleId: BannerStyle; accent: "anime" | "ma
 
   if (styleId === "classic") {
     return (
-      <div className="w-full h-16 rounded-lg bg-zinc-900 border border-zinc-800 relative overflow-hidden p-2 flex flex-col justify-between">
+      <div className="w-full h-16 rounded-lg bg-zinc-900 relative overflow-hidden p-2 flex flex-col justify-between">
         <div className={`absolute inset-y-0 left-0 w-3/5 opacity-35 ${accent === "manga" ? "bg-gradient-to-r from-amber-500/60 to-transparent" : "bg-gradient-to-r from-rose-500/60 to-transparent"}`} />
         <div />
         <div className="relative z-10 space-y-1">
@@ -73,9 +73,9 @@ const BannerShapePreview: React.FC<{ styleId: BannerStyle; accent: "anime" | "ma
   }
   if (styleId === "split") {
     return (
-      <div className="w-full h-16 rounded-lg bg-zinc-900 border border-zinc-800 relative overflow-hidden p-2 flex items-center gap-2.5">
+      <div className="w-full h-16 rounded-lg bg-zinc-900 relative overflow-hidden p-2 flex items-center gap-2.5">
         <div className={`absolute inset-0 opacity-25 ${accent === "manga" ? "bg-gradient-to-tr from-amber-500/50 via-transparent to-transparent" : "bg-gradient-to-tr from-rose-500/50 via-transparent to-transparent"}`} />
-        <div className={`relative z-10 w-8 h-12 rounded-md border shrink-0 ${accentSoft}`} />
+        <div className={`relative z-10 w-8 h-12 rounded-md shrink-0 ${accentSoft}`} />
         <div className="relative z-10 flex-1 space-y-1.5 min-w-0">
           <div className="w-9 h-1 rounded bg-white/45" />
           <div className="w-16 h-1.5 rounded bg-white/90" />
@@ -86,32 +86,32 @@ const BannerShapePreview: React.FC<{ styleId: BannerStyle; accent: "anime" | "ma
   }
   if (styleId === "glass") {
     return (
-      <div className="w-full h-16 rounded-lg bg-zinc-950 border border-zinc-800 relative overflow-hidden px-1.5 py-1 flex items-center justify-center gap-1.5">
-        <div className="w-6 h-10 rounded-md bg-zinc-800/80 border border-zinc-700/70 opacity-50 shrink-0" />
-        <div className={`w-9 h-13 rounded-lg border relative overflow-hidden shrink-0 ${accentSoft}`}>
+      <div className="w-full h-16 rounded-lg bg-zinc-950 relative overflow-hidden px-1.5 py-1 flex items-center justify-center gap-1.5">
+        <div className="w-6 h-10 rounded-md bg-zinc-800/80 opacity-50 shrink-0" />
+        <div className={`w-9 h-13 rounded-lg relative overflow-hidden shrink-0 ${accentSoft}`}>
           <div className="absolute bottom-0 inset-x-0 h-4 bg-black/65 border-t border-white/15 p-0.5 flex flex-col justify-center gap-0.5">
             <div className="w-6 h-1 rounded bg-white/85" />
             <div className="w-4 h-0.5 rounded bg-white/40" />
           </div>
         </div>
-        <div className="w-6 h-10 rounded-md bg-zinc-800/80 border border-zinc-700/70 opacity-50 shrink-0" />
+        <div className="w-6 h-10 rounded-md bg-zinc-800/80 opacity-50 shrink-0" />
       </div>
     );
   }
   return (
-    <div className="w-full h-16 rounded-lg bg-zinc-900 border border-zinc-800 relative overflow-hidden p-1.5 flex flex-col justify-between gap-1">
+    <div className="w-full h-16 rounded-lg bg-zinc-900 relative overflow-hidden p-1.5 flex flex-col justify-between gap-1">
       <div className={`absolute inset-x-0 top-0 h-9 opacity-25 ${accent === "manga" ? "bg-gradient-to-r from-amber-500/50 to-transparent" : "bg-gradient-to-r from-rose-500/50 to-transparent"}`} />
       <div className="relative z-10 space-y-1 px-1 pt-0.5">
         <div className="w-8 h-1 rounded bg-white/45" />
         <div className="w-14 h-1.5 rounded bg-white/90" />
       </div>
       <div className="relative z-10 flex items-center justify-center gap-1">
-        <div className={`relative w-4 h-5 rounded border overflow-hidden ${accentSoft}`}>
+        <div className={`relative w-4 h-5 rounded overflow-hidden ${accentSoft}`}>
           <div className={`absolute bottom-0 inset-x-0 h-0.5 ${accentBg}`} />
         </div>
-        <div className="w-4 h-5 rounded bg-zinc-800 border border-zinc-700 opacity-60" />
-        <div className="w-4 h-5 rounded bg-zinc-800 border border-zinc-700 opacity-60" />
-        <div className="w-4 h-5 rounded bg-zinc-800 border border-zinc-700 opacity-60" />
+        <div className="w-4 h-5 rounded bg-zinc-800 opacity-60" />
+        <div className="w-4 h-5 rounded bg-zinc-800 opacity-60" />
+        <div className="w-4 h-5 rounded bg-zinc-800 opacity-60" />
       </div>
     </div>
   );
@@ -333,7 +333,7 @@ export const AdminPlatformTab: React.FC = () => {
       {workspace === "platform" && canAccessPlatform && (
         <div className="space-y-5">
           {/* Sub-Tabs Selector (>= 44px touch targets, horizontally scrollable on mobile) */}
-          <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar bg-[#121215] border border-zinc-800/80 p-1.5 rounded-2xl">
+          <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar bg-[#121215] p-1.5 rounded-2xl">
             <button
               type="button"
               onClick={() => setPlatformSubTab("slider")}
@@ -444,7 +444,7 @@ export const AdminPlatformTab: React.FC = () => {
           {platformSubTab === "slider" && (
             <div className="space-y-5">
               {/* SECTION A: ANIME HOME BANNER */}
-              <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-5">
+              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
                   <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-[#FF1744]/15 text-[#FF1744] flex items-center justify-center shrink-0">
@@ -473,7 +473,7 @@ export const AdminPlatformTab: React.FC = () => {
                           key={`anime-style-${opt.id}`}
                           type="button"
                           onClick={() => setAnimeBannerStyle(opt.id)}
-                          className={`p-2.5 rounded-xl border text-right transition cursor-pointer flex flex-col gap-2 ${
+                          className={`p-2.5 rounded-xl text-right transition cursor-pointer flex flex-col gap-2 ${
                             active
                               ? "bg-[#FF1744]/10 border-[#FF1744] shadow-[0_0_0_1px_rgba(255,23,68,0.4)]"
                               : "bg-zinc-950/70 border-zinc-800 hover:border-zinc-700"
@@ -509,7 +509,7 @@ export const AdminPlatformTab: React.FC = () => {
 
                   <div>
                     <label className="block text-xs text-zinc-400 font-bold mb-1.5">عدد الشرائح (1 - 10)</label>
-                    <div className="flex items-center gap-1.5 bg-zinc-950 border border-zinc-800 rounded-xl p-1 min-h-[44px]">
+                    <div className="flex items-center gap-1.5 bg-zinc-950 rounded-xl p-1 min-h-[44px]">
                       <button
                         type="button"
                         onClick={() => setSliderLimit(Math.max(1, Number(sliderLimit) - 1))}
@@ -562,14 +562,14 @@ export const AdminPlatformTab: React.FC = () => {
                       max={15}
                       value={sliderSpeed}
                       onValueChange={setSliderSpeed}
-                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold tabular-nums focus:outline-none focus:border-[#FF1744]"
+                      className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-white font-bold tabular-nums focus:outline-none focus:border-[#FF1744]"
                     />
                   </div>
                 </div>
 
                 {/* Custom Anime Slider Picker */}
                 {sliderMode === "custom" && (
-                  <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3.5">
+                  <div className="bg-zinc-950 rounded-2xl p-4 space-y-3.5">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-white tabular-nums">
                         الأنميات المختارة لبانر الأنمي ({customSliderAnime.length} / {sliderLimit})
@@ -597,7 +597,7 @@ export const AdminPlatformTab: React.FC = () => {
                     </div>
 
                     {sliderSearchQuery.trim().length >= 2 && (
-                      <div className="bg-zinc-900 border border-zinc-800 rounded-xl max-h-56 overflow-y-auto divide-y divide-zinc-800/60">
+                      <div className="bg-zinc-900 rounded-xl max-h-56 overflow-y-auto divide-y divide-zinc-800/60">
                         {isSearchingSliderAnime ? (
                           <div className="py-4 text-center text-xs text-zinc-400">جاري البحث...</div>
                         ) : sliderSearchResults.length > 0 ? (
@@ -667,7 +667,7 @@ export const AdminPlatformTab: React.FC = () => {
                         {customSliderAnime.map((item: any, idx: number) => (
                           <div
                             key={`${item._id}-${idx}`}
-                            className="theme-keep-dark relative rounded-xl overflow-hidden border border-zinc-800 bg-zinc-900 aspect-[3/4]"
+                            className="theme-keep-dark relative rounded-xl overflow-hidden bg-zinc-900 aspect-[3/4]"
                           >
                             <img
                               src={item.posterUrl}
@@ -710,7 +710,7 @@ export const AdminPlatformTab: React.FC = () => {
               </div>
 
               {/* SECTION B: MANGA & MANHWA HOME BANNER */}
-              <div className="bg-[#121215] border border-purple-500/25 rounded-2xl p-4 sm:p-5 space-y-5">
+              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
                   <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0">
@@ -739,7 +739,7 @@ export const AdminPlatformTab: React.FC = () => {
                           key={`manga-style-${opt.id}`}
                           type="button"
                           onClick={() => setMangaBannerStyle(opt.id)}
-                          className={`p-2.5 rounded-xl border text-right transition cursor-pointer flex flex-col gap-2 ${
+                          className={`p-2.5 rounded-xl text-right transition cursor-pointer flex flex-col gap-2 ${
                             active
                               ? "bg-purple-500/10 border-purple-500 shadow-[0_0_0_1px_rgba(168,85,247,0.4)]"
                               : "bg-zinc-950/70 border-zinc-800 hover:border-zinc-700"
@@ -776,7 +776,7 @@ export const AdminPlatformTab: React.FC = () => {
 
                   <div>
                     <label className="block text-xs text-zinc-400 font-bold mb-1.5">عدد شرائح بانر المانجا (1 - 10)</label>
-                    <div className="flex items-center gap-1.5 bg-zinc-950 border border-zinc-800 rounded-xl p-1 min-h-[44px]">
+                    <div className="flex items-center gap-1.5 bg-zinc-950 rounded-xl p-1 min-h-[44px]">
                       <button
                         type="button"
                         onClick={() => setMangaBannerLimit(Math.max(1, Number(mangaBannerLimit) - 1))}
@@ -814,14 +814,14 @@ export const AdminPlatformTab: React.FC = () => {
                       max={15}
                       value={mangaBannerSpeed}
                       onValueChange={setMangaBannerSpeed}
-                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold tabular-nums focus:outline-none focus:border-purple-500"
+                      className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-white font-bold tabular-nums focus:outline-none focus:border-purple-500"
                     />
                   </div>
                 </div>
 
                 {/* Custom Manga/Manhwa Picker */}
                 {mangaSliderMode === "custom" && (
-                  <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3.5">
+                  <div className="bg-zinc-950 rounded-2xl p-4 space-y-3.5">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-white tabular-nums">
                         الأعمال المختارة لبانر المانجا ({customMangaBanner.length} / {mangaBannerLimit})
@@ -849,7 +849,7 @@ export const AdminPlatformTab: React.FC = () => {
                     </div>
 
                     {mangaBannerSearchQuery.trim().length >= 2 && (
-                      <div className="bg-zinc-900 border border-zinc-800 rounded-xl max-h-56 overflow-y-auto divide-y divide-zinc-800/60">
+                      <div className="bg-zinc-900 rounded-xl max-h-56 overflow-y-auto divide-y divide-zinc-800/60">
                         {isSearchingMangaBanner ? (
                           <div className="py-4 text-center text-xs text-zinc-400">جاري البحث في مكتبة المانجا...</div>
                         ) : mangaBannerSearchResults.length > 0 ? (
@@ -921,7 +921,7 @@ export const AdminPlatformTab: React.FC = () => {
                         {customMangaBanner.map((item: any, idx: number) => (
                           <div
                             key={`${item._id}-${idx}`}
-                            className="theme-keep-dark relative rounded-xl overflow-hidden border border-purple-500/30 bg-zinc-900 aspect-[3/4]"
+                            className="theme-keep-dark relative rounded-xl overflow-hidden bg-zinc-900 aspect-[3/4]"
                           >
                             <img
                               src={item.posterUrl}
@@ -980,7 +980,7 @@ export const AdminPlatformTab: React.FC = () => {
           {platformSubTab === "homes" && (
             <div className="space-y-5">
               {/* Main Dual-Home Toggles & Default Landing */}
-              <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-5">
+              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-5">
                 <div className="border-b border-zinc-800/80 pb-3">
                   <h2 className="text-sm font-black text-white">إدارة الشاشتين الرئيسيتين (الأنمي والمانجا)</h2>
                   <p className="text-xs text-zinc-400 mt-0.5">
@@ -990,7 +990,7 @@ export const AdminPlatformTab: React.FC = () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                   {/* Default Visitor Home */}
-                  <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-2.5">
+                  <div className="bg-zinc-950 rounded-2xl p-4 space-y-2.5">
                     <span className="text-xs font-black text-white block">الشاشة الافتراضية للزوار الجدد</span>
                     <p className="text-[11px] text-zinc-400">تُطبق لمن لم يحدد شاشة مفضلة من جهازه بعد</p>
                     <div className="grid grid-cols-2 gap-2 pt-1">
@@ -1000,7 +1000,7 @@ export const AdminPlatformTab: React.FC = () => {
                         onClick={() =>
                           setDualHomeConfig((prev: DualHomeConfig) => ({ ...prev, defaultVisitorHome: "anime" }))
                         }
-                        className={`min-h-[42px] rounded-xl text-xs font-black border transition cursor-pointer disabled:opacity-40 ${
+                        className={`min-h-[42px] rounded-xl text-xs font-black transition cursor-pointer disabled:opacity-40 ${
                           dualHomeConfig.defaultVisitorHome === "anime"
                             ? "bg-[#FF1744]/15 border-[#FF1744] text-white"
                             : "bg-zinc-900 border-zinc-800 text-zinc-400"
@@ -1014,7 +1014,7 @@ export const AdminPlatformTab: React.FC = () => {
                         onClick={() =>
                           setDualHomeConfig((prev: DualHomeConfig) => ({ ...prev, defaultVisitorHome: "manga" }))
                         }
-                        className={`min-h-[42px] rounded-xl text-xs font-black border transition cursor-pointer disabled:opacity-40 ${
+                        className={`min-h-[42px] rounded-xl text-xs font-black transition cursor-pointer disabled:opacity-40 ${
                           dualHomeConfig.defaultVisitorHome === "manga"
                             ? "bg-purple-500/15 border-purple-500 text-white"
                             : "bg-zinc-900 border-zinc-800 text-zinc-400"
@@ -1026,7 +1026,7 @@ export const AdminPlatformTab: React.FC = () => {
                   </div>
 
                   {/* Enable Anime Home Switch */}
-                  <label className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 flex items-center justify-between gap-3 cursor-pointer">
+                  <label className="bg-zinc-950 rounded-2xl p-4 flex items-center justify-between gap-3 cursor-pointer">
                     <div>
                       <span className="text-xs font-black text-white flex items-center gap-1.5">
                         <Tv size={15} className="text-[#FF1744]" />
@@ -1056,7 +1056,7 @@ export const AdminPlatformTab: React.FC = () => {
                   </label>
 
                   {/* Enable Manga Home Switch */}
-                  <label className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 flex items-center justify-between gap-3 cursor-pointer">
+                  <label className="bg-zinc-950 rounded-2xl p-4 flex items-center justify-between gap-3 cursor-pointer">
                     <div>
                       <span className="text-xs font-black text-white flex items-center gap-1.5">
                         <BookOpen size={15} className="text-purple-400" />
@@ -1092,7 +1092,7 @@ export const AdminPlatformTab: React.FC = () => {
                   style={display.isBookPosture ? { gap: "var(--fold-hinge-gap, 24px)" } : undefined}
                 >
                   {/* Anime Home Sections */}
-                  <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3">
+                  <div className="bg-zinc-950 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center gap-2 border-b border-zinc-800 pb-2.5">
                       <Eye size={15} className="text-[#FF1744]" />
                       <h3 className="text-xs font-black text-white">أقسام شاشة الأنمي الرئيسية</h3>
@@ -1114,7 +1114,7 @@ export const AdminPlatformTab: React.FC = () => {
                       ).map(sec => (
                         <label
                           key={sec.key}
-                          className="min-h-[44px] px-3 py-2 rounded-xl bg-zinc-900/70 border border-zinc-800/80 flex items-center justify-between gap-2 cursor-pointer hover:border-zinc-700"
+                          className="min-h-[44px] px-3 py-2 rounded-xl bg-zinc-900/70 flex items-center justify-between gap-2 cursor-pointer hover:border-zinc-700"
                         >
                           <span className="text-xs font-bold text-zinc-200">{sec.label}</span>
                           <input
@@ -1137,7 +1137,7 @@ export const AdminPlatformTab: React.FC = () => {
                   </div>
 
                   {/* Manga Home Sections */}
-                  <div className="bg-zinc-950 border border-purple-500/20 rounded-2xl p-4 space-y-3">
+                  <div className="bg-zinc-950 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center gap-2 border-b border-zinc-800 pb-2.5">
                       <Eye size={15} className="text-purple-400" />
                       <h3 className="text-xs font-black text-white">أقسام شاشة المانجا والمانهوا</h3>
@@ -1154,7 +1154,7 @@ export const AdminPlatformTab: React.FC = () => {
                       ).map(sec => (
                         <label
                           key={sec.key}
-                          className="min-h-[46px] px-3.5 py-2.5 rounded-xl bg-zinc-900/70 border border-zinc-800/80 flex items-center justify-between gap-2 cursor-pointer hover:border-purple-500/40"
+                          className="min-h-[46px] px-3.5 py-2.5 rounded-xl bg-zinc-900/70 flex items-center justify-between gap-2 cursor-pointer hover:border-purple-500/40"
                         >
                           <span className="text-xs font-bold text-zinc-200">{sec.label}</span>
                           <input
@@ -1211,7 +1211,7 @@ export const AdminPlatformTab: React.FC = () => {
             };
 
             return (
-              <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-5">
+              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-zinc-800/80 pb-3">
                   <div>
                     <h2 className="text-sm font-black text-white">تثبيت وإخفاء الأعمال (الأنمي والمانجا والمانهوا)</h2>
@@ -1219,7 +1219,7 @@ export const AdminPlatformTab: React.FC = () => {
                       تظهر الأعمال المثبّتة في قسم مستقل باسم «أعمال مثبّتة» على الشاشة الرئيسية الخاصة بها، وتُزال الأعمال المخفية من جميع قوائم العرض.
                     </p>
                   </div>
-                  <div className="inline-flex rounded-xl bg-zinc-950 border border-zinc-800 p-1 shrink-0">
+                  <div className="inline-flex rounded-xl bg-zinc-950 p-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -1254,7 +1254,7 @@ export const AdminPlatformTab: React.FC = () => {
                 </div>
 
                 {/* Search & Action Bar */}
-                <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3">
+                <div className="bg-zinc-950 rounded-2xl p-4 space-y-3">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                     <div className="md:col-span-2 relative">
                       <Search size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
@@ -1286,7 +1286,7 @@ export const AdminPlatformTab: React.FC = () => {
                   </div>
 
                   {curationSearchQuery.trim().length >= 2 && (
-                    <div className="bg-zinc-900 border border-zinc-800 rounded-xl max-h-60 overflow-y-auto divide-y divide-zinc-800/60">
+                    <div className="bg-zinc-900 rounded-xl max-h-60 overflow-y-auto divide-y divide-zinc-800/60">
                       {isSearchingCurationAnime ? (
                         <div className="py-4 text-center text-xs text-zinc-400">جاري البحث...</div>
                       ) : curationSearchResults.length > 0 ? (
@@ -1365,7 +1365,7 @@ export const AdminPlatformTab: React.FC = () => {
                                     setCurationSearchQuery("");
                                     persistActive(activePinnedList, nextHidden);
                                   }}
-                                  className="min-h-[38px] px-3 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/30 disabled:opacity-40 text-rose-300 text-[11px] font-bold cursor-pointer transition"
+                                  className="min-h-[38px] px-3 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 disabled:opacity-40 text-rose-300 text-[11px] font-bold cursor-pointer transition"
                                 >
                                   {isHidden ? "مخفي" : "إخفاء"}
                                 </button>
@@ -1386,7 +1386,7 @@ export const AdminPlatformTab: React.FC = () => {
                   style={display.isBookPosture ? { gap: "var(--fold-hinge-gap, 24px)" } : undefined}
                 >
                   {/* Pinned List */}
-                  <div className="bg-zinc-950/70 border border-zinc-800/80 rounded-2xl p-4 space-y-3">
+                  <div className="bg-zinc-950/70 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
                       <span className="text-xs font-black text-emerald-400 flex items-center gap-1.5 tabular-nums">
                         <Pin size={14} />
@@ -1402,7 +1402,7 @@ export const AdminPlatformTab: React.FC = () => {
                         {activePinnedList.map((item, idx) => (
                           <div
                             key={`${curationMediaType}-pin-${item._id}-${idx}`}
-                            className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-2.5 flex items-center justify-between gap-2"
+                            className="bg-zinc-900/80 rounded-xl p-2.5 flex items-center justify-between gap-2"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <img
@@ -1437,7 +1437,7 @@ export const AdminPlatformTab: React.FC = () => {
                   </div>
 
                   {/* Hidden List */}
-                  <div className="bg-zinc-950/70 border border-zinc-800/80 rounded-2xl p-4 space-y-3">
+                  <div className="bg-zinc-950/70 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
                       <span className="text-xs font-black text-rose-400 flex items-center gap-1.5 tabular-nums">
                         <EyeOff size={14} />
@@ -1453,7 +1453,7 @@ export const AdminPlatformTab: React.FC = () => {
                         {activeHiddenList.map((item, idx) => (
                           <div
                             key={`${curationMediaType}-hide-${item._id}-${idx}`}
-                            className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-2.5 flex items-center justify-between gap-2"
+                            className="bg-zinc-900/80 rounded-xl p-2.5 flex items-center justify-between gap-2"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <img
@@ -1491,28 +1491,28 @@ export const AdminPlatformTab: React.FC = () => {
             <div className="space-y-5">
               {/* Live Ad Performance Strip */}
               <div className={`grid ${display.isCoverScreen ? "grid-cols-1" : "grid-cols-2 lg:grid-cols-4"} gap-3.5`}>
-                <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4">
+                <div className="bg-[#121215] rounded-2xl p-4">
                   <span className="text-xs text-zinc-400 font-bold block">مشاهدات اليوم</span>
                   <span className="text-2xl font-black text-amber-400 mt-1 block font-mono tabular-nums">
                     {adStatsData.dailyViews?.[todayKey] || 0}
                   </span>
                   <span className="text-[11px] text-zinc-500 mt-0.5 block">مشاهدة مكتملة اليوم</span>
                 </div>
-                <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4">
+                <div className="bg-[#121215] rounded-2xl p-4">
                   <span className="text-xs text-zinc-400 font-bold block">إجمالي المشاهدات</span>
                   <span className="text-2xl font-black text-white mt-1 block font-mono tabular-nums">
                     {(adStatsData.totalViews || 0).toLocaleString()}
                   </span>
                   <span className="text-[11px] text-zinc-500 mt-0.5 block">منذ التفعيل</span>
                 </div>
-                <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4">
+                <div className="bg-[#121215] rounded-2xl p-4">
                   <span className="text-xs text-zinc-400 font-bold block">كوينز موزعة</span>
                   <span className="text-2xl font-black text-emerald-400 mt-1 block font-mono tabular-nums">
                     {(adStatsData.totalCoinsDistributed || 0).toLocaleString()}
                   </span>
                   <span className="text-[11px] text-zinc-500 mt-0.5 block">شاملة مكافآت السلسلة</span>
                 </div>
-                <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4">
+                <div className="bg-[#121215] rounded-2xl p-4">
                   <span className="text-xs text-zinc-400 font-bold block">خبرة (XP) موزعة</span>
                   <span className="text-2xl font-black text-sky-400 mt-1 block font-mono tabular-nums">
                     {(adStatsData.totalXpDistributed || 0).toLocaleString()}
@@ -1522,7 +1522,7 @@ export const AdminPlatformTab: React.FC = () => {
               </div>
 
               {/* Card 1: Opt-In Ad Economy & Behavior ("ادعم التطبيق") */}
-              <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-5">
+              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-3">
                   <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
@@ -1539,7 +1539,7 @@ export const AdminPlatformTab: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setIsPreviewingAd(true)}
-                    className="min-h-[42px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-amber-500/35 text-amber-300 text-xs font-black flex items-center gap-2 cursor-pointer transition shrink-0"
+                    className="min-h-[42px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-amber-300 text-xs font-black flex items-center gap-2 cursor-pointer transition shrink-0"
                   >
                     <PlayCircle size={16} />
                     <span>معاينة الإعلان الآن</span>
@@ -1569,7 +1569,7 @@ export const AdminPlatformTab: React.FC = () => {
                       max={90}
                       value={stayTime}
                       onValueChange={setStayTime}
-                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold text-center tabular-nums focus:outline-none focus:border-[#FF1744]"
+                      className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-white font-bold text-center tabular-nums focus:outline-none focus:border-[#FF1744]"
                     />
                   </div>
 
@@ -1580,7 +1580,7 @@ export const AdminPlatformTab: React.FC = () => {
                       max={500}
                       value={adRewardCoins}
                       onValueChange={setAdRewardCoins}
-                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-amber-400 font-bold text-center tabular-nums focus:outline-none focus:border-amber-400"
+                      className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-amber-400 font-bold text-center tabular-nums focus:outline-none focus:border-amber-400"
                     />
                   </div>
 
@@ -1591,7 +1591,7 @@ export const AdminPlatformTab: React.FC = () => {
                       max={1000}
                       value={adRewardXp}
                       onValueChange={setAdRewardXp}
-                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-sky-400 font-bold text-center tabular-nums focus:outline-none focus:border-sky-400"
+                      className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-sky-400 font-bold text-center tabular-nums focus:outline-none focus:border-sky-400"
                     />
                   </div>
 
@@ -1602,13 +1602,13 @@ export const AdminPlatformTab: React.FC = () => {
                       max={100}
                       value={adDailyLimit}
                       onValueChange={setAdDailyLimit}
-                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-emerald-400 font-bold text-center tabular-nums focus:outline-none focus:border-emerald-400"
+                      className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-emerald-400 font-bold text-center tabular-nums focus:outline-none focus:border-emerald-400"
                     />
                   </div>
                 </div>
 
                 {/* Cooldown & Security Policy Row */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-zinc-950/80 border border-zinc-800/80 rounded-xl p-3.5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-zinc-950/80 rounded-xl p-3.5">
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <span className="text-xs font-black text-white block">فاصل الأمان بين كل إعلانين (بالثواني)</span>
@@ -1621,7 +1621,7 @@ export const AdminPlatformTab: React.FC = () => {
                       max={120}
                       value={adCooldownSeconds}
                       onValueChange={setAdCooldownSeconds}
-                      className="w-20 min-h-[42px] bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 text-xs text-amber-400 font-bold text-center tabular-nums focus:outline-none"
+                      className="w-20 min-h-[42px] bg-zinc-900 rounded-xl px-2.5 text-xs text-amber-400 font-bold text-center tabular-nums focus:outline-none"
                     />
                   </div>
 
@@ -1642,7 +1642,7 @@ export const AdminPlatformTab: React.FC = () => {
                 </div>
 
                 {/* Safe Cosmetic Trial & VIP Showcase Controls */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-zinc-950/80 border border-amber-500/20 rounded-xl p-3.5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-zinc-950/80 rounded-xl p-3.5">
                   <label className="flex items-center justify-between gap-3 cursor-pointer">
                     <div>
                       <span className="text-xs font-black text-amber-300 block">تجربة مظاهر المتجر 24 ساعة بإعلان</span>
@@ -1676,7 +1676,7 @@ export const AdminPlatformTab: React.FC = () => {
 
                 {/* Card 2 inside: In-App Ad Code & Video Sources */}
                 {(monetizationMode === "script" || monetizationMode === "hybrid") && (
-                  <div className="bg-zinc-950 border border-zinc-800/80 rounded-2xl p-4 space-y-2.5">
+                  <div className="bg-zinc-950 rounded-2xl p-4 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="text-xs text-amber-400 font-black flex items-center gap-1.5">
                         <ShieldCheck size={15} />
@@ -1690,7 +1690,7 @@ export const AdminPlatformTab: React.FC = () => {
                       value={scriptCode}
                       onChange={e => setScriptCode(e.target.value)}
                       placeholder="<script ...></script><div id='container-...'></div>"
-                      className="w-full bg-zinc-900/80 border border-zinc-800 rounded-xl p-3 text-xs text-white font-mono focus:outline-none focus:border-amber-400 resize-y"
+                      className="w-full bg-zinc-900/80 rounded-xl p-3 text-xs text-white font-mono focus:outline-none focus:border-amber-400 resize-y"
                     />
                   </div>
                 )}
@@ -1772,7 +1772,7 @@ export const AdminPlatformTab: React.FC = () => {
 
                 {/* Custom Sponsor & Community Ads Builder (when simulation mode is chosen) */}
                 {monetizationMode === "simulation" && (
-                  <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-4">
+                  <div className="bg-zinc-950 rounded-2xl p-4 space-y-4">
                     <div className="border-b border-zinc-800 pb-3">
                       <h3 className="text-xs font-black text-white flex items-center gap-1.5 tabular-nums">
                         <Sparkles size={14} className="text-amber-400" />
@@ -1864,7 +1864,7 @@ export const AdminPlatformTab: React.FC = () => {
                         {customAdsList.map((ad, idx) => (
                           <div
                             key={ad.id || idx}
-                            className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3 flex items-center justify-between gap-3"
+                            className="bg-zinc-900/90 rounded-xl p-3 flex items-center justify-between gap-3"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               {ad.bannerUrl && (
@@ -1885,7 +1885,7 @@ export const AdminPlatformTab: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setCustomAdsList(prev => prev.filter((_, i) => i !== idx))}
-                              className="w-9 h-9 rounded-lg bg-zinc-950 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 border border-zinc-800 flex items-center justify-center cursor-pointer shrink-0"
+                              className="w-9 h-9 rounded-lg bg-zinc-950 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 flex items-center justify-center cursor-pointer shrink-0"
                               title="حذف"
                             >
                               <Trash2 size={14} />
@@ -1899,7 +1899,7 @@ export const AdminPlatformTab: React.FC = () => {
               </div>
 
               {/* Card 2: Official Telegram Channels & Support Links */}
-              <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="flex items-center gap-2.5 border-b border-zinc-800/80 pb-3">
                   <div className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
                     <MessageCircle size={18} />
@@ -1956,7 +1956,7 @@ export const AdminPlatformTab: React.FC = () => {
               </div>
 
               {(role === "owner" || role === "admin") && (
-                <div className="bg-[#121215] border border-cyan-500/25 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="bg-[#121215] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-2 text-xs font-black text-cyan-400">
                       <Globe size={15} />
@@ -1969,7 +1969,7 @@ export const AdminPlatformTab: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setPlatformSubTab("maintenance")}
-                    className="min-h-[40px] px-4 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-black cursor-pointer transition shrink-0"
+                    className="min-h-[40px] px-4 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-xs font-black cursor-pointer transition shrink-0"
                   >
                     تعديل وتعميم الرابط الدائم
                   </button>
@@ -2082,7 +2082,7 @@ export const AdminPlatformTab: React.FC = () => {
 
             return (
               <div className="space-y-5">
-                <div className="bg-[#121215] border border-amber-500/25 rounded-2xl p-4 sm:p-5 space-y-4">
+                <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
                     <div className="flex items-center gap-2.5">
                       <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
@@ -2135,7 +2135,7 @@ export const AdminPlatformTab: React.FC = () => {
                         min={0}
                         value={customPrice}
                         onValueChange={setCustomPrice}
-                        className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-amber-400 font-bold text-center tabular-nums focus:outline-none"
+                        className="w-full min-h-[42px] bg-zinc-950 rounded-xl px-3 text-xs text-amber-400 font-bold text-center tabular-nums focus:outline-none"
                       />
                     </div>
 
@@ -2146,7 +2146,7 @@ export const AdminPlatformTab: React.FC = () => {
                         max={100}
                         value={customMinLevel}
                         onValueChange={setCustomMinLevel}
-                        className="w-full min-h-[42px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold text-center tabular-nums focus:outline-none"
+                        className="w-full min-h-[42px] bg-zinc-950 rounded-xl px-3 text-xs text-white font-bold text-center tabular-nums focus:outline-none"
                       />
                     </div>
                   </div>
@@ -2343,7 +2343,7 @@ export const AdminPlatformTab: React.FC = () => {
                 </div>
 
                 {/* Existing Custom Items List */}
-                <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-3">
+                <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-3">
                   <h3 className="text-xs font-black text-white">العناصر المخصصة الحالية ({list.length})</h3>
                   {list.length === 0 ? (
                     <div className="py-10 text-center text-xs text-zinc-500">
@@ -2354,18 +2354,18 @@ export const AdminPlatformTab: React.FC = () => {
                       {list.map((item) => (
                         <div
                           key={item.id}
-                          className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3 flex items-center justify-between gap-3"
+                          className="bg-zinc-950/80 rounded-xl p-3 flex items-center justify-between gap-3"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             {item.img ? (
                               <img
                                 src={item.img}
                                 alt={item.name}
-                                className="w-11 h-11 rounded-lg object-cover shrink-0 bg-zinc-900 border border-zinc-800"
+                                className="w-11 h-11 rounded-lg object-cover shrink-0 bg-zinc-900"
                                 referrerPolicy="no-referrer"
                               />
                             ) : (
-                              <div className="w-11 h-11 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-center justify-center shrink-0">
+                              <div className="w-11 h-11 rounded-lg bg-amber-500/10 flex items-center justify-center shrink-0">
                                 <Sparkles size={16} className="text-amber-400" />
                               </div>
                             )}
@@ -2427,7 +2427,7 @@ export const AdminPlatformTab: React.FC = () => {
                                 await saveCustomStoreCatalog(toRecordList(toggled));
                                 notify("تم تحديث ظهور العنصر بالمتجر");
                               }}
-                              className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-[10px] font-bold cursor-pointer"
+                              className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 text-[10px] font-bold cursor-pointer"
                             >
                               {item.customVisibility === "public" ? "إخفاء" : "نشر"}
                             </button>
@@ -2438,7 +2438,7 @@ export const AdminPlatformTab: React.FC = () => {
                                 await saveCustomStoreCatalog(toRecordList(remaining));
                                 notify("تم حذف العنصر المخصص");
                               }}
-                              className="w-8 h-8 rounded-lg bg-zinc-900 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 border border-zinc-800 flex items-center justify-center cursor-pointer"
+                              className="w-8 h-8 rounded-lg bg-zinc-900 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 flex items-center justify-center cursor-pointer"
                               title="حذف"
                             >
                               <Trash2 size={13} />
@@ -2460,7 +2460,7 @@ export const AdminPlatformTab: React.FC = () => {
               SUB-TAB 3.6: PAID ORDERS, OFFERS & ECONOMY CONFIG
              ============================================================ */}
           {platformSubTab === "orders_economy" && (role === "owner" || role === "admin") && (
-            <div className="bg-zinc-950/60 border border-zinc-800/80 rounded-2xl p-4 sm:p-5">
+            <div className="bg-zinc-950/60 rounded-2xl p-4 sm:p-5">
               <AdminOrdersAndEconomyPanel
                 adminUid={auth.currentUser?.uid || ""}
                 notify={(msg, type) => notify(msg, type === "error" ? "error" : "success")}
@@ -2543,7 +2543,7 @@ export const AdminPlatformTab: React.FC = () => {
             return (
               <div className="space-y-5">
                 {/* Summary & Global Actions Card */}
-                <div className="bg-[#121215] border border-cyan-500/35 rounded-2xl p-4 sm:p-5 space-y-4">
+                <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4">
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div className="space-y-1">
                       <h2 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
@@ -2559,7 +2559,7 @@ export const AdminPlatformTab: React.FC = () => {
                         type="button"
                         onClick={() => handleTestAllSourcesHealth(sourcesCategoryFilter, false)}
                         disabled={isTestingSources}
-                        className="min-h-[44px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-cyan-300 text-xs font-black cursor-pointer transition flex items-center gap-2 disabled:opacity-50"
+                        className="min-h-[44px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-cyan-300 text-xs font-black cursor-pointer transition flex items-center gap-2 disabled:opacity-50"
                       >
                         <RefreshCw size={14} className={isTestingSources ? "animate-spin" : ""} />
                         <span>{isTestingSources ? "جاري فحص النطاقات..." : "فحص المصادر الآن"}</span>
@@ -2569,7 +2569,7 @@ export const AdminPlatformTab: React.FC = () => {
                         type="button"
                         onClick={() => handleResetSourceCircuit()}
                         disabled={isResettingCircuits}
-                        className="min-h-[44px] px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-bold cursor-pointer transition disabled:opacity-50"
+                        className="min-h-[44px] px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-bold cursor-pointer transition disabled:opacity-50"
                       >
                         تصفير قواطع الدائرة
                       </button>
@@ -2588,25 +2588,25 @@ export const AdminPlatformTab: React.FC = () => {
 
                   {/* Stats Row */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-                    <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3">
+                    <div className="bg-zinc-950 rounded-xl p-3">
                       <div className="text-[11px] text-zinc-400">مصادر الأنمي النشطة</div>
                       <div className="text-base font-black text-emerald-400 mt-0.5 tabular-nums">
                         {activeAnimeCount} <span className="text-[11px] text-zinc-500 font-normal">مصدر</span>
                       </div>
                     </div>
-                    <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3">
+                    <div className="bg-zinc-950 rounded-xl p-3">
                       <div className="text-[11px] text-zinc-400">مصادر المانجا النشطة</div>
                       <div className="text-base font-black text-cyan-400 mt-0.5 tabular-nums">
                         {activeMangaCount} <span className="text-[11px] text-zinc-500 font-normal">مصدر</span>
                       </div>
                     </div>
-                    <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3">
+                    <div className="bg-zinc-950 rounded-xl p-3">
                       <div className="text-[11px] text-zinc-400">دوائر معزولة مؤقتاً</div>
                       <div className={`text-base font-black mt-0.5 tabular-nums ${openCircuitsCount > 0 ? "text-amber-400" : "text-zinc-200"}`}>
                         {openCircuitsCount}
                       </div>
                     </div>
-                    <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3">
+                    <div className="bg-zinc-950 rounded-xl p-3">
                       <div className="text-[11px] text-zinc-400">آخر تحديث للسجل</div>
                       <div className="text-xs font-bold text-zinc-300 mt-1 truncate">
                         {sourcesRegistryDraft?.updatedByEmail
@@ -2620,7 +2620,7 @@ export const AdminPlatformTab: React.FC = () => {
 
                   {/* Category filter + safe Reset Default */}
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800/80 pt-3">
-                    <div className="flex items-center gap-1.5 bg-zinc-950 border border-zinc-800 p-1 rounded-xl">
+                    <div className="flex items-center gap-1.5 bg-zinc-950 p-1 rounded-xl">
                       {[
                         { id: "all", label: `الكل (${allSources.length})` },
                         { id: "anime", label: `الأنمي (${allSources.filter((s) => s.category === "anime").length})` },
@@ -2645,12 +2645,12 @@ export const AdminPlatformTab: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setConfirmResetSources(true)}
-                        className="min-h-[40px] px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer transition"
+                        className="min-h-[40px] px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer transition"
                       >
                         استعادة النطاقات الافتراضية...
                       </button>
                     ) : (
-                      <div className="flex flex-wrap items-center gap-2 bg-zinc-950 border border-amber-500/40 rounded-xl px-3 py-1.5">
+                      <div className="flex flex-wrap items-center gap-2 bg-zinc-950 rounded-xl px-3 py-1.5">
                         <span className="text-xs font-bold text-amber-300">استعادة الإعدادات الافتراضية وتعميمها؟</span>
                         <button
                           type="button"
@@ -2691,7 +2691,7 @@ export const AdminPlatformTab: React.FC = () => {
                     return (
                       <div
                         key={src.id}
-                        className={`bg-[#121215] border rounded-2xl p-4 space-y-3.5 transition ${
+                        className={`bg-[#121215] rounded-2xl p-4 space-y-3.5 transition ${
                           !src.enabled
                             ? "border-zinc-800/60 opacity-65"
                             : hasOpenCircuit
@@ -2713,7 +2713,7 @@ export const AdminPlatformTab: React.FC = () => {
                               >
                                 {src.category === "anime" ? "أنمي" : "مانجا"}
                               </span>
-                              <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded-md border border-zinc-800">
+                              <span className="text-[10px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded-md">
                                 {src.adapter}
                               </span>
                             </div>
@@ -2728,8 +2728,8 @@ export const AdminPlatformTab: React.FC = () => {
                               onClick={() => updateSourceField(src.id, { enabled: !src.enabled })}
                               className={`min-h-[38px] px-3 rounded-xl text-xs font-black cursor-pointer transition ${
                                 src.enabled
-                                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/35"
-                                  : "bg-zinc-900 text-zinc-400 border border-zinc-800"
+                                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
+                                  : "bg-zinc-900 text-zinc-400 border-zinc-800"
                               }`}
                             >
                               {src.enabled ? "مفعّل" : "معطّل"}
@@ -2740,7 +2740,7 @@ export const AdminPlatformTab: React.FC = () => {
                                 type="button"
                                 onClick={() => handleRemoveCustomSource(src.id)}
                                 title="حذف المصدر المخصص"
-                                className="min-h-[38px] w-[38px] rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 flex items-center justify-center cursor-pointer"
+                                className="min-h-[38px] w-[38px] rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 flex items-center justify-center cursor-pointer"
                               >
                                 <Trash2 size={14} />
                               </button>
@@ -2750,7 +2750,7 @@ export const AdminPlatformTab: React.FC = () => {
 
                         {/* Health & Circuit Status Bar */}
                         {(primaryProbe || hasOpenCircuit) && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-950/90 border border-zinc-800/80 rounded-xl px-3 py-2 text-[11px]">
+                          <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-950/90 rounded-xl px-3 py-2 text-[11px]">
                             <div className="flex flex-wrap items-center gap-2">
                               {probes.map((p) => (
                                 <span
@@ -2807,7 +2807,7 @@ export const AdminPlatformTab: React.FC = () => {
                               onClick={() =>
                                 updateSourceField(src.id, { preferClientInApk: !src.preferClientInApk })
                               }
-                              className={`w-full min-h-[42px] px-3 rounded-xl border text-xs font-bold transition cursor-pointer flex items-center justify-between gap-2 ${
+                              className={`w-full min-h-[42px] px-3 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-between gap-2 ${
                                 src.preferClientInApk
                                   ? "bg-sky-500/15 border-sky-500/40 text-sky-300"
                                   : "bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200"
@@ -2850,7 +2850,7 @@ export const AdminPlatformTab: React.FC = () => {
                               });
                             }}
                             placeholder="https://example.com"
-                            className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-200 focus:outline-none focus:border-cyan-500/60"
+                            className="w-full px-3 py-2 rounded-xl bg-zinc-950 text-xs font-mono text-zinc-200 focus:outline-none focus:border-cyan-500/60"
                           />
                         </div>
                       </div>
@@ -2859,7 +2859,7 @@ export const AdminPlatformTab: React.FC = () => {
                 </div>
 
                 {/* Add Custom Source / Mirror Card */}
-                <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-4">
+                <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4">
                   <div className="flex items-center gap-2">
                     <Plus size={16} className="text-emerald-400" />
                     <h3 className="text-sm font-black text-white">إضافة مصدر مخصص أو موقع مرآة جديد</h3>
@@ -2941,7 +2941,7 @@ export const AdminPlatformTab: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setNewCustomSourceApkOnly((v) => !v)}
-                        className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold cursor-pointer ${
+                        className={`min-h-[44px] px-3 rounded-xl text-xs font-bold cursor-pointer ${
                           newCustomSourceApkOnly
                             ? "bg-sky-500/15 border-sky-500/40 text-sky-300"
                             : "bg-zinc-950 border-zinc-800 text-zinc-400"
@@ -2969,7 +2969,7 @@ export const AdminPlatformTab: React.FC = () => {
               SUB-TAB 4: SCRAPER QUEUE
              ============================================================ */}
           {platformSubTab === "queue" && (
-            <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-5">
+            <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-3">
                 <div>
                   <h2 className="text-sm font-black text-white">محرك مهام السحب والـ Caching</h2>
@@ -2980,14 +2980,14 @@ export const AdminPlatformTab: React.FC = () => {
                     type="button"
                     onClick={handlePurgeAllSystemCaches}
                     disabled={isPurgingAllCaches}
-                    className="min-h-[42px] px-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-bold cursor-pointer transition"
+                    className="min-h-[42px] px-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-bold cursor-pointer transition"
                   >
                     {isPurgingAllCaches ? "جاري التفريغ الشامل..." : "تفريغ كل الكاشات (محلي + سحابي)"}
                   </button>
                   <button
                     type="button"
                     onClick={handleClearQueueLogs}
-                    className="min-h-[42px] px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer transition"
+                    className="min-h-[42px] px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer transition"
                   >
                     مسح السجل
                   </button>
@@ -2995,25 +2995,25 @@ export const AdminPlatformTab: React.FC = () => {
               </div>
 
               <div className={`grid ${display.isCoverScreen ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4"} gap-3`}>
-                <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3 text-center">
+                <div className="bg-zinc-950 rounded-xl p-3 text-center">
                   <span className="text-[11px] text-zinc-500 font-bold block">بالانتظار</span>
                   <span className="text-lg font-black text-zinc-300 tabular-nums">{queueStatus?.stats?.pending || 0}</span>
                 </div>
-                <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3 text-center">
+                <div className="bg-zinc-950 rounded-xl p-3 text-center">
                   <span className="text-[11px] text-amber-400 font-bold block">قيد التنفيذ</span>
                   <span className="text-lg font-black text-amber-400 tabular-nums">{queueStatus?.stats?.active || 0}</span>
                 </div>
-                <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3 text-center">
+                <div className="bg-zinc-950 rounded-xl p-3 text-center">
                   <span className="text-[11px] text-emerald-400 font-bold block">مكتملة</span>
                   <span className="text-lg font-black text-emerald-400 tabular-nums">{queueStatus?.stats?.completed || 0}</span>
                 </div>
-                <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3 text-center">
+                <div className="bg-zinc-950 rounded-xl p-3 text-center">
                   <span className="text-[11px] text-rose-400 font-bold block">فاشلة</span>
                   <span className="text-lg font-black text-rose-400 tabular-nums">{queueStatus?.stats?.failed || 0}</span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-zinc-950 p-3.5 rounded-xl border border-zinc-800">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-zinc-950 p-3.5 rounded-xl">
                 <select
                   value={queueTaskName}
                   onChange={e => setQueueTaskName(e.target.value)}
@@ -3046,7 +3046,7 @@ export const AdminPlatformTab: React.FC = () => {
               {queueStatus?.jobs?.length > 0 && (
                 <div className="space-y-2 max-h-72 overflow-y-auto">
                   {queueStatus.jobs.map((job: any) => (
-                    <div key={job.id} className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3 text-xs space-y-2">
+                    <div key={job.id} className="bg-zinc-950 rounded-xl p-3 text-xs space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-bold text-white">
                           {job.name} <span className="text-zinc-500 font-mono">({job.id})</span>
@@ -3090,7 +3090,7 @@ export const AdminPlatformTab: React.FC = () => {
           {platformSubTab === "maintenance" && (
             <div className="space-y-4">
               {/* Global Permanent API URL Control Card */}
-              <div className="bg-[#121215] border border-cyan-500/35 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-800/80 pb-3">
                   <div className="flex items-start gap-2.5 min-w-0">
                     <div className="w-9 h-9 rounded-xl bg-cyan-500/15 text-cyan-400 flex items-center justify-center shrink-0">
@@ -3105,7 +3105,7 @@ export const AdminPlatformTab: React.FC = () => {
                       </p>
                     </div>
                   </div>
-                  <div className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-left max-w-full">
+                  <div className="bg-zinc-950 rounded-xl px-3 py-2 text-left max-w-full">
                     <span className="block text-[10px] text-zinc-500 font-bold text-right mb-0.5">
                       الرابط الفعّال حالياً لدى الجميع
                     </span>
@@ -3139,7 +3139,7 @@ export const AdminPlatformTab: React.FC = () => {
                       type="button"
                       onClick={() => handleTestPermanentApiUrl()}
                       disabled={isTestingApiUrl || isSavingApiUrl || !permanentApiUrlInput.trim()}
-                      className="min-h-[46px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 border border-zinc-700 text-zinc-100 text-xs font-black cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0"
+                      className="min-h-[46px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-zinc-100 text-xs font-black cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0"
                     >
                       <RefreshCw size={14} className={isTestingApiUrl ? "animate-spin text-cyan-400" : "text-cyan-400"} />
                       <span>{isTestingApiUrl ? "جاري الفحص..." : "فحص الرابط"}</span>
@@ -3148,7 +3148,7 @@ export const AdminPlatformTab: React.FC = () => {
 
                   {apiUrlTestResult && (
                     <div
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
+                      className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 ${
                         apiUrlTestResult.ok
                           ? "bg-emerald-500/10 border-emerald-500/35 text-emerald-300"
                           : "bg-rose-500/10 border-rose-500/35 text-rose-300"
@@ -3179,7 +3179,7 @@ export const AdminPlatformTab: React.FC = () => {
                       type="button"
                       onClick={() => handleSavePermanentApiUrl(true)}
                       disabled={isSavingApiUrl || activeGlobalApiUrl === defaultProductionApiUrl}
-                      className="min-h-[46px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-45 border border-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer transition"
+                      className="min-h-[46px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-45 text-zinc-300 text-xs font-bold cursor-pointer transition"
                     >
                       استعادة الرابط الافتراضي
                     </button>
@@ -3198,7 +3198,7 @@ export const AdminPlatformTab: React.FC = () => {
               {(role === "owner" || role === "admin") && <AdminSecretsChecklistCard />}
 
               {/* High-Concurrency Smart RAM Micro-Cache Engine */}
-              <div className="bg-[#121215] border border-emerald-500/35 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -3222,7 +3222,7 @@ export const AdminPlatformTab: React.FC = () => {
                       className={`min-h-[42px] px-3.5 rounded-xl text-xs font-black transition cursor-pointer ${
                         cacheStats?.mode !== "zero_live"
                           ? "bg-emerald-500 text-black"
-                          : "bg-zinc-900 text-zinc-300 hover:text-white border border-zinc-800"
+                          : "bg-zinc-900 text-zinc-300 hover:text-white border-zinc-800"
                       }`}
                     >
                       وضع RAM الذكي
@@ -3234,7 +3234,7 @@ export const AdminPlatformTab: React.FC = () => {
                       className={`min-h-[42px] px-3.5 rounded-xl text-xs font-black transition cursor-pointer ${
                         cacheStats?.mode === "zero_live"
                           ? "bg-cyan-500 text-black"
-                          : "bg-zinc-900 text-zinc-300 hover:text-white border border-zinc-800"
+                          : "bg-zinc-900 text-zinc-300 hover:text-white border-zinc-800"
                       }`}
                     >
                       مباشر 100%
@@ -3243,7 +3243,7 @@ export const AdminPlatformTab: React.FC = () => {
                       type="button"
                       onClick={handlePurgeRamCacheNow}
                       disabled={isUpdatingCacheMode}
-                      className="min-h-[42px] px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-bold cursor-pointer transition"
+                      className="min-h-[42px] px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-bold cursor-pointer transition"
                     >
                       تفريغ RAM الآن
                     </button>
@@ -3251,31 +3251,31 @@ export const AdminPlatformTab: React.FC = () => {
                 </div>
 
                 <div className={`grid ${display.isCoverScreen ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-5"} gap-2.5 pt-1`}>
-                  <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3">
+                  <div className="bg-zinc-950 rounded-xl p-3">
                     <div className="text-[11px] text-zinc-400">مفاتيح RAM</div>
                     <div className="text-base font-black text-white mt-0.5 tabular-nums">
                       {cacheStats?.keys ?? 0} <span className="text-[11px] text-zinc-500 font-normal">/ {cacheStats?.maxKeys ?? 300}</span>
                     </div>
                   </div>
-                  <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3">
+                  <div className="bg-zinc-950 rounded-xl p-3">
                     <div className="text-[11px] text-zinc-400">طلبات مدمجة</div>
                     <div className="text-base font-black text-emerald-400 mt-0.5 tabular-nums">
                       {cacheStats?.coalescedSaves ?? 0}
                     </div>
                   </div>
-                  <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3">
+                  <div className="bg-zinc-950 rounded-xl p-3">
                     <div className="text-[11px] text-zinc-400">استجابات RAM</div>
                     <div className="text-base font-black text-cyan-400 mt-0.5 tabular-nums">
                       {cacheStats?.hits ?? 0}
                     </div>
                   </div>
-                  <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3">
+                  <div className="bg-zinc-950 rounded-xl p-3">
                     <div className="text-[11px] text-zinc-400">طلبات جارية</div>
                     <div className="text-base font-black text-amber-400 mt-0.5 tabular-nums">
                       {cacheStats?.inFlightRequests ?? 0}
                     </div>
                   </div>
-                  <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3 col-span-2 sm:col-span-1">
+                  <div className="bg-zinc-950 rounded-xl p-3 col-span-2 sm:col-span-1">
                     <div className="text-[11px] text-zinc-400">تخزين القرص</div>
                     <div className="text-base font-black text-emerald-400 mt-0.5 tabular-nums">0</div>
                   </div>
@@ -3283,7 +3283,7 @@ export const AdminPlatformTab: React.FC = () => {
               </div>
 
               {/* Full Local + Server + Cloud Cache Flush Card */}
-              <div className="bg-[#121215] border border-cyan-500/35 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <h2 className="text-sm font-black text-cyan-400 flex items-center gap-2">
                     <Trash2 size={16} />
@@ -3310,7 +3310,7 @@ export const AdminPlatformTab: React.FC = () => {
                 style={display.isBookPosture ? { gap: "var(--fold-hinge-gap, 24px)" } : undefined}
               >
                 {/* Reset Season XP & Coins */}
-                <div className="bg-[#121215] border border-amber-500/30 rounded-2xl p-4 sm:p-5 space-y-4 flex flex-col justify-between">
+                <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4 flex flex-col justify-between">
                   <div>
                     <h2 className="text-sm font-black text-amber-400 flex items-center gap-2">
                       <RefreshCw size={16} />
@@ -3325,12 +3325,12 @@ export const AdminPlatformTab: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setConfirmResetModal(true)}
-                      className="min-h-[44px] px-5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-bold cursor-pointer transition w-fit"
+                      className="min-h-[44px] px-5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-bold cursor-pointer transition w-fit"
                     >
                       بدء تصفير إحصائيات الموسم...
                     </button>
                   ) : (
-                    <div className="bg-zinc-950 border border-amber-500/40 rounded-xl p-4 space-y-3">
+                    <div className="bg-zinc-950 rounded-xl p-4 space-y-3">
                       <p className="text-xs font-bold text-amber-300">
                         هل أنت متأكد؟ سيتم تصفير الكوينز والمستويات لجميع الأعضاء الحاليين.
                       </p>
@@ -3356,7 +3356,7 @@ export const AdminPlatformTab: React.FC = () => {
                 </div>
 
                 {/* Full Factory Wipe for Official Launch */}
-                <div className="bg-[#121215] border border-rose-500/40 rounded-2xl p-4 sm:p-5 space-y-4 flex flex-col justify-between">
+                <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4 flex flex-col justify-between">
                   <div>
                     <h2 className="text-sm font-black text-rose-400 flex items-center gap-2">
                       <AlertTriangle size={16} />
@@ -3371,13 +3371,13 @@ export const AdminPlatformTab: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setConfirmFactoryWipeModal(true)}
-                      className="min-h-[44px] px-5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/50 text-rose-300 text-xs font-black cursor-pointer transition flex items-center gap-2 w-fit"
+                      className="min-h-[44px] px-5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 text-xs font-black cursor-pointer transition flex items-center gap-2 w-fit"
                     >
                       <Trash2 size={14} />
                       <span>تنظيف شامل للمنصة والخوادم...</span>
                     </button>
                   ) : (
-                    <div className="bg-zinc-950 border border-rose-500/50 rounded-xl p-4 space-y-3">
+                    <div className="bg-zinc-950 rounded-xl p-4 space-y-3">
                       <p className="text-xs font-black text-rose-400">
                         تحذير نهائي: لا يمكن التراجع عن هذا الإجراء!
                       </p>

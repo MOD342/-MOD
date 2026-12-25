@@ -430,14 +430,14 @@ export default function CharacterDetailsModal({
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.94, y: 18 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-lg max-h-[88dvh] bg-[#11131c] border border-white/10 rounded-3xl overflow-hidden shadow-2xl relative flex flex-col"
+              className="w-full max-w-lg max-h-[88dvh] bg-[#11131c] rounded-3xl overflow-hidden shadow-2xl relative flex flex-col"
               dir="rtl"
             >
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="إغلاق"
-                className="absolute top-3 left-3 z-20 w-9 h-9 rounded-full bg-black/75 text-white flex items-center justify-center border border-white/15 hover:bg-black cursor-pointer transition"
+                className="absolute top-3 left-3 z-20 w-9 h-9 rounded-full bg-black/75 text-white flex items-center justify-center hover:bg-black cursor-pointer transition"
               >
                 <X size={17} />
               </button>
@@ -448,7 +448,7 @@ export default function CharacterDetailsModal({
                   type="button"
                   onClick={() => activeChar.imageUrl && setZoomPhoto(activeChar.imageUrl)}
                   aria-label="تكبير صورة الشخصية"
-                  className="w-26 sm:w-30 aspect-[2/3] rounded-2xl overflow-hidden shrink-0 border border-white/15 shadow-xl bg-neutral-900 cursor-zoom-in"
+                  className="w-26 sm:w-30 aspect-[2/3] rounded-2xl overflow-hidden shrink-0 shadow-xl bg-neutral-900 cursor-zoom-in"
                 >
                   <img
                     src={activeChar.imageUrl || FALLBACK_POSTER_DATA_URL}
@@ -467,12 +467,12 @@ export default function CharacterDetailsModal({
                   <div>
                     <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
                       {trueGlobalRank ? (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-400">
                           <Award size={11} />
                           الترتيب العالمي #{trueGlobalRank}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-white/5 text-neutral-300 border border-white/10">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-white/5 text-neutral-300">
                           <User size={11} />
                           ملف الشخصية
                         </span>
@@ -494,28 +494,28 @@ export default function CharacterDetailsModal({
 
                   <div className="flex flex-wrap gap-1.5 mt-2.5">
                     {typeof activeChar.favorites === 'number' && activeChar.favorites > 0 && (
-                      <span className="bg-rose-500/15 text-rose-400 border border-rose-500/30 text-[10px] font-black px-2 py-0.5 rounded-lg flex items-center gap-1">
+                      <span className="bg-rose-500/15 text-rose-400 text-[10px] font-black px-2 py-0.5 rounded-lg flex items-center gap-1">
                         <Heart size={10} className="fill-rose-400" />
                         {activeChar.favorites.toLocaleString()} معجب
                       </span>
                     )}
                     {localizedRole && (
-                      <span className="bg-purple-500/15 text-purple-300 border border-purple-500/30 text-[10px] font-bold px-2 py-0.5 rounded-lg">
+                      <span className="bg-purple-500/15 text-purple-300 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                         {localizedRole}
                       </span>
                     )}
                     {activeChar.age && (
-                      <span className="bg-white/5 text-neutral-300 border border-white/10 text-[10px] font-bold px-2 py-0.5 rounded-lg">
+                      <span className="bg-white/5 text-neutral-300 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                         العمر: {activeChar.age}
                       </span>
                     )}
                     {localizedGender && (
-                      <span className="bg-white/5 text-neutral-300 border border-white/10 text-[10px] font-bold px-2 py-0.5 rounded-lg">
+                      <span className="bg-white/5 text-neutral-300 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                         {localizedGender}
                       </span>
                     )}
                     {activeChar.bloodType && (
-                      <span className="bg-white/5 text-neutral-300 border border-white/10 text-[10px] font-bold px-2 py-0.5 rounded-lg">
+                      <span className="bg-white/5 text-neutral-300 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                         فصيلة الدم: {activeChar.bloodType}
                       </span>
                     )}
@@ -527,7 +527,7 @@ export default function CharacterDetailsModal({
               <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3.5">
                 {/* Bio */}
                 {displayedBio && (
-                  <div className="bg-black/35 border border-white/5 rounded-2xl p-3 space-y-1.5">
+                  <div className="bg-black/35 rounded-2xl p-3 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-[11px] font-black text-purple-300">نبذة عن الشخصية</h3>
                       {translatingBio && (
@@ -559,7 +559,7 @@ export default function CharacterDetailsModal({
                           key={`${pic}-${i}`}
                           type="button"
                           onClick={() => setZoomPhoto(pic)}
-                          className="w-16 h-22 rounded-xl overflow-hidden border border-white/10 hover:border-purple-400/60 shrink-0 bg-neutral-900 cursor-zoom-in transition"
+                          className="w-16 h-22 rounded-xl overflow-hidden hover:border-purple-400/60 shrink-0 bg-neutral-900 cursor-zoom-in transition"
                         >
                           <img
                             src={pic}
@@ -585,12 +585,12 @@ export default function CharacterDetailsModal({
                       {voiceActorsList.slice(0, 6).map((va, idx) => (
                         <div
                           key={`${va.id || va.name}-${idx}`}
-                          className="flex items-center gap-2.5 bg-black/40 border border-white/5 rounded-2xl p-2"
+                          className="flex items-center gap-2.5 bg-black/40 rounded-2xl p-2"
                         >
                           <img
                             src={va.imageUrl || FALLBACK_POSTER_DATA_URL}
                             alt={va.name || 'مؤدي صوت'}
-                            className="w-10 h-10 rounded-xl object-cover border border-white/10 shrink-0"
+                            className="w-10 h-10 rounded-xl object-cover shrink-0"
                             referrerPolicy="no-referrer"
                           />
                           <div className="min-w-0 text-right">
@@ -635,17 +635,15 @@ export default function CharacterDetailsModal({
                                 onAnimeClick?.(String(work.id));
                               }
                             }}
-                            className={`w-full flex items-center justify-between gap-3 rounded-2xl p-2 border transition text-right ${
+                            className={`w-full flex items-center justify-between gap-3 rounded-2xl p-2 transition text-right ${
                               isManga
-                                ? 'bg-indigo-950/20 hover:bg-indigo-950/35 border-indigo-500/25'
-                                : 'bg-purple-950/20 hover:bg-purple-950/35 border-purple-500/25'
-                            } ${clickable ? 'cursor-pointer' : 'cursor-default opacity-80'}`}
+                                ? 'bg-indigo-950/20 hover:bg-indigo-950/35 border-indigo-500/25' : 'bg-purple-950/20 hover:bg-purple-950/35 border-purple-500/25'} ${clickable ? 'cursor-pointer' : 'cursor-default opacity-80'}`}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <img
                                 src={work.posterUrl || FALLBACK_POSTER_DATA_URL}
                                 alt={work.title || 'عمل'}
-                                className="w-10 h-14 rounded-xl object-cover shrink-0 border border-white/10"
+                                className="w-10 h-14 rounded-xl object-cover shrink-0"
                                 referrerPolicy="no-referrer"
                               />
                               <div className="min-w-0">
@@ -688,7 +686,7 @@ export default function CharacterDetailsModal({
                         <button
                           type="button"
                           onClick={() => setShowAllAppearances((prev) => !prev)}
-                          className="w-full min-h-[38px] rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-[11px] font-black text-purple-300 flex items-center justify-center gap-1 transition cursor-pointer"
+                          className="w-full min-h-[38px] rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-[11px] font-black text-purple-300 flex items-center justify-center gap-1 transition cursor-pointer"
                         >
                           <ChevronDown
                             size={14}
@@ -723,9 +721,9 @@ export default function CharacterDetailsModal({
                               onClose();
                               onOpenStoreItem?.(item.name, item.type);
                             }}
-                            className="flex items-center gap-2.5 bg-amber-500/8 hover:bg-amber-500/15 border border-amber-500/25 rounded-2xl p-2 text-right transition cursor-pointer group"
+                            className="flex items-center gap-2.5 bg-amber-500/8 hover:bg-amber-500/15 rounded-2xl p-2 text-right transition cursor-pointer group"
                           >
-                            <div className="w-11 h-11 rounded-xl overflow-hidden bg-neutral-900 border border-white/10 shrink-0 flex items-center justify-center">
+                            <div className="w-11 h-11 rounded-xl overflow-hidden bg-neutral-900 shrink-0 flex items-center justify-center">
                               {item.img ? (
                                 <img
                                   src={item.img}
@@ -767,7 +765,7 @@ export default function CharacterDetailsModal({
                     type="button"
                     onClick={() => setZoomPhoto(null)}
                     aria-label="إغلاق الصورة"
-                    className="absolute top-4 left-4 w-10 h-10 rounded-full bg-neutral-900 border border-white/15 text-white flex items-center justify-center cursor-pointer"
+                    className="absolute top-4 left-4 w-10 h-10 rounded-full bg-neutral-900 text-white flex items-center justify-center cursor-pointer"
                   >
                     <X size={18} />
                   </button>

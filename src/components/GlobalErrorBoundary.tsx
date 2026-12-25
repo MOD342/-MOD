@@ -108,7 +108,7 @@ export class GlobalErrorBoundary extends Component<
           className="min-h-[100dvh] bg-[#060608] text-zinc-100 flex items-center justify-center p-5 font-sans"
           dir="rtl"
         >
-          <div className="max-w-md w-full bg-[#111116] border border-white/10 rounded-3xl p-6 sm:p-7 shadow-2xl text-center space-y-5">
+          <div className="max-w-md w-full bg-[#111116] rounded-3xl p-6 sm:p-7 shadow-2xl text-center space-y-5">
             <RecoveryIllustration />
 
             <div className="space-y-2">
@@ -137,7 +137,7 @@ export class GlobalErrorBoundary extends Component<
                 <button
                   type="button"
                   onClick={this.handleReload}
-                  className="min-h-[46px] flex items-center justify-center gap-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs sm:text-sm font-bold px-4 rounded-xl transition cursor-pointer border border-white/10"
+                  className="min-h-[46px] flex items-center justify-center gap-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs sm:text-sm font-bold px-4 rounded-xl transition cursor-pointer"
                 >
                   <RefreshCw size={15} />
                   <span>إعادة تحميل الصفحة</span>
@@ -224,7 +224,7 @@ export class ViewErrorBoundary extends Component<
           className="min-h-[75dvh] bg-[#060608] text-zinc-100 flex items-center justify-center p-5 font-sans"
           dir="rtl"
         >
-          <div className="max-w-md w-full bg-[#111116] border border-white/10 rounded-3xl p-6 shadow-2xl space-y-5 text-center">
+          <div className="max-w-md w-full bg-[#111116] rounded-3xl p-6 shadow-2xl space-y-5 text-center">
             <RecoveryIllustration />
 
             <div className="space-y-1.5">
@@ -262,7 +262,7 @@ export class ViewErrorBoundary extends Component<
                     this.setState({ hasError: false, isChunkError: false });
                     this.props.onGoHome?.();
                   }}
-                  className="min-h-[44px] flex items-center justify-center gap-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold px-4 rounded-xl transition cursor-pointer border border-white/10"
+                  className="min-h-[44px] flex items-center justify-center gap-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold px-4 rounded-xl transition cursor-pointer"
                 >
                   <Home size={15} />
                   <span>العودة للرئيسية</span>

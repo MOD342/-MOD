@@ -105,7 +105,7 @@ export default function AuthModal({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.97, y: 12 }}
               transition={{ duration: 0.16, ease: 'easeOut' }}
-              className="theme-keep-dark relative w-full max-w-md md:max-w-3xl bg-[#0c0c12] border border-white/10 rounded-3xl shadow-[0_24px_70px_rgba(0,0,0,0.92)] overflow-hidden grid grid-cols-1 md:grid-cols-12"
+              className="theme-keep-dark relative w-full max-w-md md:max-w-3xl bg-[#0c0c12] rounded-3xl shadow-[0_24px_70px_rgba(0,0,0,0.92)] overflow-hidden grid grid-cols-1 md:grid-cols-12"
               style={{
                 maxHeight:
                   'calc(var(--vv-height, 100dvh) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 1.5rem)',
@@ -168,10 +168,10 @@ export default function AuthModal({
                     return (
                       <div
                         key={item.title}
-                        className="flex items-start gap-3 p-3 rounded-2xl bg-white/[0.03] border border-white/[0.06]"
+                        className="flex items-start gap-3 p-3 rounded-2xl bg-white/[0.03]"
                       >
                         <div
-                          className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${item.accent}`}
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${item.accent}`}
                         >
                           <Icon size={16} />
                         </div>
@@ -218,7 +218,7 @@ export default function AuthModal({
                       type="button"
                       onClick={onClose}
                       aria-label="إغلاق"
-                      className="w-11 h-11 rounded-xl bg-[#15151f] hover:bg-[#1e1e2b] border border-white/10 text-neutral-300 hover:text-white flex items-center justify-center cursor-pointer transition shrink-0"
+                      className="w-11 h-11 rounded-xl bg-[#15151f] hover:bg-[#1e1e2b] text-neutral-300 hover:text-white flex items-center justify-center cursor-pointer transition shrink-0"
                     >
                       <X size={18} />
                     </button>
@@ -235,7 +235,7 @@ export default function AuthModal({
                       <span>العودة لتسجيل الدخول</span>
                     </button>
                   ) : (
-                    <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#07070b] border border-white/[0.08] rounded-xl">
+                    <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#07070b] rounded-xl">
                       <button
                         type="button"
                         onClick={() => handleSwitchMode('login')}
@@ -263,14 +263,14 @@ export default function AuthModal({
 
                   {/* Alerts */}
                   {authError && (
-                    <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-300 text-xs font-bold flex items-start gap-2 text-right leading-relaxed">
+                    <div className="p-3 bg-red-500/10 rounded-xl text-red-300 text-xs font-bold flex items-start gap-2 text-right leading-relaxed">
                       <AlertCircle size={15} className="mt-0.5 shrink-0 text-red-400" />
                       <span>{authError}</span>
                     </div>
                   )}
 
                   {authSuccess && (
-                    <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-300 text-xs font-bold flex items-start gap-2 text-right leading-relaxed">
+                    <div className="p-3 bg-emerald-500/10 rounded-xl text-emerald-300 text-xs font-bold flex items-start gap-2 text-right leading-relaxed">
                       <CheckCircle size={15} className="mt-0.5 shrink-0 text-emerald-400" />
                       <span>{authSuccess}</span>
                     </div>
@@ -466,7 +466,7 @@ export default function AuthModal({
                       type="button"
                       onClick={onInstantGuestLogin}
                       disabled={loading}
-                      className="w-full min-h-[44px] bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-neutral-200 text-xs font-bold px-4 rounded-xl transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                      className="w-full min-h-[44px] bg-white/[0.04] hover:bg-white/[0.08] text-neutral-200 text-xs font-bold px-4 rounded-xl transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                     >
                       <User size={14} className="text-emerald-400" />
                       <span>الدخول السريع كزائر بدون تسجيل</span>

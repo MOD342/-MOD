@@ -335,7 +335,7 @@ export default function AnimeCommentsView({
                 <ContainedArtwork
                   src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
                   alt={anime.title || 'أنمي'}
-                  className="w-8 h-10 rounded-lg shrink-0 border border-neutral-800"
+                  className="w-8 h-10 rounded-lg shrink-0"
                 />
                 <div className="min-w-0">
                   <h2
@@ -383,7 +383,7 @@ export default function AnimeCommentsView({
             </div>
 
             {commentsError && (
-              <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+              <div className="bg-rose-500/10 rounded-2xl p-3.5 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-right min-w-0">
                   <AlertCircle size={17} className="text-rose-400 shrink-0" />
                   <p className="text-xs font-bold text-white truncate">تعذر تحميل التعليقات</p>
@@ -402,7 +402,7 @@ export default function AnimeCommentsView({
                 <Loader2 className="animate-spin text-neutral-500" size={20} />
               </div>
             ) : mainComments.length === 0 ? (
-              <div className="text-center py-12 text-neutral-400 font-bold bg-[#141418] text-xs rounded-2xl border border-neutral-800/80">
+              <div className="text-center py-12 text-neutral-400 font-bold bg-[#141418] text-xs rounded-2xl">
                 كن أول من يعلق ويبدأ النقاش حول هذا العمل
               </div>
             ) : (
@@ -434,7 +434,7 @@ export default function AnimeCommentsView({
                   <div className="pt-4 flex justify-center">
                     <button
                       onClick={() => setVisibleCount(prev => prev + 25)}
-                      className="min-h-[40px] px-5 bg-[#121218] hover:bg-[#1a1a24] border border-white/10 rounded-xl text-xs font-black text-neutral-200 transition flex items-center gap-2 cursor-pointer"
+                      className="min-h-[40px] px-5 bg-[#121218] hover:bg-[#1a1a24] rounded-xl text-xs font-black text-neutral-200 transition flex items-center gap-2 cursor-pointer"
                     >
                       <span>عرض تعليقات أقدم ({mainComments.length - visibleCount}+)</span>
                       <ChevronDown size={14} />
@@ -453,23 +453,23 @@ export default function AnimeCommentsView({
           {user ? (
             <form onSubmit={(e) => handleAddComment(e)} className="flex flex-col gap-1.5 w-full">
               {formNotice && (
-                <div className="text-[11px] text-rose-300 bg-rose-500/15 border border-rose-500/30 px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5">
+                <div className="text-[11px] text-rose-300 bg-rose-500/15 px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5">
                   <AlertCircle size={13} />
                   <span>{formNotice}</span>
                 </div>
               )}
               {isSpoiler && (
-                <div className="text-[11px] text-amber-300 bg-amber-500/15 border border-amber-500/25 px-3 py-1 rounded-xl self-start font-bold inline-flex items-center gap-1.5">
+                <div className="text-[11px] text-amber-300 bg-amber-500/15 px-3 py-1 rounded-xl self-start font-bold inline-flex items-center gap-1.5">
                   <EyeOff size={12} />
                   <span>سيتم نشر هذا التعليق كحرق للأحداث</span>
                 </div>
               )}
-              <div className="bg-[#12161E]/95 border border-neutral-800 px-2.5 py-1.5 rounded-2xl flex items-center justify-between gap-2.5 shadow-[0_-8px_32px_rgba(0,0,0,0.8)] w-full">
+              <div className="bg-[#12161E]/95 px-2.5 py-1.5 rounded-2xl flex items-center justify-between gap-2.5 shadow-[0_-8px_32px_rgba(0,0,0,0.8)] w-full">
                 <button
                   type="button"
                   title="تنبيه حرق"
                   onClick={() => setIsSpoiler(!isSpoiler)}
-                  className={`p-2 rounded-xl transition shrink-0 flex items-center justify-center cursor-pointer ${isSpoiler ? 'text-amber-400 bg-amber-500/15 border border-amber-500/25' : 'text-neutral-500 hover:text-neutral-300 hover:bg-neutral-900'}`}
+                  className={`p-2 rounded-xl transition shrink-0 flex items-center justify-center cursor-pointer ${isSpoiler ? 'text-amber-400 bg-amber-500/15 border-amber-500/25' : 'text-neutral-500 hover:text-neutral-300 hover:bg-neutral-900'}`}
                 >
                   <EyeOff size={16} />
                 </button>
@@ -508,7 +508,7 @@ export default function AnimeCommentsView({
               </div>
             </form>
           ) : (
-            <div className="bg-[#12161E]/95 border border-neutral-800 px-3 py-2.5 rounded-2xl flex items-center justify-between gap-3 shadow-[0_-8px_32px_rgba(0,0,0,0.8)] w-full">
+            <div className="bg-[#12161E]/95 px-3 py-2.5 rounded-2xl flex items-center justify-between gap-3 shadow-[0_-8px_32px_rgba(0,0,0,0.8)] w-full">
               <span className="text-neutral-300 text-xs font-bold px-1">تسجيل الدخول مطلوب للمشاركة في التعليقات</span>
               <button
                 onClick={() => signIn('login')}

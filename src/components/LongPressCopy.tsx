@@ -138,7 +138,7 @@ export function LongPressCopy({ text, className = '', children }: LongPressCopyP
           <div
             role="status"
             aria-live="polite"
-            className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[1200] px-3.5 py-2 rounded-2xl bg-emerald-950/95 border border-emerald-400/40 text-emerald-100 text-xs font-black shadow-2xl flex items-center gap-2 pointer-events-none max-w-[90vw]"
+            className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[1200] px-3.5 py-2 rounded-2xl bg-emerald-950/95 text-emerald-100 text-xs font-black shadow-2xl flex items-center gap-2 pointer-events-none max-w-[90vw]"
             dir="rtl"
           >
             <Check size={14} className="text-emerald-400 shrink-0" />

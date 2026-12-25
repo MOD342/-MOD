@@ -20,7 +20,7 @@ interface CacheEntry<T> {
  * يحافظ على جلسات تسجيل الدخول وحساب المستخدم وتقدم الألعاب والإعدادات في localStorage،
  * مع تخزين مؤقت خفيف في الذاكرة (RAM) لتسريع التنقل الفوري ومنع إعادة الطلبات المكررة.
  */
-const STORAGE_SCHEMA_VERSION = 'otaku_clean_v2026_5';
+const STORAGE_SCHEMA_VERSION = 'otaku_clean_v2026_7';
 const SWR_PERSIST_PREFIX = 'otaku_swr_';
 
 class ClientCacheManager {

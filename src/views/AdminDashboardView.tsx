@@ -2299,8 +2299,8 @@ export default function AdminDashboardView({
   if (role === 'user' && !isDirectStaff) {
     return (
       <div className="min-h-screen bg-[#09090b] flex items-center justify-center p-6" dir="rtl">
-        <div className="bg-[#121215] border border-zinc-800/80 p-7 rounded-2xl text-center max-w-sm w-full space-y-4">
-          <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center mx-auto text-rose-500">
+        <div className="bg-[#121215] p-7 rounded-2xl text-center max-w-sm w-full space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-rose-500/10 flex items-center justify-center mx-auto text-rose-500">
             <ShieldAlert size={24} />
           </div>
           <div className="space-y-1">
@@ -2353,7 +2353,7 @@ export default function AdminDashboardView({
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               onClick={onBack}
-              className="w-11 h-11 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-300 hover:text-white hover:border-zinc-700 transition cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-xl bg-zinc-900 flex items-center justify-center text-zinc-300 hover:text-white hover:border-zinc-700 transition cursor-pointer shrink-0"
               title="رجوع"
             >
               <ChevronRight size={19} />
@@ -2379,7 +2379,7 @@ export default function AdminDashboardView({
                   setWorkspace('moderation');
                   setModSubTab('reports');
                 }}
-                className="min-h-[40px] flex items-center gap-1.5 px-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-400 text-xs font-bold tabular-nums cursor-pointer hover:bg-rose-500/15 transition"
+                className="min-h-[40px] flex items-center gap-1.5 px-3 rounded-xl bg-rose-500/10 text-rose-400 text-xs font-bold tabular-nums cursor-pointer hover:bg-rose-500/15 transition"
               >
                 <ShieldAlert size={14} />
                 <span>{pendingReportsCount} بلاغ</span>
@@ -2392,13 +2392,13 @@ export default function AdminDashboardView({
                   setModSubTab('recommendations');
                   setRecStatusFilter('pending');
                 }}
-                className="min-h-[40px] flex items-center gap-1.5 px-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-400 text-xs font-bold tabular-nums cursor-pointer hover:bg-amber-500/15 transition"
+                className="min-h-[40px] flex items-center gap-1.5 px-3 rounded-xl bg-amber-500/10 text-amber-400 text-xs font-bold tabular-nums cursor-pointer hover:bg-amber-500/15 transition"
               >
                 <Lightbulb size={14} />
                 <span>{pendingRecsCount} توصية</span>
               </button>
             )}
-            <div className="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-400 font-semibold">
+            <div className="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 text-[11px] text-zinc-400 font-semibold">
               <ShieldCheck size={14} className={serverSession ? 'text-emerald-400' : 'text-amber-400'} />
               <span>
                 {isServerVerifying
@@ -2455,11 +2455,8 @@ export default function AdminDashboardView({
               className="fixed left-1/2 -translate-x-1/2 z-[9999] max-w-md w-[92%]"
             >
               <div
-                className={`px-4 py-3 rounded-xl border shadow-2xl flex items-center justify-between gap-3 text-xs font-bold backdrop-blur-md ${
-                  toast.type === 'error'
-                    ? 'bg-rose-950/90 border-rose-500/40 text-rose-200'
-                    : 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200'
-                }`}
+                className={`px-4 py-3 rounded-xl shadow-2xl flex items-center justify-between gap-3 text-xs font-bold backdrop-blur-md ${
+                  toast.type ==='error' ? 'bg-rose-950/90 border-rose-500/40 text-rose-200' : 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200'}`}
               >
                 <div className="flex items-center gap-2">
                   {toast.type === 'error' ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}

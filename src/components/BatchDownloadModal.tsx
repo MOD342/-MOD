@@ -188,7 +188,7 @@ export default function BatchDownloadModal({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 24 }}
               transition={{ duration: 0.2 }}
-              className="relative w-full sm:max-w-2xl max-h-[88dvh] bg-[#0f0f13] border border-neutral-800 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden z-10"
+              className="relative w-full sm:max-w-2xl max-h-[88dvh] bg-[#0f0f13] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden z-10"
             >
               {/* Drag handle for mobile bottom sheet feel */}
               <div className="sm:hidden w-10 h-1.5 bg-neutral-700 rounded-full mx-auto mt-3 shrink-0" />
@@ -211,7 +211,7 @@ export default function BatchDownloadModal({
                   type="button"
                   onClick={onClose}
                   aria-label="إغلاق"
-                  className="min-w-[44px] min-h-[44px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 flex items-center justify-center transition cursor-pointer shrink-0"
+                  className="min-w-[44px] min-h-[44px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 flex items-center justify-center transition cursor-pointer shrink-0"
                 >
                   <X size={18} />
                 </button>
@@ -235,11 +235,9 @@ export default function BatchDownloadModal({
                           key={q.id}
                           type="button"
                           onClick={() => setQualityPref(q.id)}
-                          className={`min-h-[52px] px-3 py-2 rounded-xl border text-right transition flex flex-col justify-center cursor-pointer ${
+                          className={`min-h-[52px] px-3 py-2 rounded-xl text-right transition flex flex-col justify-center cursor-pointer ${
                             active
-                              ? 'bg-[#FF1744]/15 border-[#FF1744] text-white'
-                              : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:bg-neutral-800/80'
-                          }`}
+                              ? 'bg-[#FF1744]/15 border-[#FF1744] text-white' : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:bg-neutral-800/80'}`}
                         >
                           <span className="text-xs sm:text-sm font-black tabular-nums">
                             {q.label}
@@ -261,11 +259,8 @@ export default function BatchDownloadModal({
                     <button
                       type="button"
                       onClick={() => setTargetMode('internal')}
-                      className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border flex items-center gap-2.5 text-right transition cursor-pointer ${
-                        targetMode === 'internal'
-                          ? 'bg-purple-600/15 border-purple-500 text-white'
-                          : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:bg-neutral-800'
-                      }`}
+                      className={`min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center gap-2.5 text-right transition cursor-pointer ${
+                        targetMode ==='internal' ? 'bg-purple-600/15 border-purple-500 text-white' : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:bg-neutral-800'}`}
                     >
                       <Smartphone size={18} className="text-purple-400 shrink-0" />
                       <div className="min-w-0">
@@ -279,11 +274,8 @@ export default function BatchDownloadModal({
                     <button
                       type="button"
                       onClick={() => setTargetMode('external')}
-                      className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border flex items-center gap-2.5 text-right transition cursor-pointer ${
-                        targetMode === 'external'
-                          ? 'bg-indigo-600/15 border-indigo-500 text-white'
-                          : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:bg-neutral-800'
-                      }`}
+                      className={`min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center gap-2.5 text-right transition cursor-pointer ${
+                        targetMode ==='external' ? 'bg-indigo-600/15 border-indigo-500 text-white' : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:bg-neutral-800'}`}
                     >
                       <ExternalLink size={18} className="text-indigo-400 shrink-0" />
                       <div className="min-w-0">
@@ -306,7 +298,7 @@ export default function BatchDownloadModal({
                       <button
                         type="button"
                         onClick={handleSelectAll}
-                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-bold text-neutral-200 transition cursor-pointer whitespace-nowrap"
+                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-xs font-bold text-neutral-200 transition cursor-pointer whitespace-nowrap"
                       >
                         تحديد الكل
                       </button>
@@ -314,7 +306,7 @@ export default function BatchDownloadModal({
                         <button
                           type="button"
                           onClick={handleSelectUnwatched}
-                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-bold text-neutral-200 transition cursor-pointer whitespace-nowrap"
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-xs font-bold text-neutral-200 transition cursor-pointer whitespace-nowrap"
                         >
                           غير المشاهدة
                         </button>
@@ -322,7 +314,7 @@ export default function BatchDownloadModal({
                       <button
                         type="button"
                         onClick={handleClearAll}
-                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-bold text-neutral-400 transition cursor-pointer whitespace-nowrap"
+                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-xs font-bold text-neutral-400 transition cursor-pointer whitespace-nowrap"
                       >
                         إلغاء الكل
                       </button>
@@ -331,7 +323,7 @@ export default function BatchDownloadModal({
 
                   {/* Range Picker */}
                   {normalizedEpisodes.length > 6 && (
-                    <div className="flex flex-wrap items-center gap-2 bg-neutral-900/50 border border-neutral-800/80 rounded-xl p-2.5">
+                    <div className="flex flex-wrap items-center gap-2 bg-neutral-900/50 rounded-xl p-2.5">
                       <span className="text-xs font-bold text-neutral-400">نطاق سريع:</span>
                       <input
                         type="text"
@@ -374,11 +366,9 @@ export default function BatchDownloadModal({
                           key={ep.key}
                           type="button"
                           onClick={() => toggleEpisode(ep.epNum)}
-                          className={`min-h-[48px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-right transition cursor-pointer ${
+                          className={`min-h-[48px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-right transition cursor-pointer ${
                             isSelected
-                              ? 'bg-[#FF1744]/15 border-[#FF1744]/70 text-white'
-                              : 'bg-neutral-900/60 border-neutral-800/90 text-neutral-300 hover:bg-neutral-800/80'
-                          }`}
+                              ? 'bg-[#FF1744]/15 border-[#FF1744]/70 text-white' : 'bg-neutral-900/60 border-neutral-800/90 text-neutral-300 hover:bg-neutral-800/80'}`}
                         >
                           <div className="min-w-0">
                             <div className="text-xs font-black tabular-nums truncate">

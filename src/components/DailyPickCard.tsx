@@ -51,14 +51,16 @@ export default function DailyPickCard({ item, kind, onOpen, className = '' }: Da
   if (item.status) metaParts.push(String(item.status));
 
   const accentBadge = isManga
-    ? 'bg-amber-400/20 text-amber-300 border-amber-400/40'
-    : 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+    ? 'bg-amber-400/20 text-amber-300'
+    : 'bg-rose-500/20 text-rose-300';
   const accentBtn = isManga
     ? 'bg-amber-400 hover:bg-amber-300 text-black'
     : 'bg-red-600 hover:bg-red-500 text-white';
-  const accentBorder = isManga ? 'hover:border-amber-400/60' : 'hover:border-red-500/60';
+  const accentHoverShadow = isManga
+    ? 'hover:shadow-[0_18px_40px_rgba(251,191,36,0.12)]'
+    : 'hover:shadow-[0_18px_40px_rgba(239,68,68,0.14)]';
   const accentBar = isManga ? 'bg-amber-400' : 'bg-red-500';
-  const glowTint = isManga ? 'from-amber-500/15 via-black/75 to-black/95' : 'from-red-600/15 via-black/75 to-black/95';
+  const glowTint = isManga ? 'from-amber-500/18 via-black/72 to-black/95' : 'from-red-600/18 via-black/72 to-black/95';
 
   return (
     <section className={`px-3.5 md:px-6 max-w-7xl mx-auto ${className}`} dir="rtl">
@@ -84,7 +86,7 @@ export default function DailyPickCard({ item, kind, onOpen, className = '' }: Da
             onOpen();
           }
         }}
-        className={`theme-keep-dark relative overflow-hidden rounded-2xl border border-white/10 ${accentBorder} bg-neutral-950 shadow-xl cursor-pointer transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.99] group`}
+        className={`theme-keep-dark relative overflow-hidden rounded-2xl ${accentHoverShadow} bg-neutral-950 shadow-xl cursor-pointer transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.99] group`}
       >
         {/* Ambient blurred background */}
         <img
@@ -98,7 +100,7 @@ export default function DailyPickCard({ item, kind, onOpen, className = '' }: Da
 
         <div className="relative z-10 flex items-center gap-3.5 sm:gap-5 p-3.5 sm:p-4">
           {/* Poster Thumbnail on right (RTL start) */}
-          <div className="w-[86px] sm:w-[104px] md:w-[116px] shrink-0 aspect-[2/3] rounded-xl overflow-hidden border border-white/15 bg-neutral-900 shadow-lg">
+          <div className="w-[86px] sm:w-[104px] md:w-[116px] shrink-0 aspect-[2/3] rounded-xl overflow-hidden bg-neutral-900 shadow-[0_12px_28px_rgba(0,0,0,0.65)]">
             <ContainedArtwork
               src={posterUrl}
               alt={title}
@@ -110,12 +112,12 @@ export default function DailyPickCard({ item, kind, onOpen, className = '' }: Da
           {/* Info Column */}
           <div className="flex-1 min-w-0 flex flex-col justify-center gap-2 text-right">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] sm:text-xs font-black border ${accentBadge}`}>
+              <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] sm:text-xs font-black ${accentBadge}`}>
                 <Sparkles size={11} />
                 <span>{isManga ? 'مانجا اليوم المختارة' : 'أنمي اليوم المختار'}</span>
               </span>
               {ratingValue > 0 && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] sm:text-xs font-black bg-black/65 border border-white/15 text-yellow-400 tabular-nums">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] sm:text-xs font-black bg-black/65 text-yellow-400 tabular-nums">
                   <Star size={11} fill="currentColor" />
                   <span>{ratingValue.toFixed(1)}</span>
                 </span>

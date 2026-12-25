@@ -30,7 +30,7 @@ import {
 import { db } from '../firebase';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { handleFirestoreError, OperationType } from '../firebaseUtils';
-import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
+import { getUnifiedWorkTitle, isNonAnimeMediaMatch } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { useAuth } from '../contexts/AuthContext';
 import { listService, watchHistoryService } from '../services/listService';
@@ -127,7 +127,7 @@ export default function HomeView({
   });
   const todayKey = WEEK_DAYS[new Date().getDay()].key;
   const ramSeedDashboard = useMemo(() => {
-    const seed = cloudCatalogService.peekBundleRam<any>('dashboard', `dash_v13_${todayKey}_auto_best_season`);
+    const seed = cloudCatalogService.peekBundleRam<any>('dashboard', `dash_v15_${todayKey}_auto_best_season`);
     return hasValidDashboardCore(seed) ? seed : null;
   }, [todayKey]);
   const [dashboardError, setDashboardError] = useState(false);
@@ -305,7 +305,7 @@ export default function HomeView({
       const clientDay = daysMap[new Date().getDay()];
       const activeSeason = customSeason || sliderSettings.season || 'auto';
       const activeMode = customSliderMode || sliderSettings.sliderMode || 'best_season';
-      const bundleId = `dash_v13_${clientDay}_${activeSeason}_${activeMode}`;
+      const bundleId = `dash_v15_${clientDay}_${activeSeason}_${activeMode}`;
 
       const applyDashboardData = (data: any): boolean => {
         if (!data || !hasValidDashboardCore(data)) return false;
@@ -694,7 +694,16 @@ export default function HomeView({
   }, [animeCuration]);
 
   const displayRecentEpisodes = useMemo(() => {
-    return rawRecentEpisodes.filter((ep: any) => !isHiddenByAdmin(ep));
+    return rawRecentEpisodes.filter((ep: any) => {
+      if (isHiddenByAdmin(ep)) return false;
+      const rawObj = typeof ep?.animeId === 'object' && ep.animeId !== null ? ep.animeId : null;
+      return !isNonAnimeMediaMatch({
+        countryOfOrigin: rawObj?.countryOfOrigin || ep?.countryOfOrigin,
+        format: rawObj?.format || ep?.format || rawObj?.type || ep?.type,
+        title: rawObj?.title || ep?.title || '',
+        slug: rawObj?.okanimeSlug || ep?.okanimeSlug || ep?.id || '',
+      });
+    });
   }, [rawRecentEpisodes, animeCuration]);
 
   const displayPopular = useMemo(() => {
@@ -791,11 +800,11 @@ export default function HomeView({
         </div>
       ) : initialLoading || isRefreshing ? (
         <div className="w-full">
-          <div className="bg-neutral-900 animate-pulse border-b border-white/10 w-full h-[460px] sm:h-[420px] md:h-[470px]" />
+          <div className="bg-neutral-900 animate-pulse w-full h-[295px] sm:h-[385px] md:h-[465px]" />
         </div>
       ) : (
         <div className="pt-[var(--cutout-band-top,2.75rem)] md:pt-3 px-4 md:px-8">
-          <div className="rounded-2xl bg-neutral-900/50 border border-white/10 p-6 text-center space-y-3 max-w-5xl mx-auto">
+          <div className="rounded-2xl bg-neutral-900/65 p-6 text-center space-y-3 max-w-5xl mx-auto">
             <AlertCircle className={`mx-auto ${dashboardError ? 'text-rose-500' : 'text-amber-400'}`} size={32} />
             <div className="space-y-1">
               <h4 className="text-sm font-black text-white">
@@ -826,7 +835,7 @@ export default function HomeView({
           <motion.div
             initial={{ opacity: 0, y: -12 }}
             animate={{ opacity: 1, y: 0 }}
-            className="p-3 bg-gradient-to-r from-purple-500/10 via-pink-500/10 to-purple-500/10 border border-purple-500/15 rounded-2xl flex items-center gap-2.5 text-xs text-purple-200 justify-center font-bold text-center leading-relaxed"
+            className="p-3 bg-gradient-to-r from-purple-500/10 via-pink-500/10 to-purple-500/10 rounded-2xl flex items-center gap-2.5 text-xs text-purple-200 justify-center font-bold text-center leading-relaxed"
           >
             <Sparkles size={14} className="text-pink-400 shrink-0" />
             <span>{sliderSettings.globalAnnouncement}</span>
@@ -837,7 +846,7 @@ export default function HomeView({
       {/* 2. Quick Navigation / Compact Semi-Connected Artistic Categories Strip */}
       <section className="px-3.5 sm:px-4 md:px-8 -mt-1.5">
         <div className="max-w-7xl mx-auto">
-          <div className="relative overflow-hidden rounded-2xl bg-neutral-900/80 border border-white/10 backdrop-blur-md shadow-[0_6px_22px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)]">
+          <div className="relative overflow-hidden rounded-2xl bg-neutral-900/80 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
             <div
               className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-purple-400/55 to-transparent"
               aria-hidden="true"
@@ -880,7 +889,7 @@ export default function HomeView({
                 <span className="w-1 h-5 rounded-full bg-blue-500 shrink-0" aria-hidden="true" />
                 <h3 className="text-white font-black text-base sm:text-lg flex items-center gap-2">
                   <span>متابعة المشاهدة</span>
-                  <span className="text-[11px] bg-blue-500/15 text-blue-400 border border-blue-500/30 px-2 py-0.5 rounded-full font-mono tabular-nums">
+                  <span className="text-[11px] bg-blue-500/20 text-blue-300 px-2 py-0.5 rounded-full font-mono tabular-nums">
                     {history.length}
                   </span>
                 </h3>
@@ -913,7 +922,7 @@ export default function HomeView({
                       rememberAnimeSlugHint(item.id, { title: item.title, anilistId: item.anilistId });
                       prefetchDetails(item.id);
                     }}
-                    className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[172px]' : display.isShortLandscape ? 'w-[176px]' : display.isTv || display.isLargeDisplay ? 'w-[240px] lg:w-[290px] xl:w-[315px]' : 'w-[205px] sm:w-[232px] md:w-[258px] lg:w-[280px] xl:w-[295px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-blue-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[16/9] bg-neutral-900 shadow-lg`}
+                    className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[172px]' : display.isShortLandscape ? 'w-[176px]' : display.isTv || display.isLargeDisplay ? 'w-[240px] lg:w-[290px] xl:w-[315px]' : 'w-[205px] sm:w-[232px] md:w-[258px] lg:w-[280px] xl:w-[295px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-blue-500/15 active:scale-[0.98] aspect-[16/9] bg-neutral-900 shadow-lg`}
                   >
                     <ContainedArtwork
                       src={item.posterUrl || FALLBACK_POSTER_DATA_URL}
@@ -928,7 +937,7 @@ export default function HomeView({
                       onPointerDown={(e) => e.stopPropagation()}
                       title="إزالة من متابعة المشاهدة"
                       aria-label="إزالة من متابعة المشاهدة"
-                      className="absolute top-2 left-2 z-20 w-8 h-8 rounded-full bg-black/80 hover:bg-red-600 text-neutral-200 hover:text-white border border-white/20 flex items-center justify-center opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+                      className="absolute top-2 left-2 z-20 w-8 h-8 rounded-full bg-black/75 hover:bg-red-600 text-neutral-200 hover:text-white flex items-center justify-center opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
                     >
                       <X size={14} strokeWidth={2.5} />
                     </button>
@@ -1000,7 +1009,7 @@ export default function HomeView({
                     onAnimeClick?.(targetId);
                   }}
                   onMouseEnter={() => targetId && prefetchDetails(targetId)}
-                  className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[196px] lg:w-[214px] xl:w-[228px]'} flex-shrink-0 flex flex-col rounded-2xl overflow-hidden bg-neutral-900/90 border border-emerald-500/35 hover:border-emerald-400 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] shadow-lg group`}
+                  className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[196px] lg:w-[214px] xl:w-[228px]'} flex-shrink-0 flex flex-col rounded-2xl overflow-hidden bg-neutral-900/90 transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-emerald-500/15 active:scale-[0.98] shadow-lg group`}
                 >
                   <div className="relative aspect-[3/4] w-full overflow-hidden bg-neutral-950">
                     <ContainedArtwork
@@ -1072,11 +1081,11 @@ export default function HomeView({
             Array.from({ length: 6 }).map((_, sIdx) => (
               <div
                 key={`recent-skel-${sIdx}`}
-                className={`snap-start ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[196px] lg:w-[214px] xl:w-[228px]'} flex-shrink-0 aspect-[3/4] rounded-2xl bg-neutral-900/75 border border-white/10 animate-pulse`}
+                className={`snap-start ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[196px] lg:w-[214px] xl:w-[228px]'} flex-shrink-0 aspect-[3/4] rounded-2xl bg-neutral-900/80 animate-pulse`}
               />
             ))
           ) : !refreshingRecent && displayRecentEpisodes.length === 0 ? (
-            <div className="w-full rounded-2xl bg-neutral-900/60 border border-white/10 px-4 py-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="w-full rounded-2xl bg-neutral-900/65 px-4 py-5 flex flex-wrap items-center justify-between gap-3">
               <span className="text-xs font-bold text-neutral-300">
                 تعذر تحميل أحدث الحلقات حالياً
               </span>
@@ -1153,7 +1162,7 @@ export default function HomeView({
                   });
                   prefetchDetails(animeTargetId);
                 }}
-                className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[196px] lg:w-[214px] xl:w-[228px]'} flex-shrink-0 relative aspect-[3/4] rounded-2xl overflow-hidden border border-neutral-800/80 hover:border-red-500/70 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] bg-neutral-900 shadow-md group`}
+                className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[196px] lg:w-[214px] xl:w-[228px]'} flex-shrink-0 relative aspect-[3/4] rounded-2xl overflow-hidden transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-red-500/15 active:scale-[0.98] bg-neutral-900 shadow-md group`}
               >
                 <ContainedArtwork
                   src={epPoster}
@@ -1166,7 +1175,7 @@ export default function HomeView({
                 />
 
                 <div className="absolute top-2 right-2 z-10 pointer-events-none">
-                  <span className="bg-red-600 text-white border border-red-400/40 px-2 py-0.5 rounded-lg text-[10px] md:text-xs font-black shadow-lg tabular-nums">
+                  <span className="bg-red-600 text-white px-2 py-0.5 rounded-lg text-[10px] md:text-xs font-black shadow-lg tabular-nums">
                     حلقة {epNumber}
                   </span>
                 </div>
@@ -1231,7 +1240,7 @@ export default function HomeView({
             Array.from({ length: 6 }).map((_, sIdx) => (
               <div
                 key={`popular-skel-${sIdx}`}
-                className={`snap-start ${display.isCoverScreen ? 'w-[130px]' : 'w-[156px] sm:w-[180px] md:w-[202px] lg:w-[220px] xl:w-[235px]'} flex-shrink-0 aspect-[3/4] rounded-2xl bg-neutral-900/75 border border-white/10 animate-pulse`}
+                className={`snap-start ${display.isCoverScreen ? 'w-[130px]' : 'w-[156px] sm:w-[180px] md:w-[202px] lg:w-[220px] xl:w-[235px]'} flex-shrink-0 aspect-[3/4] rounded-2xl bg-neutral-900/80 animate-pulse`}
               />
             ))
           ) : displayPopular.map((anime: any, idx: number) => {
@@ -1263,7 +1272,7 @@ export default function HomeView({
                   });
                   prefetchDetails(anime._id);
                 }}
-                className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[130px]' : display.isShortLandscape ? 'w-[138px]' : display.isTv || display.isLargeDisplay ? 'w-[185px] sm:w-[210px] lg:w-[238px] xl:w-[258px]' : 'w-[156px] sm:w-[180px] md:w-[202px] lg:w-[220px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-orange-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900 shadow-lg`}
+                className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[130px]' : display.isShortLandscape ? 'w-[138px]' : display.isTv || display.isLargeDisplay ? 'w-[185px] sm:w-[210px] lg:w-[238px] xl:w-[258px]' : 'w-[156px] sm:w-[180px] md:w-[202px] lg:w-[220px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-orange-500/15 active:scale-[0.98] aspect-[3/4] bg-neutral-900 shadow-lg`}
               >
                 <ContainedArtwork
                   src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
@@ -1275,14 +1284,14 @@ export default function HomeView({
                 {/* Top Rank Badge */}
                 <div className="absolute top-2 right-2 z-10 pointer-events-none">
                   <span
-                    className={`px-2.5 py-0.5 rounded-lg text-[11px] font-black shadow-lg border tabular-nums ${
+                    className={`px-2.5 py-0.5 rounded-lg text-[11px] font-black shadow-lg tabular-nums ${
                       rank === 1
-                        ? 'bg-gradient-to-r from-orange-500 to-amber-400 text-black border-yellow-200'
+                        ? 'bg-gradient-to-r from-orange-500 to-amber-400 text-black'
                         : rank === 2
-                        ? 'bg-gradient-to-r from-slate-200 to-slate-400 text-black border-white'
+                        ? 'bg-gradient-to-r from-slate-200 to-slate-400 text-black'
                         : rank === 3
-                        ? 'bg-gradient-to-r from-amber-600 to-orange-700 text-white border-amber-400/50'
-                        : 'bg-black/85 text-orange-400 border-orange-500/35'
+                        ? 'bg-gradient-to-r from-amber-600 to-orange-700 text-white'
+                        : 'bg-black/75 text-orange-300'
                     }`}
                   >
                     #{rank}
@@ -1292,7 +1301,7 @@ export default function HomeView({
                 {/* Rating Pill on Top Left */}
                 {anime.rating && (
                   <div className="absolute top-2 left-2 z-10 pointer-events-none">
-                    <span className="bg-black/85 text-white px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 border border-white/15 tabular-nums">
+                    <span className="bg-black/75 text-white px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 tabular-nums">
                       <Star size={10} className="text-yellow-400" fill="currentColor" />
                       {anime.rating}
                     </span>
@@ -1352,7 +1361,7 @@ export default function HomeView({
             Array.from({ length: 6 }).map((_, sIdx) => (
               <div
                 key={`season-skel-${sIdx}`}
-                className={`snap-start ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 aspect-[3/4] rounded-2xl bg-neutral-900/75 border border-white/10 animate-pulse`}
+                className={`snap-start ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 aspect-[3/4] rounded-2xl bg-neutral-900/80 animate-pulse`}
               />
             ))
           ) : displayCurrentSeason.map((anime: any, idx: number) => (
@@ -1381,7 +1390,7 @@ export default function HomeView({
                 });
                 prefetchDetails(anime._id);
               }}
-              className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-purple-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
+              className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-purple-500/15 active:scale-[0.98] aspect-[3/4] bg-neutral-900 shadow-md`}
             >
               <ContainedArtwork
                 src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
@@ -1419,10 +1428,10 @@ export default function HomeView({
             <button
               type="button"
               onClick={onNavigateToTopAnime}
-              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-amber-500/20 to-amber-950/50 border border-amber-500/35 hover:border-amber-400 text-right flex items-center justify-between gap-2 transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
+              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-amber-500/22 to-amber-950/60 hover:from-amber-500/30 text-right flex items-center justify-between gap-2 shadow-md transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/35 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/25 flex items-center justify-center shrink-0">
                   <Crown size={18} className="text-amber-400" />
                 </div>
                 <span className="text-xs sm:text-sm font-black text-white truncate">أفضل الأنميات</span>
@@ -1433,10 +1442,10 @@ export default function HomeView({
             <button
               type="button"
               onClick={onNavigateToMovies}
-              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-rose-500/20 to-rose-950/50 border border-rose-500/35 hover:border-rose-400 text-right flex items-center justify-between gap-2 transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
+              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-rose-500/22 to-rose-950/60 hover:from-rose-500/30 text-right flex items-center justify-between gap-2 shadow-md transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-rose-500/20 border border-rose-400/35 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/25 flex items-center justify-center shrink-0">
                   <Film size={18} className="text-rose-400" />
                 </div>
                 <span className="text-xs sm:text-sm font-black text-white truncate">أفلام الأنمي</span>
@@ -1447,10 +1456,10 @@ export default function HomeView({
             <button
               type="button"
               onClick={() => onNavigateToExploreSort?.('score', 'desc')}
-              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-yellow-500/20 to-neutral-900/80 border border-yellow-500/35 hover:border-yellow-400 text-right flex items-center justify-between gap-2 transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
+              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-yellow-500/22 to-neutral-900/90 hover:from-yellow-500/30 text-right flex items-center justify-between gap-2 shadow-md transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-yellow-500/20 border border-yellow-400/35 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-yellow-500/25 flex items-center justify-center shrink-0">
                   <Star size={18} className="text-yellow-400" fill="currentColor" />
                 </div>
                 <span className="text-xs sm:text-sm font-black text-white truncate">الأكثر تقييماً</span>
@@ -1460,11 +1469,11 @@ export default function HomeView({
 
             <button
               type="button"
-              onClick={() => onNavigateToExploreSort?.('popularity', 'asc')}
-              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-orange-500/20 to-orange-950/50 border border-orange-500/35 hover:border-orange-400 text-right flex items-center justify-between gap-2 transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
+              onClick={() => onNavigateToExploreSort?.('popularity', 'desc')}
+              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-orange-500/22 to-orange-950/60 hover:from-orange-500/30 text-right flex items-center justify-between gap-2 shadow-md transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-orange-500/20 border border-orange-400/35 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-orange-500/25 flex items-center justify-center shrink-0">
                   <Flame size={18} className="text-orange-400" />
                 </div>
                 <span className="text-xs sm:text-sm font-black text-white truncate">الأكثر شعبية</span>
@@ -1525,7 +1534,7 @@ export default function HomeView({
                     });
                     prefetchDetails(targetId);
                   }}
-                  className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-emerald-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
+                  className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-emerald-500/15 active:scale-[0.98] aspect-[3/4] bg-neutral-900 shadow-md`}
                 >
                   <ContainedArtwork
                     src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
@@ -1570,7 +1579,7 @@ export default function HomeView({
                   جدول البث ({WEEK_DAYS.find((d) => d.key === selectedScheduleDay)?.labelAr})
                 </span>
                 {selectedScheduleDay === todayKey && (
-                  <span className="text-[10px] bg-blue-500/20 text-blue-300 border border-blue-500/30 px-2 py-0.5 rounded-full">
+                  <span className="text-[10px] bg-blue-500/20 text-blue-300 px-2 py-0.5 rounded-full">
                     اليوم
                   </span>
                 )}
@@ -1581,7 +1590,7 @@ export default function HomeView({
               onClick={() => onNavigateToSchedule?.(selectedScheduleDay)}
               title="عرض الجدول الكامل"
               aria-label="عرض الجدول الكامل"
-              className="min-w-[42px] min-h-[42px] w-10 h-10 rounded-full bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/30 text-blue-400 hover:text-blue-300 flex items-center justify-center transition active:scale-90 group cursor-pointer shrink-0"
+              className="min-w-[42px] min-h-[42px] w-10 h-10 rounded-full bg-blue-500/15 hover:bg-blue-500/25 text-blue-400 hover:text-blue-300 flex items-center justify-center transition active:scale-90 group cursor-pointer shrink-0"
             >
               <ChevronLeft size={21} strokeWidth={2.5} className="transition-transform group-hover:-translate-x-0.5" />
             </button>
@@ -1594,7 +1603,7 @@ export default function HomeView({
                 Array.from({ length: 6 }).map((_, sIdx) => (
                   <div
                     key={`schedule-skel-${sIdx}`}
-                    className={`snap-start ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 aspect-[3/4] rounded-2xl bg-neutral-900/75 border border-white/10 animate-pulse`}
+                    className={`snap-start ${display.isCoverScreen ? 'w-[126px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 aspect-[3/4] rounded-2xl bg-neutral-900/80 animate-pulse`}
                   />
                 ))
               ) : displaySchedule.map((anime: any, idx: number) => {
@@ -1625,7 +1634,7 @@ export default function HomeView({
                       });
                       prefetchDetails(targetId);
                     }}
-                    className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-blue-500 transition-transform duration-200 hover:-translate-y-1 active:scale-[0.98] aspect-[3/4] bg-neutral-900`}
+                    className={`snap-start theme-keep-dark cursor-pointer ${display.isCoverScreen ? 'w-[126px]' : display.isShortLandscape ? 'w-[136px]' : display.isTv || display.isLargeDisplay ? 'w-[180px] sm:w-[205px] lg:w-[232px] xl:w-[252px]' : 'w-[152px] sm:w-[176px] md:w-[198px] lg:w-[216px] xl:w-[235px]'} flex-shrink-0 relative rounded-2xl overflow-hidden group transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-blue-500/15 active:scale-[0.98] aspect-[3/4] bg-neutral-900 shadow-md`}
                   >
                     <ContainedArtwork
                       src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
@@ -1662,7 +1671,7 @@ export default function HomeView({
       {/* Community Banner */}
       {renderStage >= 3 && (
       <section className="px-4 md:px-8 max-w-7xl mx-auto" id="social_indicator_banner">
-        <div className="bg-gradient-to-r from-neutral-900 to-zinc-950 border border-neutral-800/80 rounded-3xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div className="bg-gradient-to-r from-neutral-900/90 to-zinc-950/90 rounded-3xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-lg">
           <div className="text-right">
             <h4 className="text-white text-xs font-black">
               مجتمع الأوتاكو ومشاهدة الأنمي المباشرة
@@ -1678,7 +1687,7 @@ export default function HomeView({
       {/* 10. Dynamic Legendary Anime Quotes Engine */}
       {renderStage >= 3 && animeSec.quotes && (
       <section className="cv-auto px-4 md:px-8 pb-4">
-        <div className="bg-gradient-to-br from-neutral-900 via-neutral-950 to-black border border-neutral-800 hover:border-purple-500/40 rounded-3xl p-6 md:p-8 relative overflow-hidden transition-all duration-300 shadow-xl max-w-5xl mx-auto">
+        <div className="bg-gradient-to-br from-neutral-900 via-neutral-950 to-black rounded-3xl p-6 md:p-8 relative overflow-hidden transition-all duration-300 shadow-2xl max-w-5xl mx-auto">
           <Quote
             className="absolute top-4 left-4 md:top-6 md:left-6 text-neutral-800 opacity-25 rotate-180 pointer-events-none"
             size={84}
@@ -1687,10 +1696,9 @@ export default function HomeView({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span
-                  className="text-[10px] md:text-xs font-black px-2.5 py-1 rounded-lg border"
+                  className="text-[10px] md:text-xs font-black px-2.5 py-1 rounded-lg"
                   style={{
-                    backgroundColor: `${currentQuote.accentColor}20`,
-                    borderColor: `${currentQuote.accentColor}45`,
+                    backgroundColor: `${currentQuote.accentColor}22`,
                     color: currentQuote.accentColor
                   }}
                 >
@@ -1700,7 +1708,7 @@ export default function HomeView({
               <button
                 type="button"
                 onClick={() => setQuoteIndex((prev) => (prev + 1) % LEGENDARY_ANIME_QUOTES.length)}
-                className="min-h-[40px] text-xs font-bold text-neutral-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 transition cursor-pointer"
+                className="min-h-[40px] text-xs font-bold text-neutral-300 hover:text-white bg-white/8 hover:bg-white/14 px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 transition cursor-pointer"
               >
                 <Shuffle size={12} />
                 <span>اقتباس آخر</span>

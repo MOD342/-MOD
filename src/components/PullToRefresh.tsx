@@ -124,7 +124,7 @@ export default function PullToRefresh({
           className="fixed inset-x-0 z-[85] flex items-center justify-center transition-all duration-150 pointer-events-none select-none"
           dir="rtl"
         >
-          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-neutral-900/95 backdrop-blur-md border border-purple-500/35 shadow-[0_8px_24px_rgba(0,0,0,0.65)] text-[11px] font-bold text-purple-200">
+          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-neutral-900/95 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.65)] text-[11px] font-bold text-purple-200">
             <RefreshCw
               size={13}
               className={refreshing ? 'animate-spin text-purple-400' : pullDistance >= TRIGGER_PULL ? 'text-emerald-400 rotate-180 transition-transform' : 'text-purple-400'}

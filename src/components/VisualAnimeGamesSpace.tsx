@@ -2341,23 +2341,23 @@ export default function VisualAnimeGamesSpace({
           <div className="flex items-center justify-between gap-2">
             <button
               onClick={onClose}
-              className="bg-black/75 hover:bg-[#FF1744] text-white border border-white/20 px-4 py-2.5 rounded-2xl text-xs font-black flex items-center gap-2 transition cursor-pointer shadow-xl"
+              className="bg-black/75 hover:bg-[#FF1744] text-white px-4 py-2.5 rounded-2xl text-xs font-black flex items-center gap-2 transition cursor-pointer shadow-xl"
             >
               <ChevronLeft size={16} className="rotate-180" />
               <span>بوابة الساحة والألعاب</span>
             </button>
 
             <div className="flex items-center gap-2">
-              <div className="bg-emerald-500/15 border border-emerald-400/40 px-3 py-2 rounded-2xl text-emerald-300 text-[11px] font-black">
+              <div className="bg-emerald-500/15 px-3 py-2 rounded-2xl text-emerald-300 text-[11px] font-black">
                 تآزر مكتبتك: +{librarySynergy.atkBonusPct}% هجوم
               </div>
-              <div className="bg-black/75 border border-amber-400/40 px-3.5 py-2 rounded-2xl flex items-center gap-1.5 text-amber-400 text-xs font-black font-mono">
+              <div className="bg-black/75 px-3.5 py-2 rounded-2xl flex items-center gap-1.5 text-amber-400 text-xs font-black font-mono">
                 <Coins size={14} />
                 <span>{userData?.coins || 0}</span>
               </div>
               <button
                 onClick={toggleSound}
-                className="w-10 h-10 rounded-2xl bg-black/75 border border-white/15 flex items-center justify-center text-white cursor-pointer"
+                className="w-10 h-10 rounded-2xl bg-black/75 flex items-center justify-center text-white cursor-pointer"
               >
                 {soundMuted ? <VolumeX size={18} /> : <Volume2 size={18} className="text-emerald-400" />}
               </button>
@@ -2366,7 +2366,7 @@ export default function VisualAnimeGamesSpace({
 
           <div className="my-auto py-3 flex flex-col items-center text-center space-y-4">
             {storyChapter ? (
-              <div className="bg-gradient-to-r from-amber-500/20 via-red-600/25 to-amber-500/20 border border-amber-400/50 rounded-2xl px-4 py-2 text-center">
+              <div className="bg-gradient-to-r from-amber-500/20 via-red-600/25 to-amber-500/20 rounded-2xl px-4 py-2 text-center">
                 <span className="text-[10px] font-black text-amber-300 block">
                   📖 طور القصة الملحمي • زعيم الفصل: {storyChapter.bossNameAr}
                 </span>
@@ -2413,7 +2413,7 @@ export default function VisualAnimeGamesSpace({
                   className="w-full h-full object-cover"
                 />
               </div>
-              <div className="mt-2 bg-black/85 border border-white/15 px-4 py-1.5 rounded-2xl">
+              <div className="mt-2 bg-black/85 px-4 py-1.5 rounded-2xl">
                 <div className="text-sm font-black text-white">{selectedHero.name}</div>
                 <div className="text-[10px] text-amber-400 font-bold">
                   {selectedHero.titleAr} • {selectedHero.elementAr}
@@ -2486,7 +2486,7 @@ export default function VisualAnimeGamesSpace({
             <div className="flex items-center gap-2.5">
               <button
                 onClick={onClose}
-                className="w-9 h-9 rounded-xl bg-white/10 hover:bg-[#FF1744] border border-white/15 flex items-center justify-center text-white transition cursor-pointer"
+                className="w-9 h-9 rounded-xl bg-white/10 hover:bg-[#FF1744] flex items-center justify-center text-white transition cursor-pointer"
               >
                 <X size={18} />
               </button>
@@ -2549,17 +2549,17 @@ export default function VisualAnimeGamesSpace({
                 </motion.span>
               )}
 
-              <div className="bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-1 rounded-xl text-xs sm:text-sm font-black font-mono tabular-nums text-emerald-300">
+              <div className="bg-emerald-500/20 px-2.5 py-1 rounded-xl text-xs sm:text-sm font-black font-mono tabular-nums text-emerald-300">
                 {score} PT
               </div>
 
-              <div className="bg-[#FF1744]/25 border border-[#FF1744] px-2.5 py-1 rounded-xl text-xs sm:text-sm font-black font-mono tabular-nums text-white">
+              <div className="bg-[#FF1744]/25 px-2.5 py-1 rounded-xl text-xs sm:text-sm font-black font-mono tabular-nums text-white">
                 {timeLeft}s
               </div>
 
               <button
                 onClick={toggleSound}
-                className="w-8 h-8 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-white cursor-pointer"
+                className="w-8 h-8 rounded-xl bg-white/5 flex items-center justify-center text-white cursor-pointer"
               >
                 {soundMuted ? <VolumeX size={14} /> : <Volume2 size={14} className="text-emerald-400" />}
               </button>
@@ -2575,13 +2575,13 @@ export default function VisualAnimeGamesSpace({
             {gameId === 'hero_fighter_2d' && (
               <div className="w-full h-full flex flex-col justify-between gap-2.5">
                 {/* أشرطة صحة وكسر درع القتال 2D */}
-                <div className="grid grid-cols-2 gap-3 bg-black/75 border border-white/15 rounded-2xl p-2.5">
+                <div className="grid grid-cols-2 gap-3 bg-black/75 rounded-2xl p-2.5">
                   <div className="space-y-1">
                     <div className="flex justify-between text-[11px] font-black">
                       <span className="text-emerald-400">{selectedHero.name}</span>
                       <span className="font-mono tabular-nums">{fighterPlayerHp}% HP</span>
                     </div>
-                    <div className="w-full h-3 bg-black rounded-full overflow-hidden border border-emerald-500/40">
+                    <div className="w-full h-3 bg-black rounded-full overflow-hidden">
                       <div
                         style={{ width: `${fighterPlayerHp}%` }}
                         className="h-full bg-gradient-to-r from-emerald-500 to-green-400 transition-all duration-150"
@@ -2596,7 +2596,7 @@ export default function VisualAnimeGamesSpace({
                       </span>
                       <span className="font-mono tabular-nums text-red-400">{fighterBossHp}% HP</span>
                     </div>
-                    <div className="w-full h-3 bg-black rounded-full overflow-hidden border border-red-500/40">
+                    <div className="w-full h-3 bg-black rounded-full overflow-hidden">
                       <div
                         style={{ width: `${fighterBossHp}%` }}
                         className="h-full bg-gradient-to-r from-[#FF1744] to-amber-500 transition-all duration-150"
@@ -2621,21 +2621,21 @@ export default function VisualAnimeGamesSpace({
                   <div className="col-span-1 sm:col-span-3 grid grid-cols-3 gap-1.5">
                     <button
                       onPointerDown={() => fighterControlsRef.current.moveRight()}
-                      className="bg-[#161625] active:bg-[#FF1744] border border-white/15 rounded-2xl py-3 flex flex-col items-center justify-center gap-0.5 text-white font-black text-[11px] cursor-pointer"
+                      className="bg-[#161625] active:bg-[#FF1744] rounded-2xl py-3 flex flex-col items-center justify-center gap-0.5 text-white font-black text-[11px] cursor-pointer"
                     >
                       <ArrowRight size={16} />
                       <span>تقدم</span>
                     </button>
                     <button
                       onPointerDown={() => fighterControlsRef.current.jump()}
-                      className="bg-[#161625] active:bg-sky-500 border border-white/15 rounded-2xl py-3 flex flex-col items-center justify-center gap-0.5 text-white font-black text-[11px] cursor-pointer"
+                      className="bg-[#161625] active:bg-sky-500 rounded-2xl py-3 flex flex-col items-center justify-center gap-0.5 text-white font-black text-[11px] cursor-pointer"
                     >
                       <ArrowUp size={16} />
                       <span>قفز x2</span>
                     </button>
                     <button
                       onPointerDown={() => fighterControlsRef.current.moveLeft()}
-                      className="bg-[#161625] active:bg-[#FF1744] border border-white/15 rounded-2xl py-3 flex flex-col items-center justify-center gap-0.5 text-white font-black text-[11px] cursor-pointer"
+                      className="bg-[#161625] active:bg-[#FF1744] rounded-2xl py-3 flex flex-col items-center justify-center gap-0.5 text-white font-black text-[11px] cursor-pointer"
                     >
                       <ArrowLeft size={16} />
                       <span>تراجع</span>
@@ -2679,7 +2679,7 @@ export default function VisualAnimeGamesSpace({
             {/* 2. رسم أختام النينجيتسو بالسحب المباشر على الشاشة */}
             {gameId === 'ninjutsu_seal_canvas' && (
               <div className="w-full h-full flex flex-col justify-between gap-3">
-                <div className="bg-black/75 border border-cyan-500/40 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="bg-black/75 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-[10px] font-black text-cyan-400">
                       {currentSealDef.elementAr} • اسحب بإصبعك أو الماوس بالترتيب (1 ⬅️ {currentSealDef.nodes.length})
@@ -2689,7 +2689,7 @@ export default function VisualAnimeGamesSpace({
 
                   <div className="flex items-center gap-3">
                     {sealAccuracyLast !== null && (
-                      <span className="bg-emerald-500/20 border border-emerald-400 px-2.5 py-1 rounded-xl text-xs font-black text-emerald-300 font-mono">
+                      <span className="bg-emerald-500/20 px-2.5 py-1 rounded-xl text-xs font-black text-emerald-300 font-mono">
                         دقة الختم: {sealAccuracyLast}%
                       </span>
                     )}
@@ -2698,7 +2698,7 @@ export default function VisualAnimeGamesSpace({
                         <span>صحة الخصم</span>
                         <span className="font-mono">{sealBossHp}%</span>
                       </div>
-                      <div className="w-full h-2.5 bg-black rounded-full overflow-hidden border border-red-500/40">
+                      <div className="w-full h-2.5 bg-black rounded-full overflow-hidden">
                         <div
                           style={{ width: `${sealBossHp}%` }}
                           className="h-full bg-gradient-to-r from-[#FF1744] to-amber-400 transition-all"
@@ -2721,7 +2721,7 @@ export default function VisualAnimeGamesSpace({
             {gameId === 'card_clash' && (
               <div className="w-full flex flex-col justify-between gap-3">
                 {/* شريط نقاط الحياة LP والمانا ودرع الخصم */}
-                <div className="grid grid-cols-3 gap-2 bg-black/75 border border-purple-500/40 rounded-2xl p-2.5 items-center">
+                <div className="grid grid-cols-3 gap-2 bg-black/75 rounded-2xl p-2.5 items-center">
                   <div>
                     <span className="text-[10px] text-emerald-400 font-bold block">نقاط حياتك (LP)</span>
                     <span className="text-sm sm:text-base font-black text-white font-mono tabular-nums">
@@ -2839,7 +2839,7 @@ export default function VisualAnimeGamesSpace({
                           {fieldCards.map((fc, i) => (
                             <span
                               key={`${fc.id}-${i}`}
-                              className="bg-purple-500/20 border border-purple-400/40 px-2 py-0.5 rounded-lg text-[10px] font-bold text-white"
+                              className="bg-purple-500/20 px-2 py-0.5 rounded-lg text-[10px] font-bold text-white"
                             >
                               {fc.name}
                             </span>
@@ -2892,7 +2892,7 @@ export default function VisualAnimeGamesSpace({
             {gameId === 'dungeon_gate_explorer' && (
               <div className="w-full h-full flex flex-col justify-between gap-3">
                 {/* شريط جيش الظلال المستخرج ورتبة البوابة */}
-                <div className="bg-black/80 border border-emerald-500/40 rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="bg-black/80 rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Compass size={16} className="text-emerald-400" />
                     <span className="text-xs font-black text-white">
@@ -2904,7 +2904,7 @@ export default function VisualAnimeGamesSpace({
                     {extractedShadows.map((sh) => (
                       <span
                         key={sh.id}
-                        className="bg-purple-600/25 border border-purple-400/50 text-purple-200 text-[10px] font-black px-2 py-0.5 rounded-full"
+                        className="bg-purple-600/25 text-purple-200 text-[10px] font-black px-2 py-0.5 rounded-full"
                       >
                         🌑 {sh.nameAr} (+{sh.atkBonus} هجوم)
                       </span>
@@ -2932,7 +2932,7 @@ export default function VisualAnimeGamesSpace({
                       </button>
                     </div>
 
-                    <div className="w-full h-3.5 bg-black rounded-full overflow-hidden border border-emerald-400/40 my-2">
+                    <div className="w-full h-3.5 bg-black rounded-full overflow-hidden my-2">
                       <div
                         style={{ width: `${roomEnemyHp}%` }}
                         className="h-full bg-gradient-to-r from-[#FF1744] via-amber-400 to-emerald-400 transition-all"
@@ -3140,7 +3140,7 @@ export default function VisualAnimeGamesSpace({
                       <button
                         key={idx}
                         onClick={() => handleRadarPick(idx)}
-                        className="bg-[#161626] hover:bg-[#FF1744] text-white border border-white/15 rounded-2xl py-3 px-4 text-xs sm:text-sm font-black transition cursor-pointer"
+                        className="bg-[#161626] hover:bg-[#FF1744] text-white rounded-2xl py-3 px-4 text-xs sm:text-sm font-black transition cursor-pointer"
                       >
                         {opt}
                       </button>
@@ -3156,11 +3156,11 @@ export default function VisualAnimeGamesSpace({
                 <div className="space-y-1.5 relative z-20">
                   <div className="flex justify-between items-center text-xs sm:text-sm font-black">
                     <span className="text-emerald-300">زعيم الدانجون: ملك الظلال المدرّع</span>
-                    <span className="bg-red-600/30 border border-red-500 px-2.5 py-0.5 rounded-full text-white font-mono">
+                    <span className="bg-red-600/30 px-2.5 py-0.5 rounded-full text-white font-mono">
                       {bossHp}% HP
                     </span>
                   </div>
-                  <div className="w-full h-3.5 bg-black/90 rounded-full overflow-hidden border border-emerald-400/40">
+                  <div className="w-full h-3.5 bg-black/90 rounded-full overflow-hidden">
                     <div
                       style={{ width: `${bossHp}%` }}
                       className="h-full bg-gradient-to-r from-[#FF1744] via-amber-400 to-emerald-400 transition-all"
@@ -3193,7 +3193,7 @@ export default function VisualAnimeGamesSpace({
                   <span className="bg-yellow-500 text-black text-xs font-black px-3.5 py-1 rounded-full">
                     🗼 الطابق القتالي: #{towerFloor}
                   </span>
-                  <span className="text-xs font-black px-3 py-1 rounded-full border border-sky-400 text-sky-300">
+                  <span className="text-xs font-black px-3 py-1 rounded-full text-sky-300 bg-white/[0.06]">
                     {towerShield ? '🛡️ درع النين مفعّل' : '⚠️ بدون درع'}
                   </span>
                 </div>
@@ -3258,9 +3258,7 @@ export default function VisualAnimeGamesSpace({
                 disabled={ultimateCharge < 100}
                 className={`px-4 py-2.5 rounded-2xl text-xs font-black flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
                   ultimateCharge >= 100
-                    ? 'bg-gradient-to-r from-[#FF1744] via-amber-400 to-[#FF1744] text-black shadow-[0_0_25px_#FF1744] animate-pulse'
-                    : 'bg-white/5 text-neutral-500 border border-white/10'
-                }`}
+                    ? 'bg-gradient-to-r from-[#FF1744] via-amber-400 to-[#FF1744] text-black shadow-[0_0_25px_#FF1744] animate-pulse' : 'bg-white/5 text-neutral-500'}`}
               >
                 <Flame size={15} />
                 <span>ضربة قاضية ULTIMATE</span>
@@ -3310,7 +3308,7 @@ export default function VisualAnimeGamesSpace({
                 </p>
 
                 {storyChapter && score >= targetToBeat && (
-                  <div className="mt-2 bg-emerald-500/15 border border-emerald-400/40 rounded-2xl p-3 text-xs space-y-1">
+                  <div className="mt-2 bg-emerald-500/15 rounded-2xl p-3 text-xs space-y-1">
                     <div className="font-black text-emerald-300">
                       🎉 اجتزت {storyChapter.titleAr} بنجاح!
                     </div>
@@ -3338,7 +3336,7 @@ export default function VisualAnimeGamesSpace({
                 </button>
                 <button
                   onClick={() => setAppPhase('TITLE_LOBBY')}
-                  className="bg-amber-500/20 border border-amber-400/40 text-amber-300 font-black py-3 rounded-2xl text-xs cursor-pointer"
+                  className="bg-amber-500/20 text-amber-300 font-black py-3 rounded-2xl text-xs cursor-pointer"
                 >
                   تغيير البطل
                 </button>

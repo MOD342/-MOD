@@ -50,7 +50,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
   const [selectedSeason, setSelectedSeason] = useState('now');
   const [selectedYear, setSelectedYear] = useState(currentYear);
   const [animeList, setAnimeList] = useState<any[]>(() => {
-    const cached = clientCache.get<any[]>('client_season_v2_now_' + currentYear);
+    const cached = clientCache.get<any[]>('client_season_v3_now_' + currentYear);
     return (cached && cached.length > 0) ? sanitizeSeasonList(cached) : getCuratedSeasonAnime();
   });
   const [page, setPage] = useState(1);
@@ -73,7 +73,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
 
   // Fetch season data via 3-tier Cloud Catalog (Device -> Shared Cloud -> Live)
   const loadSeasonData = useCallback(async (season: string, year: number, forceBypass = false) => {
-    const cacheKey = `client_season_v2_${season}_${year}`;
+    const cacheKey = `client_season_v3_${season}_${year}`;
     const cached = !forceBypass ? clientCache.get<any[]>(cacheKey) : null;
     const validCached = cached ? sanitizeSeasonList(cached) : null;
     setFetchError(false);
@@ -96,7 +96,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
       let lastHasNext = false;
       let serverConfirmedEmpty = false;
       const data = await cloudCatalogService.getBundleWithCloud<any[]>({
-        bundleId: `season_v2_${season}_${year}`,
+        bundleId: `season_v3_${season}_${year}`,
         kind: 'season',
         freshTtlMs: isDynamic ? 6 * 60 * 60 * 1000 : 30 * 24 * 60 * 60 * 1000,
         staleTtlMs: isDynamic ? 7 * 24 * 60 * 60 * 1000 : 90 * 24 * 60 * 60 * 1000,
@@ -162,7 +162,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
       }
       setAnimeList((prev) => {
         const merged = sanitizeSeasonList([...prev, ...incoming]);
-        clientCache.set(`client_season_v2_${selectedSeason}_${selectedYear}`, merged, 6 * 60 * 60 * 1000);
+        clientCache.set(`client_season_v3_${selectedSeason}_${selectedYear}`, merged, 6 * 60 * 60 * 1000);
         return merged;
       });
       setPage(nextPage);
@@ -254,7 +254,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
             {loading ? (
               [...Array(10)].map((_, i) => (
-                <div key={i} className="aspect-[3/4] bg-neutral-900 rounded-2xl animate-pulse border border-neutral-800"></div>
+                <div key={i} className="aspect-[3/4] bg-neutral-900/80 rounded-2xl animate-pulse"></div>
               ))
             ) : animeList.length > 0 ? (
               animeList.map((anime: any, idx: number) => {
@@ -285,7 +285,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
                       });
                       clientCache.prefetchDetails(targetId);
                     }}
-                    className="theme-keep-dark cursor-pointer relative rounded-2xl overflow-hidden group border border-neutral-800 hover:border-purple-500/50 transition-all duration-300 aspect-[3/4] bg-neutral-900 hover:shadow-lg hover:shadow-purple-500/10"
+                    className="theme-keep-dark cursor-pointer relative rounded-2xl overflow-hidden group transition-all duration-300 aspect-[3/4] bg-neutral-900 shadow-md hover:-translate-y-0.5 hover:shadow-lg hover:shadow-purple-500/15"
                   >
                     <ContainedArtwork
                       src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
@@ -343,7 +343,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
                 );
               })
             ) : (
-              <div className="col-span-full py-16 text-center text-neutral-500 flex flex-col items-center justify-center gap-3 bg-neutral-900/20 rounded-2xl border border-neutral-800/40">
+              <div className="col-span-full py-16 text-center text-neutral-500 flex flex-col items-center justify-center gap-3 bg-neutral-900/35 rounded-2xl">
                 {fetchError ? (
                   <AlertCircle size={42} className="text-rose-500" />
                 ) : (
@@ -376,7 +376,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
                 type="button"
                 onClick={loadMoreSeason}
                 disabled={loadingMore}
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-neutral-900 border border-neutral-700 hover:border-purple-500 text-white text-xs font-black transition active:scale-95 cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-black shadow-md transition active:scale-95 cursor-pointer disabled:opacity-60"
               >
                 {loadingMore ? (
                   <>

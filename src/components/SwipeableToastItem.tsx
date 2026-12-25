@@ -216,12 +216,12 @@ export const SwipeableToastItem: React.FC<SwipeableToastItemProps> = ({
       }
       whileDrag={{ scale: 0.985, cursor: 'grabbing' }}
       onClick={handleCardClick}
-      className={`pointer-events-auto touch-pan-y w-full bg-[#0a0d14]/95 backdrop-blur-md rounded-2xl border ${borderColor} p-3.5 ${glowColor} flex items-start gap-3 relative overflow-hidden select-none cursor-grab active:cursor-grabbing transition-colors hover:bg-[#0e121c]/95`}
+      className={`pointer-events-auto touch-pan-y w-full bg-[#0a0d14]/95 backdrop-blur-md rounded-2xl ${borderColor} p-3.5 ${glowColor} flex items-start gap-3 relative overflow-hidden select-none cursor-grab active:cursor-grabbing transition-colors hover:bg-[#0e121c]/95`}
       role="status"
       aria-live="polite"
     >
       {/* Content Image/Icon Thumbnail */}
-      <div className="w-10 h-10 rounded-xl bg-[#141a29] border border-white/10 flex items-center justify-center shrink-0 overflow-hidden relative">
+      <div className="w-10 h-10 rounded-xl bg-[#141a29] flex items-center justify-center shrink-0 overflow-hidden relative">
         {toast.imageUrl ? (
           <img
             src={toast.imageUrl}

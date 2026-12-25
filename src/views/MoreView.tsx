@@ -195,7 +195,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
             onClick={() => void shareContent(buildAppSharePayload())}
             aria-label="مشاركة التطبيق"
             title="مشاركة التطبيق مع الأصدقاء"
-            className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-200 hover:text-emerald-400 flex items-center justify-center transition cursor-pointer shrink-0"
+            className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl bg-white/5 hover:bg-white/10 text-neutral-200 hover:text-emerald-400 flex items-center justify-center transition cursor-pointer shrink-0"
           >
             <Share2 size={17} />
           </button>
@@ -219,7 +219,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
             onPointerDown={() => preloadViewChunk('profile')}
             onMouseEnter={() => preloadViewChunk('profile')}
             onClick={() => onNavigate('profile')}
-            className="bg-[#111115] hover:bg-[#16161c] border border-white/5 hover:border-white/15 rounded-2xl p-3.5 flex flex-col gap-3 shadow-lg cursor-pointer transition-colors"
+            className="bg-[#111115] hover:bg-[#16161c] rounded-2xl p-3.5 flex flex-col gap-3 shadow-lg cursor-pointer transition-colors"
             id="user_authenticated_profile"
           >
             <div className="flex items-center justify-between gap-3">
@@ -236,7 +236,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
                     fallbackBorderClass="ring-2 ring-neutral-800"
                     compact
                   />
-                  <div className="absolute -bottom-1 -left-1 z-30 bg-[#FF1744] text-white text-[9px] font-black px-1.5 py-0.5 rounded-full border border-black flex items-center gap-0.5">
+                  <div className="absolute -bottom-1 -left-1 z-30 bg-[#FF1744] text-white text-[9px] font-black px-1.5 py-0.5 rounded-full flex items-center gap-0.5">
                     <Star size={8} className="fill-white" />
                     <span>{currentLevel}</span>
                   </div>
@@ -272,7 +272,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
               </div>
 
               {/* الكوينز */}
-              <div className="shrink-0 bg-yellow-500/10 border border-yellow-500/20 px-2.5 py-1.5 rounded-xl flex items-center gap-1 text-yellow-400">
+              <div className="shrink-0 bg-yellow-500/10 px-2.5 py-1.5 rounded-xl flex items-center gap-1 text-yellow-400">
                 <Coins size={13} />
                 <span className="text-xs font-black tabular-nums">{userData?.coins || 0}</span>
               </div>
@@ -283,7 +283,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
               <span className="text-[10px] text-neutral-400 font-medium shrink-0">
                 {currentLevel >= MAX_ACCOUNT_LEVEL ? 'المستوى 100 (القمة)' : `المستوى ${currentLevel}`}
               </span>
-              <div className="flex-1 h-2 bg-black rounded-full overflow-hidden border border-white/5">
+              <div className="flex-1 h-2 bg-black rounded-full overflow-hidden">
                 <div 
                   className="h-full rounded-full bg-gradient-to-r from-[#FF1744] to-rose-500 transition-all duration-500"
                   style={{ width: `${levelProgress}%` }}
@@ -298,7 +298,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
             initial={{ opacity: 0, y: 8 }} 
             animate={{ opacity: 1, y: 0 }} 
             exit={{ opacity: 0, y: -8 }}
-            className="bg-[#111115] border border-white/5 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-lg"
+            className="bg-[#111115] rounded-2xl p-4 flex items-center justify-between gap-3 shadow-lg"
             id="user_anonymous_welcome"
           >
             <div className="flex items-center gap-3 min-w-0">
@@ -327,7 +327,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
         onPointerDown={() => preloadViewChunk('history')}
         onMouseEnter={() => preloadViewChunk('history')}
         onClick={() => onNavigate('history')}
-        className="w-full min-h-[60px] bg-[#111115] hover:bg-[#16161d] border border-white/10 hover:border-[#FF1744]/40 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-right transition-colors active:scale-[0.99] cursor-pointer"
+        className="w-full min-h-[60px] bg-[#111115] hover:bg-[#16161d] hover:border-[#FF1744]/40 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-right transition-colors active:scale-[0.99] cursor-pointer"
       >
         <div className="flex items-center gap-3 min-w-0">
           <MoreTileEmojiArt id="history" className="w-10 h-10 shrink-0" />
@@ -362,7 +362,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
           if (visibleItems.length === 0) return null;
 
           return (
-            <div key={catIdx} className="bg-[#111115] border border-white/5 rounded-2xl p-3 space-y-2.5 h-full">
+            <div key={catIdx} className="bg-[#111115] rounded-2xl p-3 space-y-2.5 h-full">
               <h4 className="text-xs font-bold text-neutral-300 px-1 pb-1.5 border-b border-white/[0.06] select-none">
                 {cat.title}
               </h4>
@@ -394,7 +394,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
                           onNavigate(item.id);
                         }
                       }}
-                      className="group relative overflow-hidden min-h-[92px] bg-[#161620] hover:bg-[#1e1e2b] border border-white/[0.08] hover:border-white/25 rounded-2xl py-2 px-2 flex flex-col items-center justify-between gap-1 transition-all duration-200 active:scale-95 cursor-pointer"
+                      className="group relative overflow-hidden min-h-[92px] bg-[#161620] hover:bg-[#1e1e2b] rounded-2xl py-2 px-2 flex flex-col items-center justify-between gap-1 transition-all duration-200 active:scale-95 cursor-pointer"
                       id={`btn_more_menu_${item.id}`}
                     >
                       <div
@@ -421,7 +421,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
       {user && (
         <button 
           onClick={handleLogout}
-          className="w-full min-h-[46px] bg-red-500/10 hover:bg-red-500/15 text-[#FF1744] border border-red-500/20 py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 font-bold transition-all text-xs cursor-pointer"
+          className="w-full min-h-[46px] bg-red-500/10 hover:bg-red-500/15 text-[#FF1744] py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 font-bold transition-all text-xs cursor-pointer"
           id="btn_logout_more"
         >
           <LogOut size={15} /> 

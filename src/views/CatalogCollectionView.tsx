@@ -190,8 +190,7 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
                 <div
                   key={i}
                   className={`${
-                    isListMode ? 'h-32 rounded-xl' : 'aspect-[3/4]'
-                  } bg-neutral-900 animate-pulse border border-white/10`}
+                    isListMode ? 'h-32 rounded-xl' : 'aspect-[3/4]'} bg-neutral-900 animate-pulse `}
                 />
               ))
             ) : (
@@ -234,7 +233,7 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
                         });
                         clientCache.prefetchDetails(anime._id);
                       }}
-                      className="cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-amber-500/60 rounded-xl transition-all overflow-hidden shadow-md min-h-[124px] sm:min-h-[132px]"
+                      className="cursor-pointer group flex items-stretch bg-neutral-900/95 hover:border-amber-500/60 rounded-xl transition-all overflow-hidden shadow-md min-h-[124px] sm:min-h-[132px]"
                     >
                       <div className="w-24 sm:w-28 shrink-0 bg-neutral-950 border-l border-white/10 relative overflow-hidden">
                         <ContainedArtwork
@@ -264,13 +263,10 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
                         </h5>
 
                         <div className="flex flex-wrap items-center justify-start gap-1.5 text-[10px] sm:text-xs font-bold">
-                          <span className={`px-2 py-0.5 rounded-lg font-black border ${
+                          <span className={`px-2 py-0.5 rounded-lg font-black ${
                             isDubbed
-                              ? 'bg-emerald-600/20 border-emerald-500/30 text-emerald-300'
-                              : isMovies
-                              ? 'bg-rose-600/20 border-rose-500/30 text-rose-300'
-                              : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
-                          }`}>
+                              ? 'bg-emerald-600/20 border-emerald-500/30 text-emerald-300' : isMovies
+                              ? 'bg-rose-600/20 border-rose-500/30 text-rose-300' : 'bg-amber-500/15 border-amber-500/30 text-amber-300'}`}>
                             {badgeText}
                           </span>
                           <span className="bg-neutral-800 text-neutral-200 px-2 py-0.5 rounded-lg flex items-center gap-1" dir="ltr">
@@ -278,7 +274,7 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
                             <span>{shortType}</span>
                           </span>
                           {ratingVal && (
-                            <span className="bg-yellow-500/15 border border-yellow-500/30 text-yellow-400 px-2 py-0.5 rounded-lg flex items-center gap-1" dir="ltr">
+                            <span className="bg-yellow-500/15 text-yellow-400 px-2 py-0.5 rounded-lg flex items-center gap-1" dir="ltr">
                               <Star size={10} fill="currentColor" />
                               <span>{ratingVal}</span>
                             </span>
@@ -288,7 +284,7 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
                         {anime.genres?.length > 0 && (
                           <div className="flex flex-wrap items-center justify-start gap-1 text-[10px] text-neutral-400 font-bold">
                             {anime.genres.slice(0, 3).map((g: string, gIdx: number) => (
-                              <span key={gIdx} className="bg-neutral-950/90 border border-white/10 text-neutral-300 px-2 py-0.5 rounded-md">
+                              <span key={gIdx} className="bg-neutral-950/90 text-neutral-300 px-2 py-0.5 rounded-md">
                                 {g}
                               </span>
                             ))}
@@ -296,7 +292,7 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
                         )}
                       </div>
 
-                      <div className="w-9 h-9 self-center rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 group-hover:bg-amber-500 group-hover:text-black flex items-center justify-center shrink-0 transition-colors ml-2.5">
+                      <div className="w-9 h-9 self-center rounded-xl bg-amber-500/15 text-amber-400 group-hover:bg-amber-500 group-hover:text-black flex items-center justify-center shrink-0 transition-colors ml-2.5">
                         <Play size={15} fill="currentColor" />
                       </div>
                     </div>
@@ -339,11 +335,11 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
 
                     <div className="absolute top-1.5 inset-x-1.5 z-10 flex items-center justify-between gap-1 pointer-events-none" dir="ltr">
                       <div className="flex items-center gap-1">
-                        <span className="bg-black/85 text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black border border-white/15 uppercase tracking-tight">
+                        <span className="bg-black/85 text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black uppercase tracking-tight">
                           {shortType}
                         </span>
                         {ratingVal && (
-                          <span className="bg-black/85 text-yellow-400 px-1.5 py-0.5 rounded flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black border border-white/15">
+                          <span className="bg-black/85 text-yellow-400 px-1.5 py-0.5 rounded flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black">
                             <Star size={8} fill="currentColor" />
                             <span>{ratingVal}</span>
                           </span>
@@ -375,7 +371,7 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
           </div>
 
           {!loading && items.length === 0 && (
-            <div className="text-center py-16 m-4 bg-neutral-900/20 rounded-2xl border border-neutral-800/40 space-y-3">
+            <div className="text-center py-16 m-4 bg-neutral-900/20 rounded-2xl space-y-3">
               <AlertCircle className={`mx-auto ${fetchError ? 'text-rose-500' : 'text-neutral-500'}`} size={36} />
               <div className="space-y-1">
                 <h3 className="text-sm font-bold text-neutral-300">
@@ -404,14 +400,14 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
             <button
               onClick={handlePrevPage}
               disabled={loading || refreshing}
-              className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-black text-white transition active:scale-95 disabled:opacity-50 cursor-pointer"
+              className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-xs font-black text-white transition active:scale-95 disabled:opacity-50 cursor-pointer"
             >
               <ChevronRight size={16} />
               <span>السابق</span>
             </button>
           )}
 
-          <div className="px-3.5 py-1.5 rounded-xl bg-neutral-950 border border-white/10 text-xs font-bold text-neutral-400">
+          <div className="px-3.5 py-1.5 rounded-xl bg-neutral-950 text-xs font-bold text-neutral-400">
             <span className="text-white font-black">{page}</span>
           </div>
 

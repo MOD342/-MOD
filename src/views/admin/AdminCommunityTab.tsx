@@ -122,7 +122,7 @@ export const AdminCommunityTab: React.FC = () => {
         {workspace === 'community' && (
           <div className="space-y-5">
             {/* Sub-Tabs Selector */}
-            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar bg-[#121215] border border-zinc-800/80 p-1.5 rounded-2xl">
+            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar bg-[#121215] p-1.5 rounded-2xl">
               <button
                 type="button"
                 onClick={() => setCommSubTab('members')}
@@ -176,7 +176,7 @@ export const AdminCommunityTab: React.FC = () => {
 
             {/* SUB-TAB 3.1: MEMBERS DIRECTORY */}
             {commSubTab === 'members' && (
-              <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+              <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
                 {/* Search & Filters */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className="relative">
@@ -216,7 +216,7 @@ export const AdminCommunityTab: React.FC = () => {
 
                 {/* Member Edit Drawer / Panel */}
                 {editingUser && (
-                  <div className="bg-zinc-950 border border-[#FF1744]/40 rounded-2xl p-4 space-y-4">
+                  <div className="bg-zinc-950 rounded-2xl p-4 space-y-4">
                     <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
                       <div className="flex items-center gap-2.5">
                         <div className="w-8 h-8 rounded-full bg-zinc-800 overflow-hidden flex items-center justify-center text-xs font-bold">
@@ -248,7 +248,7 @@ export const AdminCommunityTab: React.FC = () => {
                           min={0}
                           value={editingCoins}
                           onValueChange={setEditingCoins}
-                          className="w-full bg-zinc-900 border border-zinc-800 rounded-xl py-2 px-3 text-xs font-bold text-amber-400 text-center focus:outline-none"
+                          className="w-full bg-zinc-900 rounded-xl py-2 px-3 text-xs font-bold text-amber-400 text-center focus:outline-none"
                         />
                       </div>
                       <div>
@@ -261,7 +261,7 @@ export const AdminCommunityTab: React.FC = () => {
                             setEditingXP(safeVal);
                             setEditingLevel(calculateLevelAndXpFromTotal(safeVal).level);
                           }}
-                          className="w-full bg-zinc-900 border border-zinc-800 rounded-xl py-2 px-3 text-xs font-bold text-sky-400 text-center focus:outline-none"
+                          className="w-full bg-zinc-900 rounded-xl py-2 px-3 text-xs font-bold text-sky-400 text-center focus:outline-none"
                         />
                       </div>
                       <div>
@@ -275,7 +275,7 @@ export const AdminCommunityTab: React.FC = () => {
                             setEditingLevel(lvl);
                             setEditingXP(calculateTotalCumulativeXp(lvl, 0));
                           }}
-                          className="w-full bg-zinc-900 border border-zinc-800 rounded-xl py-2 px-3 text-xs font-bold text-emerald-400 text-center focus:outline-none"
+                          className="w-full bg-zinc-900 rounded-xl py-2 px-3 text-xs font-bold text-emerald-400 text-center focus:outline-none"
                         />
                       </div>
                     </div>
@@ -284,11 +284,9 @@ export const AdminCommunityTab: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setEditingIsMuted(!editingIsMuted)}
-                        className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-between cursor-pointer transition ${
+                        className={`p-2.5 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer transition ${
                           editingIsMuted
-                            ? 'bg-rose-500/15 border-rose-500/30 text-rose-400'
-                            : 'bg-zinc-900 border-zinc-800 text-zinc-400'
-                        }`}
+                            ? 'bg-rose-500/15 border-rose-500/30 text-rose-400' : 'bg-zinc-900 border-zinc-800 text-zinc-400'}`}
                       >
                         <span className="flex items-center gap-1.5">
                           <VolumeX size={14} /> كتم التعليقات
@@ -299,11 +297,9 @@ export const AdminCommunityTab: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setEditingIsGamesRestricted(!editingIsGamesRestricted)}
-                        className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-between cursor-pointer transition ${
+                        className={`p-2.5 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer transition ${
                           editingIsGamesRestricted
-                            ? 'bg-rose-500/15 border-rose-500/30 text-rose-400'
-                            : 'bg-zinc-900 border-zinc-800 text-zinc-400'
-                        }`}
+                            ? 'bg-rose-500/15 border-rose-500/30 text-rose-400' : 'bg-zinc-900 border-zinc-800 text-zinc-400'}`}
                       >
                         <span className="flex items-center gap-1.5">
                           <Gamepad2 size={14} /> تقييد الألعاب
@@ -314,11 +310,9 @@ export const AdminCommunityTab: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setEditingIsCoinsRestricted(!editingIsCoinsRestricted)}
-                        className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-between cursor-pointer transition ${
+                        className={`p-2.5 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer transition ${
                           editingIsCoinsRestricted
-                            ? 'bg-rose-500/15 border-rose-500/30 text-rose-400'
-                            : 'bg-zinc-900 border-zinc-800 text-zinc-400'
-                        }`}
+                            ? 'bg-rose-500/15 border-rose-500/30 text-rose-400' : 'bg-zinc-900 border-zinc-800 text-zinc-400'}`}
                       >
                         <span className="flex items-center gap-1.5">
                           <Coins size={14} /> تجميد الكوينز
@@ -328,7 +322,7 @@ export const AdminCommunityTab: React.FC = () => {
                     </div>
 
                     {/* VIP Membership Controls */}
-                    <div className="bg-zinc-900/70 border border-amber-500/25 rounded-xl p-3 space-y-2.5">
+                    <div className="bg-zinc-900/70 rounded-xl p-3 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-black text-amber-300 flex items-center gap-1.5">
                           <Crown size={14} />
@@ -351,7 +345,7 @@ export const AdminCommunityTab: React.FC = () => {
                             key={preset.label}
                             type="button"
                             onClick={() => handleSetUserVip(editingUser, preset.tier, preset.days)}
-                            className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[11px] font-bold cursor-pointer transition"
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px] font-bold cursor-pointer transition"
                           >
                             {preset.label}
                           </button>
@@ -360,7 +354,7 @@ export const AdminCommunityTab: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleSetUserVip(editingUser, 'none', 0)}
-                            className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-[11px] font-bold cursor-pointer transition"
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[11px] font-bold cursor-pointer transition"
                           >
                             إزالة VIP
                           </button>
@@ -369,7 +363,7 @@ export const AdminCommunityTab: React.FC = () => {
                     </div>
 
                     {/* Direct Store & Custom Items Grant / Revoke Manager */}
-                    <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3 space-y-3">
+                    <div className="bg-zinc-900/70 rounded-xl p-3 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-black text-white flex items-center gap-1.5">
                           <Sparkles size={14} className="text-amber-400" />
@@ -382,13 +376,13 @@ export const AdminCommunityTab: React.FC = () => {
 
                       {/* Existing Member Items */}
                       {Array.isArray(editingUser.purchasedItems) && editingUser.purchasedItems.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-1 bg-zinc-950/70 rounded-lg border border-zinc-800/70">
+                        <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-1 bg-zinc-950/70 rounded-lg">
                           {editingUser.purchasedItems.map((itemId: string) => {
                             const matched = (allKnownStoreItems || []).find((i: any) => i.id === itemId);
                             return (
                               <span
                                 key={itemId}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-200"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-900 text-[11px] text-zinc-200"
                               >
                                 <span className="truncate max-w-[140px]">{matched?.name || itemId}</span>
                                 <button
@@ -439,7 +433,7 @@ export const AdminCommunityTab: React.FC = () => {
                           return (
                             <div
                               key={`grant-${item.id}`}
-                              className="flex items-center justify-between gap-2 p-2 rounded-lg bg-zinc-950/80 border border-zinc-800/80"
+                              className="flex items-center justify-between gap-2 p-2 rounded-lg bg-zinc-950/80"
                             >
                               <div className="min-w-0">
                                 <div className="text-[11px] font-bold text-white truncate flex items-center gap-1">
@@ -530,10 +524,10 @@ export const AdminCommunityTab: React.FC = () => {
                       return (
                         <div
                           key={`member-${u.uid || u.id || uIdx}-${uIdx}`}
-                          className="bg-zinc-950/60 border border-zinc-800/70 hover:border-zinc-700/80 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition"
+                          className="bg-zinc-950/60 hover:border-zinc-700/80 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-9 h-9 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center font-bold text-xs text-zinc-300 overflow-hidden shrink-0">
+                            <div className="w-9 h-9 rounded-full bg-zinc-900 flex items-center justify-center font-bold text-xs text-zinc-300 overflow-hidden shrink-0">
                               {u.photoURL ? (
                                 <img src={u.photoURL} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                               ) : (
@@ -546,12 +540,7 @@ export const AdminCommunityTab: React.FC = () => {
                                 {memberRole !== 'user' && (
                                   <span
                                     className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${
-                                      memberRole === 'owner'
-                                        ? 'bg-rose-500/15 text-rose-400 border border-rose-500/25'
-                                        : memberRole === 'admin'
-                                          ? 'bg-amber-500/15 text-amber-400 border border-amber-500/25'
-                                          : 'bg-violet-500/15 text-violet-400 border border-violet-500/25'
-                                    }`}
+                                      memberRole ==='owner' ? 'bg-rose-500/15 text-rose-400 border-rose-500/25' : memberRole ==='admin' ? 'bg-amber-500/15 text-amber-400 border-amber-500/25' : 'bg-violet-500/15 text-violet-400 border-violet-500/25'}`}
                                   >
                                     {memberRole === 'owner' ? 'المالك' : memberRole === 'admin' ? 'مدير' : 'مشرف'}
                                   </span>
@@ -563,7 +552,7 @@ export const AdminCommunityTab: React.FC = () => {
                                   {u.coins || 0} كوينز
                                 </span>
                                 {isUserVipActive(u) && (
-                                  <span className="text-[9px] bg-amber-400/20 border border-amber-400/40 text-amber-300 px-1.5 py-0.5 rounded font-bold">
+                                  <span className="text-[9px] bg-amber-400/20 text-amber-300 px-1.5 py-0.5 rounded font-bold">
                                     {u.vipTier === 'vip_plus' ? 'VIP+' : 'VIP'}
                                   </span>
                                 )}
@@ -590,7 +579,7 @@ export const AdminCommunityTab: React.FC = () => {
                                 setEditingIsGamesRestricted(u.isGamesRestricted || false);
                                 setEditingIsCoinsRestricted(u.isCoinsRestricted || false);
                               }}
-                              className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-[11px] font-bold cursor-pointer transition"
+                              className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-[11px] font-bold cursor-pointer transition"
                             >
                               تعديل
                             </button>
@@ -602,7 +591,7 @@ export const AdminCommunityTab: React.FC = () => {
                                   setUserIdInput(u.username || u.uid);
                                   setCommSubTab('roles');
                                 }}
-                                className="px-2.5 py-1.5 rounded-lg bg-violet-500/10 hover:bg-violet-500/20 border border-violet-500/20 text-violet-300 text-[11px] font-bold cursor-pointer transition"
+                                className="px-2.5 py-1.5 rounded-lg bg-violet-500/10 hover:bg-violet-500/20 text-violet-300 text-[11px] font-bold cursor-pointer transition"
                               >
                                 الرتبة
                               </button>
@@ -614,7 +603,7 @@ export const AdminCommunityTab: React.FC = () => {
                                 navigator.clipboard.writeText(idStr);
                                 notify(`تم نسخ المعرّف: ${idStr}`);
                               }}
-                              className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white cursor-pointer transition"
+                              className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer transition"
                               title="نسخ المعرّف"
                             >
                               <Copy size={13} />
@@ -623,7 +612,7 @@ export const AdminCommunityTab: React.FC = () => {
                             {u.uid !== auth.currentUser?.uid && !isStaffEmail(u.email) && (
                               <button
                                 onClick={() => handleBan(u.uid)}
-                                className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-400 text-[11px] font-bold cursor-pointer transition"
+                                className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[11px] font-bold cursor-pointer transition"
                               >
                                 حظر
                               </button>
@@ -641,7 +630,7 @@ export const AdminCommunityTab: React.FC = () => {
             {commSubTab === 'roles' && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 {/* Assign Role Card */}
-                <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+                <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
                   <div>
                     <h2 className="text-sm font-black text-white">تعيين أو تعديل رتبة عضو</h2>
                     <p className="text-[11px] text-zinc-400 mt-0.5">ترقية عضو إلى مشرف أو مدير أو سحب الرتبة</p>
@@ -663,7 +652,7 @@ export const AdminCommunityTab: React.FC = () => {
                     </div>
 
                     {!selectedSearchUser && (
-                      <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl divide-y divide-zinc-900 max-h-44 overflow-y-auto">
+                      <div className="bg-zinc-950 rounded-xl divide-y divide-zinc-900 max-h-44 overflow-y-auto">
                         {suggestedRoleUsers.map((u, sIdx) => (
                           <button
                             type="button"
@@ -685,7 +674,7 @@ export const AdminCommunityTab: React.FC = () => {
                     )}
 
                     {selectedSearchUser && (
-                      <div className="flex items-center justify-between bg-zinc-900 border border-zinc-700 p-2.5 rounded-xl text-xs">
+                      <div className="flex items-center justify-between bg-zinc-900 p-2.5 rounded-xl text-xs">
                         <div>
                           <span className="text-zinc-400">العضو المختار: </span>
                           <strong className="text-white">{selectedSearchUser.displayName}</strong>
@@ -724,7 +713,7 @@ export const AdminCommunityTab: React.FC = () => {
                 </div>
 
                 {/* Current Staff List */}
-                <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+                <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
                   <div>
                     <h2 className="text-sm font-black text-white">طاقم الإشراف الحالي</h2>
                     <p className="text-[11px] text-zinc-400 mt-0.5">التحكم في الصلاحيات الفرعية أو إعفاء المشرفين</p>
@@ -736,7 +725,7 @@ export const AdminCommunityTab: React.FC = () => {
                       return (
                         <div
                           key={`staff-${u.uid || u.id || stIdx}-${stIdx}`}
-                          className="bg-zinc-950/60 border border-zinc-800/80 rounded-xl p-3 space-y-2.5"
+                          className="bg-zinc-950/60 rounded-xl p-3 space-y-2.5"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div>
@@ -773,7 +762,7 @@ export const AdminCommunityTab: React.FC = () => {
                                       canViewRoles: d.canViewRoles ?? false
                                     });
                                   }}
-                                  className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-[11px] font-bold cursor-pointer"
+                                  className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-[11px] font-bold cursor-pointer"
                                 >
                                   الصلاحيات
                                 </button>
@@ -781,7 +770,7 @@ export const AdminCommunityTab: React.FC = () => {
                                 {role === 'owner' && (
                                   <button
                                     onClick={() => setConfirmDemoteUid(u.uid)}
-                                    className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-400 text-[11px] font-bold cursor-pointer"
+                                    className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[11px] font-bold cursor-pointer"
                                   >
                                     إعفاء
                                   </button>
@@ -791,7 +780,7 @@ export const AdminCommunityTab: React.FC = () => {
                           </div>
 
                           {confirmDemoteUid === u.uid && (
-                            <div className="flex items-center justify-between bg-zinc-900 p-2.5 rounded-lg border border-rose-500/30">
+                            <div className="flex items-center justify-between bg-zinc-900 p-2.5 rounded-lg">
                               <span className="text-[11px] text-zinc-200 font-bold">
                                 تأكيد سحب الإشراف من {profile.displayName}؟
                               </span>
@@ -818,7 +807,7 @@ export const AdminCommunityTab: React.FC = () => {
 
                   {/* Moderator Custom Permissions Editor */}
                   {editingPermissionsMod && (
-                    <div className="bg-zinc-950 border border-zinc-700 rounded-xl p-4 space-y-3">
+                    <div className="bg-zinc-950 rounded-xl p-4 space-y-3">
                       <div className="flex items-center justify-between">
                         <h4 className="text-xs font-bold text-white">تخصيص صلاحيات المشرف</h4>
                         <button
@@ -843,11 +832,9 @@ export const AdminCommunityTab: React.FC = () => {
                               onClick={() =>
                                 setModCustomPerms(prev => ({ ...prev, [perm.key]: !(prev as any)[perm.key] }))
                               }
-                              className={`p-2.5 rounded-lg border flex items-center justify-between font-bold cursor-pointer transition ${
+                              className={`p-2.5 rounded-lg flex items-center justify-between font-bold cursor-pointer transition ${
                                 active
-                                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                                  : 'bg-zinc-900 border-zinc-800 text-zinc-400'
-                              }`}
+                                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300' : 'bg-zinc-900 border-zinc-800 text-zinc-400'}`}
                             >
                               <span>{perm.label}</span>
                               <span>{active ? '✓' : '×'}</span>
@@ -909,7 +896,7 @@ export const AdminCommunityTab: React.FC = () => {
                 }
               };
               return (
-                <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-4 sm:p-5 space-y-5">
+                <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
                     <div>
                       <h2 className="text-sm font-black text-white flex items-center gap-2">
@@ -920,13 +907,13 @@ export const AdminCommunityTab: React.FC = () => {
                         ابحث عن أي عضو بالاسم أو اليوزر أو البريد لتحديد سبب الحظر وإبعاده أو استعادته فوراً
                       </p>
                     </div>
-                    <span className="px-3 py-1 rounded-full bg-rose-500/10 border border-rose-500/25 text-rose-300 text-[11px] font-black tabular-nums">
+                    <span className="px-3 py-1 rounded-full bg-rose-500/10 text-rose-300 text-[11px] font-black tabular-nums">
                       المحظورون: {bannedUsers.length}
                     </span>
                   </div>
 
                   {/* Interactive Ban Form */}
-                  <div className="bg-zinc-950/70 p-4 rounded-2xl border border-zinc-800/80 space-y-3.5">
+                  <div className="bg-zinc-950/70 p-4 rounded-2xl space-y-3.5">
                     <AdminUserPicker
                       users={allUsers}
                       value={userIdInput}
@@ -945,11 +932,9 @@ export const AdminCommunityTab: React.FC = () => {
                             key={preset}
                             type="button"
                             onClick={() => setBanReasonInput(preset)}
-                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                               banReasonInput === preset
-                                ? 'bg-rose-500/20 border-rose-500/50 text-rose-200'
-                                : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
-                            }`}
+                                ? 'bg-rose-500/20 border-rose-500/50 text-rose-200' : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'}`}
                           >
                             {preset}
                           </button>
@@ -1013,7 +998,7 @@ export const AdminCommunityTab: React.FC = () => {
                           return (
                             <div
                               key={`ban-${uid || bIdx}-${bIdx}`}
-                              className="bg-zinc-950/70 border border-zinc-800/80 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                              className="bg-zinc-950/70 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                             >
                               <div className="flex items-start gap-3 min-w-0">
                                 {avatar ? (
@@ -1021,10 +1006,10 @@ export const AdminCommunityTab: React.FC = () => {
                                     src={avatar}
                                     alt=""
                                     referrerPolicy="no-referrer"
-                                    className="w-10 h-10 rounded-full object-cover shrink-0 bg-zinc-900 border border-rose-500/30"
+                                    className="w-10 h-10 rounded-full object-cover shrink-0 bg-zinc-900"
                                   />
                                 ) : (
-                                  <div className="w-10 h-10 rounded-full bg-rose-500/10 border border-rose-500/25 flex items-center justify-center shrink-0">
+                                  <div className="w-10 h-10 rounded-full bg-rose-500/10 flex items-center justify-center shrink-0">
                                     <UserIcon size={16} className="text-rose-400" />
                                   </div>
                                 )}
@@ -1040,7 +1025,7 @@ export const AdminCommunityTab: React.FC = () => {
                                       <span className="text-[10px] text-zinc-500">• {dateStr}</span>
                                     )}
                                   </div>
-                                  <div className="text-[11px] font-bold text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-lg px-2.5 py-1 inline-block">
+                                  <div className="text-[11px] font-bold text-rose-300 bg-rose-500/10 rounded-lg px-2.5 py-1 inline-block">
                                     السبب: {b.reason || 'مخالفة شروط الاستخدام'}
                                   </div>
                                   <div className="flex items-center gap-1.5 text-[10px] text-zinc-500 font-mono" dir="ltr">
@@ -1062,7 +1047,7 @@ export const AdminCommunityTab: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => handleUnban(uid)}
-                                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-black cursor-pointer transition shrink-0 self-end sm:self-center"
+                                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-black cursor-pointer transition shrink-0 self-end sm:self-center"
                               >
                                 فك الحظر
                               </button>
@@ -1080,7 +1065,7 @@ export const AdminCommunityTab: React.FC = () => {
             {commSubTab === 'promos' && (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 {/* Create Promo Code + Active Codes List */}
-                <div className="lg:col-span-2 bg-[#121215] border border-zinc-800/80 rounded-2xl p-5 space-y-5">
+                <div className="lg:col-span-2 bg-[#121215] rounded-2xl p-5 space-y-5">
                   <div className="border-b border-zinc-800/80 pb-3">
                     <h2 className="text-sm font-black text-white flex items-center gap-2">
                       <Ticket size={16} className="text-amber-400" />
@@ -1092,7 +1077,7 @@ export const AdminCommunityTab: React.FC = () => {
                   </div>
 
                   {/* Create Form */}
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 bg-zinc-950/70 p-3.5 rounded-xl border border-zinc-800">
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 bg-zinc-950/70 p-3.5 rounded-xl">
                     <div>
                       <label className="block text-[10px] text-zinc-400 font-bold mb-1">رمز الكود</label>
                       <input
@@ -1112,7 +1097,7 @@ export const AdminCommunityTab: React.FC = () => {
                         min={0}
                         value={newPromoCoins}
                         onValueChange={setNewPromoCoins}
-                        className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white text-center focus:outline-none"
+                        className="w-full bg-zinc-900 rounded-xl px-3 py-2 text-xs font-bold text-white text-center focus:outline-none"
                       />
                     </div>
                     <div>
@@ -1121,7 +1106,7 @@ export const AdminCommunityTab: React.FC = () => {
                         min={0}
                         value={newPromoXp}
                         onValueChange={setNewPromoXp}
-                        className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white text-center focus:outline-none"
+                        className="w-full bg-zinc-900 rounded-xl px-3 py-2 text-xs font-bold text-white text-center focus:outline-none"
                       />
                     </div>
                     <div>
@@ -1130,7 +1115,7 @@ export const AdminCommunityTab: React.FC = () => {
                         min={1}
                         value={newPromoMaxUses}
                         onValueChange={setNewPromoMaxUses}
-                        className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white text-center focus:outline-none"
+                        className="w-full bg-zinc-900 rounded-xl px-3 py-2 text-xs font-bold text-white text-center focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1155,7 +1140,7 @@ export const AdminCommunityTab: React.FC = () => {
                         return (
                           <div
                             key={`promo-${promo.id || pIdx}-${pIdx}`}
-                            className="bg-zinc-950/70 border border-zinc-800/80 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                            className="bg-zinc-950/70 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                           >
                             <div className="flex items-center gap-3">
                               <button
@@ -1163,7 +1148,7 @@ export const AdminCommunityTab: React.FC = () => {
                                   navigator.clipboard.writeText(promo.code);
                                   notify(`تم نسخ الكود: ${promo.code}`);
                                 }}
-                                className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 font-mono font-black text-xs flex items-center gap-1.5 cursor-pointer"
+                                className="px-3 py-1.5 rounded-xl bg-amber-500/10 text-amber-400 font-mono font-black text-xs flex items-center gap-1.5 cursor-pointer"
                                 title="نسخ الكود"
                               >
                                 <span>{promo.code}</span>
@@ -1185,17 +1170,15 @@ export const AdminCommunityTab: React.FC = () => {
                             <div className="flex items-center gap-2 self-end sm:self-auto">
                               <button
                                 onClick={() => handleTogglePromo(promo)}
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
                                   promo.active && !isExhausted
-                                    ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25'
-                                    : 'bg-zinc-900 text-zinc-400 border-zinc-800'
-                                }`}
+                                    ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25' : 'bg-zinc-900 text-zinc-400 border-zinc-800'}`}
                               >
                                 {isExhausted ? 'مكتمل العدد' : promo.active ? 'نشط (إيقاف)' : 'متوقف (تفعيل)'}
                               </button>
                               <button
                                 onClick={() => handleDeletePromo(promo.id)}
-                                className="p-1.5 rounded-lg bg-zinc-900 hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400 border border-zinc-800 cursor-pointer transition"
+                                className="p-1.5 rounded-lg bg-zinc-900 hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400 cursor-pointer transition"
                                 title="حذف الكود"
                               >
                                 <Trash2 size={13} />
@@ -1209,7 +1192,7 @@ export const AdminCommunityTab: React.FC = () => {
                 </div>
 
                 {/* Mass Grant Card */}
-                <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-5 space-y-4 h-fit">
+                <div className="bg-[#121215] rounded-2xl p-5 space-y-4 h-fit">
                   <div className="border-b border-zinc-800/80 pb-3">
                     <h3 className="text-sm font-black text-white flex items-center gap-2">
                       <Gift size={16} className="text-[#FF1744]" />
@@ -1241,7 +1224,7 @@ export const AdminCommunityTab: React.FC = () => {
                           min={0}
                           value={massGrantCoins}
                           onValueChange={setMassGrantCoins}
-                          className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-amber-400 text-center focus:outline-none"
+                          className="w-full bg-zinc-950 rounded-xl px-3 py-2 text-xs font-bold text-amber-400 text-center focus:outline-none"
                         />
                       </div>
                       <div>
@@ -1250,7 +1233,7 @@ export const AdminCommunityTab: React.FC = () => {
                           min={0}
                           value={massGrantXp}
                           onValueChange={setMassGrantXp}
-                          className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-sky-400 text-center focus:outline-none"
+                          className="w-full bg-zinc-950 rounded-xl px-3 py-2 text-xs font-bold text-sky-400 text-center focus:outline-none"
                         />
                       </div>
                     </div>

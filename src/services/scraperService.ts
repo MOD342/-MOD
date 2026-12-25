@@ -832,7 +832,7 @@ export class ScraperService {
       }));
     }
 
-    const cacheKey = `recent_episodes_okanime_primary_v3_page_${safePage}`;
+    const cacheKey = `recent_episodes_okanime_primary_v4_page_${safePage}`;
     const hasBadRecentTitle = (arr?: AnimeItem[] | null) =>
       !arr ||
       arr.length === 0 ||

@@ -104,7 +104,7 @@ export default function FavoritesView({ onBack, onAnimeClick }: { onBack: () => 
                     onMouseEnter={() => clientCache.prefetchDetails(targetId)}
                     className="cursor-pointer group relative"
                   >
-                    <div className="theme-keep-dark aspect-[3/4] rounded-xl overflow-hidden bg-[#121212] border border-neutral-800 group-hover:border-[#FF1744] transition-colors relative">
+                    <div className="theme-keep-dark aspect-[3/4] rounded-xl overflow-hidden bg-[#121212] group-hover:border-[#FF1744] transition-colors relative">
                       <ContainedArtwork
                         src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
                         alt={getUnifiedWorkTitle(anime, 'Anime')}
@@ -127,7 +127,7 @@ export default function FavoritesView({ onBack, onAnimeClick }: { onBack: () => 
               })}
             </div>
           ) : (
-            <div className="flex flex-col items-center justify-center py-16 px-4 text-center text-neutral-400 bg-neutral-900/30 border border-white/5 rounded-2xl space-y-3">
+            <div className="flex flex-col items-center justify-center py-16 px-4 text-center text-neutral-400 bg-neutral-900/30 rounded-2xl space-y-3">
               {fetchError ? (
                 <AlertCircle size={40} className="text-rose-500" />
               ) : (

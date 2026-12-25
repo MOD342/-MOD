@@ -64,7 +64,7 @@ export default function ImageLightboxModal({
                   type="button"
                   onClick={onClose}
                   aria-label="إغلاق"
-                  className="min-w-[44px] min-h-[44px] rounded-xl bg-neutral-900/90 hover:bg-neutral-800 border border-white/15 text-neutral-200 hover:text-white flex items-center justify-center transition cursor-pointer shrink-0 shadow-lg"
+                  className="min-w-[44px] min-h-[44px] rounded-xl bg-neutral-900/90 hover:bg-neutral-800 text-neutral-200 hover:text-white flex items-center justify-center transition cursor-pointer shrink-0 shadow-lg"
                 >
                   <X size={20} />
                 </button>
@@ -82,7 +82,7 @@ export default function ImageLightboxModal({
                   src={src}
                   alt={alt}
                   referrerPolicy="no-referrer"
-                  className="max-h-[76vh] max-w-full w-auto h-auto rounded-2xl object-contain shadow-[0_24px_60px_rgba(0,0,0,0.85)] border border-white/10 bg-neutral-950"
+                  className="max-h-[76vh] max-w-full w-auto h-auto rounded-2xl object-contain shadow-[0_24px_60px_rgba(0,0,0,0.85)] bg-neutral-950"
                 />
               </motion.div>
 

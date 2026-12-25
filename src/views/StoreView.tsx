@@ -933,7 +933,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
           className={`w-full ${large ? 'p-5 min-h-[156px]' : 'min-h-[172px] px-3 pt-9 pb-12'} bg-[#09090e] flex items-center justify-center overflow-hidden`}
         >
           <div
-            className={`relative overflow-hidden w-full rounded-xl p-3.5 ${item.commentCardStyle || 'bg-neutral-900 border border-neutral-800'}`}
+            className={`relative overflow-hidden w-full rounded-xl p-3.5 ${item.commentCardStyle ||'bg-neutral-900 border-neutral-800'}`}
           >
             <CommentCardDecorLayer card={item} />
             <div className="relative z-10">
@@ -1023,7 +1023,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
         <div
           className={`w-full ${large ? 'h-40 p-5' : 'h-44 px-3.5 pt-8 pb-12'} bg-[#0a0a0f] flex items-center justify-center`}
         >
-          <div className="w-full rounded-xl bg-white/[0.03] border border-white/[0.08] px-3 py-2.5 flex items-center justify-center gap-2 min-w-0">
+          <div className="w-full rounded-xl bg-white/[0.03] px-3 py-2.5 flex items-center justify-center gap-2 min-w-0">
             <IconComp size={15} className={`${item.color || 'text-amber-400'} shrink-0`} />
             <span className={`text-xs sm:text-sm font-bold truncate ${item.color || 'text-white'}`}>
               {item.type === 'title'
@@ -1042,7 +1042,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
         className={`w-full ${large ? 'h-40' : 'h-44 pb-10 pt-5'} bg-[#0a0a0f] flex items-center justify-center`}
       >
         <div
-          className={`w-14 h-14 rounded-2xl ${item.bg || 'bg-white/[0.04]'} border ${item.border || 'border-white/10'} flex items-center justify-center`}
+          className={`w-14 h-14 rounded-2xl ${item.bg ||'bg-white/[0.04]'} ${item.border ||'border-white/10'} flex items-center justify-center`}
         >
           <IconComp size={26} className={item.color || 'text-amber-400'} />
         </div>
@@ -1084,11 +1084,8 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
             style={{ top: 'calc(var(--cutout-header-top, var(--safe-top, 0px)) + 0.35rem)' }}
           >
             <div
-              className={`px-4 py-3 rounded-2xl border shadow-2xl flex items-center gap-2.5 text-xs font-bold backdrop-blur-xl ${
-                storeNotice.type === 'success'
-                  ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200'
-                  : 'bg-rose-950/95 border-rose-500/40 text-rose-200'
-              }`}
+              className={`px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs font-bold backdrop-blur-xl ${
+                storeNotice.type ==='success' ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200' : 'bg-rose-950/95 border-rose-500/40 text-rose-200'}`}
             >
               {storeNotice.type === 'success' ? (
                 <CheckCircle2 size={16} className="shrink-0" />
@@ -1119,7 +1116,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               onClick={onBack}
-              className="w-10 h-10 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-neutral-200 flex items-center justify-center transition cursor-pointer shrink-0"
+              className="w-10 h-10 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] text-neutral-200 flex items-center justify-center transition cursor-pointer shrink-0"
               title="رجوع"
               aria-label="رجوع"
             >
@@ -1132,7 +1129,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
             {isVip && (
               <span
                 title={vipRemainingLabel ? `متبقي: ${vipRemainingLabel}` : 'عضوية VIP'}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-400/35 text-amber-300 text-[11px] font-bold whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 text-[11px] font-bold whitespace-nowrap"
               >
                 <Crown size={12} />
                 <span>{userData?.vipTier === 'vip_plus' ? 'VIP+' : 'VIP'}</span>
@@ -1160,7 +1157,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
         {/* Enhanced Live Profile Preview Card */}
         <section
           ref={previewSectionRef}
-          className="theme-keep-dark rounded-2xl overflow-hidden border border-white/[0.08] bg-[#101015] shadow-lg"
+          className="theme-keep-dark rounded-2xl overflow-hidden bg-[#101015] shadow-lg"
         >
           <div className="min-h-[144px] sm:min-h-[172px] relative overflow-hidden flex flex-col justify-end">
             {previewData.bannerUrl ? (
@@ -1225,7 +1222,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
               {previewItem && (
                 <button
                   onClick={() => setPreviewItem(null)}
-                  className="w-9 h-9 rounded-full bg-black/75 hover:bg-black text-neutral-200 border border-white/15 flex items-center justify-center transition cursor-pointer shrink-0"
+                  className="w-9 h-9 rounded-full bg-black/75 hover:bg-black text-neutral-200 flex items-center justify-center transition cursor-pointer shrink-0"
                   title="إلغاء المعاينة"
                   aria-label="إلغاء المعاينة"
                 >
@@ -1252,9 +1249,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                     onClick={() => handleEquipToggle(previewItem, isItemEquipped(previewItem))}
                     className={`min-h-[34px] px-3 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
                       isItemEquipped(previewItem)
-                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                        : 'bg-white text-black hover:bg-neutral-200'
-                    }`}
+                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : 'bg-white text-black hover:bg-neutral-200'}`}
                   >
                     {isItemEquipped(previewItem) ? 'إلغاء' : 'تجهيز'}
                   </button>
@@ -1269,7 +1264,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                 ) : previewItem.vipOnly && !isVip && !isStaffGiftPrivileged ? (
                   <button
                     onClick={() => setActiveTab('offers')}
-                    className="min-h-[34px] px-3 rounded-lg text-xs font-black flex items-center gap-1.5 transition whitespace-nowrap bg-amber-500/20 border border-amber-400/50 text-amber-300 hover:bg-amber-500/30 cursor-pointer"
+                    className="min-h-[34px] px-3 rounded-lg text-xs font-black flex items-center gap-1.5 transition whitespace-nowrap bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 cursor-pointer"
                   >
                     <Crown size={12} />
                     <span>VIP فقط</span>
@@ -1316,7 +1311,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
             previewData.commentCardObj && (
               <div className="p-3 bg-black/40 border-t border-white/[0.06]">
                 <div
-                  className={`relative overflow-hidden p-3.5 rounded-xl ${previewData.commentCardObj.commentCardStyle || 'bg-neutral-900 border border-neutral-800'}`}
+                  className={`relative overflow-hidden p-3.5 rounded-xl ${previewData.commentCardObj.commentCardStyle ||'bg-neutral-900 border-neutral-800'}`}
                 >
                   <CommentCardDecorLayer card={previewData.commentCardObj} />
                   <div className="relative z-10">
@@ -1347,11 +1342,9 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                     setActiveTab(tab.id);
                     setPreviewItem(null);
                   }}
-                  className={`min-h-[40px] px-4 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 border ${
+                  className={`min-h-[40px] px-4 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
                     active
-                      ? 'bg-white text-black border-white'
-                      : 'bg-[#101015] text-neutral-400 border-white/[0.07] hover:text-white hover:border-white/15'
-                  }`}
+                      ? 'bg-white text-black' : 'bg-[#101015] text-neutral-400 hover:text-white'}`}
                 >
                   {tab.label}
                 </button>
@@ -1389,17 +1382,15 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                 onClick={() => setSortMenuOpen((v) => !v)}
                 aria-label="ترتيب العناصر"
                 title="ترتيب العناصر"
-                className={`w-[42px] h-[42px] rounded-xl border flex items-center justify-center transition cursor-pointer ${
-                  sortBy !== 'default' || sortMenuOpen
-                    ? 'bg-white text-black border-white'
-                    : 'bg-[#101015] text-neutral-300 border-white/[0.08] hover:border-white/25 hover:text-white'
-                }`}
+                className={`w-[42px] h-[42px] rounded-xl flex items-center justify-center transition cursor-pointer ${
+                  sortBy !=='default'|| sortMenuOpen
+                    ? 'bg-white text-black' : 'bg-[#101015] text-neutral-300 hover:text-white'}`}
               >
                 <ArrowUpDown size={17} />
               </button>
 
               {sortMenuOpen && (
-                <div className="absolute left-0 top-full mt-2 w-48 rounded-2xl bg-[#12121a] border border-white/15 shadow-2xl p-1.5 z-50 space-y-0.5">
+                <div className="absolute left-0 top-full mt-2 w-48 rounded-2xl bg-[#12121a] shadow-2xl p-1.5 z-50 space-y-0.5">
                   {[
                     { id: 'default', label: 'الترتيب الافتراضي' },
                     { id: 'popularity_desc', label: 'الأعلى شعبية وقيمة' },
@@ -1499,8 +1490,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                       className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
                         active
                           ? af.cls
-                          : 'bg-white/[0.03] text-neutral-400 hover:text-neutral-200 border border-transparent'
-                      }`}
+                          : 'bg-white/[0.03] text-neutral-400 hover:text-neutral-200'}`}
                     >
                       {Icon && <Icon size={11} />}
                       <span>{af.label}</span>
@@ -1539,8 +1529,8 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
             onNavigate={onNavigate}
           />
         ) : userLevel < 5 && !canBypassLevelLock && activeTab !== 'inventory' ? (
-          <section className="rounded-2xl border border-white/[0.08] bg-[#101015] p-8 text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center mx-auto">
+          <section className="rounded-2xl bg-[#101015] p-8 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-400 flex items-center justify-center mx-auto">
               <Lock size={22} />
             </div>
             <div className="space-y-1.5 max-w-sm mx-auto">
@@ -1606,7 +1596,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                           setPreviewItem(item);
                           setDetailItem(item);
                         }}
-                        className="rounded-2xl bg-[#101015] border border-amber-500/20 hover:border-amber-400/50 p-3 flex flex-col justify-between gap-2.5 cursor-pointer transition hover:-translate-y-0.5"
+                        className="rounded-2xl bg-[#101015] hover:border-amber-400/50 p-3 flex flex-col justify-between gap-2.5 cursor-pointer transition hover:-translate-y-0.5"
                       >
                         <div className="flex items-center justify-between text-xs font-bold">
                           <span className="text-rose-400 font-mono tabular-nums">
@@ -1622,14 +1612,14 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                               <img
                                 src={item.img}
                                 alt={item.name}
-                                className="w-16 h-10 rounded-lg object-cover object-center shrink-0 bg-neutral-950 border border-white/10"
+                                className="w-16 h-10 rounded-lg object-cover object-center shrink-0 bg-neutral-950"
                                 referrerPolicy="no-referrer"
                               />
                             ) : (
                               <img
                                 src={item.img}
                                 alt={item.name}
-                                className="w-11 h-11 rounded-xl object-cover object-[center_18%] shrink-0 bg-neutral-900 border border-white/10"
+                                className="w-11 h-11 rounded-xl object-cover object-[center_18%] shrink-0 bg-neutral-900"
                                 referrerPolicy="no-referrer"
                               />
                             )
@@ -1723,7 +1713,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                             setPreviewItem(item);
                             setDetailItem(item);
                           }}
-                          className="relative rounded-2xl bg-[#101015] border border-white/[0.09] hover:border-amber-400/50 overflow-hidden aspect-[4/3] cursor-pointer group transition hover:-translate-y-0.5"
+                          className="relative rounded-2xl bg-[#101015] hover:border-amber-400/50 overflow-hidden aspect-[4/3] cursor-pointer group transition hover:-translate-y-0.5"
                         >
                           {item.img && (
                             <img
@@ -1777,7 +1767,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
 
             {/* Booster Active Balance Strip */}
             {activeTab === 'booster' && (
-              <section className="rounded-2xl bg-[#101015] border border-white/[0.08] px-4 py-3 flex items-center justify-between flex-wrap gap-3">
+              <section className="rounded-2xl bg-[#101015] px-4 py-3 flex items-center justify-between flex-wrap gap-3">
                 <span className="text-xs text-neutral-300 font-semibold">
                   رصيدك من العناصر النشطة
                 </span>
@@ -1798,12 +1788,12 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
 
             {/* Main Item Grid */}
             {activeTab === 'seasonal' && loadingSeasonal && filteredItems.length === 0 ? (
-              <div className="py-16 text-center rounded-2xl border border-white/[0.06] bg-[#101015] space-y-2.5">
+              <div className="py-16 text-center rounded-2xl bg-[#101015] space-y-2.5">
                 <RefreshCw size={20} className="animate-spin text-neutral-400 mx-auto" />
                 <p className="text-xs text-neutral-400">جاري تحميل عناصر الموسم...</p>
               </div>
             ) : filteredItems.length === 0 ? (
-              <div className="py-14 px-4 text-center rounded-2xl border border-white/[0.06] bg-[#101015] space-y-3">
+              <div className="py-14 px-4 text-center rounded-2xl bg-[#101015] space-y-3">
                 <p className="text-sm font-bold text-neutral-300">
                   {activeTab === 'seasonal' && seasonalError
                     ? 'تعذر جلب عروض الموسم حالياً'
@@ -1885,13 +1875,10 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                           setPreviewItem(item);
                           setDetailItem(item);
                         }}
-                        className={`relative rounded-2xl bg-[#101015] border transition duration-200 overflow-hidden cursor-pointer group hover:-translate-y-0.5 ${
-                          spanWideInMixedGrid ? 'col-span-2' : ''
-                        } ${
+                        className={`relative rounded-2xl bg-[#101015] transition duration-200 overflow-hidden cursor-pointer group hover:-translate-y-0.5 ${
+                          spanWideInMixedGrid ? 'col-span-2' : ''} ${
                           equipped
-                            ? 'border-emerald-500/55 ring-1 ring-emerald-500/20'
-                            : 'border-white/[0.08] hover:border-white/25'
-                        }`}
+                            ? 'border-emerald-500/55 ring-1 ring-emerald-500/20' : 'border-white/[0.08]'}`}
                       >
                         {renderItemVisual(item)}
 
@@ -1908,7 +1895,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                           }}
                           aria-label={`معاينة ${item.name}`}
                           title="معاينة على حسابك"
-                          className="absolute top-2.5 left-2.5 z-20 w-8 h-8 rounded-full bg-black/70 hover:bg-black text-white/85 hover:text-amber-300 border border-white/15 flex items-center justify-center backdrop-blur-md transition cursor-pointer opacity-85 sm:opacity-0 sm:group-hover:opacity-100"
+                          className="absolute top-2.5 left-2.5 z-20 w-8 h-8 rounded-full bg-black/70 hover:bg-black text-white/85 hover:text-amber-300 flex items-center justify-center backdrop-blur-md transition cursor-pointer opacity-85 sm:opacity-0 sm:group-hover:opacity-100"
                         >
                           <Eye size={13} />
                         </button>
@@ -1931,14 +1918,12 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                               }}
                               className={`min-h-[30px] px-2.5 rounded-xl text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
                                 equipped
-                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 hover:bg-emerald-500/30 backdrop-blur-md'
-                                  : 'bg-white text-black hover:bg-neutral-200 shadow-md'
-                              }`}
+                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/30 backdrop-blur-md' : 'bg-white text-black hover:bg-neutral-200 shadow-md'}`}
                             >
                               {equipped ? 'إلغاء' : trialActive ? 'تجربة · تجهيز' : 'تجهيز'}
                             </button>
                           ) : item.type === 'title' || item.type === 'badge' ? (
-                            <span className="min-h-[30px] px-2.5 rounded-xl text-[11px] font-bold bg-black/75 border border-white/10 text-neutral-300 backdrop-blur-md flex items-center gap-1 whitespace-nowrap shrink-0">
+                            <span className="min-h-[30px] px-2.5 rounded-xl text-[11px] font-bold bg-black/75 text-neutral-300 backdrop-blur-md flex items-center gap-1 whitespace-nowrap shrink-0">
                               <Lock size={11} className="shrink-0 text-amber-400" />
                               <span>بالاكتساب</span>
                             </span>
@@ -1974,9 +1959,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                               }}
                               className={`min-h-[30px] px-2.5 rounded-xl text-[11px] font-black font-mono tabular-nums transition whitespace-nowrap shrink-0 flex items-center justify-center gap-1 shadow-md ${
                                 coins >= effectivePrice && !levelLock
-                                  ? 'bg-gradient-to-l from-amber-300 to-yellow-500 text-black hover:from-amber-200 hover:to-yellow-400 cursor-pointer'
-                                  : 'bg-amber-950/75 border border-amber-400/30 text-amber-300/70 backdrop-blur-md cursor-not-allowed'
-                              }`}
+                                  ? 'bg-gradient-to-l from-amber-300 to-yellow-500 text-black hover:from-amber-200 hover:to-yellow-400 cursor-pointer' : 'bg-amber-950/75 border-amber-400/30 text-amber-300/70 backdrop-blur-md cursor-not-allowed'}`}
                             >
                               {purchasing === item.id ? (
                                 <RefreshCw size={11} className="animate-spin" />
@@ -1996,9 +1979,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                               }}
                               className={`min-h-[30px] px-2.5 rounded-xl text-[11px] font-bold font-mono tabular-nums transition whitespace-nowrap shrink-0 flex items-center justify-center gap-1 shadow-md ${
                                 coins >= effectivePrice && !levelLock
-                                  ? 'bg-amber-400 text-black hover:bg-amber-300 cursor-pointer'
-                                  : 'bg-black/75 border border-white/10 text-neutral-400 backdrop-blur-md cursor-not-allowed'
-                              }`}
+                                  ? 'bg-amber-400 text-black hover:bg-amber-300 cursor-pointer' : 'bg-black/75 text-neutral-400 backdrop-blur-md cursor-not-allowed'}`}
                             >
                               {purchasing === item.id ? (
                                 <RefreshCw size={11} className="animate-spin" />
@@ -2025,7 +2006,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                   <div className="flex justify-center pt-2">
                     <button
                       onClick={() => setDisplayLimit((prev) => prev + 40)}
-                      className="min-h-[44px] px-6 rounded-xl bg-[#101015] hover:bg-white/[0.06] border border-white/10 text-xs font-bold text-neutral-200 transition cursor-pointer tabular-nums"
+                      className="min-h-[44px] px-6 rounded-xl bg-[#101015] hover:bg-white/[0.06] text-xs font-bold text-neutral-200 transition cursor-pointer tabular-nums"
                     >
                       عرض المزيد (+{Math.min(40, filteredItems.length - displayLimit)})
                     </button>
@@ -2052,7 +2033,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-[#101015] border border-white/10 rounded-t-3xl sm:rounded-3xl max-w-md w-full overflow-hidden shadow-2xl"
+              className="bg-[#101015] rounded-t-3xl sm:rounded-3xl max-w-md w-full overflow-hidden shadow-2xl"
               style={{
                 maxHeight: 'calc(var(--vv-height, 100dvh) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 1rem)',
               }}
@@ -2061,7 +2042,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                 {renderItemVisual(detailItem, true)}
                 <button
                   onClick={() => setDetailItem(null)}
-                  className="absolute top-3 left-3 w-9 h-9 rounded-full bg-black/75 text-neutral-300 hover:text-white flex items-center justify-center cursor-pointer border border-white/10"
+                  className="absolute top-3 left-3 w-9 h-9 rounded-full bg-black/75 text-neutral-300 hover:text-white flex items-center justify-center cursor-pointer"
                   aria-label="إغلاق"
                 >
                   <X size={16} />
@@ -2114,19 +2095,19 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
 
                 {/* Valuation Metrics Strip */}
                 <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-xl bg-white/[0.03] border border-white/[0.06] py-2 px-2">
+                  <div className="rounded-xl bg-white/[0.03] py-2 px-2">
                     <div className="text-[11px] text-neutral-500">الشعبية</div>
                     <div className="text-xs font-mono tabular-nums font-bold text-white mt-0.5">
                       {detailItem.popularityIndex}%
                     </div>
                   </div>
-                  <div className="rounded-xl bg-white/[0.03] border border-white/[0.06] py-2 px-2">
+                  <div className="rounded-xl bg-white/[0.03] py-2 px-2">
                     <div className="text-[11px] text-neutral-500">المستوى</div>
                     <div className="text-xs font-mono tabular-nums font-bold text-white mt-0.5">
                       {detailItem.minLevel || 1}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-white/[0.03] border border-white/[0.06] py-2 px-2">
+                  <div className="rounded-xl bg-white/[0.03] py-2 px-2">
                     <div className="text-[11px] text-neutral-500">التصنيف</div>
                     <div className={`text-xs font-bold mt-0.5 ${GRADE_META[detailItem.valuationGrade].textClass}`}>
                       {detailItem.valuationGrade}
@@ -2147,14 +2128,12 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                         onClick={() => handleEquipToggle(detailItem, isItemEquipped(detailItem))}
                         className={`flex-1 min-h-[44px] rounded-xl text-sm font-bold transition cursor-pointer ${
                           isItemEquipped(detailItem)
-                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25'
-                            : 'bg-white text-black hover:bg-neutral-200'
-                        }`}
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25' : 'bg-white text-black hover:bg-neutral-200'}`}
                       >
                         {isItemEquipped(detailItem) ? 'إلغاء التجهيز' : 'تجهيز الآن'}
                       </button>
                     ) : detailItem.type === 'title' || detailItem.type === 'badge' ? (
-                      <div className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-200 text-xs font-bold flex items-center gap-2 leading-snug">
+                      <div className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-500/10 text-amber-200 text-xs font-bold flex items-center gap-2 leading-snug">
                         <Lock size={14} className="shrink-0 text-amber-400" />
                         <span>
                           {detailItem.type === 'badge'
@@ -2228,7 +2207,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                         }}
                         title="معاينة على حسابك"
                         aria-label="معاينة على حسابك"
-                        className="min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-neutral-200 border border-white/10 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                        className="min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-neutral-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
                       >
                         <Eye size={15} />
                         <span>معاينة</span>
@@ -2245,7 +2224,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                             setDetailItem(null);
                             openGiftModal(target);
                           }}
-                          className="min-h-[44px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-neutral-200 border border-white/10 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                          className="min-h-[44px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-neutral-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
                         >
                           {isItemOwnedOrUnlocked(detailItem) && !isStaffGiftPrivileged ? (
                             <ArrowLeftRight size={15} />
@@ -2276,7 +2255,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                             setIsTrialAdOpen(true);
                           }
                         }}
-                        className="w-full min-h-[42px] rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-400/30 text-sky-300 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+                        className="w-full min-h-[42px] rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
                       >
                         {isVip ? <Crown size={14} className="text-amber-300" /> : <Play size={14} />}
                         <span>
@@ -2312,7 +2291,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-[#101015] border border-white/10 rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl overflow-y-auto"
+              className="bg-[#101015] rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl overflow-y-auto"
               style={{
                 maxHeight: 'calc(var(--vv-height, 100dvh) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 2rem)',
               }}
@@ -2350,11 +2329,8 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                     <button
                       type="button"
                       onClick={() => setGiftMode('admin_free')}
-                      className={`flex-1 min-h-[36px] px-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                        giftMode === 'admin_free'
-                          ? 'bg-amber-400 text-black border-amber-300'
-                          : 'bg-black/40 text-neutral-300 border-white/10 hover:border-white/25'
-                      }`}
+                      className={`flex-1 min-h-[36px] px-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                        giftMode ==='admin_free' ? 'bg-amber-400 text-black border-amber-300' : 'bg-black/40 text-neutral-300'}`}
                     >
                       منح إداري مجاني
                     </button>
@@ -2367,11 +2343,8 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                       <button
                         type="button"
                         onClick={() => setGiftMode('transfer_owned')}
-                        className={`flex-1 min-h-[36px] px-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                          giftMode === 'transfer_owned'
-                            ? 'bg-emerald-400 text-black border-emerald-300'
-                            : 'bg-black/40 text-neutral-300 border-white/10 hover:border-white/25'
-                        }`}
+                        className={`flex-1 min-h-[36px] px-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                          giftMode ==='transfer_owned' ? 'bg-emerald-400 text-black border-emerald-300' : 'bg-black/40 text-neutral-300'}`}
                       >
                         نقل من حقيبتي (مجاني)
                       </button>
@@ -2383,11 +2356,8 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                       <button
                         type="button"
                         onClick={() => setGiftMode('buy_gift')}
-                        className={`flex-1 min-h-[36px] px-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                          giftMode === 'buy_gift'
-                            ? 'bg-white text-black border-white'
-                            : 'bg-black/40 text-neutral-300 border-white/10 hover:border-white/25'
-                        }`}
+                        className={`flex-1 min-h-[36px] px-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                          giftMode ==='buy_gift' ? 'bg-white text-black' : 'bg-black/40 text-neutral-300'}`}
                       >
                         شراء وإهداء بالكوينز
                       </button>
@@ -2395,7 +2365,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                 </div>
               )}
 
-              <div className="p-3 rounded-xl bg-black/40 border border-white/[0.06] flex items-center justify-between">
+              <div className="p-3 rounded-xl bg-black/40 flex items-center justify-between">
                 <span className="text-xs font-semibold text-neutral-300">
                   {CATEGORY_LABELS[giftModalItem.type]}
                   {giftModalItem.minLevel ? ` · LV ${giftModalItem.minLevel}` : ''}
@@ -2416,7 +2386,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                 !canBypassLevelLock &&
                 giftModalItem.minLevel &&
                 userLevel < giftModalItem.minLevel && (
-                  <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-200 leading-relaxed">
+                  <div className="p-2.5 rounded-xl bg-rose-500/10 text-[11px] text-rose-200 leading-relaxed">
                     شراء هذا العنصر كهدية يتطلب وصول المُرسل إلى المستوى {giftModalItem.minLevel} (أو نقله من حقيبتك إذا كنت تملكه).
                   </div>
                 )}
@@ -2456,11 +2426,9 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                       <div
                         key={u.id}
                         onClick={() => setSelectedRecipient(u)}
-                        className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition ${
+                        className={`p-2.5 rounded-xl flex items-center justify-between cursor-pointer transition ${
                           isSelected
-                            ? 'bg-white/[0.08] border-white/30 text-white'
-                            : 'bg-black/40 border-white/[0.06] text-neutral-300 hover:border-white/15'
-                        }`}
+                            ? 'bg-white/[0.08] text-white' : 'bg-black/40 text-neutral-300'}`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <img
@@ -2489,7 +2457,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
               )}
 
               {selectedRecipient && (
-                <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-200 leading-relaxed">
+                <div className="p-2.5 rounded-xl bg-emerald-500/10 text-[11px] text-emerald-200 leading-relaxed">
                   مستوى المستلم: <strong>LV {selectedRecipient.level || 1}</strong> — سيعمل العنصر لديه بشكل طبيعي وفوري بغض النظر عن مستواه.
                 </div>
               )}

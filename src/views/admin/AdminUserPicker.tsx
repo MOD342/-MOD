@@ -69,7 +69,7 @@ export const AdminUserPicker: React.FC<AdminUserPickerProps> = ({
       )}
 
       {selectedUser && (
-        <div className="flex items-center justify-between gap-2 bg-zinc-900 border border-emerald-500/35 rounded-xl px-3 py-2">
+        <div className="flex items-center justify-between gap-2 bg-zinc-900 rounded-xl px-3 py-2">
           <div className="flex items-center gap-2.5 min-w-0">
             {selectedUser.photoURL || selectedUser.avatarUrl ? (
               <img
@@ -144,7 +144,7 @@ export const AdminUserPicker: React.FC<AdminUserPickerProps> = ({
       </div>
 
       {open && (
-        <div className="bg-zinc-950 border border-zinc-800 rounded-xl max-h-56 overflow-y-auto divide-y divide-zinc-800/70 shadow-2xl z-30">
+        <div className="bg-zinc-950 rounded-xl max-h-56 overflow-y-auto divide-y divide-zinc-800/70 shadow-2xl z-30">
           {filtered.length === 0 ? (
             <div className="py-5 px-3 text-center text-xs text-zinc-500 font-bold">
               {users.length === 0

@@ -573,7 +573,7 @@ export default function AccountSecurityView({
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={onBack}
-              className="w-11 h-11 rounded-xl bg-[#111118] hover:bg-[#191923] border border-white/10 flex items-center justify-center text-white transition cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-xl bg-[#111118] hover:bg-[#191923] flex items-center justify-center text-white transition cursor-pointer shrink-0"
               aria-label="رجوع"
             >
               <ChevronRight size={20} />
@@ -587,7 +587,7 @@ export default function AccountSecurityView({
           {user && onOpenAppearance && (
             <button
               onClick={onOpenAppearance}
-              className="min-h-[42px] px-3.5 rounded-xl bg-purple-600/15 hover:bg-purple-600/25 border border-purple-500/30 text-purple-300 text-xs font-black flex items-center gap-1.5 transition shrink-0 cursor-pointer"
+              className="min-h-[42px] px-3.5 rounded-xl bg-purple-600/15 hover:bg-purple-600/25 text-purple-300 text-xs font-black flex items-center gap-1.5 transition shrink-0 cursor-pointer"
             >
               <Paintbrush size={15} />
               <span>تخصيص الملف</span>
@@ -597,7 +597,7 @@ export default function AccountSecurityView({
 
         {/* Organized Settings Category Tabs */}
         <div className="max-w-5xl mx-auto px-4 pb-3">
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#101016] border border-white/[0.08] rounded-xl">
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#101016] rounded-xl">
             {settingsTabs.map((tab) => {
               const Icon = tab.icon;
               const active = settingsTab === tab.id;
@@ -634,7 +634,7 @@ export default function AccountSecurityView({
             />
 
             {/* Performance & Storage */}
-            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-3.5">
+            <section className="bg-[#101016] rounded-2xl p-4 sm:p-5 space-y-3.5">
               <div className="flex items-center gap-2 border-b border-white/[0.06] pb-3">
                 <Database size={17} className="text-amber-400 shrink-0" />
                 <div>
@@ -644,7 +644,7 @@ export default function AccountSecurityView({
               </div>
 
               {cacheMessage && (
-                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center gap-2">
+                <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-300 text-xs font-bold flex items-center gap-2">
                   <CheckCircle2 size={15} className="shrink-0" />
                   <span>{cacheMessage}</span>
                 </div>
@@ -657,10 +657,10 @@ export default function AccountSecurityView({
                   setDataSaver(next);
                   setDataSaverEnabled(next);
                 }}
-                className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] border border-white/[0.06] rounded-xl px-4 py-3 text-right transition cursor-pointer"
+                className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] rounded-xl px-4 py-3 text-right transition cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
+                  <div className="w-9 h-9 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400 shrink-0">
                     <Wifi size={16} />
                   </div>
                   <div className="min-w-0">
@@ -683,7 +683,7 @@ export default function AccountSecurityView({
                 </div>
               </button>
 
-              <div className="bg-[#08080c] border border-white/[0.06] rounded-xl px-4 py-3.5 space-y-3">
+              <div className="bg-[#08080c] rounded-xl px-4 py-3.5 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -704,7 +704,7 @@ export default function AccountSecurityView({
                     type="button"
                     onClick={handleClearCache}
                     disabled={clearingCache}
-                    className="min-h-[42px] px-4 bg-amber-500/12 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50 shrink-0"
+                    className="min-h-[42px] px-4 bg-amber-500/12 hover:bg-amber-500/20 text-amber-300 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50 shrink-0"
                   >
                     {clearingCache ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
                     <span>تنظيف المؤقت</span>
@@ -740,7 +740,7 @@ export default function AccountSecurityView({
               </div>
 
               {/* Local/Cloud JSON Library Backup & Restore */}
-              <div className="bg-[#08080c] border border-white/[0.06] rounded-xl px-4 py-3.5 space-y-3">
+              <div className="bg-[#08080c] rounded-xl px-4 py-3.5 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-xs font-black text-white">نسخة احتياطية واستيراد المكتبة (JSON)</div>
@@ -760,7 +760,7 @@ export default function AccountSecurityView({
                       type="button"
                       disabled={backupBusy}
                       onClick={handleExportBackup}
-                      className="min-h-[40px] px-3.5 rounded-xl bg-sky-500/12 hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                      className="min-h-[40px] px-3.5 rounded-xl bg-sky-500/12 hover:bg-sky-500/20 text-sky-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
                     >
                       {backupBusy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
                       <span>تصدير</span>
@@ -769,7 +769,7 @@ export default function AccountSecurityView({
                       type="button"
                       disabled={backupBusy}
                       onClick={() => backupFileInputRef.current?.click()}
-                      className="min-h-[40px] px-3.5 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                      className="min-h-[40px] px-3.5 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
                     >
                       <Upload size={14} />
                       <span>استيراد</span>
@@ -778,11 +778,8 @@ export default function AccountSecurityView({
                 </div>
                 {backupMsg && (
                   <div
-                    className={`p-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-2 ${
-                      backupMsg.type === 'success'
-                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                        : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-                    }`}
+                    className={`p-2.5 rounded-xl text-[11px] font-bold flex items-center gap-2 ${
+                      backupMsg.type ==='success' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-rose-500/10 border-rose-500/30 text-rose-300'}`}
                   >
                     {backupMsg.type === 'success' ? (
                       <CheckCircle2 size={14} className="shrink-0" />
@@ -798,7 +795,7 @@ export default function AccountSecurityView({
             {/* Notifications & System Alerts Preferences */}
             <section
               id="settings_notifications_section"
-              className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-4"
+              className="bg-[#101016] rounded-2xl p-4 sm:p-5 space-y-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
                 <div className="flex items-center gap-2">
@@ -813,13 +810,10 @@ export default function AccountSecurityView({
                 <div className="flex flex-wrap items-center gap-1.5">
                   {Capacitor.isNativePlatform() && (
                     <span
-                      className={`text-[11px] font-black px-2.5 py-1 rounded-lg border ${
+                      className={`text-[11px] font-black px-2.5 py-1 rounded-lg ${
                         fcmStatus.hasToken && fcmStatus.serverConfigured
-                          ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-300'
-                          : fcmStatus.hasToken
-                          ? 'bg-amber-500/12 border-amber-500/25 text-amber-300'
-                          : 'bg-white/[0.04] border-white/10 text-neutral-300'
-                      }`}
+                          ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-300' : fcmStatus.hasToken
+                          ? 'bg-amber-500/12 border-amber-500/25 text-amber-300' : 'bg-white/[0.04] text-neutral-300'}`}
                     >
                       {fcmStatus.hasToken && fcmStatus.serverConfigured
                         ? 'FCM فوري متصل ✓'
@@ -829,13 +823,8 @@ export default function AccountSecurityView({
                     </span>
                   )}
                   <span
-                    className={`text-[11px] font-black px-2.5 py-1 rounded-lg border ${
-                      osNotifStatus === 'granted'
-                        ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-300'
-                        : osNotifStatus === 'denied'
-                        ? 'bg-rose-500/12 border-rose-500/25 text-rose-300'
-                        : 'bg-amber-500/12 border-amber-500/25 text-amber-300'
-                    }`}
+                    className={`text-[11px] font-black px-2.5 py-1 rounded-lg ${
+                      osNotifStatus ==='granted' ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-300' : osNotifStatus ==='denied' ? 'bg-rose-500/12 border-rose-500/25 text-rose-300' : 'bg-amber-500/12 border-amber-500/25 text-amber-300'}`}
                   >
                     {osNotifStatus === 'granted'
                       ? 'إذن النظام مفعّل'
@@ -850,11 +839,8 @@ export default function AccountSecurityView({
 
               {notifFeedback && (
                 <div
-                  className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2 ${
-                    notifFeedback.type === 'success'
-                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                      : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                  }`}
+                  className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${
+                    notifFeedback.type ==='success' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'}`}
                 >
                   {notifFeedback.type === 'success' ? (
                     <CheckCircle2 size={15} className="shrink-0" />
@@ -866,7 +852,7 @@ export default function AccountSecurityView({
               )}
 
               {/* OS Permission Quick Actions */}
-              <div className="flex flex-wrap items-center gap-2 bg-[#08080c] border border-white/[0.06] rounded-xl p-3">
+              <div className="flex flex-wrap items-center gap-2 bg-[#08080c] rounded-xl p-3">
                 {osNotifStatus !== 'granted' && osNotifStatus !== 'unsupported' && (
                   <button
                     type="button"
@@ -917,7 +903,7 @@ export default function AccountSecurityView({
                         });
                       }
                     }}
-                    className="min-h-[40px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-neutral-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                    className="min-h-[40px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-neutral-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <ExternalLink size={14} />
                     <span>إعدادات إشعارات الهاتف</span>
@@ -941,7 +927,7 @@ export default function AccountSecurityView({
                       setNotifTestBusy(false);
                     }
                   }}
-                  className="min-h-[40px] px-3.5 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer disabled:opacity-45"
+                  className="min-h-[40px] px-3.5 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer disabled:opacity-45"
                 >
                   {notifTestBusy ? (
                     <Loader2 size={14} className="animate-spin" />
@@ -961,10 +947,10 @@ export default function AccountSecurityView({
                   });
                   setNotifPrefs(updated);
                 }}
-                className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] border border-white/[0.06] rounded-xl px-4 py-3 text-right transition cursor-pointer"
+                className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] rounded-xl px-4 py-3 text-right transition cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-[#FF1744]/12 border border-[#FF1744]/25 flex items-center justify-center text-[#FF1744] shrink-0">
+                  <div className="w-9 h-9 rounded-lg bg-[#FF1744]/12 flex items-center justify-center text-[#FF1744] shrink-0">
                     <Bell size={16} />
                   </div>
                   <div className="min-w-0">
@@ -1003,7 +989,7 @@ export default function AccountSecurityView({
                 ].map((group) => (
                   <div
                     key={group.key}
-                    className="bg-[#08080c] border border-white/[0.06] rounded-xl p-3.5 space-y-2.5"
+                    className="bg-[#08080c] rounded-xl p-3.5 space-y-2.5"
                   >
                     <div className="text-xs font-black text-white">{group.title}</div>
                     <div className="grid grid-cols-3 gap-1.5">
@@ -1076,7 +1062,7 @@ export default function AccountSecurityView({
                         } as Partial<NotificationPreferences>);
                         setNotifPrefs(updated);
                       }}
-                      className="w-full min-h-[58px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] border border-white/[0.06] rounded-xl px-3.5 py-2.5 text-right transition cursor-pointer"
+                      className="w-full min-h-[58px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] rounded-xl px-3.5 py-2.5 text-right transition cursor-pointer"
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-black text-white">{item.title}</div>
@@ -1108,10 +1094,10 @@ export default function AccountSecurityView({
                     });
                     setNotifPrefs(updated);
                   }}
-                  className="w-full min-h-[62px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] border border-white/[0.06] rounded-xl px-4 py-3 text-right transition cursor-pointer"
+                  className="w-full min-h-[62px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] rounded-xl px-4 py-3 text-right transition cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-lg bg-purple-500/12 border border-purple-500/25 flex items-center justify-center text-purple-400 shrink-0">
+                    <div className="w-9 h-9 rounded-lg bg-purple-500/12 flex items-center justify-center text-purple-400 shrink-0">
                       <Cpu size={16} />
                     </div>
                     <div className="min-w-0">
@@ -1135,9 +1121,9 @@ export default function AccountSecurityView({
                 </button>
 
                 {Capacitor.isNativePlatform() && batteryOptExempt !== null && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#08080c] border border-white/[0.06] rounded-xl px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#08080c] rounded-xl px-4 py-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-lg bg-amber-500/12 border border-amber-500/25 flex items-center justify-center text-amber-400 shrink-0">
+                      <div className="w-9 h-9 rounded-lg bg-amber-500/12 flex items-center justify-center text-amber-400 shrink-0">
                         <BatteryCharging size={16} />
                       </div>
                       <div className="min-w-0">
@@ -1150,7 +1136,7 @@ export default function AccountSecurityView({
                       </div>
                     </div>
                     {batteryOptExempt ? (
-                      <span className="text-[11px] font-black px-2.5 py-1.5 rounded-lg bg-emerald-500/12 border border-emerald-500/25 text-emerald-300 shrink-0">
+                      <span className="text-[11px] font-black px-2.5 py-1.5 rounded-lg bg-emerald-500/12 text-emerald-300 shrink-0">
                         مستثنى ✓
                       </span>
                     ) : (
@@ -1165,7 +1151,7 @@ export default function AccountSecurityView({
                             });
                           }
                         }}
-                        className="min-h-[44px] px-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-black transition cursor-pointer shrink-0"
+                        className="min-h-[44px] px-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-black transition cursor-pointer shrink-0"
                       >
                         استثناء من توفير البطارية
                       </button>
@@ -1177,14 +1163,14 @@ export default function AccountSecurityView({
 
             {/* Unified Legal & About Card */}
             {onOpenLegal && (
-              <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 sm:p-5">
+              <section className="bg-[#101016] rounded-2xl p-4 sm:p-5">
                 <button
                   type="button"
                   onClick={() => onOpenLegal('about')}
                   className="w-full min-h-[48px] flex items-center justify-between gap-3 text-right cursor-pointer group"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-purple-500/12 border border-purple-500/25 flex items-center justify-center text-purple-400 shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-purple-500/12 flex items-center justify-center text-purple-400 shrink-0">
                       <Info size={18} />
                     </div>
                     <div className="min-w-0">
@@ -1204,8 +1190,8 @@ export default function AccountSecurityView({
         {/* ==================== TAB 2: ACCOUNT & SECURITY ==================== */}
         {settingsTab === 'account' && (
           !user ? (
-            <div className="max-w-lg mx-auto bg-[#101016] border border-white/10 rounded-3xl p-6 sm:p-7 text-center space-y-5 shadow-xl">
-              <div className="w-14 h-14 mx-auto rounded-2xl bg-[#FF1744]/12 border border-[#FF1744]/30 flex items-center justify-center text-[#FF1744]">
+            <div className="max-w-lg mx-auto bg-[#101016] rounded-3xl p-6 sm:p-7 text-center space-y-5 shadow-xl">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-[#FF1744]/12 flex items-center justify-center text-[#FF1744]">
                 <User size={26} />
               </div>
               <div className="space-y-1.5">
@@ -1233,7 +1219,7 @@ export default function AccountSecurityView({
                   <button
                     type="button"
                     onClick={() => onOpenLegal('privacy')}
-                    className="w-full min-h-[42px] bg-white/5 hover:bg-white/10 border border-white/10 text-emerald-400 text-xs font-bold rounded-xl cursor-pointer transition"
+                    className="w-full min-h-[42px] bg-white/5 hover:bg-white/10 text-emerald-400 text-xs font-bold rounded-xl cursor-pointer transition"
                   >
                     سياسة الخصوصية
                   </button>
@@ -1248,11 +1234,8 @@ export default function AccountSecurityView({
               {/* Global Security Feedback */}
               {securityMessage && (
                 <div
-                  className={`lg:col-span-2 p-3.5 rounded-2xl border text-xs font-bold flex items-start gap-2.5 leading-relaxed ${
-                    securityMessage.type === 'success'
-                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                      : 'bg-red-500/10 border-red-500/30 text-red-300'
-                  }`}
+                  className={`lg:col-span-2 p-3.5 rounded-2xl text-xs font-bold flex items-start gap-2.5 leading-relaxed ${
+                    securityMessage.type ==='success' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-red-500/10 border-red-500/30 text-red-300'}`}
                 >
                   {securityMessage.type === 'success' ? (
                     <CheckCircle2 size={16} className="shrink-0 mt-0.5" />
@@ -1266,7 +1249,7 @@ export default function AccountSecurityView({
               {/* Identity Form */}
               <form
                 onSubmit={handleUpdateIdentity}
-                className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-4"
+                className="bg-[#101016] rounded-2xl p-4 sm:p-5 space-y-4"
               >
                 <div className="flex items-center gap-2 border-b border-white/[0.06] pb-3">
                   <User size={17} className="text-purple-400 shrink-0" />
@@ -1275,11 +1258,8 @@ export default function AccountSecurityView({
 
                 {identityMsg && (
                   <div
-                    className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2 ${
-                      identityMsg.type === 'success'
-                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                        : 'bg-red-500/10 border-red-500/30 text-red-300'
-                    }`}
+                    className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${
+                      identityMsg.type ==='success' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-red-500/10 border-red-500/30 text-red-300'}`}
                   >
                     {identityMsg.type === 'success' ? (
                       <CheckCircle2 size={16} className="shrink-0" />
@@ -1303,7 +1283,7 @@ export default function AccountSecurityView({
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-neutral-300 block">مُعرّف الحساب (@Username)</label>
-                  <div className="flex items-center min-h-[44px] bg-[#08080c] border border-white/10 focus-within:border-purple-500 rounded-xl overflow-hidden transition">
+                  <div className="flex items-center min-h-[44px] bg-[#08080c] focus-within:border-purple-500 rounded-xl overflow-hidden transition">
                     <span className="px-3.5 text-neutral-400 font-mono text-sm bg-white/[0.03] h-full flex items-center border-l border-white/[0.06]">
                       @
                     </span>
@@ -1329,7 +1309,7 @@ export default function AccountSecurityView({
               </form>
 
               {/* Email & Password Security */}
-              <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-4">
+              <section className="bg-[#101016] rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
                   <div className="flex items-center gap-2">
                     <Mail size={17} className="text-sky-400 shrink-0" />
@@ -1346,7 +1326,7 @@ export default function AccountSecurityView({
                   )}
                 </div>
 
-                <div className="bg-[#08080c] border border-white/[0.06] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2">
+                <div className="bg-[#08080c] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2">
                   <span className="text-xs text-neutral-400 font-bold shrink-0">البريد الحالي</span>
                   <span className="text-xs sm:text-sm font-mono font-bold text-white truncate select-all" dir="ltr">
                     {user.email || 'غير مرتبط ببريد'}
@@ -1368,7 +1348,7 @@ export default function AccountSecurityView({
                       type="button"
                       disabled={securityLoading}
                       onClick={handleCheckVerification}
-                      className="min-h-[44px] bg-[#181822] hover:bg-[#222230] border border-white/10 disabled:opacity-50 text-emerald-400 text-xs font-black rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
+                      className="min-h-[44px] bg-[#181822] hover:bg-[#222230] disabled:opacity-50 text-emerald-400 text-xs font-black rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <CheckCircle2 size={15} />
                       <span>تحقق من التفعيل</span>
@@ -1380,7 +1360,7 @@ export default function AccountSecurityView({
                   <button
                     type="button"
                     onClick={() => setOpenSection(openSection === 'email' ? 'none' : 'email')}
-                    className="w-full min-h-[44px] flex items-center justify-between px-3 rounded-xl bg-[#08080c] hover:bg-white/[0.04] border border-white/[0.06] text-xs font-black text-neutral-200 transition cursor-pointer"
+                    className="w-full min-h-[44px] flex items-center justify-between px-3 rounded-xl bg-[#08080c] hover:bg-white/[0.04] text-xs font-black text-neutral-200 transition cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
                       <Edit2 size={14} className="text-purple-400" />
@@ -1433,7 +1413,7 @@ export default function AccountSecurityView({
                   <button
                     type="button"
                     onClick={() => setOpenSection(openSection === 'password' ? 'none' : 'password')}
-                    className="w-full min-h-[44px] flex items-center justify-between px-3 rounded-xl bg-[#08080c] hover:bg-white/[0.04] border border-white/[0.06] text-xs font-black text-neutral-200 transition cursor-pointer"
+                    className="w-full min-h-[44px] flex items-center justify-between px-3 rounded-xl bg-[#08080c] hover:bg-white/[0.04] text-xs font-black text-neutral-200 transition cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
                       <KeyRound size={14} className="text-[#FF1744]" />
@@ -1507,7 +1487,7 @@ export default function AccountSecurityView({
               </section>
 
               {/* Collapsible Privacy Toggles */}
-              <section className="bg-[#101016] border border-white/[0.08] rounded-2xl overflow-hidden">
+              <section className="bg-[#101016] rounded-2xl overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setPrivacySectionOpen((prev) => !prev)}
@@ -1554,7 +1534,7 @@ export default function AccountSecurityView({
                           key={item.field}
                           type="button"
                           onClick={() => handleTogglePrivacy(item.field)}
-                          className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] border border-white/[0.06] rounded-xl px-4 py-3 text-right transition cursor-pointer"
+                          className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] rounded-xl px-4 py-3 text-right transition cursor-pointer"
                         >
                           <div className="min-w-0">
                             <div className="text-xs font-black text-white">{item.title}</div>
@@ -1579,7 +1559,7 @@ export default function AccountSecurityView({
               </section>
 
               {/* Collapsible Session & Danger Zone */}
-              <section className="bg-[#101016] border border-white/[0.08] rounded-2xl overflow-hidden">
+              <section className="bg-[#101016] rounded-2xl overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setSessionSectionOpen((prev) => !prev)}
@@ -1606,7 +1586,7 @@ export default function AccountSecurityView({
                     <button
                       type="button"
                       onClick={handleSignOut}
-                      className="w-full min-h-[46px] bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-100 rounded-xl px-4 text-xs font-black flex items-center justify-center gap-2 transition cursor-pointer"
+                      className="w-full min-h-[46px] bg-white/5 hover:bg-white/10 text-neutral-100 rounded-xl px-4 text-xs font-black flex items-center justify-center gap-2 transition cursor-pointer"
                     >
                       <LogOut size={15} />
                       <span>تسجيل الخروج من الحساب</span>
@@ -1624,7 +1604,7 @@ export default function AccountSecurityView({
                           setDeleteConfirmChecked(false);
                           setShowDeleteModal(true);
                         }}
-                        className="w-full min-h-[46px] bg-red-600/15 hover:bg-red-600/25 border border-red-500/35 text-red-400 rounded-xl px-4 text-xs font-black flex items-center justify-center gap-2 transition cursor-pointer"
+                        className="w-full min-h-[46px] bg-red-600/15 hover:bg-red-600/25 text-red-400 rounded-xl px-4 text-xs font-black flex items-center justify-center gap-2 transition cursor-pointer"
                         id="btn_open_delete_account_modal"
                       >
                         <Trash2 size={15} />
@@ -1647,7 +1627,7 @@ export default function AccountSecurityView({
         >
           <form
             onSubmit={handleConfirmDeleteAccount}
-            className="relative w-full max-w-md bg-[#0f0f15] border border-red-500/30 rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl text-right"
+            className="relative w-full max-w-md bg-[#0f0f15] rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl text-right"
           >
             <button
               type="button"
@@ -1659,7 +1639,7 @@ export default function AccountSecurityView({
             </button>
 
             <div className="flex items-center gap-2.5 text-red-400">
-              <div className="w-10 h-10 rounded-xl bg-red-500/15 border border-red-500/30 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-red-500/15 flex items-center justify-center shrink-0">
                 <AlertTriangle size={20} />
               </div>
               <div>
@@ -1668,7 +1648,7 @@ export default function AccountSecurityView({
               </div>
             </div>
 
-            <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-3 text-xs text-red-200 leading-relaxed space-y-1">
+            <div className="bg-red-500/10 rounded-xl p-3 text-xs text-red-200 leading-relaxed space-y-1">
               <p className="font-black">سيتم مسح البيانات التالية فوراً:</p>
               <ul className="list-disc pr-5 text-[11px] text-red-200/90 space-y-0.5">
                 <li>سجل الدخول والبريد الإلكتروني المرتبط بالحساب</li>
@@ -1694,7 +1674,7 @@ export default function AccountSecurityView({
               </div>
             )}
 
-            <label className="flex items-start gap-2.5 bg-[#07070b] border border-white/10 rounded-xl p-3 cursor-pointer select-none">
+            <label className="flex items-start gap-2.5 bg-[#07070b] rounded-xl p-3 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={deleteConfirmChecked}
@@ -1707,7 +1687,7 @@ export default function AccountSecurityView({
             </label>
 
             {deleteError && (
-              <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-xs font-bold text-red-300">
+              <div className="p-3 rounded-xl bg-red-500/15 text-xs font-bold text-red-300">
                 {deleteError}
               </div>
             )}

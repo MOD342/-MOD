@@ -307,7 +307,7 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
               .catch(() => {});
             onAnimeClick(targetId);
           }}
-          className="cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 hover:border-blue-500/60 rounded-xl transition-all overflow-hidden shadow-md min-h-[124px] sm:min-h-[132px]"
+          className="cursor-pointer group flex items-stretch bg-neutral-900/95 hover:border-blue-500/60 rounded-xl transition-all overflow-hidden shadow-md min-h-[124px] sm:min-h-[132px]"
         >
           <div className="w-24 sm:w-28 shrink-0 bg-neutral-950 relative border-l border-white/10 overflow-hidden">
             <ContainedArtwork
@@ -329,7 +329,7 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
 
             <div className="flex flex-wrap items-center justify-start gap-1.5 text-[10px] sm:text-xs font-bold">
               {score && (
-                <span className="bg-yellow-500/15 border border-yellow-500/30 text-yellow-400 px-2 py-0.5 rounded-lg flex items-center gap-1" dir="ltr">
+                <span className="bg-yellow-500/15 text-yellow-400 px-2 py-0.5 rounded-lg flex items-center gap-1" dir="ltr">
                   <Star size={10} fill="currentColor" />
                   <span>{score}</span>
                 </span>
@@ -339,7 +339,7 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
                 <span>{shortType}</span>
               </span>
               {localTime && (
-                <span className="bg-blue-600/20 border border-blue-500/30 text-blue-300 px-2 py-0.5 rounded-lg flex items-center gap-1">
+                <span className="bg-blue-600/20 text-blue-300 px-2 py-0.5 rounded-lg flex items-center gap-1">
                   <Clock size={10} />
                   <span>{localTime}</span>
                 </span>
@@ -350,13 +350,13 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
                 </span>
               )}
               {seasonLabel && (
-                <span className="flex items-center gap-1 bg-neutral-950/90 border border-white/10 text-neutral-300 px-2 py-0.5 rounded-lg">
+                <span className="flex items-center gap-1 bg-neutral-950/90 text-neutral-300 px-2 py-0.5 rounded-lg">
                   <Calendar size={10} className="text-neutral-400" />
                   <span>{seasonLabel}</span>
                 </span>
               )}
               {episodesCount && (
-                <span className="flex items-center gap-1 bg-neutral-950/90 border border-white/10 text-neutral-300 px-2 py-0.5 rounded-lg">
+                <span className="flex items-center gap-1 bg-neutral-950/90 text-neutral-300 px-2 py-0.5 rounded-lg">
                   <Layers size={10} className="text-neutral-400" />
                   <span>{episodesCount}</span>
                 </span>
@@ -368,7 +368,7 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
                 {genresList.map((g: string, i: number) => (
                   <span
                     key={i}
-                    className="text-[10px] text-neutral-300 bg-neutral-950/80 px-2 py-0.5 rounded-md border border-white/5 truncate"
+                    className="text-[10px] text-neutral-300 bg-neutral-950/80 px-2 py-0.5 rounded-md truncate"
                   >
                     {g}
                   </span>
@@ -408,11 +408,11 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
 
         <div className="absolute top-1.5 inset-x-1.5 z-10 flex items-center justify-between gap-1 pointer-events-none" dir="ltr">
           <div className="flex items-center gap-1">
-            <span className="bg-black/85 text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black border border-white/15 uppercase tracking-tight">
+            <span className="bg-black/85 text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black uppercase tracking-tight">
               {shortType}
             </span>
             {score && (
-              <span className="bg-black/85 text-yellow-400 px-1.5 py-0.5 rounded flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black border border-white/15">
+              <span className="bg-black/85 text-yellow-400 px-1.5 py-0.5 rounded flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black">
                 <Star size={8} fill="currentColor" />
                 <span>{score}</span>
               </span>

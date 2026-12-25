@@ -1297,7 +1297,7 @@ export default function MangaReaderView({
       }
       return (
         <div className="w-full h-full flex flex-col items-center justify-center gap-2 px-6 text-center opacity-80">
-          <div className="w-12 h-12 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center text-amber-300">
+          <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center text-amber-300">
             <BookOpen size={22} />
           </div>
           <p className="text-sm font-black">{boundaryLabel}</p>
@@ -1399,11 +1399,9 @@ export default function MangaReaderView({
                         title="العرض المزدوج (صفحتان معاً)"
                         aria-label="العرض المزدوج للشاشة الكبيرة"
                         aria-pressed={isDoublePageActive}
-                        className={`min-h-[42px] px-2.5 sm:px-3 rounded-xl border text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
+                        className={`min-h-[42px] px-2.5 sm:px-3 rounded-xl text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
                           isDoublePageActive
-                            ? 'bg-amber-400 border-amber-400 text-black shadow-md shadow-amber-500/20'
-                            : 'bg-neutral-900 hover:bg-neutral-800 border-white/10 text-neutral-200 hover:text-white'
-                        }`}
+                            ? 'bg-amber-400 border-amber-400 text-black shadow-md shadow-amber-500/20' : 'bg-neutral-900 hover:bg-neutral-800 text-neutral-200 hover:text-white'}`}
                       >
                         <Columns2 size={16} strokeWidth={2.2} />
                         <span className="hidden md:inline">عرض مزدوج</span>
@@ -1414,7 +1412,7 @@ export default function MangaReaderView({
                       type="button"
                       onClick={() => setShowComments(true)}
                       aria-label="تعليقات الفصل"
-                      className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center cursor-pointer shrink-0 transition"
+                      className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white flex items-center justify-center cursor-pointer shrink-0 transition"
                     >
                       <MessageCircle size={17} />
                     </button>
@@ -1423,7 +1421,7 @@ export default function MangaReaderView({
                       type="button"
                       onClick={() => setShowSettings(true)}
                       aria-label="إعدادات القراءة"
-                      className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-amber-300 flex items-center justify-center cursor-pointer shrink-0 transition"
+                      className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-amber-300 flex items-center justify-center cursor-pointer shrink-0 transition"
                     >
                       <SlidersHorizontal size={17} />
                     </button>
@@ -1441,7 +1439,7 @@ export default function MangaReaderView({
                     data-tv-back="true"
                     onClick={onBack}
                     aria-label="رجوع"
-                    className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white inline-flex items-center justify-center align-middle ml-2 cursor-pointer transition"
+                    className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white inline-flex items-center justify-center align-middle ml-2 cursor-pointer transition"
                   >
                     <ChevronRight size={20} />
                   </button>
@@ -1453,7 +1451,7 @@ export default function MangaReaderView({
                       type="button"
                       onClick={() => setShowChapterPicker(true)}
                       aria-label="عرض قائمة الفصول للانتقال السريع"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[11px] font-black text-amber-300 transition cursor-pointer shrink-0 tabular-nums"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-[11px] font-black text-amber-300 transition cursor-pointer shrink-0 tabular-nums"
                     >
                       <span>الفصل {chapter?.num}</span>
                       <ChevronDown size={13} />
@@ -1471,18 +1469,16 @@ export default function MangaReaderView({
                       title="العرض المزدوج (صفحتان معاً)"
                       aria-label="العرض المزدوج للشاشة الكبيرة"
                       aria-pressed={isDoublePageActive}
-                      className={`min-h-[42px] px-2.5 sm:px-3 rounded-xl border text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
+                      className={`min-h-[42px] px-2.5 sm:px-3 rounded-xl text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
                         isDoublePageActive
-                          ? 'bg-amber-400 border-amber-400 text-black shadow-md shadow-amber-500/20'
-                          : 'bg-neutral-900 hover:bg-neutral-800 border-white/10 text-neutral-200 hover:text-white'
-                      }`}
+                          ? 'bg-amber-400 border-amber-400 text-black shadow-md shadow-amber-500/20' : 'bg-neutral-900 hover:bg-neutral-800 text-neutral-200 hover:text-white'}`}
                     >
                       <Columns2 size={16} strokeWidth={2.2} />
                       <span className="hidden md:inline">عرض مزدوج</span>
                     </button>
                   )}
 
-                  <div className="flex items-center rounded-xl bg-neutral-900 border border-white/10 overflow-hidden">
+                  <div className="flex items-center rounded-xl bg-neutral-900 overflow-hidden">
                     <button
                       type="button"
                       onClick={() => stepZoom(-0.4)}
@@ -1515,7 +1511,7 @@ export default function MangaReaderView({
                     type="button"
                     onClick={() => setShowComments(true)}
                     aria-label="تعليقات الفصل"
-                    className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center cursor-pointer shrink-0 transition"
+                    className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white flex items-center justify-center cursor-pointer shrink-0 transition"
                   >
                     <MessageCircle size={17} />
                   </button>
@@ -1524,7 +1520,7 @@ export default function MangaReaderView({
                     type="button"
                     onClick={() => setShowSettings(true)}
                     aria-label="إعدادات القراءة"
-                    className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-amber-300 flex items-center justify-center cursor-pointer shrink-0 transition"
+                    className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-amber-300 flex items-center justify-center cursor-pointer shrink-0 transition"
                   >
                     <SlidersHorizontal size={17} />
                   </button>
@@ -1536,7 +1532,7 @@ export default function MangaReaderView({
                     data-tv-back="true"
                     onClick={onBack}
                     aria-label="رجوع"
-                    className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/10 text-white flex items-center justify-center shrink-0 cursor-pointer transition"
+                    className="min-w-[42px] min-h-[42px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white flex items-center justify-center shrink-0 cursor-pointer transition"
                   >
                     <ChevronRight size={20} />
                   </button>
@@ -1549,7 +1545,7 @@ export default function MangaReaderView({
                         type="button"
                         onClick={() => setShowChapterPicker(true)}
                         aria-label="عرض قائمة الفصول للانتقال السريع"
-                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[11px] font-black text-amber-300 transition cursor-pointer shrink-0 tabular-nums"
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-[11px] font-black text-amber-300 transition cursor-pointer shrink-0 tabular-nums"
                       >
                         <span>الفصل {chapter?.num}</span>
                         <ChevronDown size={13} />
@@ -1670,7 +1666,7 @@ export default function MangaReaderView({
                 <button
                   type="button"
                   onClick={() => onSelectChapter(prevChapter)}
-                  className="min-h-[46px] px-4 rounded-xl bg-neutral-900 border border-white/10 text-white text-xs font-black cursor-pointer"
+                  className="min-h-[46px] px-4 rounded-xl bg-neutral-900 text-white text-xs font-black cursor-pointer"
                 >
                   الفصل السابق ({prevChapter.num})
                 </button>
@@ -1766,7 +1762,7 @@ export default function MangaReaderView({
                 type="button"
                 disabled={!prevChapter}
                 onClick={() => prevChapter && onSelectChapter(prevChapter)}
-                className="min-h-[44px] px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 disabled:opacity-35 border border-white/10 text-xs font-black text-white flex items-center gap-1 shrink-0 cursor-pointer transition"
+                className="min-h-[44px] px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 disabled:opacity-35 text-xs font-black text-white flex items-center gap-1 shrink-0 cursor-pointer transition"
               >
                 <ChevronRight size={15} />
                 <span className="hidden sm:inline">السابق</span>
@@ -1824,7 +1820,7 @@ export default function MangaReaderView({
                 initial={{ opacity: 0, y: 24 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 24 }}
-                className="theme-keep-dark relative w-full sm:max-w-md bg-[#0f0f13] border border-neutral-800 rounded-t-3xl sm:rounded-3xl p-5 space-y-5 z-10 max-h-[85dvh] overflow-y-auto"
+                className="theme-keep-dark relative w-full sm:max-w-md bg-[#0f0f13] rounded-t-3xl sm:rounded-3xl p-5 space-y-5 z-10 max-h-[85dvh] overflow-y-auto"
               >
                 <div className="w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1.5 sm:hidden" aria-hidden="true" />
                 <div className="flex items-center justify-between">
@@ -1852,11 +1848,9 @@ export default function MangaReaderView({
                         key={m.id}
                         type="button"
                         onClick={() => updatePrefs({ mode: m.id as ReaderMode })}
-                        className={`min-h-[44px] px-2 rounded-xl border text-xs font-black cursor-pointer transition ${
+                        className={`min-h-[44px] px-2 rounded-xl text-xs font-black cursor-pointer transition ${
                           prefs.mode === m.id
-                            ? 'bg-amber-400 border-amber-400 text-black'
-                            : 'bg-neutral-900 border-neutral-800 text-neutral-300'
-                        }`}
+                            ? 'bg-amber-400 border-amber-400 text-black' : 'bg-neutral-900 border-neutral-800 text-neutral-300'}`}
                       >
                         {m.label}
                       </button>
@@ -1872,11 +1866,9 @@ export default function MangaReaderView({
                       <button
                         type="button"
                         onClick={() => updatePrefs({ doublePage: false })}
-                        className={`min-h-[44px] px-3 rounded-xl border text-xs font-black cursor-pointer transition ${
+                        className={`min-h-[44px] px-3 rounded-xl text-xs font-black cursor-pointer transition ${
                           !isDoublePageActive
-                            ? 'bg-amber-400 border-amber-400 text-black'
-                            : 'bg-neutral-900 border-neutral-800 text-neutral-300'
-                        }`}
+                            ? 'bg-amber-400 border-amber-400 text-black' : 'bg-neutral-900 border-neutral-800 text-neutral-300'}`}
                       >
                         صفحة واحدة
                       </button>
@@ -1888,11 +1880,9 @@ export default function MangaReaderView({
                             mode: prefs.mode === 'webtoon' ? 'paged-rtl' : prefs.mode,
                           })
                         }
-                        className={`min-h-[44px] px-3 rounded-xl border text-xs font-black cursor-pointer transition flex items-center justify-center gap-1.5 ${
+                        className={`min-h-[44px] px-3 rounded-xl text-xs font-black cursor-pointer transition flex items-center justify-center gap-1.5 ${
                           isDoublePageActive
-                            ? 'bg-amber-400 border-amber-400 text-black'
-                            : 'bg-neutral-900 border-neutral-800 text-neutral-300'
-                        }`}
+                            ? 'bg-amber-400 border-amber-400 text-black' : 'bg-neutral-900 border-neutral-800 text-neutral-300'}`}
                       >
                         <Columns2 size={15} />
                         <span>صفحتان معاً</span>
@@ -1914,11 +1904,9 @@ export default function MangaReaderView({
                         key={b.id}
                         type="button"
                         onClick={() => updatePrefs({ bg: b.id as ReaderBg })}
-                        className={`min-h-[44px] px-2 rounded-xl border text-xs font-black cursor-pointer transition flex items-center justify-center gap-1.5 ${
+                        className={`min-h-[44px] px-2 rounded-xl text-xs font-black cursor-pointer transition flex items-center justify-center gap-1.5 ${
                           prefs.bg === b.id
-                            ? 'bg-amber-400 border-amber-400 text-black'
-                            : 'bg-neutral-900 border-neutral-800 text-neutral-300'
-                        }`}
+                            ? 'bg-amber-400 border-amber-400 text-black' : 'bg-neutral-900 border-neutral-800 text-neutral-300'}`}
                       >
                         <span
                           className="w-3 h-3 rounded-full border border-white/30 shrink-0"
@@ -1943,11 +1931,9 @@ export default function MangaReaderView({
                         key={q.id}
                         type="button"
                         onClick={() => updatePrefs({ quality: q.id as ReaderQuality })}
-                        className={`min-h-[44px] px-3 rounded-xl border text-xs font-black cursor-pointer transition ${
+                        className={`min-h-[44px] px-3 rounded-xl text-xs font-black cursor-pointer transition ${
                           prefs.quality === q.id
-                            ? 'bg-amber-400 border-amber-400 text-black'
-                            : 'bg-neutral-900 border-neutral-800 text-neutral-300'
-                        }`}
+                            ? 'bg-amber-400 border-amber-400 text-black' : 'bg-neutral-900 border-neutral-800 text-neutral-300'}`}
                       >
                         {q.label}
                       </button>
@@ -1995,7 +1981,7 @@ export default function MangaReaderView({
                 initial={{ opacity: 0, y: 28 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 24 }}
-                className="theme-keep-dark relative w-full sm:max-w-xl max-h-[86dvh] bg-[#0f0f13] border border-neutral-800 rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden z-10"
+                className="theme-keep-dark relative w-full sm:max-w-xl max-h-[86dvh] bg-[#0f0f13] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden z-10"
               >
                 <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mt-2.5 sm:hidden" aria-hidden="true" />
                 <div className="px-5 py-3.5 border-b border-neutral-800 flex items-center justify-between shrink-0">
@@ -2095,7 +2081,7 @@ export default function MangaReaderView({
                 initial={{ opacity: 0, y: 24 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 24 }}
-                className="theme-keep-dark relative w-full sm:max-w-md max-h-[82dvh] bg-[#0f0f13] border border-neutral-800 rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden z-10 shadow-2xl"
+                className="theme-keep-dark relative w-full sm:max-w-md max-h-[82dvh] bg-[#0f0f13] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden z-10 shadow-2xl"
               >
                 <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mt-2.5 sm:hidden" aria-hidden="true" />
                 <div className="px-4 py-3 border-b border-neutral-800 flex items-center justify-between gap-2 shrink-0">
@@ -2103,7 +2089,7 @@ export default function MangaReaderView({
                     <h3 className="text-sm font-black text-white flex items-center gap-2">
                       <BookOpen size={16} className="text-amber-400 shrink-0" />
                       <span>قائمة الفصول</span>
-                      <span className="text-[11px] text-amber-300 bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 rounded-full tabular-nums">
+                      <span className="text-[11px] text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-full tabular-nums">
                         {sortedChapters.length}
                       </span>
                     </h3>
@@ -2114,7 +2100,7 @@ export default function MangaReaderView({
                       type="button"
                       onClick={() => setChapterSortDesc((d) => !d)}
                       aria-label="تبديل ترتيب الفصول"
-                      className="min-h-[42px] px-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      className="min-h-[42px] px-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                     >
                       <ArrowUpDown size={13} />
                       <span>{chapterSortDesc ? 'الأحدث' : 'الأقدم'}</span>
@@ -2154,7 +2140,7 @@ export default function MangaReaderView({
                         <button
                           type="button"
                           onClick={() => setChapterPickerRadius((r) => r + 150)}
-                          className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-neutral-900/90 hover:bg-neutral-800 border border-neutral-800 text-amber-300 text-xs font-black cursor-pointer"
+                          className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-neutral-900/90 hover:bg-neutral-800 text-amber-300 text-xs font-black cursor-pointer"
                         >
                           عرض الفصول السابقة (+{chapterWindow.hiddenBefore})
                         </button>
@@ -2173,11 +2159,9 @@ export default function MangaReaderView({
                                 onSelectChapter(ch);
                               }
                             }}
-                            className={`cv-row w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-right transition cursor-pointer ${
+                            className={`cv-row w-full min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2 text-right transition cursor-pointer ${
                               isActive
-                                ? 'bg-amber-500/15 border-amber-400/60 text-white'
-                                : 'bg-neutral-900/70 hover:bg-neutral-800/80 border-neutral-800/80 text-neutral-200'
-                            }`}
+                                ? 'bg-amber-500/15 border-amber-400/60 text-white' : 'bg-neutral-900/70 hover:bg-neutral-800/80 border-neutral-800/80 text-neutral-200'}`}
                           >
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
@@ -2189,7 +2173,7 @@ export default function MangaReaderView({
                                   الفصل {ch.num}
                                 </span>
                                 {ch.languageLabel && (
-                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/50 border border-white/10 text-neutral-300">
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/50 text-neutral-300">
                                     {ch.languageLabel}
                                   </span>
                                 )}
@@ -2213,7 +2197,7 @@ export default function MangaReaderView({
                         <button
                           type="button"
                           onClick={() => setChapterPickerRadius((r) => r + 150)}
-                          className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-neutral-900/90 hover:bg-neutral-800 border border-neutral-800 text-amber-300 text-xs font-black cursor-pointer"
+                          className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-neutral-900/90 hover:bg-neutral-800 text-amber-300 text-xs font-black cursor-pointer"
                         >
                           عرض المزيد من الفصول (+{chapterWindow.hiddenAfter})
                         </button>

@@ -53,7 +53,7 @@ export function MascotLoadingScreen({ authLoading, onComplete }: MascotLoadingSc
         <div className="relative max-w-xs w-full flex flex-col items-center text-center gap-6 z-10">
           <div className="relative w-28 h-28">
             <div className="absolute -inset-2 rounded-[2rem] bg-gradient-to-tr from-[#FF1744]/25 via-purple-600/20 to-blue-600/25 blur-xl" />
-            <div className="relative w-full h-full bg-[#0b0b10] rounded-[1.75rem] p-1.5 overflow-hidden border border-white/10 flex items-center justify-center shadow-2xl">
+            <div className="relative w-full h-full bg-[#0b0b10] rounded-[1.75rem] p-1.5 overflow-hidden flex items-center justify-center shadow-2xl">
               {iconError ? (
                 <div className="w-full h-full bg-gradient-to-br from-[#FF1744] via-purple-700 to-blue-800 rounded-[1.35rem] flex flex-col items-center justify-center text-white">
                   <Sparkles className="text-yellow-300 mb-1" size={30} />
@@ -218,7 +218,7 @@ export function MascotOfflineScreen({ onOpenDownloads }: MascotOfflineScreenProp
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -16 }}
             style={{ top: 'calc(var(--cutout-header-top, var(--safe-top, 0px)) + 0.75rem)' }}
-            className="fixed left-1/2 -translate-x-1/2 z-[999999] bg-emerald-950/95 border border-emerald-500/40 text-emerald-200 px-4 py-2 rounded-2xl shadow-2xl flex items-center gap-2 text-xs font-black backdrop-blur-md"
+            className="fixed left-1/2 -translate-x-1/2 z-[999999] bg-emerald-950/95 text-emerald-200 px-4 py-2 rounded-2xl shadow-2xl flex items-center gap-2 text-xs font-black backdrop-blur-md"
             dir="rtl"
           >
             <CheckCircle2 size={15} className="text-emerald-400 shrink-0" />
@@ -241,7 +241,7 @@ export function MascotOfflineScreen({ onOpenDownloads }: MascotOfflineScreenProp
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.94, y: 20 }}
               transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-              className="w-full max-w-sm bg-[#101016] border border-white/10 rounded-3xl p-5 sm:p-6 shadow-[0_24px_60px_rgba(0,0,0,0.9)] relative overflow-hidden text-center"
+              className="w-full max-w-sm bg-[#101016] rounded-3xl p-5 sm:p-6 shadow-[0_24px_60px_rgba(0,0,0,0.9)] relative overflow-hidden text-center"
               style={{
                 maxHeight:
                   'calc(var(--vv-height, 100dvh) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 2rem)',
@@ -251,7 +251,7 @@ export function MascotOfflineScreen({ onOpenDownloads }: MascotOfflineScreenProp
                 type="button"
                 onClick={() => setIsDismissed(true)}
                 aria-label="إغلاق التنبيه"
-                className="absolute top-3.5 left-3.5 min-w-[44px] min-h-[44px] bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-300 hover:text-white rounded-full flex items-center justify-center cursor-pointer transition"
+                className="absolute top-3.5 left-3.5 min-w-[44px] min-h-[44px] bg-white/5 hover:bg-white/10 text-neutral-300 hover:text-white rounded-full flex items-center justify-center cursor-pointer transition"
               >
                 <X size={18} />
               </button>
@@ -269,7 +269,7 @@ export function MascotOfflineScreen({ onOpenDownloads }: MascotOfflineScreenProp
                 </p>
               </div>
 
-              <div className="mt-4 bg-white/[0.03] border border-white/5 rounded-2xl p-3 text-right space-y-1.5 text-[11px] text-neutral-400">
+              <div className="mt-4 bg-white/[0.03] rounded-2xl p-3 text-right space-y-1.5 text-[11px] text-neutral-400">
                 <div className="flex items-center gap-2 text-neutral-300 font-bold">
                   <Wifi size={14} className="text-amber-400 shrink-0" />
                   <span>خطوات سريعة لإعادة الاتصال:</span>
@@ -279,7 +279,7 @@ export function MascotOfflineScreen({ onOpenDownloads }: MascotOfflineScreenProp
               </div>
 
               {retryFeedback && (
-                <p className="mt-3 text-[11px] font-bold text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-xl px-3 py-2">
+                <p className="mt-3 text-[11px] font-bold text-rose-300 bg-rose-500/10 rounded-xl px-3 py-2">
                   {retryFeedback}
                 </p>
               )}
@@ -299,7 +299,7 @@ export function MascotOfflineScreen({ onOpenDownloads }: MascotOfflineScreenProp
                   <button
                     type="button"
                     onClick={handleGoOfflineDownloads}
-                    className="w-full min-h-[44px] bg-white/8 hover:bg-white/12 text-white font-black text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-2 border border-white/10"
+                    className="w-full min-h-[44px] bg-white/8 hover:bg-white/12 text-white font-black text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-2"
                   >
                     <FolderDown size={15} className="text-emerald-400" />
                     <span>تصفح التنزيلات بدون إنترنت</span>

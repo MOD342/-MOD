@@ -1465,7 +1465,7 @@ export default function DiagnosticsView({
       <div className="flex items-center justify-between border-b border-zinc-900 pb-4 mb-5">
         <button
           onClick={onBack}
-          className="flex items-center gap-1.5 text-zinc-300 hover:text-white transition bg-zinc-900 border border-zinc-800 py-1.5 px-3 rounded-xl text-xs cursor-pointer"
+          className="flex items-center gap-1.5 text-zinc-300 hover:text-white transition bg-zinc-900 py-1.5 px-3 rounded-xl text-xs cursor-pointer"
         >
           <ArrowLeft size={14} />
           <span>الرجوع</span>
@@ -1474,14 +1474,14 @@ export default function DiagnosticsView({
         <div className="flex items-center gap-2">
           <button
             onClick={handleCopyLog}
-            className="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 py-1.5 px-3 rounded-xl text-xs font-bold cursor-pointer"
+            className="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 py-1.5 px-3 rounded-xl text-xs font-bold cursor-pointer"
           >
             <Copy size={13} className={copiedLog ? 'text-emerald-400' : 'text-zinc-400'} />
             <span>{copiedLog ? 'تم النسخ' : 'نسخ التقرير'}</span>
           </button>
           <button
             onClick={handleDownloadJsonReport}
-            className="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 py-1.5 px-3 rounded-xl text-xs font-bold cursor-pointer"
+            className="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 py-1.5 px-3 rounded-xl text-xs font-bold cursor-pointer"
           >
             <Download size={13} className="text-zinc-400" />
             <span>JSON</span>
@@ -1490,10 +1490,10 @@ export default function DiagnosticsView({
       </div>
 
       {/* Hero Summary Card */}
-      <div className="bg-gradient-to-l from-rose-950/25 via-zinc-900 to-zinc-900 border border-zinc-800 p-5 rounded-2xl mb-5 shadow-xl">
+      <div className="bg-gradient-to-l from-rose-950/25 via-zinc-900 to-zinc-900 p-5 rounded-2xl mb-5 shadow-xl">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
-            <div className="w-12 h-12 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
+            <div className="w-12 h-12 rounded-xl bg-rose-500/15 flex items-center justify-center text-rose-400 shrink-0">
               <Activity size={24} className={testing ? 'animate-pulse' : ''} />
             </div>
             <div>
@@ -1501,7 +1501,7 @@ export default function DiagnosticsView({
                 <h1 className="text-lg font-black text-white">
                   مركز رصد الأخطاء وتشخيص الشذوذ بالذكاء الاصطناعي
                 </h1>
-                <span className="text-[10px] font-bold bg-zinc-800 text-zinc-300 border border-zinc-700 px-2 py-0.5 rounded-full">
+                <span className="text-[10px] font-bold bg-zinc-800 text-zinc-300 px-2 py-0.5 rounded-full">
                   {envInfo.platformLabelAr}
                 </span>
               </div>
@@ -1515,7 +1515,7 @@ export default function DiagnosticsView({
             <button
               onClick={() => void runAllTests()}
               disabled={testing}
-              className="flex items-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-bold py-2.5 px-3.5 rounded-xl border border-zinc-700 transition cursor-pointer disabled:opacity-50"
+              className="flex items-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-bold py-2.5 px-3.5 rounded-xl transition cursor-pointer disabled:opacity-50"
             >
               <RefreshCw size={14} className={testing ? 'animate-spin text-rose-400' : ''} />
               <span>{testing ? 'جاري الفحص...' : 'تشغيل كل الاختبارات'}</span>
@@ -1533,19 +1533,19 @@ export default function DiagnosticsView({
 
         {/* Status Metrics Strip */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-4 pt-4 border-t border-white/5 text-center">
-          <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-2.5">
+          <div className="bg-zinc-950/80 rounded-xl p-2.5">
             <span className="text-[10px] text-zinc-400 block">اختبارات سليمة</span>
             <strong className="text-base font-black text-emerald-400 font-mono">{counts.success}</strong>
           </div>
-          <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-2.5">
+          <div className="bg-zinc-950/80 rounded-xl p-2.5">
             <span className="text-[10px] text-zinc-400 block">تحذيرات</span>
             <strong className="text-base font-black text-amber-400 font-mono">{counts.warning}</strong>
           </div>
-          <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-2.5">
+          <div className="bg-zinc-950/80 rounded-xl p-2.5">
             <span className="text-[10px] text-zinc-400 block">فحوصات فاشلة</span>
             <strong className="text-base font-black text-rose-400 font-mono">{counts.failed}</strong>
           </div>
-          <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-2.5">
+          <div className="bg-zinc-950/80 rounded-xl p-2.5">
             <span className="text-[10px] text-zinc-400 block">أخطاء ملتقطة</span>
             <strong className="text-base font-black text-purple-400 font-mono">{telemetryEvents.length}</strong>
           </div>
@@ -1566,11 +1566,9 @@ export default function DiagnosticsView({
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id as DiagnosticsTabKey)}
-              className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap border transition cursor-pointer ${
+              className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                 active
-                  ? 'bg-rose-600 text-white border-rose-500 shadow-lg shadow-rose-950/30'
-                  : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white hover:border-zinc-700'
-              }`}
+                  ? 'bg-rose-600 text-white border-rose-500 shadow-lg shadow-rose-950/30' : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white hover:border-zinc-700'}`}
             >
               <Icon size={14} />
               <span>{tab.label}</span>
@@ -1582,7 +1580,7 @@ export default function DiagnosticsView({
       {/* TAB 1: Multi-Layer Automated Tests */}
       {activeTab === 'tests' && (
         <div className="space-y-3" id="tests_container">
-          <div className="flex flex-wrap items-center gap-1.5 bg-zinc-900/70 border border-zinc-800 rounded-xl p-2.5">
+          <div className="flex flex-wrap items-center gap-1.5 bg-zinc-900/70 rounded-xl p-2.5">
             {[
               { id: 'all', label: `الكل (${tests.length})` },
               { id: 'failed', label: `فاشلة (${counts.failed})` },
@@ -1592,11 +1590,9 @@ export default function DiagnosticsView({
               <button
                 key={f.id}
                 onClick={() => setTestFilter(f.id as any)}
-                className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer border ${
+                className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                   testFilter === f.id
-                    ? 'bg-zinc-100 text-zinc-950 border-white'
-                    : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-white'
-                }`}
+                    ? 'bg-zinc-100 text-zinc-950' : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-white'}`}
               >
                 {f.label}
               </button>
@@ -1607,7 +1603,7 @@ export default function DiagnosticsView({
             .map((t) => (
             <div
               key={t.id}
-              className="bg-[#0c0c0e] border border-zinc-900 hover:border-zinc-800 rounded-xl p-4 transition-all"
+              className="bg-[#0c0c0e] hover:border-zinc-800 rounded-xl p-4 transition-all"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-2.5">
@@ -1639,7 +1635,7 @@ export default function DiagnosticsView({
               </div>
 
               {t.details && (
-                <div className="mt-3 bg-zinc-950 p-3 rounded-lg border border-zinc-800/80">
+                <div className="mt-3 bg-zinc-950 p-3 rounded-lg">
                   <pre
                     className="text-[10px] font-mono text-zinc-300 whitespace-pre-wrap break-all text-left max-h-52 overflow-y-auto"
                     dir="ltr"
@@ -1656,7 +1652,7 @@ export default function DiagnosticsView({
       {/* TAB 2: Centralized Error Telemetry Inbox */}
       {activeTab === 'errors' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-900 border border-zinc-800 rounded-xl p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-900 rounded-xl p-3">
             <div className="flex flex-wrap gap-1.5">
               {[
                 { key: 'all', label: 'الكل' },
@@ -1670,11 +1666,9 @@ export default function DiagnosticsView({
                 <button
                   key={f.key}
                   onClick={() => setErrorFilter(f.key as any)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer border ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                     errorFilter === f.key
-                      ? 'bg-rose-600/20 border-rose-500 text-rose-300'
-                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
-                  }`}
+                      ? 'bg-rose-600/20 border-rose-500 text-rose-300' : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'}`}
                 >
                   {f.label}
                 </button>
@@ -1684,7 +1678,7 @@ export default function DiagnosticsView({
             <button
               onClick={clearTelemetryEvents}
               disabled={telemetryEvents.length === 0}
-              className="flex items-center gap-1 text-xs font-bold bg-zinc-950 hover:bg-rose-950/40 text-zinc-300 hover:text-rose-300 border border-zinc-800 px-3 py-1.5 rounded-lg transition cursor-pointer disabled:opacity-40"
+              className="flex items-center gap-1 text-xs font-bold bg-zinc-950 hover:bg-rose-950/40 text-zinc-300 hover:text-rose-300 px-3 py-1.5 rounded-lg transition cursor-pointer disabled:opacity-40"
             >
               <Trash2 size={13} />
               <span>مسح السجل</span>
@@ -1692,7 +1686,7 @@ export default function DiagnosticsView({
           </div>
 
           {filteredEvents.length === 0 ? (
-            <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-8 text-center space-y-2">
+            <div className="bg-zinc-900/60 rounded-2xl p-8 text-center space-y-2">
               <CheckCircle2 size={32} className="text-emerald-500 mx-auto" />
               <h3 className="text-sm font-bold text-zinc-200">لا توجد أخطاء مسجلة في هذه الفئة</h3>
               <p className="text-xs text-zinc-400">
@@ -1704,11 +1698,8 @@ export default function DiagnosticsView({
               {filteredEvents.map((ev) => (
                 <div
                   key={ev.id}
-                  className={`bg-zinc-900 border rounded-xl p-4 space-y-2 ${
-                    ev.severity === 'error'
-                      ? 'border-rose-500/30'
-                      : 'border-amber-500/30'
-                  }`}
+                  className={`bg-zinc-900 rounded-xl p-4 space-y-2 ${
+                    ev.severity ==='error' ? 'border-rose-500/30' : 'border-amber-500/30'}`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -1743,7 +1734,7 @@ export default function DiagnosticsView({
 
                   {(ev.details || ev.stack) && (
                     <pre
-                      className="text-[10px] font-mono bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 text-zinc-400 overflow-x-auto max-h-40 whitespace-pre-wrap break-all text-left"
+                      className="text-[10px] font-mono bg-zinc-950 rounded-lg p-2.5 text-zinc-400 overflow-x-auto max-h-40 whitespace-pre-wrap break-all text-left"
                       dir="ltr"
                     >
                       {ev.details || ev.stack}
@@ -1760,15 +1751,15 @@ export default function DiagnosticsView({
       {activeTab === 'ai-report' && (
         <div className="space-y-4">
           {aiErrorMsg && (
-            <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-200 flex items-center gap-2">
+            <div className="bg-amber-500/10 rounded-xl p-3 text-xs text-amber-200 flex items-center gap-2">
               <AlertTriangle size={16} className="shrink-0 text-amber-400" />
               <span>{aiErrorMsg}</span>
             </div>
           )}
 
           {!aiReport ? (
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-8 text-center space-y-4">
-              <div className="w-14 h-14 rounded-2xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-400 mx-auto">
+            <div className="bg-zinc-900 rounded-2xl p-8 text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-purple-500/15 flex items-center justify-center text-purple-400 mx-auto">
                 <Sparkles size={28} />
               </div>
               <div className="max-w-md mx-auto space-y-1.5">
@@ -1789,17 +1780,14 @@ export default function DiagnosticsView({
           ) : (
             <div className="space-y-4">
               {/* Top Report Summary */}
-              <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 space-y-4">
+              <div className="bg-zinc-900 rounded-2xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
                   <div className="flex items-center gap-3">
                     <div
-                      className={`text-xl font-black font-mono px-3 py-1.5 rounded-xl border ${
+                      className={`text-xl font-black font-mono px-3 py-1.5 rounded-xl ${
                         aiReport.healthScore >= 80
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                          : aiReport.healthScore >= 50
-                          ? 'bg-amber-500/10 border-amber-500/30 text-amber-400'
-                          : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
-                      }`}
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : aiReport.healthScore >= 50
+                          ? 'bg-amber-500/10 border-amber-500/30 text-amber-400' : 'bg-rose-500/10 border-rose-500/30 text-rose-400'}`}
                     >
                       {aiReport.healthScore}%
                     </div>
@@ -1813,7 +1801,7 @@ export default function DiagnosticsView({
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => void handleCopyAiReport()}
-                      className="flex items-center gap-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 text-xs font-bold px-3 py-2 rounded-xl border border-emerald-500/30 cursor-pointer"
+                      className="flex items-center gap-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 text-xs font-bold px-3 py-2 rounded-xl cursor-pointer"
                     >
                       {copiedAiReport ? <Check size={13} /> : <Copy size={13} />}
                       <span>{copiedAiReport ? 'تم النسخ' : 'نسخ تقرير AI'}</span>
@@ -1821,7 +1809,7 @@ export default function DiagnosticsView({
                     <button
                       onClick={() => void runAiAnalysis()}
                       disabled={aiAnalyzing}
-                      className="flex items-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold px-3 py-2 rounded-xl border border-zinc-700 cursor-pointer"
+                      className="flex items-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold px-3 py-2 rounded-xl cursor-pointer"
                     >
                       <RefreshCw size={13} className={aiAnalyzing ? 'animate-spin' : ''} />
                       <span>تحديث التحليل</span>
@@ -1831,12 +1819,12 @@ export default function DiagnosticsView({
 
                 <p className="text-xs text-zinc-200 leading-relaxed">{aiReport.summary}</p>
 
-                <div className="bg-rose-500/10 border border-rose-500/25 rounded-xl p-3.5 space-y-1">
+                <div className="bg-rose-500/10 rounded-xl p-3.5 space-y-1">
                   <span className="text-[11px] font-black text-rose-300 block">الإجراء الأهم الآن:</span>
                   <p className="text-xs text-zinc-100">{aiReport.priorityAction}</p>
                 </div>
 
-                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 space-y-1">
+                <div className="bg-zinc-950 rounded-xl p-3.5 space-y-1">
                   <span className="text-[11px] font-black text-sky-300 flex items-center gap-1.5">
                     <Server size={13} />
                     <span>تقييم بيئة النشر ({envInfo.platformLabelAr}):</span>
@@ -1851,14 +1839,14 @@ export default function DiagnosticsView({
                   الشذوذات المكتشفة ({aiReport.anomalies.length})
                 </h4>
                 {aiReport.anomalies.length === 0 ? (
-                  <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 text-xs text-emerald-400">
+                  <div className="bg-zinc-900 rounded-xl p-4 text-xs text-emerald-400">
                     لم يتم رصد أي شذوذات جوهرية في البيانات المرسلة.
                   </div>
                 ) : (
                   aiReport.anomalies.map((item, idx) => (
                     <div
                       key={idx}
-                      className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 space-y-2.5"
+                      className="bg-zinc-900 rounded-xl p-4 space-y-2.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h5 className="text-xs font-black text-white">{item.title}</h5>
@@ -1896,7 +1884,7 @@ export default function DiagnosticsView({
 
               {/* Recommended Actions */}
               {aiReport.recommendedActions?.length > 0 && (
-                <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 space-y-2">
+                <div className="bg-zinc-900 rounded-xl p-4 space-y-2">
                   <h4 className="text-xs font-black text-zinc-200">قائمة التحقق الموصى بها:</h4>
                   <ul className="space-y-1.5 text-xs text-zinc-300 list-decimal list-inside pr-1">
                     {aiReport.recommendedActions.map((act, idx) => (
@@ -1914,7 +1902,7 @@ export default function DiagnosticsView({
       {activeTab === 'tools' && (
         <div className="space-y-5">
           {/* Custom API Host Config */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 shadow-md" id="custom_api_settings_box">
+          <div className="bg-zinc-900 rounded-2xl p-5 shadow-md" id="custom_api_settings_box">
             <h3 className="text-sm font-bold text-zinc-200 mb-2 flex items-center gap-2">
               <Settings size={16} className="text-rose-500" />
               <span>ربط خادم API خارجي (مفيد عند نشر الواجهة الثابتة على Vercel أو APK)</span>
@@ -1941,7 +1929,7 @@ export default function DiagnosticsView({
               </button>
               <button
                 onClick={resetHostHandler}
-                className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold px-4 py-2.5 rounded-xl transition cursor-pointer shrink-0 border border-zinc-700"
+                className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold px-4 py-2.5 rounded-xl transition cursor-pointer shrink-0"
               >
                 إعادة للأصل
               </button>
@@ -1949,7 +1937,7 @@ export default function DiagnosticsView({
 
             {savedHost && (
               <div
-                className="mt-3 flex items-center gap-1.5 bg-zinc-950/50 p-2.5 rounded-xl border border-zinc-800 text-[11px] text-zinc-400 font-mono"
+                className="mt-3 flex items-center gap-1.5 bg-zinc-950/50 p-2.5 rounded-xl text-[11px] text-zinc-400 font-mono"
                 dir="ltr"
               >
                 <Globe size={12} className="text-emerald-500" />
@@ -1960,7 +1948,7 @@ export default function DiagnosticsView({
 
           {/* Cache & Scheduler */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5">
+            <div className="bg-zinc-900 rounded-2xl p-5">
               <div className="flex items-center justify-between mb-3 border-b border-zinc-800 pb-3">
                 <div className="flex items-center gap-2">
                   <Layers size={18} className="text-rose-500" />
@@ -1969,33 +1957,33 @@ export default function DiagnosticsView({
                 <button
                   onClick={handleClearCache}
                   disabled={cacheClearing}
-                  className="flex items-center gap-1.5 bg-zinc-800 hover:bg-rose-950/40 text-zinc-300 text-xs font-semibold px-3 py-1.5 rounded-xl border border-zinc-700 transition cursor-pointer"
+                  className="flex items-center gap-1.5 bg-zinc-800 hover:bg-rose-950/40 text-zinc-300 text-xs font-semibold px-3 py-1.5 rounded-xl transition cursor-pointer"
                 >
                   <Trash2 size={13} className={cacheClearing ? 'animate-spin' : ''} />
                   <span>{cacheClearing ? 'جاري التفريغ...' : 'تفريغ الكاش'}</span>
                 </button>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-                <div className="bg-zinc-950 p-2.5 rounded-xl border border-zinc-800">
+                <div className="bg-zinc-950 p-2.5 rounded-xl">
                   <span className="text-[10px] text-zinc-500 block">المفاتيح</span>
                   <strong className="text-sm font-mono">{cacheStats?.keysCount ?? 0}</strong>
                 </div>
-                <div className="bg-zinc-950 p-2.5 rounded-xl border border-zinc-800">
+                <div className="bg-zinc-950 p-2.5 rounded-xl">
                   <span className="text-[10px] text-zinc-500 block">Hits</span>
                   <strong className="text-sm font-mono text-emerald-400">{cacheStats?.hits ?? 0}</strong>
                 </div>
-                <div className="bg-zinc-950 p-2.5 rounded-xl border border-zinc-800">
+                <div className="bg-zinc-950 p-2.5 rounded-xl">
                   <span className="text-[10px] text-zinc-500 block">Misses</span>
                   <strong className="text-sm font-mono text-amber-400">{cacheStats?.misses ?? 0}</strong>
                 </div>
-                <div className="bg-zinc-950 p-2.5 rounded-xl border border-zinc-800">
+                <div className="bg-zinc-950 p-2.5 rounded-xl">
                   <span className="text-[10px] text-zinc-500 block">الدقة</span>
                   <strong className="text-sm font-mono text-rose-400">{cacheStats?.hitRatioPercent ?? 0}%</strong>
                 </div>
               </div>
             </div>
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5">
+            <div className="bg-zinc-900 rounded-2xl p-5">
               <div className="flex items-center justify-between mb-3 border-b border-zinc-800 pb-3">
                 <div className="flex items-center gap-2">
                   <Clock size={18} className="text-emerald-500" />
@@ -2004,7 +1992,7 @@ export default function DiagnosticsView({
                 <span className="text-[10px] font-mono text-zinc-400">Jobs: {schedulerJobs.length}</span>
               </div>
               {schedulerActionFeedback && (
-                <div className="mb-3 p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-200">
+                <div className="mb-3 p-2.5 rounded-xl bg-zinc-950 text-xs text-zinc-200">
                   {schedulerActionFeedback}
                 </div>
               )}
@@ -2015,7 +2003,7 @@ export default function DiagnosticsView({
                 ].map((job) => (
                   <div
                     key={job.id}
-                    className="bg-zinc-950 p-3 rounded-xl border border-zinc-800 flex items-center justify-between gap-2"
+                    className="bg-zinc-950 p-3 rounded-xl flex items-center justify-between gap-2"
                   >
                     <div>
                       <span className="text-[10px] font-mono text-rose-400 block">{job.cron}</span>
@@ -2024,7 +2012,7 @@ export default function DiagnosticsView({
                     <button
                       onClick={() => handleTriggerJob(job.id)}
                       disabled={triggeringJob === job.id}
-                      className="flex items-center gap-1 bg-zinc-800 hover:bg-rose-600 text-zinc-200 text-xs font-semibold px-3 py-1.5 rounded-lg border border-zinc-700 transition cursor-pointer"
+                      className="flex items-center gap-1 bg-zinc-800 hover:bg-rose-600 text-zinc-200 text-xs font-semibold px-3 py-1.5 rounded-lg transition cursor-pointer"
                     >
                       <Play size={12} />
                       <span>{triggeringJob === job.id ? 'يعمل...' : 'تشغيل'}</span>
@@ -2036,7 +2024,7 @@ export default function DiagnosticsView({
           </div>
 
           {/* Raw Route Tester */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5" id="manual_endpoint_test_panel">
+          <div className="bg-zinc-900 rounded-2xl p-5" id="manual_endpoint_test_panel">
             <h3 className="text-sm font-bold text-zinc-200 mb-3 flex items-center gap-2">
               <Search size={16} className="text-rose-500" />
               <span>مختبر المسارات الخام (Raw Request Tester)</span>
@@ -2058,7 +2046,7 @@ export default function DiagnosticsView({
                 <button
                   key={preset}
                   onClick={() => setCustomRoute(preset)}
-                  className="text-[10px] font-mono bg-zinc-950 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800 px-2 py-1 rounded-lg transition cursor-pointer"
+                  className="text-[10px] font-mono bg-zinc-950 hover:bg-zinc-800 text-zinc-400 hover:text-white px-2 py-1 rounded-lg transition cursor-pointer"
                   dir="ltr"
                 >
                   {preset}
@@ -2077,14 +2065,14 @@ export default function DiagnosticsView({
               <button
                 onClick={testSingleRoute}
                 disabled={routeTesting || !customRoute.trim()}
-                className="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold px-5 py-2.5 rounded-xl border border-zinc-700 cursor-pointer"
+                className="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold px-5 py-2.5 rounded-xl cursor-pointer"
               >
                 {routeTesting ? 'جاري الفحص...' : 'اختبار المسار'}
               </button>
             </div>
 
             {routeResult && (
-              <div className="bg-zinc-950 rounded-xl p-4 border border-zinc-800 space-y-2.5">
+              <div className="bg-zinc-950 rounded-xl p-4 space-y-2.5">
                 <div className="flex items-center justify-between text-xs border-b border-zinc-900 pb-2">
                   <span className="font-mono text-zinc-400" dir="ltr">
                     {routeResult.targetUrl}

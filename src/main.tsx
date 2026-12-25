@@ -22,6 +22,7 @@ import { installExternalNavigationBridge } from './utils/externalNavigation';
 import { initViewportAndCutoutTracking } from './utils/viewportMetrics';
 import { initTvRemoteNavigation } from './utils/tvRemoteNavigation';
 import { ensureIdMappingsHydrated } from './services/idMappingService';
+import { initAppIntegrityGuard } from './utils/appIntegrityGuard';
 
 export { isRunningInAPKOrExternalShell };
 
@@ -704,12 +705,16 @@ try {
   } catch {}
 }
 
-createRoot(document.getElementById('root')!).render(
-  <GlobalErrorBoundary>
-    <ThemeProvider>
-      <AuthProvider>
-        <App />
-      </AuthProvider>
-    </ThemeProvider>
-  </GlobalErrorBoundary>,
-);
+const integrityOk = initAppIntegrityGuard();
+
+if (integrityOk) {
+  createRoot(document.getElementById('root')!).render(
+    <GlobalErrorBoundary>
+      <ThemeProvider>
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      </ThemeProvider>
+    </GlobalErrorBoundary>,
+  );
+}

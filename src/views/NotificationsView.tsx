@@ -207,7 +207,7 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
                 type="button"
                 onClick={() => onNavigate('account_settings', { focusSection: 'notifications' })}
                 title="إعدادات الإشعارات"
-                className="w-9 h-9 bg-zinc-900 hover:bg-zinc-800 border border-white/10 rounded-xl text-zinc-300 hover:text-white transition flex items-center justify-center cursor-pointer active:scale-95 shrink-0"
+                className="w-9 h-9 bg-zinc-900 hover:bg-zinc-800 rounded-xl text-zinc-300 hover:text-white transition flex items-center justify-center cursor-pointer active:scale-95 shrink-0"
               >
                 <Settings2 size={16} />
               </button>
@@ -218,7 +218,7 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
                   <button
                     onClick={handleMarkAllAsRead}
                     title="قراءة الكل"
-                    className="bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-[11px] sm:text-xs font-bold text-zinc-200 hover:text-white transition py-2 px-2.5 sm:px-3.5 rounded-xl flex items-center gap-1 active:scale-95 cursor-pointer whitespace-nowrap"
+                    className="bg-zinc-900 hover:bg-zinc-800 text-[11px] sm:text-xs font-bold text-zinc-200 hover:text-white transition py-2 px-2.5 sm:px-3.5 rounded-xl flex items-center gap-1 active:scale-95 cursor-pointer whitespace-nowrap"
                   >
                     <CheckCircle size={13} className="text-emerald-400 shrink-0" />
                     <span>قراءة الكل</span>
@@ -235,7 +235,7 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
                   </button>
                 )}
                 {confirmClearAll && (
-                  <div className="flex items-center gap-1 bg-zinc-900 border border-red-500/30 rounded-xl p-1">
+                  <div className="flex items-center gap-1 bg-zinc-900 rounded-xl p-1">
                     <button
                       onClick={handleClearAll}
                       className="px-2 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-bold cursor-pointer"
@@ -258,7 +258,7 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
           <div className="flex items-center gap-2 min-w-0">
             <button
               onClick={onBack}
-              className="w-10 h-10 bg-zinc-900/90 hover:bg-zinc-800 border border-white/10 rounded-xl text-zinc-300 hover:text-white transition flex items-center justify-center cursor-pointer active:scale-95 shrink-0"
+              className="w-10 h-10 bg-zinc-900/90 hover:bg-zinc-800 rounded-xl text-zinc-300 hover:text-white transition flex items-center justify-center cursor-pointer active:scale-95 shrink-0"
               aria-label="الرجوع"
             >
               <ChevronRight size={20} />
@@ -277,7 +277,7 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
 
       <div className="max-w-4xl mx-auto px-4">
         {/* Segmented Category Filter Controls */}
-        <div className="flex items-center gap-1.5 p-1 bg-zinc-950 border border-white/10 rounded-xl mb-5 overflow-x-auto hide-scrollbar">
+        <div className="flex items-center gap-1.5 p-1 bg-zinc-950 rounded-xl mb-5 overflow-x-auto hide-scrollbar">
           {[
             { id: 'all', label: 'الكل', count: getCategoryCount('all') },
             { id: 'social', label: 'التفاعلات', count: getCategoryCount('social') },
@@ -316,8 +316,8 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
             <Loader2 className="animate-spin text-zinc-400" size={22} />
           </div>
         ) : filteredNotifications.length === 0 ? (
-          <div className="py-20 text-center flex flex-col items-center justify-center border border-white/5 rounded-2xl bg-zinc-950/40">
-            <div className="w-12 h-12 rounded-2xl bg-zinc-900/80 border border-white/10 flex items-center justify-center text-zinc-500 mb-3">
+          <div className="py-20 text-center flex flex-col items-center justify-center rounded-2xl bg-zinc-950/40">
+            <div className="w-12 h-12 rounded-2xl bg-zinc-900/80 flex items-center justify-center text-zinc-500 mb-3">
               <Bell size={20} />
             </div>
             <p className="text-sm font-bold text-zinc-400">لا توجد إشعارات</p>
@@ -339,11 +339,9 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
                     exit={{ opacity: 0, x: -20 }}
                     transition={{ duration: 0.18 }}
                     onClick={() => handleNotificationClick(n)}
-                    className={`relative p-4 rounded-2xl border transition-all cursor-pointer flex items-start gap-3.5 group overflow-hidden ${
+                    className={`relative p-4 rounded-2xl transition-all cursor-pointer flex items-start gap-3.5 group overflow-hidden ${
                       isUnread
-                        ? 'bg-[#131122] border-purple-400/55 shadow-[0_0_24px_-6px_rgba(168,85,247,0.45)] hover:border-purple-400/80'
-                        : 'bg-zinc-950/65 border-white/[0.06] opacity-75 hover:opacity-95 hover:bg-zinc-900/55'
-                    }`}
+                        ? 'bg-[#131122] border-purple-400/55 shadow-[0_0_24px_-6px_rgba(168,85,247,0.45)] hover:border-purple-400/80' : 'bg-zinc-950/65 opacity-75 hover:opacity-95 hover:bg-zinc-900/55'}`}
                   >
                     {isUnread && (
                       <span
@@ -354,11 +352,9 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
 
                     {/* Thumbnail or Icon */}
                     <div
-                      className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 overflow-hidden border ${
+                      className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 overflow-hidden ${
                         isUnread
-                          ? 'bg-zinc-900 border-purple-400/40 shadow-[0_0_12px_rgba(168,85,247,0.28)]'
-                          : 'bg-zinc-900/80 border-white/10'
-                      }`}
+                          ? 'bg-zinc-900 border-purple-400/40 shadow-[0_0_12px_rgba(168,85,247,0.28)]' : 'bg-zinc-900/80'}`}
                     >
                       {n.imageUrl ? (
                         <ContainedArtwork

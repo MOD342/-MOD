@@ -1900,9 +1900,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         <div
           className={`w-full bg-black border-b border-neutral-900 shadow-2xl ${
             isSplitWatchLayout
-              ? 'rounded-2xl overflow-hidden border border-white/10'
-              : 'sticky top-0 z-50'
-          }`}
+              ? 'rounded-2xl overflow-hidden' : 'sticky top-0 z-50'}`}
           style={{
             paddingTop: showWatchCutoutBar ? `${watchBarGeo.headerTopPx}px` : `${collapsedPlayerTopPx}px`,
             height: display.isTabletopPosture ? 'var(--fold-top-pane, 46dvh)' : undefined,
@@ -1932,7 +1930,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                         <button
                           type="button"
                           onClick={onAnimeClick}
-                          className="min-h-[38px] px-2.5 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 hover:text-white rounded-xl border border-white/10 text-[11px] font-black transition cursor-pointer shrink-0 flex items-center gap-1"
+                          className="min-h-[38px] px-2.5 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 hover:text-white rounded-xl text-[11px] font-black transition cursor-pointer shrink-0 flex items-center gap-1"
                         >
                           <Tv size={14} className="text-purple-400" />
                           <span>التفاصيل</span>
@@ -1959,7 +1957,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                       }}
                       aria-label="الرجوع"
                       title="رجوع"
-                      className="inline-flex align-middle ml-2 min-h-[38px] px-2.5 bg-neutral-900 hover:bg-red-600/90 text-white rounded-xl items-center justify-center gap-1 border border-white/15 transition-all select-none cursor-pointer active:scale-95"
+                      className="inline-flex align-middle ml-2 min-h-[38px] px-2.5 bg-neutral-900 hover:bg-red-600/90 text-white rounded-xl items-center justify-center gap-1 transition-all select-none cursor-pointer active:scale-95"
                     >
                       <ChevronRight size={18} />
                       <span className="text-xs font-black">رجوع</span>
@@ -1983,7 +1981,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                       <button
                         type="button"
                         onClick={onAnimeClick}
-                        className="min-h-[38px] px-3 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 hover:text-white rounded-xl border border-white/10 text-[11px] font-black transition cursor-pointer shrink-0 flex items-center gap-1"
+                        className="min-h-[38px] px-3 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 hover:text-white rounded-xl text-[11px] font-black transition cursor-pointer shrink-0 flex items-center gap-1"
                       >
                         <Tv size={14} className="text-purple-400" />
                         <span>التفاصيل</span>
@@ -2004,7 +2002,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                       }}
                       aria-label="الرجوع"
                       title="رجوع"
-                      className="min-h-[38px] px-3 bg-neutral-900 hover:bg-red-600/90 text-white rounded-xl flex items-center justify-center gap-1.5 border border-white/15 transition-all select-none cursor-pointer active:scale-95 shrink-0"
+                      className="min-h-[38px] px-3 bg-neutral-900 hover:bg-red-600/90 text-white rounded-xl flex items-center justify-center gap-1.5 transition-all select-none cursor-pointer active:scale-95 shrink-0"
                     >
                       <ChevronRight size={18} />
                       <span className="text-xs font-black">رجوع</span>
@@ -2063,7 +2061,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                 ) : deadServerError && servers.filter((s) => s.category !== 'download').length === 0 ? (
                   <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-neutral-950">
                     <div className="max-w-sm space-y-2.5">
-                      <div className="w-12 h-12 mx-auto rounded-full bg-red-500/15 border border-red-500/35 flex items-center justify-center">
+                      <div className="w-12 h-12 mx-auto rounded-full bg-red-500/15 flex items-center justify-center">
                         <AlertCircle size={22} className="text-red-400" />
                       </div>
                       <p className="text-neutral-200 font-black text-xs sm:text-sm">
@@ -2209,7 +2207,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                         className="absolute inset-0 w-full h-full object-cover object-center opacity-25"
                       />
                     )}
-                    <div className="relative z-10 w-12 h-12 mx-auto rounded-full bg-neutral-900/90 border border-neutral-800 flex items-center justify-center">
+                    <div className="relative z-10 w-12 h-12 mx-auto rounded-full bg-neutral-900/90 flex items-center justify-center">
                       <Tv size={20} className="text-neutral-400" />
                     </div>
                     <p className="relative z-10 text-neutral-300 font-bold text-xs sm:text-sm">لا تتوفر روابط تشغيل حالياً</p>
@@ -2267,7 +2265,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                     <button
                       type="button"
                       onClick={() => setPreferDirectPlayer((v) => !v)}
-                      className="h-9 px-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-black text-purple-200 cursor-pointer transition whitespace-nowrap"
+                      className="h-9 px-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-[10px] font-black text-purple-200 cursor-pointer transition whitespace-nowrap"
                     >
                       {controlCanPlayDirect ? 'مشغل السيرفر' : 'مشغل مباشر'}
                     </button>
@@ -2290,11 +2288,9 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                           ? 'الحماية مفعّلة (تُعطّل تلقائياً على السيرفرات التي ترفض sandbox)'
                           : 'التوافق الكامل مفعّل (اضغط لتفعيل الحماية اختيارياً)'
                       }
-                      className={`h-9 px-2.5 rounded-xl border text-[11px] font-black flex items-center gap-1 cursor-pointer transition shrink-0 ${
+                      className={`h-9 px-2.5 rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer transition shrink-0 ${
                         playerAdShield
-                          ? 'bg-emerald-950/70 border-emerald-400/40 text-emerald-300'
-                          : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-200'
-                      }`}
+                          ? 'bg-emerald-950/70 border-emerald-400/40 text-emerald-300' : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-200'}`}
                     >
                       {playerAdShield ? <ShieldCheck size={15} /> : <ShieldAlert size={15} />}
                       <span className="hidden sm:inline">{playerAdShield ? 'الحماية' : 'توافق كامل'}</span>
@@ -2305,7 +2301,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                     onClick={() => setIframeReloadSeed((n) => n + 1)}
                     aria-label="إعادة تحميل المشغل"
                     title="إعادة تحميل المشغل"
-                    className="w-9 h-9 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 hover:text-white flex items-center justify-center cursor-pointer transition shrink-0"
+                    className="w-9 h-9 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 hover:text-white flex items-center justify-center cursor-pointer transition shrink-0"
                   >
                     <RefreshCw size={15} />
                   </button>
@@ -2314,7 +2310,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                     onClick={toggleStageFullscreen}
                     aria-label={isStageFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}
                     title={isStageFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}
-                    className="w-9 h-9 rounded-xl bg-neutral-900 hover:bg-purple-600/80 border border-neutral-800 hover:border-purple-500/60 text-neutral-200 hover:text-white flex items-center justify-center cursor-pointer transition shrink-0"
+                    className="w-9 h-9 rounded-xl bg-neutral-900 hover:bg-purple-600/80 hover:border-purple-500/60 text-neutral-200 hover:text-white flex items-center justify-center cursor-pointer transition shrink-0"
                   >
                     {isStageFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
                   </button>
@@ -2348,7 +2344,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                     if (onEpisodeSelect) onEpisodeSelect(prevEpisode);
                   }
                 }}
-                className="px-3.5 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 disabled:opacity-35 disabled:pointer-events-none border border-neutral-800 text-xs font-black text-neutral-200 transition cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 disabled:opacity-35 disabled:pointer-events-none text-xs font-black text-neutral-200 transition cursor-pointer"
               >
                 الحلقة السابقة
               </button>
@@ -2375,7 +2371,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             type="button"
             disabled={launchingExternalPlayer}
             onClick={() => openQualityPicker('play')}
-            className="min-h-[48px] px-1.5 sm:px-3 py-2 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 text-purple-100 text-[11px] sm:text-xs font-black flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 text-center leading-tight transition cursor-pointer disabled:opacity-60"
+            className="min-h-[48px] px-1.5 sm:px-3 py-2 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 text-purple-100 text-[11px] sm:text-xs font-black flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 text-center leading-tight transition cursor-pointer disabled:opacity-60"
           >
             {launchingExternalPlayer ? (
               <Loader2 size={15} className="animate-spin text-purple-400 shrink-0" />
@@ -2391,7 +2387,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               if (onAnimeClick) onAnimeClick();
               else onBack();
             }}
-            className="min-h-[48px] px-1.5 sm:px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-100 text-[11px] sm:text-xs font-black flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 text-center leading-tight transition cursor-pointer"
+            className="min-h-[48px] px-1.5 sm:px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-100 text-[11px] sm:text-xs font-black flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 text-center leading-tight transition cursor-pointer"
           >
             <Tv size={15} className="text-rose-400 shrink-0" />
             <span>صفحة الأنمي</span>
@@ -2401,7 +2397,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             type="button"
             disabled={launchingExternalDownload}
             onClick={() => openQualityPicker('download')}
-            className="min-h-[48px] px-1.5 sm:px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-100 text-[11px] sm:text-xs font-black flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 text-center leading-tight transition cursor-pointer disabled:opacity-60"
+            className="min-h-[48px] px-1.5 sm:px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-100 text-[11px] sm:text-xs font-black flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 text-center leading-tight transition cursor-pointer disabled:opacity-60"
           >
             {launchingExternalDownload ? (
               <Loader2 size={15} className="animate-spin text-emerald-400 shrink-0" />
@@ -2413,7 +2409,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         </div>
 
         {actionNotice && (
-          <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-bold text-neutral-300 flex items-center justify-between gap-2">
+          <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-neutral-900 text-xs font-bold text-neutral-300 flex items-center justify-between gap-2">
             <span>{actionNotice}</span>
             <button
               type="button"
@@ -2426,7 +2422,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         )}
 
         {/* Tabs */}
-        <div className="flex bg-neutral-900/80 backdrop-blur-md rounded-xl p-1 mb-6 shadow-inner border border-neutral-800/50">
+        <div className="flex bg-neutral-900/80 backdrop-blur-md rounded-xl p-1 mb-6 shadow-inner">
           <button 
             onClick={() => setActiveTab('episodes')}
             className={`flex-1 py-1.5 md:py-2.5 text-[10px] md:text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition-all duration-300 ${activeTab === 'episodes' ? 'bg-[#151515] text-white shadow-sm ring-1 ring-white/10' : 'text-neutral-500 hover:text-neutral-300'}`}
@@ -2457,25 +2453,25 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           {activeTab === 'comments' && (
              <div className="w-full">
                {userLevel < MIN_COMMENT_LEVEL ? (
-                 <div className="bg-neutral-900/30 border border-neutral-800/50 rounded-2xl p-8 text-center flex flex-col items-center">
+                 <div className="bg-neutral-900/30 rounded-2xl p-8 text-center flex flex-col items-center">
                     <Lock size={44} className="text-neutral-700 mb-3" />
                     <h3 className="text-white font-bold mb-1.5">غرفة الدردشة مقفلة</h3>
                     <p className="text-neutral-500 text-xs mb-4 max-w-sm leading-relaxed">
                       يجب أن تصل إلى المستوى {MIN_COMMENT_LEVEL} لفتح ميزة الدردشة والتعليق في غرف المشاهدة المباشرة للحلقات.
                     </p>
-                    <span className="bg-neutral-800 text-neutral-400 text-[10px] font-black px-4 py-1.5 rounded-full border border-neutral-700/50">
+                    <span className="bg-neutral-800 text-neutral-400 text-[10px] font-black px-4 py-1.5 rounded-full">
                        مستواك الحالي: {userLevel}
                     </span>
                  </div>
                ) : (
-                 <div className="bg-neutral-950/60 border border-neutral-900 rounded-2xl p-4 flex flex-col h-[500px]">
+                 <div className="bg-neutral-950/60 rounded-2xl p-4 flex flex-col h-[500px]">
                     {/* Chat Header */}
                     <div className="flex items-center justify-between border-b border-neutral-900 pb-3 mb-3 shrink-0">
                        <div className="flex items-center gap-2">
                           <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
                           <span className="text-xs font-black text-white/95">الدردشة الحية للحلقة</span>
                        </div>
-                       <span className="text-[10px] text-[#FF1744] font-bold bg-red-500/10 border border-red-500/20 px-2.5 py-1 rounded-full">
+                       <span className="text-[10px] text-[#FF1744] font-bold bg-red-500/10 px-2.5 py-1 rounded-full">
                           {liveComments.length} تعليق نشط
                        </span>
                     </div>
@@ -2539,7 +2535,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                                       )}
                                    </div>
                                    
-                                   <p className="text-xs text-neutral-300 mt-1 bg-neutral-900/40 p-2.5 rounded-2xl rounded-tr-none border border-neutral-900 inline-block max-w-full break-words leading-relaxed text-right">
+                                   <p className="text-xs text-neutral-300 mt-1 bg-neutral-900/40 p-2.5 rounded-2xl rounded-tr-none inline-block max-w-full break-words leading-relaxed text-right">
                                       {chat.text}
                                    </p>
                                    
@@ -2639,7 +2635,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                        <button 
                          key={`${ep.id}-${idx}`}
                          onClick={() => setEpisode(ep)}
-                         className={`flex items-center justify-between p-3.5 rounded-xl border transition-all duration-200 cursor-pointer ${isActive ? 'bg-purple-900/20 border-purple-500/50 ring-1 ring-purple-500/50 shadow-[0_0_15px_rgba(168,85,247,0.15)]' : 'bg-neutral-900/30 border-neutral-800/50 hover:bg-neutral-800/80 hover:border-neutral-700'}`}
+                         className={`flex items-center justify-between p-3.5 rounded-xl transition-all duration-200 cursor-pointer ${isActive ? 'bg-purple-900/20 border-purple-500/50 ring-1 ring-purple-500/50 shadow-[0_0_15px_rgba(168,85,247,0.15)]' : 'bg-neutral-900/30 border-neutral-800/50 hover:bg-neutral-800/80 hover:border-neutral-700'}`}
                        >
                          <div className="flex items-center gap-3">
                            <div className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${isActive ? 'bg-purple-600 text-white shadow-md' : 'bg-neutral-800 text-neutral-400'}`}>
@@ -2655,7 +2651,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                            </div>
                          </div>
                          {isActive && (
-                           <span className="text-[10px] font-black bg-purple-600/20 text-purple-300 border border-purple-500/30 px-2.5 py-1 rounded-lg">
+                           <span className="text-[10px] font-black bg-purple-600/20 text-purple-300 px-2.5 py-1 rounded-lg">
                              قيد التشغيل الآن
                            </span>
                          )}
@@ -2669,7 +2665,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           {activeTab === 'servers' && (
             <div className="flex flex-col gap-4">
               {/* Sub-tabs selection */}
-              <div className="grid grid-cols-2 bg-[#0a0a0a] border border-neutral-900 rounded-xl p-1">
+              <div className="grid grid-cols-2 bg-[#0a0a0a] rounded-xl p-1">
                 <button
                   type="button"
                   onClick={() => setServerSubTab('watch')}
@@ -2697,7 +2693,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
               </div>
 
               {serverSubTab === 'download' && (
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0d0d12] border border-neutral-800/80 rounded-xl p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0d0d12] rounded-xl p-3">
                   <button
                     type="button"
                     onClick={handleQueueCurrentEpisode}
@@ -2710,7 +2706,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                     <button
                       type="button"
                       onClick={onOpenDownloads}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-xs font-bold transition cursor-pointer whitespace-nowrap"
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 text-xs font-bold transition cursor-pointer whitespace-nowrap"
                     >
                       فتح المدير
                     </button>
@@ -2736,7 +2732,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
 
                 if (displayList.length === 0) {
                   return (
-                    <div className="text-center text-neutral-400 font-bold p-8 border border-neutral-800/80 rounded-2xl bg-[#0f0f0f]/40 flex flex-col items-center gap-3">
+                    <div className="text-center text-neutral-400 font-bold p-8 rounded-2xl bg-[#0f0f0f]/40 flex flex-col items-center gap-3">
                       <p>
                         {serverSubTab === 'download'
                           ? 'لا تتوفر روابط تحميل حالياً.'
@@ -2757,7 +2753,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                             type="button"
                             onClick={handleFetchBackupServers}
                             disabled={loadingBackupServers}
-                            className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-200 text-xs font-black flex items-center gap-2 transition cursor-pointer disabled:opacity-50"
+                            className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 text-amber-200 text-xs font-black flex items-center gap-2 transition cursor-pointer disabled:opacity-50"
                           >
                             {loadingBackupServers ? <Loader2 size={14} className="animate-spin" /> : <Server size={14} />}
                             <span>مصدر احتياطي</span>
@@ -2772,11 +2768,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                   <div className="space-y-3">
                     {serverSubTab === 'download' && downloadFeedback && (
                       <div
-                        className={`p-3 rounded-xl text-xs font-bold flex flex-wrap items-center justify-between gap-2 border ${
-                          downloadFeedback.type === 'success'
-                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                            : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                        }`}
+                        className={`p-3 rounded-xl text-xs font-bold flex flex-wrap items-center justify-between gap-2 ${
+                          downloadFeedback.type ==='success' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'}`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           {downloadFeedback.type === 'success' ? (
@@ -2844,11 +2837,9 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                           return (
                             <div
                               key={i}
-                              className={`w-full relative overflow-hidden rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group transition-all duration-300 border ${
+                              className={`w-full relative overflow-hidden rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group transition-all duration-300 ${
                                 isPrimaryDirect
-                                  ? 'col-span-2 bg-gradient-to-r from-indigo-950/40 via-purple-950/30 to-[#0f0f0f] border-indigo-500/40 shadow-lg shadow-indigo-950/20'
-                                  : 'bg-[#0f0f0f] border-neutral-800/80 hover:bg-[#151515] hover:border-indigo-500/50'
-                              }`}
+                                  ? 'col-span-2 bg-gradient-to-r from-indigo-950/40 via-purple-950/30 to-[#0f0f0f] border-indigo-500/40 shadow-lg shadow-indigo-950/20' : 'bg-[#0f0f0f] border-neutral-800/80 hover:bg-[#151515] hover:border-indigo-500/50'}`}
                             >
                               <div className="flex items-center gap-2.5 min-w-0">
                                 <div className={`p-2.5 rounded-xl transition-colors shrink-0 ${
@@ -2864,7 +2855,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                                       {isPrimaryDirect ? 'تحميل مباشر' : mainName}
                                     </span>
                                     {isPrimaryDirect && (
-                                      <span className="bg-amber-500/20 text-amber-300 text-[9px] font-black px-1.5 py-0.5 rounded border border-amber-500/30">
+                                      <span className="bg-amber-500/20 text-amber-300 text-[9px] font-black px-1.5 py-0.5 rounded">
                                         موصى به
                                       </span>
                                     )}
@@ -2891,7 +2882,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                                       }).catch(() => {});
                                     }
                                   }}
-                                  className="p-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition border border-neutral-700/50 cursor-pointer"
+                                  className="p-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition cursor-pointer"
                                   title="نسخ الرابط"
                                 >
                                   {copiedDownloadUrl === s.url ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
@@ -2925,11 +2916,9 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                           key={i}
                           type="button"
                           onClick={() => handleServerSelect(s.url, true)}
-                          className={`w-full relative overflow-hidden rounded-xl p-3.5 flex items-center justify-between group transition-all duration-300 border cursor-pointer ${
+                          className={`w-full relative overflow-hidden rounded-xl p-3.5 flex items-center justify-between group transition-all duration-300 cursor-pointer ${
                             isActive 
-                              ? 'bg-purple-900/15 border-purple-500 ring-1 ring-purple-500 shadow-[0_0_20px_rgba(168,85,247,0.12)]'
-                              : 'bg-[#0f0f0f] border-neutral-800/80 hover:bg-[#151515] hover:border-neutral-700'
-                          }`}
+                              ? 'bg-purple-900/15 border-purple-500 ring-1 ring-purple-500 shadow-[0_0_20px_rgba(168,85,247,0.12)]' : 'bg-[#0f0f0f] border-neutral-800/80 hover:bg-[#151515] hover:border-neutral-700'}`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div className={`p-2 rounded-lg transition-colors shrink-0 ${
@@ -2963,7 +2952,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                           type="button"
                           onClick={handleFetchBackupServers}
                           disabled={loadingBackupServers}
-                          className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 text-amber-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 shrink-0"
+                          className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 shrink-0"
                         >
                           {loadingBackupServers ? (
                             <>
@@ -2997,18 +2986,15 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           <div
             role="dialog"
             aria-modal="true"
-            className="w-full sm:max-w-md bg-[#101014] border-t sm:border border-neutral-800 rounded-t-2xl sm:rounded-2xl p-4 sm:p-5 shadow-2xl space-y-4"
+            className="w-full sm:max-w-md bg-[#101014] border-t border-neutral-800 rounded-t-2xl sm:rounded-2xl p-4 sm:p-5 shadow-2xl space-y-4"
             style={{ paddingBottom: 'calc(1rem + var(--safe-bottom, 0px))' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <div
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
-                    qualityPickerMode === 'play'
-                      ? 'bg-purple-500/15 border-purple-500/35 text-purple-300'
-                      : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                  }`}
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                    qualityPickerMode ==='play' ? 'bg-purple-500/15 border-purple-500/35 text-purple-300' : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'}`}
                 >
                   {qualityPickerMode === 'play' ? <ExternalLink size={18} /> : <Download size={18} />}
                 </div>
@@ -3027,7 +3013,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                 type="button"
                 onClick={() => setQualityPickerMode(null)}
                 aria-label="إغلاق"
-                className="w-9 h-9 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center transition cursor-pointer shrink-0"
+                className="w-9 h-9 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center transition cursor-pointer shrink-0"
               >
                 <X size={16} />
               </button>
@@ -3078,11 +3064,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                         ? void handleLaunchExternalPlayer(opt.id)
                         : void handleLaunchExternalDownload(opt.id)
                     }
-                    className={`w-full min-h-[54px] px-3.5 py-2.5 rounded-xl bg-neutral-900/90 hover:bg-neutral-800/90 border border-neutral-800 ${
-                      qualityPickerMode === 'play'
-                        ? 'hover:border-purple-500/50'
-                        : 'hover:border-emerald-500/50'
-                    } flex items-center justify-between gap-3 text-right transition cursor-pointer`}
+                    className={`w-full min-h-[54px] px-3.5 py-2.5 rounded-xl bg-neutral-900/90 hover:bg-neutral-800/90 ${
+ qualityPickerMode ==='play' ? 'hover:border-purple-500/50' : 'hover:border-emerald-500/50'} flex items-center justify-between gap-3 text-right transition cursor-pointer`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -3100,7 +3083,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                       </p>
                     </div>
                     <span
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black border shrink-0 ${opt.badgeClass}`}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 ${opt.badgeClass}`}
                     >
                       {opt.badge}
                     </span>

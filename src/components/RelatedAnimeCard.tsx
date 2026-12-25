@@ -72,7 +72,7 @@ export default function RelatedAnimeCard({ rel, onClick }: any) {
       onClick={onClick}
       className="w-full relative group cursor-pointer"
     >
-      <div className="theme-keep-dark w-full aspect-[2/3] rounded-xl overflow-hidden bg-[#121212] border border-neutral-800/80 shadow-md group-hover:border-[#FF1744] transition-all duration-300 flex flex-col relative">
+      <div className="theme-keep-dark w-full aspect-[2/3] rounded-xl overflow-hidden bg-[#121212] shadow-md group-hover:shadow-[0_12px_28px_rgba(255,23,68,0.2)] transition-all duration-300 flex flex-col relative">
         {poster ? (
           <ContainedArtwork
             src={poster}
@@ -101,7 +101,7 @@ export default function RelatedAnimeCard({ rel, onClick }: any) {
 
         {/* شارة علوية واحدة فقط بدون تكرار */}
         {badgeLabel && (
-          <div className="absolute top-1.5 right-1.5 bg-black/75 text-white/95 text-[9px] font-light px-1.5 py-0.5 rounded backdrop-blur-md border border-white/10 z-10">
+          <div className="absolute top-1.5 right-1.5 bg-black/75 text-white/95 text-[9px] font-light px-1.5 py-0.5 rounded backdrop-blur-md z-10">
             {badgeLabel}
           </div>
         )}

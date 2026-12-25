@@ -194,7 +194,7 @@ export default function LegalAboutView({
             <button
               type="button"
               onClick={onBack}
-              className="w-11 h-11 rounded-xl bg-[#111118] hover:bg-[#191923] border border-white/10 flex items-center justify-center text-white transition cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-xl bg-[#111118] hover:bg-[#191923] flex items-center justify-center text-white transition cursor-pointer shrink-0"
               aria-label="رجوع"
             >
               <ChevronRight size={20} />
@@ -212,7 +212,7 @@ export default function LegalAboutView({
 
         {/* Section Tabs */}
         <div className="max-w-4xl mx-auto px-4 pb-3">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-[#101016] p-1.5 rounded-2xl border border-white/[0.06]">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-[#101016] p-1.5 rounded-2xl">
             {tabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeSection === tab.id;
@@ -239,8 +239,8 @@ export default function LegalAboutView({
       <main className="max-w-4xl mx-auto px-4 pt-5 space-y-4">
         {activeSection === 'about' && (
           <div className="space-y-4">
-            <section className="bg-gradient-to-l from-[#1a1017] via-[#101016] to-[#101016] border border-[#FF1744]/20 rounded-2xl p-5 flex flex-col sm:flex-row items-center gap-4">
-              <div className="w-16 h-16 rounded-2xl bg-black/40 border border-white/10 p-1 shrink-0">
+            <section className="bg-gradient-to-l from-[#1a1017] via-[#101016] to-[#101016] rounded-2xl p-5 flex flex-col sm:flex-row items-center gap-4">
+              <div className="w-16 h-16 rounded-2xl bg-black/40 p-1 shrink-0">
                 <img
                   src="./app_icon.png"
                   alt="اوتاكو MOD"
@@ -265,7 +265,7 @@ export default function LegalAboutView({
             </section>
 
             {/* Latest Release & Update Check Section */}
-            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+            <section className="bg-[#101016] rounded-2xl p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 text-white font-black text-sm">
@@ -302,13 +302,8 @@ export default function LegalAboutView({
 
               {updateCheckState !== 'idle' && updateCheckState !== 'checking' && (
                 <div
-                  className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border ${
-                    updateCheckState === 'latest'
-                      ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
-                      : updateCheckState === 'available'
-                        ? 'bg-amber-500/10 border-amber-500/25 text-amber-200'
-                        : 'bg-rose-500/10 border-rose-500/25 text-rose-300'
-                  }`}
+                  className={`rounded-xl px-3.5 py-2.5 text-xs font-bold ${
+                    updateCheckState ==='latest' ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300' : updateCheckState ==='available' ? 'bg-amber-500/10 border-amber-500/25 text-amber-200' : 'bg-rose-500/10 border-rose-500/25 text-rose-300'}`}
                 >
                   {updateCheckState === 'latest' &&
                     `التطبيق محدث على أحدث إصدار متاح (v${remoteVersion || APP_VERSION}).`}
@@ -329,7 +324,7 @@ export default function LegalAboutView({
               </ul>
             </section>
 
-            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-5 space-y-3">
+            <section className="bg-[#101016] rounded-2xl p-5 space-y-3">
               <div className="flex items-center gap-2 text-amber-400 font-black text-sm">
                 <Scale size={17} />
                 <h2>إخلاء المسؤولية ومصادر المحتوى (DMCA)</h2>
@@ -344,7 +339,7 @@ export default function LegalAboutView({
                 <button
                   type="button"
                   onClick={() => void handleCopyText(DEVELOPER_EMAIL, 'email')}
-                  className="min-h-[42px] px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-black text-white inline-flex items-center gap-2 transition cursor-pointer"
+                  className="min-h-[42px] px-4 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-black text-white inline-flex items-center gap-2 transition cursor-pointer"
                 >
                   <Mail size={14} className="text-[#FF1744]" />
                   <span dir="ltr">{DEVELOPER_EMAIL}</span>
@@ -360,7 +355,7 @@ export default function LegalAboutView({
                   href={`mailto:${DEVELOPER_EMAIL}?subject=${encodeURIComponent('استفسار أو بلاغ حقوق ملكية - اوتاكو MOD')}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-h-[42px] px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-neutral-200 inline-flex items-center gap-2 transition"
+                  className="min-h-[42px] px-4 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-bold text-neutral-200 inline-flex items-center gap-2 transition"
                 >
                   <ExternalLink size={14} />
                   <span>فتح البريد</span>
@@ -368,7 +363,7 @@ export default function LegalAboutView({
                 <button
                   type="button"
                   onClick={() => void openWebPage('/about', 'عن التطبيق والمعلومات الرسمية')}
-                  className="min-h-[42px] px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-neutral-300 inline-flex items-center gap-2 transition cursor-pointer"
+                  className="min-h-[42px] px-4 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-bold text-neutral-300 inline-flex items-center gap-2 transition cursor-pointer"
                 >
                   <ExternalLink size={14} />
                   <span>عرض الصفحة على الويب</span>
@@ -380,7 +375,7 @@ export default function LegalAboutView({
               <button
                 type="button"
                 onClick={() => setActiveSection('privacy')}
-                className="bg-[#101016] hover:bg-[#171722] border border-white/[0.08] hover:border-emerald-500/40 rounded-2xl p-4 text-right transition cursor-pointer flex items-center gap-3"
+                className="bg-[#101016] hover:bg-[#171722] hover:border-emerald-500/40 rounded-2xl p-4 text-right transition cursor-pointer flex items-center gap-3"
               >
                 <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0">
                   <ShieldCheck size={18} />
@@ -394,7 +389,7 @@ export default function LegalAboutView({
               <button
                 type="button"
                 onClick={() => setActiveSection('terms')}
-                className="bg-[#101016] hover:bg-[#171722] border border-white/[0.08] hover:border-purple-500/40 rounded-2xl p-4 text-right transition cursor-pointer flex items-center gap-3"
+                className="bg-[#101016] hover:bg-[#171722] hover:border-purple-500/40 rounded-2xl p-4 text-right transition cursor-pointer flex items-center gap-3"
               >
                 <div className="w-10 h-10 rounded-xl bg-purple-500/10 text-purple-400 flex items-center justify-center shrink-0">
                   <FileText size={18} />
@@ -408,7 +403,7 @@ export default function LegalAboutView({
               <button
                 type="button"
                 onClick={() => setActiveSection('data_safety')}
-                className="bg-[#101016] hover:bg-[#171722] border border-white/[0.08] hover:border-sky-500/40 rounded-2xl p-4 text-right transition cursor-pointer flex items-center gap-3"
+                className="bg-[#101016] hover:bg-[#171722] hover:border-sky-500/40 rounded-2xl p-4 text-right transition cursor-pointer flex items-center gap-3"
               >
                 <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-400 flex items-center justify-center shrink-0">
                   <Database size={18} />
@@ -421,9 +416,9 @@ export default function LegalAboutView({
             </section>
 
             {/* Personal Creator Signature */}
-            <section className="bg-gradient-to-l from-[#17111a] via-[#101016] to-[#101016] border border-white/[0.08] rounded-2xl px-5 py-4 flex items-center justify-between gap-3">
+            <section className="bg-gradient-to-l from-[#17111a] via-[#101016] to-[#101016] rounded-2xl px-5 py-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-[#FF1744]/12 border border-[#FF1744]/25 text-[#FF6B86] flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[#FF1744]/12 text-[#FF6B86] flex items-center justify-center shrink-0">
                   <Award size={18} />
                 </div>
                 <div className="min-w-0">
@@ -443,7 +438,7 @@ export default function LegalAboutView({
 
         {activeSection === 'privacy' && (
           <div className="space-y-4">
-            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-5 space-y-3">
+            <section className="bg-[#101016] rounded-2xl p-5 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 text-emerald-400 font-black text-sm">
                   <ShieldCheck size={18} />
@@ -495,7 +490,7 @@ export default function LegalAboutView({
 
         {activeSection === 'terms' && (
           <div className="space-y-4">
-            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-5 space-y-3">
+            <section className="bg-[#101016] rounded-2xl p-5 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 text-purple-400 font-black text-sm">
                   <FileText size={18} />
@@ -541,14 +536,14 @@ export default function LegalAboutView({
 
         {activeSection === 'data_safety' && (
           <div className="space-y-4">
-            <section className="bg-[#101016] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+            <section className="bg-[#101016] rounded-2xl p-5 space-y-4">
               <div className="flex items-center gap-2 text-emerald-400 font-black text-sm">
                 <Lock size={18} />
                 <h2>ملخص أمان البيانات والتحكم الكامل</h2>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="bg-[#08080c] border border-white/[0.06] rounded-xl p-3.5 space-y-1.5">
+                <div className="bg-[#08080c] rounded-xl p-3.5 space-y-1.5">
                   <div className="flex items-center gap-1.5 font-black text-emerald-400">
                     <CheckCircle2 size={14} />
                     <span>تشفير أثناء النقل</span>
@@ -558,7 +553,7 @@ export default function LegalAboutView({
                   </p>
                 </div>
 
-                <div className="bg-[#08080c] border border-white/[0.06] rounded-xl p-3.5 space-y-1.5">
+                <div className="bg-[#08080c] rounded-xl p-3.5 space-y-1.5">
                   <div className="flex items-center gap-1.5 font-black text-emerald-400">
                     <UserCheck size={14} />
                     <span>أذونات دنيا محترمة للخصوصية</span>
@@ -569,7 +564,7 @@ export default function LegalAboutView({
                 </div>
               </div>
 
-              <div className="bg-rose-500/10 border border-rose-500/25 rounded-2xl p-4 space-y-3">
+              <div className="bg-rose-500/10 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center gap-2 text-rose-300 font-black text-xs sm:text-sm">
                   <AlertTriangle size={16} className="shrink-0" />
                   <span>حذف الحساب والبيانات نهائياً (متاح في أي وقت)</span>
@@ -591,7 +586,7 @@ export default function LegalAboutView({
                   <button
                     type="button"
                     onClick={() => void openWebPage('/account-deletion', 'سياسة وطريقة حذف الحساب والبيانات')}
-                    className="min-h-[42px] px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-neutral-200 inline-flex items-center gap-2 transition cursor-pointer"
+                    className="min-h-[42px] px-4 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-bold text-neutral-200 inline-flex items-center gap-2 transition cursor-pointer"
                   >
                     <ExternalLink size={14} />
                     <span>صفحة تعليمات حذف البيانات</span>
@@ -612,7 +607,7 @@ export default function LegalAboutView({
             onClick={() => setWebPreviewSlug(null)}
           >
             <div
-              className="w-full max-w-2xl bg-[#0e0e14] border border-white/10 rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[88dvh]"
+              className="w-full max-w-2xl bg-[#0e0e14] rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[88dvh]"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="px-4 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3">
@@ -630,7 +625,7 @@ export default function LegalAboutView({
               <div className="px-4 py-3 bg-[#14141d] border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
                 <code
                   dir="ltr"
-                  className="text-[11px] font-mono text-sky-300 bg-black/40 border border-white/10 px-2.5 py-1.5 rounded-lg truncate max-w-full flex-1"
+                  className="text-[11px] font-mono text-sky-300 bg-black/40 px-2.5 py-1.5 rounded-lg truncate max-w-full flex-1"
                 >
                   {activeExternalUrl}
                 </code>

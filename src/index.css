@@ -257,7 +257,7 @@ html[data-resolved-theme="dark"] {
   --app-canvas: #0c0e16;
   --app-surface-1: #141925;
   --app-surface-2: #1c2334;
-  --app-border: rgba(148, 163, 184, 0.14);
+  --app-border: rgba(148, 163, 184, 0.08);
 }
 
 html[data-resolved-theme="dark"] body,
@@ -320,7 +320,7 @@ html[data-resolved-theme="dark"] .app-bottom-dock {
   background-color: rgba(20, 25, 37, 0.90) !important;
   backdrop-filter: blur(12px) saturate(135%);
   -webkit-backdrop-filter: blur(12px) saturate(135%);
-  border-color: rgba(148, 163, 184, 0.22) !important;
+  border-color: rgba(148, 163, 184, 0.10) !important;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55) !important;
 }
 
@@ -342,7 +342,7 @@ html[data-resolved-theme="amoled"] {
   --app-canvas: #000000;
   --app-surface-1: #060608;
   --app-surface-2: #0d0d12;
-  --app-border: rgba(255, 255, 255, 0.08);
+  --app-border: rgba(255, 255, 255, 0.06);
 }
 
 html[data-resolved-theme="amoled"] body,
@@ -402,7 +402,7 @@ html[data-resolved-theme="amoled"] .app-bottom-dock {
   background-color: rgba(8, 8, 12, 0.94) !important;
   backdrop-filter: blur(12px) saturate(135%);
   -webkit-backdrop-filter: blur(12px) saturate(135%);
-  border-color: rgba(255, 255, 255, 0.15) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.85) !important;
 }
 
@@ -424,7 +424,7 @@ html[data-resolved-theme="light"] {
   --app-canvas: #f4f6f9;
   --app-surface-1: #ffffff;
   --app-surface-2: #eef2f6;
-  --app-border: rgba(15, 23, 42, 0.11);
+  --app-border: rgba(15, 23, 42, 0.07);
 }
 
 html[data-resolved-theme="light"] body,
@@ -522,7 +522,7 @@ html[data-resolved-theme="light"] .app-bottom-dock {
   background-color: rgba(255, 255, 255, 0.94) !important;
   backdrop-filter: blur(12px) saturate(135%);
   -webkit-backdrop-filter: blur(12px) saturate(135%);
-  border-color: rgba(15, 23, 42, 0.14) !important;
+  border-color: rgba(15, 23, 42, 0.09) !important;
   box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12) !important;
 }
 
@@ -627,7 +627,7 @@ html[data-resolved-theme="light"] .bg-rose-950\/95 {
 /* White action buttons in Light mode get subtle boundary so they don't vanish into white cards */
 html[data-resolved-theme="light"] .bg-white.text-black:not(.theme-keep-dark):not(.theme-keep-dark *),
 html[data-resolved-theme="light"] .bg-white.border-white:not(.theme-keep-dark):not(.theme-keep-dark *) {
-  border-color: rgba(15, 23, 42, 0.25) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
 }
 
@@ -644,11 +644,11 @@ html[data-resolved-theme="light"] :is(
   .border-zinc-800, .border-zinc-800\/50, .border-zinc-800\/60, .border-zinc-800\/70, .border-zinc-800\/80, .border-zinc-800\/90,
   .border-zinc-900, .border-zinc-900\/80
 ):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-black/"]) {
-  border-color: rgba(15, 23, 42, 0.11) !important;
+  border-color: rgba(15, 23, 42, 0.07) !important;
 }
 
 html[data-resolved-theme="light"] :is(.divide-neutral-800\/60, .divide-white\/5):not(.theme-keep-dark):not(.theme-keep-dark *) > :not(:first-child) {
-  border-color: rgba(15, 23, 42, 0.09) !important;
+  border-color: rgba(15, 23, 42, 0.06) !important;
 }
 
 /* Primary Typography in Light Mode (safeguards saturated action buttons & artwork overlays) */
@@ -785,38 +785,5 @@ html[data-resolved-theme="light"] .customize-scroll::-webkit-scrollbar-thumb {
   .frame-anim-breathe,
   .card-anim-settle {
     animation: none !important;
-  }
-}
-
-/* Gallery Frame Banner ("إطار المعرض") — Seamless slow continuous poster marquee */
-@keyframes otakuGalleryMarquee {
-  0% {
-    transform: translate3d(0, 0, 0);
-  }
-  100% {
-    transform: translate3d(-50%, 0, 0);
-  }
-}
-
-.otaku-gallery-marquee-track {
-  display: flex;
-  flex-wrap: nowrap;
-  width: max-content;
-  will-change: transform;
-  animation: otakuGalleryMarquee var(--gallery-marquee-duration, 64s) linear infinite;
-}
-
-.otaku-gallery-marquee-wrap:hover .otaku-gallery-marquee-track,
-.otaku-gallery-marquee-wrap:focus-within .otaku-gallery-marquee-track,
-.otaku-gallery-marquee-track[data-paused="true"] {
-  animation-play-state: paused;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .otaku-gallery-marquee-track {
-    animation: none !important;
-  }
-  .otaku-gallery-marquee-wrap {
-    overflow-x: auto !important;
   }
 }

@@ -215,7 +215,7 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: 12 }}
           transition={{ duration: 0.16, ease: 'easeOut' }}
-          className="relative w-full max-w-md bg-[#0a0a0f] border border-white/10 rounded-3xl p-5 sm:p-6 shadow-2xl flex flex-col gap-5 overflow-hidden z-10 my-auto max-h-[88dvh] overflow-y-auto"
+          className="relative w-full max-w-md bg-[#0a0a0f] rounded-3xl p-5 sm:p-6 shadow-2xl flex flex-col gap-5 overflow-hidden z-10 my-auto max-h-[88dvh] overflow-y-auto"
         >
           <div className="absolute -top-24 -left-24 w-48 h-48 rounded-full bg-[#FF1744]/10 blur-3xl pointer-events-none" />
           <div className="absolute -bottom-24 -right-24 w-48 h-48 rounded-full bg-blue-500/10 blur-3xl pointer-events-none" />
@@ -253,7 +253,7 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
                 transition={{ duration: 0.12 }}
                 className="space-y-4"
               >
-                <div className="w-16 h-16 rounded-2xl bg-[#FF1744]/10 border border-[#FF1744]/20 flex items-center justify-center text-[#FF1744] shadow-lg shadow-[#FF1744]/5">
+                <div className="w-16 h-16 rounded-2xl bg-[#FF1744]/10 flex items-center justify-center text-[#FF1744] shadow-lg shadow-[#FF1744]/5">
                   <Bell size={28} />
                 </div>
 
@@ -267,9 +267,9 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
                   </p>
                 </div>
 
-                <div className="bg-[#101017] border border-white/5 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                <div className="bg-[#101017] rounded-2xl p-3.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center text-orange-400 text-xs font-black shrink-0">
+                    <div className="w-8 h-8 rounded-xl bg-orange-500/10 flex items-center justify-center text-orange-400 text-xs font-black shrink-0">
                       🔔
                     </div>
                     <div className="text-right">
@@ -307,7 +307,7 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
                 className="space-y-4"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-16 h-16 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shadow-lg shadow-blue-500/5">
+                  <div className="w-16 h-16 rounded-2xl bg-blue-500/10 flex items-center justify-center text-blue-400 shadow-lg shadow-blue-500/5">
                     <HardDrive size={28} />
                   </div>
                 </div>
@@ -322,9 +322,9 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
                   </p>
                 </div>
 
-                <div className="bg-[#101017] border border-white/5 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                <div className="bg-[#101017] rounded-2xl p-3.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-400 shrink-0">
                       <Smartphone size={16} />
                     </div>
                     <div className="text-right">
@@ -344,7 +344,7 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
                         type="button"
                         onClick={() => void handleChooseCustomFolder()}
                         disabled={isRequesting}
-                        className="shrink-0 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[10px] font-black px-2.5 py-1.5 rounded-xl cursor-pointer"
+                        className="shrink-0 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[10px] font-black px-2.5 py-1.5 rounded-xl cursor-pointer"
                       >
                         {getNativeSafDownloadFolderLabel() ? 'تغيير المجلد' : 'تحديد مجلد'}
                       </button>
@@ -353,7 +353,7 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
                       <button
                         type="button"
                         onClick={() => handleOpenSettings('storage')}
-                        className="shrink-0 bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 border border-blue-500/30 text-[10px] font-black px-2.5 py-1.5 rounded-xl flex items-center gap-1 cursor-pointer"
+                        className="shrink-0 bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 text-[10px] font-black px-2.5 py-1.5 rounded-xl flex items-center gap-1 cursor-pointer"
                       >
                         <ExternalLink size={12} />
                         <span>إدارة التخزين</span>
@@ -388,20 +388,14 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
 
                 <div className="flex flex-wrap justify-center gap-2">
                   <span
-                    className={`text-[10px] font-black px-3 py-1 rounded-full flex items-center gap-1 border ${
-                      notificationState === 'granted'
-                        ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
-                        : 'bg-amber-500/10 border-amber-500/20 text-amber-300'
-                    }`}
+                    className={`text-[10px] font-black px-3 py-1 rounded-full flex items-center gap-1 ${
+                      notificationState ==='granted' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 'bg-amber-500/10 border-amber-500/20 text-amber-300'}`}
                   >
                     <Check size={11} /> الإشعارات ({notificationState === 'granted' ? 'مفعّلة' : 'غير مفعّلة'})
                   </span>
                   <span
-                    className={`text-[10px] font-black px-3 py-1 rounded-full flex items-center gap-1 border ${
-                      storageState === 'granted'
-                        ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
-                        : 'bg-amber-500/10 border-amber-500/20 text-amber-300'
-                    }`}
+                    className={`text-[10px] font-black px-3 py-1 rounded-full flex items-center gap-1 ${
+                      storageState ==='granted' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 'bg-amber-500/10 border-amber-500/20 text-amber-300'}`}
                   >
                     <Check size={11} /> التخزين والتنزيلات ({storageState === 'granted' ? 'مفعّل' : 'مقيّد'})
                   </span>
@@ -411,7 +405,7 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
                   <button
                     type="button"
                     onClick={() => handleOpenSettings('app')}
-                    className="w-full py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-black text-sky-300 flex items-center justify-center gap-2 cursor-pointer transition"
+                    className="w-full py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-black text-sky-300 flex items-center justify-center gap-2 cursor-pointer transition"
                   >
                     <ExternalLink size={14} />
                     <span>إعادة التوجيه إلى صفحة أذونات التطبيق في النظام</span>
@@ -422,7 +416,7 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
           </AnimatePresence>
 
           {redirectNotice && (
-            <div className="bg-amber-500/10 border border-amber-500/25 text-amber-300 rounded-xl p-3 text-[11px] font-bold flex items-start gap-2">
+            <div className="bg-amber-500/10 text-amber-300 rounded-xl p-3 text-[11px] font-bold flex items-start gap-2">
               <AlertTriangle size={14} className="shrink-0 mt-0.5" />
               <span>{redirectNotice}</span>
             </div>

@@ -3855,14 +3855,15 @@ public class OtakuDownloadForegroundService extends Service {
     console.log('✅ OtakuDownloadForegroundService.java تم إنشاؤه لدعم التنزيل بالخلفية والاستئناف التلقائي.');
   }
 
-  if (current.includes('MOD_NATIVE_BRIDGE_V17')) {
-    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V17.');
+  if (current.includes('MOD_NATIVE_BRIDGE_V18')) {
+    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V18.');
     return;
   }
 
   const upgradedJava = `package ${packageName};
 
-// MOD_NATIVE_BRIDGE_V17
+// MOD_NATIVE_BRIDGE_V18
+import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -3873,8 +3874,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -3883,8 +3888,10 @@ import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Debug;
 import android.os.Environment;
 import android.os.PowerManager;
+import android.os.Process;
 import android.database.Cursor;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
@@ -3917,17 +3924,20 @@ import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
 import java.io.BufferedOutputStream;
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FileReader;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -3953,9 +3963,11 @@ public class MainActivity extends BridgeActivity {
     private static final String PREFS_DL_STORAGE = "otakumod_dl_prefs";
     private static final String KEY_SAF_TREE_URI = "saf_tree_uri";
     private static final String KEY_SAF_TREE_LABEL = "saf_tree_label";
+    private static final String EXPECTED_PACKAGE = "com.otakumod.app";
     private static final String STREAM_UA = OtakuDownloadStorageHelper.STREAM_UA;
     private final ExecutorService notifExecutor = Executors.newSingleThreadExecutor();
     private volatile String pendingNotificationExtraJson = null;
+    private volatile String cachedIntegrityJson = null;
     private View customVideoView = null;
     private FrameLayout customVideoContainer = null;
     private WebChromeClient.CustomViewCallback customVideoCallback = null;
@@ -4001,6 +4013,14 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         try {
+            if (!isAppDebuggableNative()) {
+                WebView.setWebContentsDebuggingEnabled(false);
+            }
+        } catch (Throwable ignored) {}
+        if (!verifyApkIntegrityOrBlock()) {
+            return;
+        }
+        try {
             WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -4020,6 +4040,176 @@ public class MainActivity extends BridgeActivity {
         attachNativeBridgeAndCutoutListener();
         captureNotificationTapIntent(getIntent());
         OtakuBackgroundSyncJobService.syncScheduleFromPrefs(this);
+    }
+
+    private boolean isAppDebuggableNative() {
+        try {
+            return (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private String normalizeSha256Hex(String raw) {
+        if (raw == null) return "";
+        String cleaned = raw.replace(":", "").replace(" ", "").trim().toUpperCase(Locale.US);
+        return cleaned.matches("^[0-9A-F]{64}$") ? cleaned : "";
+    }
+
+    private String computeCertSha256Hex(Signature sig) {
+        if (sig == null) return "";
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(sig.toByteArray());
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                sb.append(String.format(Locale.US, "%02X", b & 0xff));
+            }
+            return sb.toString();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private boolean matchesExpectedApkSignature(String expectedHex) {
+        if (expectedHex == null || expectedHex.length() != 64) return true;
+        try {
+            PackageManager pm = getPackageManager();
+            String pkg = getPackageName();
+            byte[] expectedBytes = expectedHex.getBytes(StandardCharsets.UTF_8);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageInfo info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
+                SigningInfo signingInfo = info != null ? info.signingInfo : null;
+                if (signingInfo == null) return false;
+                Signature[] sigs = signingInfo.hasMultipleSigners()
+                    ? signingInfo.getApkContentsSigners()
+                    : signingInfo.getSigningCertificateHistory();
+                if (sigs == null || sigs.length == 0) return false;
+                for (Signature sig : sigs) {
+                    String currentHex = computeCertSha256Hex(sig);
+                    if (currentHex.length() == 64 &&
+                        MessageDigest.isEqual(currentHex.getBytes(StandardCharsets.UTF_8), expectedBytes)) {
+                        return true;
+                    }
+                }
+                return false;
+            } else {
+                @SuppressWarnings("deprecation")
+                PackageInfo info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
+                @SuppressWarnings("deprecation")
+                Signature[] sigs = info != null ? info.signatures : null;
+                if (sigs == null || sigs.length == 0) return false;
+                for (Signature sig : sigs) {
+                    String currentHex = computeCertSha256Hex(sig);
+                    if (currentHex.length() == 64 &&
+                        MessageDigest.isEqual(currentHex.getBytes(StandardCharsets.UTF_8), expectedBytes)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private boolean isDebuggerAttachedNative() {
+        try {
+            if (Debug.isDebuggerConnected() || Debug.waitingForDebugger()) {
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        try (BufferedReader br = new BufferedReader(new FileReader("/proc/self/status"))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.startsWith("TracerPid:")) {
+                    String val = line.substring("TracerPid:".length()).trim();
+                    int pid = Integer.parseInt(val);
+                    return pid > 0;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private boolean isRuntimeHookedNative() {
+        try {
+            Class.forName("de.robv.android.xposed.XposedBridge");
+            return true;
+        } catch (Throwable ignored) {}
+        try (BufferedReader br = new BufferedReader(new FileReader("/proc/self/maps"))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                String lower = line.toLowerCase(Locale.US);
+                if (lower.contains("frida") ||
+                    lower.contains("linjector") ||
+                    lower.contains("xposed") ||
+                    lower.contains("libsubstrate") ||
+                    lower.contains("lsposed") ||
+                    lower.contains("edxposed")) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private JSONObject evaluateApkIntegrity() {
+        JSONObject result = new JSONObject();
+        boolean isRelease = !BuildConfig.DEBUG;
+        boolean pkgOk = EXPECTED_PACKAGE.equals(getPackageName());
+        boolean debuggable = isAppDebuggableNative();
+        String expectedCert = "";
+        try {
+            expectedCert = normalizeSha256Hex(BuildConfig.EXPECTED_CERT_SHA256);
+        } catch (Throwable ignored) {}
+        boolean enforceCert = isRelease && expectedCert.length() == 64;
+        boolean certOk = !enforceCert || matchesExpectedApkSignature(expectedCert);
+        boolean hooked = isRelease && isRuntimeHookedNative();
+        boolean debuggerAttached = isRelease && isDebuggerAttachedNative();
+        boolean ok = pkgOk && certOk && (!isRelease || !debuggable) && !hooked && !debuggerAttached;
+        try {
+            result.put("ok", ok);
+            result.put("official", ok);
+            result.put("pkgOk", pkgOk);
+            result.put("certOk", certOk);
+            result.put("debuggable", debuggable);
+            result.put("hooked", hooked);
+            result.put("debuggerAttached", debuggerAttached);
+            result.put("release", isRelease);
+        } catch (Throwable ignored) {}
+        cachedIntegrityJson = result.toString();
+        return result;
+    }
+
+    private boolean verifyApkIntegrityOrBlock() {
+        JSONObject status = evaluateApkIntegrity();
+        if (status.optBoolean("ok", true)) {
+            return true;
+        }
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().stopLoading();
+                getBridge().getWebView().setVisibility(View.GONE);
+            }
+        } catch (Throwable ignored) {}
+        runOnUiThread(() -> {
+            try {
+                new AlertDialog.Builder(MainActivity.this)
+                    .setTitle("تنبيه أمان")
+                    .setMessage("تم اكتشاف نسخة غير رسمية أو معدّلة من تطبيق اوتاكو MOD. يرجى تثبيت النسخة الرسمية فقط للمتابعة بأمان.")
+                    .setCancelable(false)
+                    .setPositiveButton("إغلاق التطبيق", (dialog, which) -> {
+                        try { finishAffinity(); } catch (Throwable ignored) {}
+                        try { Process.killProcess(Process.myPid()); } catch (Throwable ignored) {}
+                    })
+                    .show();
+            } catch (Throwable ignored) {
+                try { finishAffinity(); } catch (Throwable ignored2) {}
+                try { Process.killProcess(Process.myPid()); } catch (Throwable ignored2) {}
+            }
+        });
+        return false;
     }
 
     @Override
@@ -5133,6 +5323,15 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public String getIntegritySnapshot() {
+            try {
+                return evaluateApkIntegrity().toString();
+            } catch (Throwable ignored) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
         public boolean showRichNotification(String payloadJson) {
             try {
                 if (payloadJson == null || payloadJson.trim().isEmpty()) return false;
@@ -5750,10 +5949,18 @@ function patchBuildGradle() {
 
   const buildTypesBlock = `    buildTypes {
         // ZORYX_RELEASE_BUILD_TYPE
+        debug {
+            buildConfigField "String", "EXPECTED_CERT_SHA256", "\\"\\""
+        }
         release {
             if (signingConfigs.release.storeFile != null && signingConfigs.release.storeFile.exists()) {
                 signingConfig signingConfigs.release
             }
+            def rawExpectedCert = (project.findProperty("expectedCertSha256") ?: System.getenv("EXPECTED_CERT_SHA256") ?: "").toString()
+            def cleanExpectedCert = rawExpectedCert.replace(":", "").replace(" ", "").trim().toUpperCase(java.util.Locale.US)
+            def safeExpectedCertSha256 = (cleanExpectedCert ==~ /^[0-9A-F]{64}$/) ? cleanExpectedCert : ""
+            debuggable false
+            buildConfigField "String", "EXPECTED_CERT_SHA256", "\\"\${safeExpectedCertSha256}\\""
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -5766,7 +5973,28 @@ function patchBuildGradle() {
     content = `${content.slice(0, existingSigning.start)}${content.slice(existingSigning.end)}`.replace(/\n{3,}/g, '\n\n');
   }
 
-  // 2. Replace buildTypes block cleanly (or append inside android { ... } if previously eaten by regex bug)
+  // 2. Ensure buildFeatures { buildConfig true } inside android { ... } without clobbering existing options
+  const existingBuildFeatures = findGroovyBlockRange(content, 'buildFeatures');
+  if (existingBuildFeatures) {
+    const bfText = content.slice(existingBuildFeatures.start, existingBuildFeatures.end);
+    let nextBfText = bfText;
+    if (/buildConfig\s+(?:true|false)/.test(bfText)) {
+      nextBfText = bfText.replace(/buildConfig\s+(?:true|false)/, 'buildConfig true');
+    } else {
+      nextBfText = bfText.replace(/\{/, '{\n        buildConfig true');
+    }
+    if (nextBfText !== bfText) {
+      content = `${content.slice(0, existingBuildFeatures.start)}${nextBfText}${content.slice(existingBuildFeatures.end)}`;
+    }
+  } else {
+    const androidBlockForBf = findGroovyBlockRange(content, 'android');
+    if (androidBlockForBf) {
+      const bfInsert = `\n    buildFeatures {\n        buildConfig true\n    }\n`;
+      content = `${content.slice(0, androidBlockForBf.openBraceIndex + 1)}${bfInsert}${content.slice(androidBlockForBf.openBraceIndex + 1)}`;
+    }
+  }
+
+  // 3. Replace buildTypes block cleanly (or append inside android { ... } if previously eaten by regex bug)
   const existingBuildTypes = findGroovyBlockRange(content, 'buildTypes');
   if (existingBuildTypes) {
     content = `${content.slice(0, existingBuildTypes.start)}${signingConfigsBlock}\n${buildTypesBlock}${content.slice(existingBuildTypes.end)}`;
@@ -5778,23 +6006,44 @@ function patchBuildGradle() {
   }
 
   fs.writeFileSync(appBuildGradlePath, content, 'utf8');
-  console.log(`✅ android/app/build.gradle تم تهيئته للتوقيع الرسمي والتحسين النهائي (v${targetVersionName}).`);
+  console.log(`✅ android/app/build.gradle تم تهيئته للتوقيع الرسمي وحماية البصمة (v${targetVersionName}).`);
 }
 
 function patchProguardRules() {
   if (!fs.existsSync(proguardRulesPath)) return;
   let content = fs.readFileSync(proguardRulesPath, 'utf8');
-  if (content.includes('ZORYX_PROGUARD_RULES_V3')) return;
+  if (content.includes('ZORYX_PROGUARD_RULES_V4')) return;
 
   // Strip any previous ZORYX_PROGUARD_RULES block so upgrades stay clean and deduplicated
   content = content.replace(/\n?# ZORYX_PROGUARD_RULES_V\d+[\s\S]*$/m, '');
 
   const extraRules = `
-# ZORYX_PROGUARD_RULES_V3
+# ZORYX_PROGUARD_RULES_V4
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
--keep class com.otakumod.app.** { *; }
+# Keep only Android Manifest components and the JS bridge entry points; allow R8 to obfuscate internal helpers
+-keep public class com.otakumod.app.MainActivity {
+    public <init>();
+    protected void onCreate(android.os.Bundle);
+    protected void onNewIntent(android.content.Intent);
+    public void onResume();
+    public void onStop();
+    public void onDestroy();
+    public void onRequestPermissionsResult(int, java.lang.String[], int[]);
+    protected void onActivityResult(int, int, android.content.Intent);
+}
 -keepclassmembers class com.otakumod.app.MainActivity$AndroidNativeBridge {
+    public <init>(...);
     @android.webkit.JavascriptInterface <methods>;
+}
+-keep public class com.otakumod.app.OtakuBackgroundSyncJobService { *; }
+-keep public class com.otakumod.app.OtakuLightweightBgService { *; }
+-keep public class com.otakumod.app.OtakuDownloadForegroundService { *; }
+-keep public class com.otakumod.app.OtakuBackgroundAlarmReceiver { *; }
+# Strip verbose/debug/info logs from release bytecode
+-assumenosideeffects class android.util.Log {
+    public static int d(...);
+    public static int v(...);
+    public static int i(...);
 }
 -keep class com.getcapacitor.** { *; }
 -keep class io.capawesome.capacitorjs.plugins.firebase.authentication.** { *; }
@@ -5818,7 +6067,7 @@ function patchProguardRules() {
 -dontwarn kotlinx.coroutines.**
 `;
   fs.writeFileSync(proguardRulesPath, `${content.trimEnd()}\n${extraRules}`, 'utf8');
-  console.log('✅ proguard-rules.pro تم تحديثه (V3: قواعد R8 + تجاهل Facebook الاختياري و Firebase KTX المهمل).');
+  console.log('✅ proguard-rules.pro تم تحديثه (V4: تعمية أشد للكود الداخلي + إزالة سجلات التصحيح).');
 }
 
 function readJdkMajorVersion(jdkHome) {

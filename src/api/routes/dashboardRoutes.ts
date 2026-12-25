@@ -1,7 +1,7 @@
 import { Router, Request, Response } from "express";
 import { serverCache } from "../../services/cacheService";
 import { anilistService } from "../../services/anilistService";
-import { cleanAnimeTitle, isGarbageAnimeBadgeTitle } from "../../utils/animeTitleCleaner";
+import { cleanAnimeTitle, isGarbageAnimeBadgeTitle, isNonAnimeMediaMatch } from "../../utils/animeTitleCleaner";
 import {
   getCuratedTop5,
   getCuratedRecentEpisodes,
@@ -61,7 +61,7 @@ router.get(
         ? userDay
         : days[new Date().getDay()];
 
-      const cacheKey = `dashboard-v9-${currentDay}-${requestedSeason}-${requestedSliderMode}${excludeRecent ? "-norecent" : ""}`;
+      const cacheKey = `dashboard-v11-${currentDay}-${requestedSeason}-${requestedSliderMode}${excludeRecent ? "-norecent" : ""}`;
       const nowMs = Date.now();
       const lastBypassAt = dashboardBypassTimestamps.get(cacheKey) || 0;
       const bypass = rawBypass && nowMs - lastBypassAt >= DASHBOARD_BYPASS_COOLDOWN_MS;
@@ -152,7 +152,7 @@ router.get(
             []
           ),
           fetchWithTimeout(
-            anilistService.getSliderByMode("trending_season", 20, targetSeasonParam, currentYear).catch(async () => {
+            anilistService.getSliderByMode("trending_today", 20, targetSeasonParam, currentYear).catch(async () => {
               const r = await fetchJikan(seasonUrl).catch(() => ({ data: [] }));
               return r.data || [];
             }),
@@ -194,7 +194,9 @@ router.get(
           seenTopIds.add(idStr);
           top5.push({
             _id: idStr,
-            title: cleanAnimeTitle(anime.title_english || anime.title) || anime.title_english || anime.title,
+            title: cleanAnimeTitle(anime.title || anime.title_english) || anime.title || anime.title_english,
+            romajiTitle: anime.title || undefined,
+            englishTitle: anime.title_english || undefined,
             posterUrl: anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url,
             bannerUrl: anime.bannerUrl || anime.bannerImage || "",
             rating: anime.score || 8.5,
@@ -211,7 +213,9 @@ router.get(
             seenTopIds.add(idStr);
             top5.push({
               _id: idStr,
-              title: cleanAnimeTitle(tAnime.title_english || tAnime.title) || tAnime.title_english || tAnime.title,
+              title: cleanAnimeTitle(tAnime.title || tAnime.title_english) || tAnime.title || tAnime.title_english,
+              romajiTitle: tAnime.title || undefined,
+              englishTitle: tAnime.title_english || undefined,
               posterUrl: tAnime.images?.jpg?.large_image_url || tAnime.images?.jpg?.image_url,
               bannerUrl: tAnime.bannerUrl || tAnime.bannerImage || "",
               rating: tAnime.score || 8.5,
@@ -243,6 +247,16 @@ router.get(
             cleanTitle = slugTitle && !isGarbageAnimeBadgeTitle(slugTitle) ? slugTitle : "";
           }
           if (!cleanTitle || isGarbageAnimeBadgeTitle(cleanTitle)) return null;
+          if (
+            isNonAnimeMediaMatch({
+              countryOfOrigin: (item as any)?.countryOfOrigin,
+              format: (item as any)?.format || (item as any)?.type,
+              title: cleanTitle,
+              slug: slugFromId,
+            })
+          ) {
+            return null;
+          }
           const seasonMatch = (item.title || "").match(/(?:الموسم|موسم|Season)\s*(\d+)/i);
           const displayTitle = seasonMatch && !cleanTitle.includes("الموسم") && !cleanTitle.toLowerCase().includes("season")
             ? `${cleanTitle} S${seasonMatch[1]}`
@@ -318,12 +332,14 @@ router.get(
       for (const anime of trendingPool) {
         if (popular.length >= 12) break;
         const idStr = anime.mal_id?.toString();
-        const titleClean = cleanAnimeTitle(anime.title_english || anime.title) || anime.title_english || anime.title;
+        const titleClean = cleanAnimeTitle(anime.title || anime.title_english) || anime.title || anime.title_english;
         if (idStr && !seenTrendingIds.has(idStr) && !recentTitleKeys.has(titleClean.toLowerCase().trim())) {
           seenTrendingIds.add(idStr);
           popular.push({
             _id: idStr,
             title: titleClean,
+            romajiTitle: anime.title || undefined,
+            englishTitle: anime.title_english || undefined,
             posterUrl: anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url,
             bannerUrl: anime.bannerUrl || anime.bannerImage || "",
             episodeNumber: anime.latestEpisode ? String(anime.latestEpisode) : undefined,
@@ -338,12 +354,14 @@ router.get(
         for (const anime of trendingPool) {
           if (popular.length >= 12) break;
           const idStr = anime.mal_id?.toString();
-          const titleClean = cleanAnimeTitle(anime.title_english || anime.title) || anime.title_english || anime.title;
+          const titleClean = cleanAnimeTitle(anime.title || anime.title_english) || anime.title || anime.title_english;
           if (idStr && !seenTrendingIds.has(idStr)) {
             seenTrendingIds.add(idStr);
             popular.push({
               _id: idStr,
               title: titleClean,
+              romajiTitle: anime.title || undefined,
+              englishTitle: anime.title_english || undefined,
               posterUrl: anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url,
               episodeNumber: anime.latestEpisode ? String(anime.latestEpisode) : undefined,
               rating: anime.score || 8.4,
@@ -365,7 +383,9 @@ router.get(
         })
         .map((anime: any) => ({
           _id: anime.mal_id.toString(),
-          title: anime.title_english || anime.title,
+          title: anime.title || anime.title_english,
+          romajiTitle: anime.title || undefined,
+          englishTitle: anime.title_english || undefined,
           posterUrl:
             anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url,
           bannerUrl: anime.bannerUrl || anime.bannerImage || "",
@@ -386,7 +406,9 @@ router.get(
           _id: String(anime._id || anime.slug || anime.mal_id || ""),
           slug: anime.slug || undefined,
           mal_id: anime.mal_id || undefined,
-          title: anime.title_english || anime.title,
+          title: anime.title || anime.title_english,
+          romajiTitle: anime.title || undefined,
+          englishTitle: anime.title_english || undefined,
           posterUrl:
             anime.posterUrl ||
             anime.imageUrl ||

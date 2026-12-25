@@ -77,7 +77,7 @@ export const AdminModerationTab: React.FC = () => {
         {workspace === 'moderation' && (
           <div className="space-y-5">
             {/* Sub-Tabs Selector */}
-            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar bg-[#121215] border border-zinc-800/80 p-1.5 rounded-2xl">
+            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar bg-[#121215] p-1.5 rounded-2xl">
               <button
                 type="button"
                 onClick={() => setModSubTab('live_content')}
@@ -159,7 +159,7 @@ export const AdminModerationTab: React.FC = () => {
 
             {/* SUB-TAB 2.0: LIVE CONTENT INSPECTOR (المراقبة الحية للمحتوى والتحديد المتعدد) */}
             {modSubTab === 'live_content' && (
-              <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+              <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-zinc-800/80 pb-4">
                   <div>
                     <h2 className="text-sm font-black text-white">المراقبة الحية للمحتوى المنشور (تحديد وإدارة فورية)</h2>
@@ -169,7 +169,7 @@ export const AdminModerationTab: React.FC = () => {
                   </div>
 
                   {/* Source Filter Pills */}
-                  <div className="flex flex-wrap gap-1.5 bg-zinc-950 p-1 rounded-xl border border-zinc-800">
+                  <div className="flex flex-wrap gap-1.5 bg-zinc-950 p-1 rounded-xl">
                     {[
                       { id: 'all', label: `الكل (${unifiedLiveContent.length})` },
                       {
@@ -221,7 +221,7 @@ export const AdminModerationTab: React.FC = () => {
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       onClick={toggleSelectAllVisibleContent}
-                      className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-bold text-zinc-200 cursor-pointer transition flex items-center gap-1.5"
+                      className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-[11px] font-bold text-zinc-200 cursor-pointer transition flex items-center gap-1.5"
                     >
                       <Check size={13} className="text-violet-400" />
                       <span>
@@ -261,41 +261,30 @@ export const AdminModerationTab: React.FC = () => {
                         <div
                           key={item.uniqueKey}
                           onClick={() => toggleSelectContentItem(item.uniqueKey)}
-                          className={`rounded-xl p-3.5 border transition cursor-pointer ${
+                          className={`rounded-xl p-3.5 transition cursor-pointer ${
                             isSelected
-                              ? 'bg-violet-500/10 border-violet-500/40'
-                              : 'bg-zinc-950/70 border-zinc-800/80 hover:border-zinc-700'
-                          }`}
+                              ? 'bg-violet-500/10 border-violet-500/40' : 'bg-zinc-950/70 border-zinc-800/80 hover:border-zinc-700'}`}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                             <div className="flex items-center gap-2.5">
                               {/* Checkbox */}
                               <div
-                                className={`w-4 h-4 rounded flex items-center justify-center border transition ${
+                                className={`w-4 h-4 rounded flex items-center justify-center transition ${
                                   isSelected
-                                    ? 'bg-violet-500 border-violet-500 text-white'
-                                    : 'border-zinc-700 bg-zinc-900'
-                                }`}
+                                    ? 'bg-violet-500 border-violet-500 text-white' : 'border-zinc-700 bg-zinc-900'}`}
                               >
                                 {isSelected && <Check size={11} strokeWidth={3} />}
                               </div>
 
                               <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-                                  item.sourceType === 'anime_comments'
-                                    ? 'bg-sky-500/10 text-sky-400 border-sky-500/20'
-                                    : item.sourceType === 'community_posts'
-                                      ? 'bg-purple-500/10 text-purple-400 border-purple-500/20'
-                                      : item.sourceType === 'arena_feed'
-                                        ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-                                        : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                                }`}
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                  item.sourceType ==='anime_comments' ? 'bg-sky-500/10 text-sky-400 border-sky-500/20' : item.sourceType ==='community_posts' ? 'bg-purple-500/10 text-purple-400 border-purple-500/20' : item.sourceType ==='arena_feed' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'}`}
                               >
                                 {item.sourceLabel}
                               </span>
 
                               {item.isSpoiler && (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400">
                                   حرق (Spoiler)
                                 </span>
                               )}
@@ -324,7 +313,7 @@ export const AdminModerationTab: React.FC = () => {
                           {editingLiveCommentId === item.uniqueKey ? (
                             <div
                               onClick={e => e.stopPropagation()}
-                              className="bg-zinc-900 border border-violet-500/40 rounded-xl p-2.5 space-y-2 my-2"
+                              className="bg-zinc-900 rounded-xl p-2.5 space-y-2 my-2"
                             >
                               <textarea
                                 rows={2}
@@ -348,7 +337,7 @@ export const AdminModerationTab: React.FC = () => {
                               </div>
                             </div>
                           ) : (
-                            <p className="text-xs text-zinc-200 bg-zinc-900/60 border border-zinc-800/60 rounded-xl p-2.5 leading-relaxed whitespace-pre-wrap">
+                            <p className="text-xs text-zinc-200 bg-zinc-900/60 rounded-xl p-2.5 leading-relaxed whitespace-pre-wrap">
                               {item.text || '(بدون نص)'}
                             </p>
                           )}
@@ -371,7 +360,7 @@ export const AdminModerationTab: React.FC = () => {
                                       });
                                     }
                                   }}
-                                  className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-bold text-zinc-300 flex items-center gap-1 cursor-pointer"
+                                  className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-[10px] font-bold text-zinc-300 flex items-center gap-1 cursor-pointer"
                                 >
                                   <Eye size={11} />
                                   <span>معاينة بالموقع</span>
@@ -382,7 +371,7 @@ export const AdminModerationTab: React.FC = () => {
                                 <>
                                   <button
                                     onClick={() => handleToggleLiveCommentSpoiler(item)}
-                                    className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-bold text-amber-400 flex items-center gap-1 cursor-pointer"
+                                    className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-[10px] font-bold text-amber-400 flex items-center gap-1 cursor-pointer"
                                   >
                                     <EyeOff size={11} />
                                     <span>{item.isSpoiler ? 'إلغاء الحرق' : 'تحديد كحرق'}</span>
@@ -393,7 +382,7 @@ export const AdminModerationTab: React.FC = () => {
                                       setEditingLiveCommentId(item.uniqueKey);
                                       setEditingLiveCommentText(item.text || '');
                                     }}
-                                    className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-bold text-sky-400 cursor-pointer"
+                                    className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-[10px] font-bold text-sky-400 cursor-pointer"
                                   >
                                     تعديل النص
                                   </button>
@@ -406,7 +395,7 @@ export const AdminModerationTab: React.FC = () => {
                                 <>
                                   <button
                                     onClick={() => handleQuickMuteAuthor(item.authorId, item.authorName)}
-                                    className="px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 text-amber-400 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                    className="px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
                                   >
                                     <VolumeX size={11} />
                                     <span>{isAuthorMuted ? 'فك الكتم' : 'كتم الكاتب'}</span>
@@ -415,7 +404,7 @@ export const AdminModerationTab: React.FC = () => {
                                   {(role === 'owner' || role === 'admin' || modPerms.canBan) && (
                                     <button
                                       onClick={() => handleBan(item.authorId)}
-                                      className="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-400 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                      className="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
                                     >
                                       <UserX size={11} />
                                       <span>حظر الكاتب</span>
@@ -443,13 +432,13 @@ export const AdminModerationTab: React.FC = () => {
 
             {/* SUB-TAB 2.1: REPORTS */}
             {modSubTab === 'reports' && (
-              <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+              <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-4">
                   <div>
                     <h2 className="text-sm font-black text-white">مراجعة البلاغات والمخالفات</h2>
                     <p className="text-[11px] text-zinc-400 mt-0.5">التحقق من التعليقات والتوصيات المبلّغ عنها مع جلب تلقائي للنص والكاتب</p>
                   </div>
-                  <div className="flex gap-1.5 bg-zinc-950 p-1 rounded-xl border border-zinc-800">
+                  <div className="flex gap-1.5 bg-zinc-950 p-1 rounded-xl">
                     {[
                       { id: 'pending', label: `معلّقة (${pendingReportsCount})` },
                       { id: 'resolved', label: `معالجة (${reports.length - pendingReportsCount})` },
@@ -514,15 +503,12 @@ export const AdminModerationTab: React.FC = () => {
                         return (
                           <div
                             key={`report-${report.id || rIdx}-${rIdx}`}
-                            className="bg-zinc-950/60 border border-zinc-800/80 rounded-xl p-4 space-y-3"
+                            className="bg-zinc-950/60 rounded-xl p-4 space-y-3"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                               <span
                                 className={`px-2 py-0.5 rounded-md font-bold ${
-                                  report.status === 'pending'
-                                    ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                                    : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                                }`}
+                                  report.status ==='pending' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'}`}
                               >
                                 {report.status === 'pending' ? 'بانتظار المراجعة' : 'تمت المعالجة'}
                               </span>
@@ -534,7 +520,7 @@ export const AdminModerationTab: React.FC = () => {
                               </div>
                             </div>
 
-                            <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3 space-y-1.5">
+                            <div className="bg-zinc-900/70 rounded-xl p-3 space-y-1.5">
                               <div className="text-[10px] text-zinc-400 font-bold">
                                 سبب البلاغ: <span className="text-amber-300">{report.reason}</span>
                               </div>
@@ -560,7 +546,7 @@ export const AdminModerationTab: React.FC = () => {
                                       onNavigate('anime_details', { id: resolvedAnimeId });
                                     }
                                   }}
-                                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-bold text-zinc-300 cursor-pointer transition"
+                                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-[11px] font-bold text-zinc-300 cursor-pointer transition"
                                 >
                                   <Eye size={13} />
                                   <span>معاينة الموقع</span>
@@ -572,7 +558,7 @@ export const AdminModerationTab: React.FC = () => {
                                   {resolvedAuthorId && (
                                     <button
                                       onClick={() => handleQuickMuteAuthor(resolvedAuthorId, resolvedAuthorName)}
-                                      className="px-3 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 text-[11px] font-bold text-amber-400 cursor-pointer transition flex items-center gap-1"
+                                      className="px-3 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-[11px] font-bold text-amber-400 cursor-pointer transition flex items-center gap-1"
                                     >
                                       <VolumeX size={12} />
                                       <span>كتم الكاتب</span>
@@ -580,7 +566,7 @@ export const AdminModerationTab: React.FC = () => {
                                   )}
                                   <button
                                     onClick={() => handleResolveReport(report, 'dismissed')}
-                                    className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-bold text-zinc-300 cursor-pointer transition"
+                                    className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-[11px] font-bold text-zinc-300 cursor-pointer transition"
                                   >
                                     تجاهل وحفظ
                                   </button>
@@ -605,7 +591,7 @@ export const AdminModerationTab: React.FC = () => {
 
             {/* SUB-TAB 2.2: RECOMMENDATIONS */}
             {modSubTab === 'recommendations' && (
-              <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+              <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-zinc-800/80 pb-4">
                   <div>
                     <h2 className="text-sm font-black text-white">مراجعة واعتماد توصيات الأنمي</h2>
@@ -642,9 +628,7 @@ export const AdminModerationTab: React.FC = () => {
                         onClick={() => setRecStatusFilter(tab.id as any)}
                         className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
                           recStatusFilter === tab.id
-                            ? 'bg-zinc-800 text-white border border-zinc-700'
-                            : 'bg-zinc-950 text-zinc-400 border border-zinc-800/80 hover:text-white'
-                        }`}
+                            ? 'bg-zinc-800 text-white border-zinc-700' : 'bg-zinc-950 text-zinc-400 border-zinc-800/80 hover:text-white'}`}
                       >
                         <span>{tab.label}</span>
                         <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-zinc-900 text-zinc-300">
@@ -712,7 +696,7 @@ export const AdminModerationTab: React.FC = () => {
                         return (
                           <div
                             key={`rec-${rec.id || rIdx}-${rIdx}`}
-                            className="bg-zinc-950/80 border border-zinc-800/90 rounded-2xl p-4 flex flex-col justify-between gap-3.5 shadow-lg"
+                            className="bg-zinc-950/80 rounded-2xl p-4 flex flex-col justify-between gap-3.5 shadow-lg"
                           >
                             {/* Header: Status Badge & Natural Arabic Summary */}
                             <div className="flex flex-col gap-2 border-b border-zinc-800/70 pb-3">
@@ -721,13 +705,8 @@ export const AdminModerationTab: React.FC = () => {
                                   اقتراح من العضو: <strong className="text-white">{userName}</strong>
                                 </span>
                                 <span
-                                  className={`text-[10px] font-black px-2.5 py-0.5 rounded-full border ${
-                                    currentStatus === 'pending'
-                                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                                      : currentStatus === 'approved'
-                                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                                      : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-                                  }`}
+                                  className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${
+                                    currentStatus ==='pending' ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : currentStatus ==='approved' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : 'bg-rose-500/15 text-rose-300 border-rose-500/30'}`}
                                 >
                                   {currentStatus === 'pending'
                                     ? 'قيد المراجعة'
@@ -737,7 +716,7 @@ export const AdminModerationTab: React.FC = () => {
                                 </span>
                               </div>
 
-                              <p className="text-xs text-zinc-300 leading-relaxed bg-zinc-900/60 border border-zinc-800/70 rounded-xl px-3 py-2">
+                              <p className="text-xs text-zinc-300 leading-relaxed bg-zinc-900/60 rounded-xl px-3 py-2">
                                 عند تصفح أنمي{' '}
                                 <strong className="text-sky-400 font-black">«{srcTitle}»</strong>، يوصي بمشاهدة أنمي مشابه له وهو{' '}
                                 <strong className="text-amber-400 font-black">«{tgtTitle}»</strong>
@@ -753,7 +732,7 @@ export const AdminModerationTab: React.FC = () => {
                                     onNavigate('anime_details', { id: String(rec.animeId) });
                                   }
                                 }}
-                                className="bg-zinc-900/50 hover:bg-zinc-900 border border-zinc-800/80 hover:border-sky-500/40 rounded-xl p-2.5 flex items-center gap-2.5 cursor-pointer transition group"
+                                className="bg-zinc-900/50 hover:bg-zinc-900 hover:border-sky-500/40 rounded-xl p-2.5 flex items-center gap-2.5 cursor-pointer transition group"
                                 title="اضغط لفتح صفحة هذا الأنمي"
                               >
                                 {srcPoster ? (
@@ -761,15 +740,15 @@ export const AdminModerationTab: React.FC = () => {
                                     src={srcPoster}
                                     alt={srcTitle}
                                     referrerPolicy="no-referrer"
-                                    className="w-11 h-16 rounded-lg object-cover shrink-0 bg-zinc-950 border border-zinc-800"
+                                    className="w-11 h-16 rounded-lg object-cover shrink-0 bg-zinc-950"
                                   />
                                 ) : (
-                                  <div className="w-11 h-16 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-center shrink-0 text-[9px] text-zinc-500 font-bold text-center px-1">
+                                  <div className="w-11 h-16 rounded-lg bg-zinc-950 flex items-center justify-center shrink-0 text-[9px] text-zinc-500 font-bold text-center px-1">
                                     بدون غلاف
                                   </div>
                                 )}
                                 <div className="min-w-0 flex-1">
-                                  <span className="text-[9px] font-black text-sky-400 bg-sky-500/10 border border-sky-500/20 px-1.5 py-0.5 rounded inline-block mb-1">
+                                  <span className="text-[9px] font-black text-sky-400 bg-sky-500/10 px-1.5 py-0.5 rounded inline-block mb-1">
                                     ١. صفحة الأنمي الأصلية
                                   </span>
                                   <p className="text-xs font-black text-white line-clamp-2 leading-snug group-hover:text-sky-300 transition">
@@ -785,7 +764,7 @@ export const AdminModerationTab: React.FC = () => {
                                     onNavigate('anime_details', { id: String(rec.targetAnimeId) });
                                   }
                                 }}
-                                className="bg-amber-500/5 hover:bg-amber-500/10 border border-amber-500/25 hover:border-amber-500/50 rounded-xl p-2.5 flex items-center gap-2.5 cursor-pointer transition group"
+                                className="bg-amber-500/5 hover:bg-amber-500/10 hover:border-amber-500/50 rounded-xl p-2.5 flex items-center gap-2.5 cursor-pointer transition group"
                                 title="اضغط لفتح صفحة الأنمي المُوصى به"
                               >
                                 {tgtPoster ? (
@@ -793,15 +772,15 @@ export const AdminModerationTab: React.FC = () => {
                                     src={tgtPoster}
                                     alt={tgtTitle}
                                     referrerPolicy="no-referrer"
-                                    className="w-11 h-16 rounded-lg object-cover shrink-0 bg-zinc-950 border border-amber-500/30"
+                                    className="w-11 h-16 rounded-lg object-cover shrink-0 bg-zinc-950"
                                   />
                                 ) : (
-                                  <div className="w-11 h-16 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-center shrink-0 text-[9px] text-zinc-500 font-bold text-center px-1">
+                                  <div className="w-11 h-16 rounded-lg bg-zinc-950 flex items-center justify-center shrink-0 text-[9px] text-zinc-500 font-bold text-center px-1">
                                     بدون غلاف
                                   </div>
                                 )}
                                 <div className="min-w-0 flex-1">
-                                  <span className="text-[9px] font-black text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded inline-block mb-1">
+                                  <span className="text-[9px] font-black text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded inline-block mb-1">
                                     ٢. الأنمي المُوصى به
                                   </span>
                                   <p className="text-xs font-black text-white line-clamp-2 leading-snug group-hover:text-amber-300 transition">
@@ -812,7 +791,7 @@ export const AdminModerationTab: React.FC = () => {
                             </div>
 
                             {/* Reason Box */}
-                            <div className="bg-zinc-900/40 p-3 rounded-xl border border-zinc-800/60 space-y-1">
+                            <div className="bg-zinc-900/40 p-3 rounded-xl space-y-1">
                               <span className="text-[10px] font-black text-zinc-400 block">
                                 سبب التوصية (لماذا يتشابه العملان؟):
                               </span>
@@ -822,7 +801,7 @@ export const AdminModerationTab: React.FC = () => {
                             </div>
 
                             {recIdBeingRejected === rec.id ? (
-                              <div className="bg-zinc-900 border border-rose-500/30 p-2.5 rounded-xl space-y-2">
+                              <div className="bg-zinc-900 p-2.5 rounded-xl space-y-2">
                                 <input
                                   type="text"
                                   value={recRejectionReasonInput}
@@ -846,7 +825,7 @@ export const AdminModerationTab: React.FC = () => {
                                 </div>
                               </div>
                             ) : recIdBeingDeleted === rec.id ? (
-                              <div className="bg-zinc-900 border border-rose-500/30 p-2.5 rounded-xl flex items-center justify-between">
+                              <div className="bg-zinc-900 p-2.5 rounded-xl flex items-center justify-between">
                                 <span className="text-[11px] text-zinc-200 font-bold">تأكيد الحذف النهائي؟</span>
                                 <div className="flex gap-1.5">
                                   <button
@@ -872,7 +851,7 @@ export const AdminModerationTab: React.FC = () => {
                                   {currentStatus !== 'approved' && (
                                     <button
                                       onClick={() => handleApproveRec(rec)}
-                                      className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/25 font-bold cursor-pointer transition"
+                                      className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 font-bold cursor-pointer transition"
                                     >
                                       قبول ونشر
                                     </button>
@@ -883,14 +862,14 @@ export const AdminModerationTab: React.FC = () => {
                                         setRecIdBeingRejected(rec.id);
                                         setRecRejectionReasonInput('');
                                       }}
-                                      className="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 font-bold cursor-pointer transition"
+                                      className="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 font-bold cursor-pointer transition"
                                     >
                                       رفض
                                     </button>
                                   )}
                                   <button
                                     onClick={() => setRecIdBeingDeleted(rec.id)}
-                                    className="p-1.5 rounded-lg bg-zinc-900 hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400 border border-zinc-800 cursor-pointer transition"
+                                    className="p-1.5 rounded-lg bg-zinc-900 hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400 cursor-pointer transition"
                                     title="حذف نهائي"
                                   >
                                     <Trash2 size={13} />
@@ -909,7 +888,7 @@ export const AdminModerationTab: React.FC = () => {
 
             {/* SUB-TAB 2.3: SUGGESTIONS & COMPLAINTS */}
             {modSubTab === 'suggestions' && (
-              <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+              <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-4">
                   <div>
                     <h2 className="text-sm font-black text-white">صندوق المقترحات والشكاوى</h2>
@@ -917,7 +896,7 @@ export const AdminModerationTab: React.FC = () => {
                       الرسائل المرسلة من الأعضاء مع إمكانية الرد المباشر عبر الإشعارات
                     </p>
                   </div>
-                  <div className="flex gap-1.5 bg-zinc-950 p-1 rounded-xl border border-zinc-800">
+                  <div className="flex gap-1.5 bg-zinc-950 p-1 rounded-xl">
                     {[
                       { id: 'all', label: `الكل (${suggestionsList.length})` },
                       {
@@ -953,32 +932,24 @@ export const AdminModerationTab: React.FC = () => {
                       .map((s: any, sIdx: number) => (
                         <div
                           key={`sug-${s.id || sIdx}-${sIdx}`}
-                          className="bg-zinc-950/60 border border-zinc-800/80 rounded-xl p-4 space-y-3"
+                          className="bg-zinc-950/60 rounded-xl p-4 space-y-3"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-2">
                               <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-                                  s.type === 'complaint'
-                                    ? 'bg-rose-500/10 text-rose-400 border-rose-500/20'
-                                    : 'bg-sky-500/10 text-sky-400 border-sky-500/20'
-                                }`}
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                  s.type ==='complaint' ? 'bg-rose-500/10 text-rose-400 border-rose-500/20' : 'bg-sky-500/10 text-sky-400 border-sky-500/20'}`}
                               >
                                 {s.type === 'complaint' ? 'تذكرة / مشكلة' : 'اقتراح تطوير'}
                               </span>
                               {s.category && (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300">
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-zinc-900 text-zinc-300">
                                   {s.category}
                                 </span>
                               )}
                               <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-                                  s.status === 'replied' || s.status === 'resolved'
-                                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                                    : s.status === 'in_progress'
-                                    ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-                                    : 'bg-zinc-900 text-zinc-400 border-zinc-800'
-                                }`}
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                  s.status ==='replied'|| s.status ==='resolved' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : s.status ==='in_progress' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-zinc-900 text-zinc-400 border-zinc-800'}`}
                               >
                                 {s.status === 'replied'
                                   ? 'تم الرد'
@@ -1002,12 +973,12 @@ export const AdminModerationTab: React.FC = () => {
                             <div className="text-xs font-black text-white">{s.subject}</div>
                           )}
 
-                          <p className="text-xs text-zinc-200 bg-zinc-900/60 p-3 rounded-xl border border-zinc-800/60 leading-relaxed whitespace-pre-wrap">
+                          <p className="text-xs text-zinc-200 bg-zinc-900/60 p-3 rounded-xl leading-relaxed whitespace-pre-wrap">
                             {s.message}
                           </p>
 
                           {s.adminReply && (
-                            <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-xl p-3 space-y-1">
+                            <div className="bg-emerald-500/5 rounded-xl p-3 space-y-1">
                               <div className="flex items-center justify-between text-[10px] text-emerald-400 font-bold">
                                 <span>رد الإدارة ({s.repliedBy || 'المشرف'}):</span>
                               </div>
@@ -1018,7 +989,7 @@ export const AdminModerationTab: React.FC = () => {
                           )}
 
                           {replyingSuggestion?.id === s.id ? (
-                            <div className="bg-zinc-900 border border-zinc-700 p-3 rounded-xl space-y-2">
+                            <div className="bg-zinc-900 p-3 rounded-xl space-y-2">
                               <input
                                 type="text"
                                 value={suggestionReplyText}
@@ -1043,7 +1014,7 @@ export const AdminModerationTab: React.FC = () => {
                               </div>
                             </div>
                           ) : suggestionBeingDeleted === s.id ? (
-                            <div className="flex items-center justify-between bg-zinc-900 p-2.5 rounded-xl border border-rose-500/30">
+                            <div className="flex items-center justify-between bg-zinc-900 p-2.5 rounded-xl">
                               <span className="text-xs text-zinc-200 font-bold">هل تريد حذف وأرشفة هذه التذكرة؟</span>
                               <div className="flex gap-2">
                                 <button
@@ -1066,7 +1037,7 @@ export const AdminModerationTab: React.FC = () => {
                                 {s.status !== 'in_progress' && s.status !== 'resolved' && (
                                   <button
                                     onClick={() => handleUpdateSuggestionStatus(s, 'in_progress')}
-                                    className="px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/20 text-[10px] font-bold cursor-pointer transition"
+                                    className="px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 text-[10px] font-bold cursor-pointer transition"
                                   >
                                     قيد المعالجة
                                   </button>
@@ -1074,7 +1045,7 @@ export const AdminModerationTab: React.FC = () => {
                                 {s.status !== 'resolved' && (
                                   <button
                                     onClick={() => handleUpdateSuggestionStatus(s, 'resolved')}
-                                    className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 text-[10px] font-bold cursor-pointer transition"
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-[10px] font-bold cursor-pointer transition"
                                   >
                                     إغلاق كمكتملة
                                   </button>
@@ -1086,13 +1057,13 @@ export const AdminModerationTab: React.FC = () => {
                                     setReplyingSuggestion(s);
                                     setSuggestionReplyText(s.adminReply || '');
                                   }}
-                                  className="px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/20 text-[11px] font-bold cursor-pointer transition"
+                                  className="px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 text-[11px] font-bold cursor-pointer transition"
                                 >
                                   {s.adminReply ? 'تعديل الرد' : 'الرد على التذكرة'}
                                 </button>
                                 <button
                                   onClick={() => setSuggestionBeingDeleted(s.id)}
-                                  className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400 border border-zinc-800 text-[11px] font-bold cursor-pointer transition"
+                                  className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400 text-[11px] font-bold cursor-pointer transition"
                                 >
                                   حذف
                                 </button>
@@ -1108,7 +1079,7 @@ export const AdminModerationTab: React.FC = () => {
 
             {/* SUB-TAB 2.4: AUDIT LOGS (سجل نشاط المشرفين) */}
             {modSubTab === 'audit' && (
-              <div className="bg-[#121215] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+              <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-4">
                   <div>
                     <h2 className="text-sm font-black text-white">سجل نشاط المشرفين والعمليات (Audit Log)</h2>
@@ -1116,7 +1087,7 @@ export const AdminModerationTab: React.FC = () => {
                       توثيق لحظي لكل إجراء إداري (حظر، قبول توصية، تعديل رصيد، أكواد هدايا، إعدادات)
                     </p>
                   </div>
-                  <div className="flex flex-wrap gap-1.5 bg-zinc-950 p-1 rounded-xl border border-zinc-800">
+                  <div className="flex flex-wrap gap-1.5 bg-zinc-950 p-1 rounded-xl">
                     {[
                       { id: 'all', label: 'الكل' },
                       { id: 'report', label: 'البلاغات' },
@@ -1155,20 +1126,13 @@ export const AdminModerationTab: React.FC = () => {
                       {filtered.map((log, idx) => (
                         <div
                           key={`audit-${log.id || idx}-${idx}`}
-                          className="bg-zinc-950/60 border border-zinc-800/80 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                          className="bg-zinc-950/60 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                         >
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-                                  log.actionType === 'ban'
-                                    ? 'bg-rose-500/10 text-rose-400 border-rose-500/20'
-                                    : log.actionType === 'promo'
-                                      ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-                                      : log.actionType === 'recommendation'
-                                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                                        : 'bg-sky-500/10 text-sky-400 border-sky-500/20'
-                                }`}
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                  log.actionType ==='ban' ? 'bg-rose-500/10 text-rose-400 border-rose-500/20' : log.actionType ==='promo' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : log.actionType ==='recommendation' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-sky-500/10 text-sky-400 border-sky-500/20'}`}
                               >
                                 {log.actorName} ({log.actorRole === 'owner' ? 'المالك' : log.actorRole === 'admin' ? 'مدير' : 'مشرف'})
                               </span>

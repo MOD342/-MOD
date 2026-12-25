@@ -907,7 +907,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
   if (!user) {
     return (
       <div className="bg-[#09090b] min-h-screen text-white flex items-center justify-center p-4">
-        <div className="text-center p-8 bg-[#121215] border border-white/10 rounded-3xl max-w-md w-full">
+        <div className="text-center p-8 bg-[#121215] rounded-3xl max-w-md w-full">
           <Lock size={42} className="mx-auto mb-3 text-neutral-500" />
           <p className="text-sm font-black text-neutral-300">
             سجّل الدخول لمتابعة رصيد الكوينز والمهام والمواسم المستمرة والإنجازات.
@@ -942,7 +942,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
               style={{ top: 'calc(var(--cutout-header-top, var(--safe-top, 0px)) + 0.35rem)' }}
-              className="fixed left-4 right-4 z-[9999] max-w-md mx-auto bg-zinc-900/95 border border-yellow-500/40 px-4 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 backdrop-blur-md pointer-events-none"
+              className="fixed left-4 right-4 z-[9999] max-w-md mx-auto bg-zinc-900/95 px-4 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 backdrop-blur-md pointer-events-none"
             >
               <div className="w-9 h-9 rounded-xl bg-yellow-500/20 text-yellow-400 flex items-center justify-center shrink-0">
                 <Gift size={18} />
@@ -962,7 +962,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={onBack}
-              className="w-11 h-11 bg-white/5 rounded-xl hover:bg-white/10 transition-colors border border-white/10 flex items-center justify-center text-neutral-300 shrink-0 cursor-pointer"
+              className="w-11 h-11 bg-white/5 rounded-xl hover:bg-white/10 transition-colors flex items-center justify-center text-neutral-300 shrink-0 cursor-pointer"
               aria-label="رجوع"
             >
               <ChevronRight size={20} />
@@ -984,10 +984,10 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
 
       <div className="max-w-5xl mx-auto p-4 space-y-5 mt-1">
         {/* Hero Progression & Currencies Card */}
-        <div className="bg-[#121217] border border-white/10 rounded-3xl p-5 sm:p-6 space-y-5">
+        <div className="bg-[#121217] rounded-3xl p-5 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
-              <div className="w-14 h-14 rounded-2xl bg-yellow-500/15 border border-yellow-500/30 flex items-center justify-center shrink-0">
+              <div className="w-14 h-14 rounded-2xl bg-yellow-500/15 flex items-center justify-center shrink-0">
                 <Crown className="text-yellow-400" size={28} />
               </div>
               <div>
@@ -1026,7 +1026,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
               display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-3'
             }`}
           >
-            <div className="bg-black/40 border border-white/5 rounded-2xl p-3.5 flex items-center gap-3">
+            <div className="bg-black/40 rounded-2xl p-3.5 flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-yellow-500/10 flex items-center justify-center text-yellow-400 shrink-0">
                 <Trophy size={20} />
               </div>
@@ -1038,7 +1038,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
               </div>
             </div>
 
-            <div className="bg-black/40 border border-white/5 rounded-2xl p-3.5 flex items-center gap-3">
+            <div className="bg-black/40 rounded-2xl p-3.5 flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-sky-500/10 flex items-center justify-center text-sky-400 shrink-0">
                 <Zap size={20} />
               </div>
@@ -1050,7 +1050,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
               </div>
             </div>
 
-            <div className="bg-black/40 border border-white/5 rounded-2xl p-3.5 flex items-center gap-3">
+            <div className="bg-black/40 rounded-2xl p-3.5 flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-purple-500/10 flex items-center justify-center text-purple-400 shrink-0">
                 <Star size={20} />
               </div>
@@ -1064,7 +1064,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
           </div>
 
           {/* Level Progress Bar (turns into repeating Prestige Chest bar at Lv 100) */}
-          <div className="bg-black/35 rounded-2xl p-3.5 border border-white/5">
+          <div className="bg-black/35 rounded-2xl p-3.5">
             <div className="flex justify-between items-center mb-2 text-xs font-bold">
               <span className="text-neutral-300">
                 {isMaxLevel ? 'صندوق هيبة المستوى 100 القادم' : `التقدم للمستوى ${userLevel + 1}`}
@@ -1073,7 +1073,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                 {currentXp.toLocaleString('en-US')} / {xpNeeded.toLocaleString('en-US')} XP ({levelProgress.toFixed(0)}%)
               </span>
             </div>
-            <div className="h-2.5 bg-black rounded-full overflow-hidden border border-white/5">
+            <div className="h-2.5 bg-black rounded-full overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-yellow-500 via-amber-400 to-orange-500 rounded-full transition-all duration-700"
                 style={{ width: `${levelProgress}%` }}
@@ -1083,9 +1083,9 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
         </div>
 
         {/* Promo Code Redemption Card */}
-        <div className="bg-[#121215] border border-white/10 rounded-3xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div className="bg-[#121215] rounded-3xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-yellow-500/15 border border-yellow-500/30 flex items-center justify-center text-yellow-400 shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-yellow-500/15 flex items-center justify-center text-yellow-400 shrink-0">
               <Gift size={18} />
             </div>
             <div>
@@ -1115,7 +1115,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
         </div>
 
         {/* 4 Clean Navigation Tabs */}
-        <div className="flex gap-1.5 overflow-x-auto hide-scrollbar bg-neutral-900/70 p-1.5 rounded-2xl border border-white/5">
+        <div className="flex gap-1.5 overflow-x-auto hide-scrollbar bg-neutral-900/70 p-1.5 rounded-2xl">
           {[
             {
               id: 'daily_claim' as const,
@@ -1184,7 +1184,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                 exit={{ opacity: 0, y: -12 }}
                 className="space-y-5"
               >
-                <div className="bg-[#121215] border border-white/10 rounded-3xl p-5 space-y-5">
+                <div className="bg-[#121215] rounded-3xl p-5 space-y-5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/5 pb-4">
                     <div>
                       <h2 className="text-base md:text-lg font-black text-white flex items-center gap-2">
@@ -1221,13 +1221,10 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                       return (
                         <div
                           key={rew.day}
-                          className={`rounded-2xl border p-3.5 flex flex-col items-center justify-center text-center transition-all ${
+                          className={`rounded-2xl p-3.5 flex flex-col items-center justify-center text-center transition-all ${
                             isPast
-                              ? 'bg-emerald-500/5 border-emerald-500/20 text-emerald-400 opacity-70'
-                              : isCurrent
-                              ? 'bg-yellow-500/10 border-yellow-500/50 text-yellow-400'
-                              : 'bg-neutral-900/90 border-white/5 text-neutral-400'
-                          }`}
+                              ? 'bg-emerald-500/5 border-emerald-500/20 text-emerald-400 opacity-70' : isCurrent
+                              ? 'bg-yellow-500/10 border-yellow-500/50 text-yellow-400' : 'bg-neutral-900/90 text-neutral-400'}`}
                         >
                           <span className="text-[11px] font-black mb-2">اليوم {rew.day}</span>
                           <div
@@ -1264,7 +1261,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                   </div>
 
                   {hasClaimedCheckInToday ? (
-                    <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-bold text-xs md:text-sm text-center p-4 rounded-2xl flex items-center justify-center gap-2">
+                    <div className="bg-emerald-500/10 text-emerald-400 font-bold text-xs md:text-sm text-center p-4 rounded-2xl flex items-center justify-center gap-2">
                       <CheckCircle2 size={18} />
                       تم استلام مكافأة اليوم بنجاح — عد غداً لمواصلة مضاعف الولاء!
                     </div>
@@ -1282,7 +1279,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
 
                   {/* Streak Shield & Next Loyalty Milestone */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
-                    <div className="bg-black/40 border border-white/5 rounded-2xl p-4 flex items-center gap-3">
+                    <div className="bg-black/40 rounded-2xl p-4 flex items-center gap-3">
                       <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0">
                         <Shield size={20} />
                       </div>
@@ -1297,7 +1294,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                     </div>
 
                     {nextStreakAchievement && (
-                      <div className="bg-black/40 border border-white/5 rounded-2xl p-4 flex items-center gap-3">
+                      <div className="bg-black/40 rounded-2xl p-4 flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-orange-500/10 text-orange-400 flex items-center justify-center shrink-0">
                           <Flame size={20} />
                         </div>
@@ -1333,7 +1330,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
               >
                 {/* Section A: Newcomer Starter Journey (Auto-hides once all 5 are claimed) */}
                 {!allStarterClaimed && (
-                  <div className="bg-[#121217] border border-emerald-500/20 rounded-3xl p-5 space-y-4">
+                  <div className="bg-[#121217] rounded-3xl p-5 space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
@@ -1364,13 +1361,10 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                         return (
                           <div
                             key={sq.id}
-                            className={`rounded-2xl border p-4 flex items-center justify-between gap-3 ${
+                            className={`rounded-2xl p-4 flex items-center justify-between gap-3 ${
                               sq.isClaimed
-                                ? 'bg-black/30 border-white/5 opacity-55'
-                                : ready
-                                ? 'bg-emerald-500/10 border-emerald-500/35'
-                                : 'bg-black/40 border-white/10'
-                            }`}
+                                ? 'bg-black/30 opacity-55' : ready
+                                ? 'bg-emerald-500/10 border-emerald-500/35' : 'bg-black/40'}`}
                           >
                             <div className="min-w-0">
                               <h4 className="text-sm font-black text-white">{sq.title}</h4>
@@ -1428,13 +1422,10 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
 
                   {/* Daily Completion Bonus Chest */}
                   <div
-                    className={`rounded-3xl border p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
+                    className={`rounded-3xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
                       todayStats.dailyBonusClaimed
-                        ? 'bg-black/35 border-white/5 opacity-60'
-                        : canClaimDailyBonus
-                        ? 'bg-amber-500/10 border-amber-500/40'
-                        : 'bg-[#121215] border-white/10'
-                    }`}
+                        ? 'bg-black/35 opacity-60' : canClaimDailyBonus
+                        ? 'bg-amber-500/10 border-amber-500/40' : 'bg-[#121215]'}`}
                   >
                     <div className="flex items-center gap-3">
                       <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
@@ -1483,13 +1474,10 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                       return (
                         <div
                           key={quest.id}
-                          className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${
+                          className={`p-4 rounded-2xl flex items-center justify-between gap-3 ${
                             quest.isClaimed
-                              ? 'bg-[#121215]/50 border-white/5 opacity-55'
-                              : canClaim
-                              ? 'bg-[#121b15] border-emerald-500/35'
-                              : 'bg-[#121215] border-white/10'
-                          }`}
+                              ? 'bg-[#121215]/50 opacity-55' : canClaim
+                              ? 'bg-[#121b15] border-emerald-500/35' : 'bg-[#121215]'}`}
                         >
                           <div className="flex items-start gap-3 min-w-0 flex-1">
                             <div
@@ -1584,13 +1572,10 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                       return (
                         <div
                           key={wq.id}
-                          className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${
+                          className={`p-4 rounded-2xl flex items-center justify-between gap-3 ${
                             wq.isClaimed
-                              ? 'bg-[#121215]/50 border-white/5 opacity-55'
-                              : canClaim
-                              ? 'bg-[#121622] border-blue-500/40'
-                              : 'bg-[#121215] border-white/10'
-                          }`}
+                              ? 'bg-[#121215]/50 opacity-55' : canClaim
+                              ? 'bg-[#121622] border-blue-500/40' : 'bg-[#121215]'}`}
                         >
                           <div className="flex items-start gap-3 min-w-0 flex-1">
                             <div className="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center shrink-0">
@@ -1653,7 +1638,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                 className="space-y-6"
               >
                 {/* Monthly Evergreen Season Banner */}
-                <div className="bg-[#151220] border border-purple-500/20 rounded-3xl p-5 space-y-4">
+                <div className="bg-[#151220] rounded-3xl p-5 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <h2 className="text-lg font-black text-white flex items-center gap-2">
@@ -1676,7 +1661,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                     )}
                   </div>
 
-                  <div className="bg-black/40 rounded-2xl p-4 border border-white/5 flex flex-wrap items-center justify-between gap-3 text-xs font-bold">
+                  <div className="bg-black/40 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs font-bold">
                     <span className="text-white tabular-nums">
                       خبرة هذا الشهر: <span className="text-purple-400 font-mono">{seasonXp.toLocaleString('en-US')} XP</span>
                     </span>
@@ -1695,13 +1680,10 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                       return (
                         <div
                           key={tier.id}
-                          className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${
+                          className={`p-4 rounded-2xl flex items-center justify-between gap-3 ${
                             isClaimed
-                              ? 'bg-black/30 border-white/5 opacity-55'
-                              : canClaim
-                              ? 'bg-purple-500/10 border-purple-500/40'
-                              : 'bg-black/40 border-white/10'
-                          }`}
+                              ? 'bg-black/30 opacity-55' : canClaim
+                              ? 'bg-purple-500/10 border-purple-500/40' : 'bg-black/40'}`}
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 text-xs">
@@ -1786,13 +1768,10 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                       return (
                         <div
                           key={ms.id}
-                          className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${
+                          className={`p-4 rounded-2xl flex items-center justify-between gap-3 ${
                             isClaimed
-                              ? 'bg-[#121215]/50 border-white/5 opacity-55'
-                              : canClaim
-                              ? 'bg-[#191522] border-amber-500/40'
-                              : 'bg-[#121215] border-white/10'
-                          }`}
+                              ? 'bg-[#121215]/50 opacity-55' : canClaim
+                              ? 'bg-[#191522] border-amber-500/40' : 'bg-[#121215]'}`}
                         >
                           <div className="flex items-start gap-3 min-w-0 flex-1">
                             <div
@@ -1900,9 +1879,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                       }}
                       className={`min-h-[40px] px-3.5 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer ${
                         achFilter === tab.id
-                          ? 'bg-amber-500 text-black'
-                          : 'bg-neutral-900 text-neutral-400 hover:text-white border border-white/5'
-                      }`}
+                          ? 'bg-amber-500 text-black' : 'bg-neutral-900 text-neutral-400 hover:text-white'}`}
                     >
                       {tab.label}
                     </button>
@@ -1910,7 +1887,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                 </div>
 
                 {filteredAchievements.length === 0 ? (
-                  <div className="bg-[#121215] border border-white/10 rounded-2xl p-8 text-center text-xs font-bold text-neutral-400">
+                  <div className="bg-[#121215] rounded-2xl p-8 text-center text-xs font-bold text-neutral-400">
                     لا توجد عناصر مطابقة في هذا التصنيف حالياً.
                   </div>
                 ) : (
@@ -1935,13 +1912,10 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                         return (
                           <div
                             key={ach.id}
-                            className={`bg-[#121215] border rounded-2xl p-4 flex items-center justify-between gap-3 ${
+                            className={`bg-[#121215] rounded-2xl p-4 flex items-center justify-between gap-3 ${
                               isUnlocked && !isClaimed
-                                ? 'border-yellow-500/45'
-                                : isClaimed
-                                ? 'border-emerald-500/20 opacity-65'
-                                : 'border-white/10'
-                            }`}
+                                ? 'border-yellow-500/45' : isClaimed
+                                ? 'border-emerald-500/20 opacity-65' : 'border-white/10'}`}
                           >
                             <div className="flex items-start gap-3 min-w-0 flex-1">
                               <div
@@ -2009,7 +1983,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                   <div className="flex justify-center pt-2">
                     <button
                       onClick={() => setAchLimit((prev) => prev + 40)}
-                      className="min-h-[44px] px-6 rounded-xl bg-[#121215] hover:bg-[#1a1a20] border border-white/10 text-xs font-black text-white cursor-pointer"
+                      className="min-h-[44px] px-6 rounded-xl bg-[#121215] hover:bg-[#1a1a20] text-xs font-black text-white cursor-pointer"
                     >
                       عرض المزيد ({filteredAchievements.length - achLimit}+)
                     </button>

@@ -131,9 +131,9 @@ export default function NotificationsModal({ onClose, onNavigate }: Notification
                   <div 
                     key={`notification-${n.id || ''}-${i}`}
                     onClick={() => handleNotificationClick(n)}
-                    className="p-3 bg-neutral-900/50 hover:bg-neutral-800/80 rounded-xl border border-neutral-800 transition cursor-pointer flex gap-3"
+                    className="p-3 bg-neutral-900/50 hover:bg-neutral-800/80 rounded-xl transition cursor-pointer flex gap-3"
                   >
-                     <div className="w-10 h-10 bg-black rounded-lg border border-neutral-800 flex items-center justify-center shrink-0 overflow-hidden relative">
+                     <div className="w-10 h-10 bg-black rounded-lg flex items-center justify-center shrink-0 overflow-hidden relative">
                         {n.imageUrl ? (
                            <img src={n.imageUrl} alt="icon" className="w-full h-full object-cover" />
                         ) : getIcon(n.type)}
@@ -152,7 +152,7 @@ export default function NotificationsModal({ onClose, onNavigate }: Notification
 
            {notifications.length > 0 && user && (
              <div className="p-4 border-t border-white/5 bg-black">
-               <button onClick={handleClear} className="w-full py-3 bg-neutral-900 hover:bg-neutral-800 text-white rounded-xl text-sm font-bold transition border border-neutral-800">
+               <button onClick={handleClear} className="w-full py-3 bg-neutral-900 hover:bg-neutral-800 text-white rounded-xl text-sm font-bold transition">
                  مسح الإشعارات القديمة
                </button>
              </div>

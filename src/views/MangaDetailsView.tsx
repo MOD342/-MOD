@@ -627,7 +627,7 @@ export default function MangaDetailsView({
             <button
               type="button"
               onClick={() => onNavigate('watch', { initialMediaKind: 'manga', initialOrigin: 'ALL' })}
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-neutral-900 border border-white/10 text-amber-300 text-xs font-black cursor-pointer"
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-neutral-900 text-amber-300 text-xs font-black cursor-pointer"
             >
               <Search size={14} />
               <span>البحث في الكتالوج</span>
@@ -636,7 +636,7 @@ export default function MangaDetailsView({
           <button
             type="button"
             onClick={onBack}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-neutral-900 border border-white/10 text-neutral-200 text-xs font-black cursor-pointer"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-neutral-900 text-neutral-200 text-xs font-black cursor-pointer"
           >
             <ChevronRight size={14} />
             <span>رجوع</span>
@@ -822,11 +822,9 @@ export default function MangaDetailsView({
                 <button
                   type="button"
                   onClick={() => (user ? setShowListModal(true) : signIn())}
-                  className={`flex-1 min-w-0 min-h-[46px] px-2.5 sm:px-4 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                  className={`flex-1 min-w-0 min-h-[46px] px-2.5 sm:px-4 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
                     isSaved
-                      ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200 backdrop-blur-md'
-                      : 'bg-black/70 hover:bg-neutral-800 border-white/15 text-white backdrop-blur-md'
-                  }`}
+                      ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200 backdrop-blur-md' : 'bg-black/70 hover:bg-neutral-800 text-white backdrop-blur-md'}`}
                 >
                   {isSaved ? <Check size={16} className="text-emerald-400 shrink-0" /> : <Plus size={16} className="shrink-0" />}
                   <span className="truncate">{currentStatusLabel}</span>
@@ -845,7 +843,7 @@ export default function MangaDetailsView({
                       },
                     });
                   }}
-                  className="w-[46px] min-h-[46px] p-0 rounded-xl bg-black/70 hover:bg-neutral-800 border border-white/15 hover:border-amber-400/40 text-amber-300 backdrop-blur-md flex items-center justify-center transition cursor-pointer shrink-0"
+                  className="w-[46px] min-h-[46px] p-0 rounded-xl bg-black/70 hover:bg-neutral-800 hover:border-amber-400/40 text-amber-300 backdrop-blur-md flex items-center justify-center transition cursor-pointer shrink-0"
                   title="التعليقات والنقاشات"
                   aria-label="التعليقات والنقاشات"
                 >
@@ -863,7 +861,7 @@ export default function MangaDetailsView({
                       });
                       onAnimeClick(targetAnimeId);
                     }}
-                    className="min-h-[46px] px-2.5 sm:px-3.5 rounded-xl bg-purple-600/30 hover:bg-purple-600/45 border border-purple-400/45 text-purple-200 backdrop-blur-md text-[11px] sm:text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+                    className="min-h-[46px] px-2.5 sm:px-3.5 rounded-xl bg-purple-600/30 hover:bg-purple-600/45 text-purple-200 backdrop-blur-md text-[11px] sm:text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
                     title="شاهد الأنمي"
                   >
                     <Tv size={16} className="shrink-0" />
@@ -878,7 +876,7 @@ export default function MangaDetailsView({
           const tabsBar = (
             <div
               ref={mangaTabsRef}
-              className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0f0f13] border border-neutral-800"
+              className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0f0f13]"
             >
               {[
                 { id: 'info', label: 'البيانات' },
@@ -970,7 +968,7 @@ export default function MangaDetailsView({
                         setLightboxImage({ src: manga.posterUrl, caption: unifiedMangaTitle });
                       }}
                       aria-label="تكبير صورة الغلاف"
-                      className="relative h-[156px] md:h-[192px] lg:h-[228px] xl:h-[256px] aspect-[2/3] rounded-2xl overflow-hidden border border-white/25 shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in hover:border-white/50 transition"
+                      className="relative h-[156px] md:h-[192px] lg:h-[228px] xl:h-[256px] aspect-[2/3] rounded-2xl overflow-hidden shadow-2xl shrink-0 bg-neutral-900 pointer-events-auto cursor-zoom-in transition"
                     >
                       <ContainedArtwork
                         src={manga.posterUrl}
@@ -1007,7 +1005,7 @@ export default function MangaDetailsView({
           {activeTab === 'info' && (
             <div className="space-y-5">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                <div className="lg:col-span-8 bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-4 sm:p-5 space-y-3">
+                <div className="lg:col-span-8 bg-[#0f0f13] rounded-2xl p-4 sm:p-5 space-y-3">
                   <h2 className="text-sm font-black text-white">القصة</h2>
                   {(() => {
                     const rawDesc = cleanMangaDescription(manga.description);
@@ -1061,7 +1059,7 @@ export default function MangaDetailsView({
                               initialMediaKind: 'manga',
                             })
                           }
-                          className="min-h-[32px] text-[11px] bg-black/60 border border-white/10 hover:border-amber-400/60 hover:text-amber-300 px-3 py-1 rounded-full text-neutral-200 font-bold transition cursor-pointer"
+                          className="min-h-[32px] text-[11px] bg-black/60 hover:border-amber-400/60 hover:text-amber-300 px-3 py-1 rounded-full text-neutral-200 font-bold transition cursor-pointer"
                         >
                           {translateGenreToArabic(g)}
                         </button>
@@ -1072,10 +1070,10 @@ export default function MangaDetailsView({
 
                 {/* App Community Score + Work Details */}
                 <div className="lg:col-span-4 flex flex-col gap-4">
-                  <div className="bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-4 sm:p-5 space-y-3">
+                  <div className="bg-[#0f0f13] rounded-2xl p-4 sm:p-5 space-y-3">
                     <h2 className="text-sm font-black text-white">تقييم القراء</h2>
                     <div className="flex items-center gap-4">
-                      <div className="min-w-[76px] p-3 rounded-xl bg-black/50 border border-yellow-500/20 text-center">
+                      <div className="min-w-[76px] p-3 rounded-xl bg-black/50 text-center">
                         <div className="text-2xl font-black text-yellow-400 tabular-nums">
                           {appRating.score || '?'}
                         </div>
@@ -1139,7 +1137,7 @@ export default function MangaDetailsView({
 
                     if (mangaMetaEntries.length === 0) return null;
                     return (
-                      <div className="bg-[#0f0f13] border border-neutral-800/90 rounded-2xl p-4 sm:p-5 space-y-2.5">
+                      <div className="bg-[#0f0f13] rounded-2xl p-4 sm:p-5 space-y-2.5">
                         <h4 className="text-xs font-bold text-neutral-300">تفاصيل العمل</h4>
                         <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 pt-1 border-t border-white/5">
                           {mangaMetaEntries.map((item) => (
@@ -1177,8 +1175,7 @@ export default function MangaDetailsView({
                         type="button"
                         onClick={() => onMangaClick(String(rel.id))}
                         className={`${
-                          display.isWideOrUnfolded ? 'w-full' : 'snap-start w-[126px] sm:w-[148px] shrink-0'
-                        } theme-keep-dark text-right group cursor-pointer relative aspect-[3/4] rounded-xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-amber-400/60 transition-colors`}
+                          display.isWideOrUnfolded ? 'w-full' : 'snap-start w-[126px] sm:w-[148px] shrink-0'} theme-keep-dark text-right group cursor-pointer relative aspect-[3/4] rounded-xl overflow-hidden bg-neutral-900 hover:border-amber-400/60 transition-colors`}
                       >
                         {rel.posterUrl ? (
                           <ContainedArtwork
@@ -1227,8 +1224,7 @@ export default function MangaDetailsView({
                         type="button"
                         onClick={() => onMangaClick(String(rec._id))}
                         className={`${
-                          display.isWideOrUnfolded ? 'w-full' : 'snap-start w-[126px] sm:w-[148px] shrink-0'
-                        } theme-keep-dark text-right group cursor-pointer relative aspect-[3/4] rounded-xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-amber-400/60 transition-colors`}
+                          display.isWideOrUnfolded ? 'w-full' : 'snap-start w-[126px] sm:w-[148px] shrink-0'} theme-keep-dark text-right group cursor-pointer relative aspect-[3/4] rounded-xl overflow-hidden bg-neutral-900 hover:border-amber-400/60 transition-colors`}
                       >
                         {rec.posterUrl ? (
                           <ContainedArtwork
@@ -1284,7 +1280,7 @@ export default function MangaDetailsView({
                       disabled={chaptersLoading}
                       title="تحديث قائمة الفصول"
                       aria-label="تحديث قائمة الفصول"
-                      className="min-h-[44px] px-3 rounded-xl bg-[#0f0f13] hover:bg-neutral-800 border border-neutral-800 text-xs font-black text-neutral-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                      className="min-h-[44px] px-3 rounded-xl bg-[#0f0f13] hover:bg-neutral-800 text-xs font-black text-neutral-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
                     >
                       <RefreshCw size={14} className={chaptersLoading ? 'animate-spin text-amber-400' : ''} />
                       <span>تحديث</span>
@@ -1292,7 +1288,7 @@ export default function MangaDetailsView({
                     <button
                       type="button"
                       onClick={() => setSortDesc((p) => !p)}
-                      className="min-h-[44px] px-3.5 rounded-xl bg-[#0f0f13] hover:bg-neutral-800 border border-neutral-800 text-xs font-black text-neutral-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      className="min-h-[44px] px-3.5 rounded-xl bg-[#0f0f13] hover:bg-neutral-800 text-xs font-black text-neutral-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
                       <ArrowUpDown size={14} />
                       <span>{sortDesc ? 'الأحدث أولاً' : 'الأقدم أولاً'}</span>
@@ -1316,7 +1312,7 @@ export default function MangaDetailsView({
                   ))}
                 </div>
               ) : displayedChapters.length === 0 ? (
-                <div className="bg-[#0f0f13] border border-neutral-800 rounded-2xl p-8 text-center space-y-3">
+                <div className="bg-[#0f0f13] rounded-2xl p-8 text-center space-y-3">
                   <p className="text-xs text-neutral-400 font-bold">
                     {chapterQuery.trim()
                       ? 'لا توجد فصول مطابقة لبحثك حالياً.'
@@ -1328,7 +1324,7 @@ export default function MangaDetailsView({
                       if (chapterQuery.trim()) setChapterQuery('');
                       else void fetchAll(true);
                     }}
-                    className="min-h-[44px] px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-black text-white inline-flex items-center gap-2 cursor-pointer transition"
+                    className="min-h-[44px] px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-xs font-black text-white inline-flex items-center gap-2 cursor-pointer transition"
                   >
                     <RefreshCw size={14} />
                     <span>
@@ -1420,11 +1416,9 @@ export default function MangaDetailsView({
                                   key={tab.key}
                                   type="button"
                                   onClick={() => setChapterPageIdx(chunkIdx)}
-                                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border text-xs font-black shrink-0 transition cursor-pointer whitespace-nowrap tabular-nums ${
+                                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-black shrink-0 transition cursor-pointer whitespace-nowrap tabular-nums ${
                                     isActiveChunk
-                                      ? 'bg-amber-400 border-amber-400 text-black shadow-md shadow-amber-500/15'
-                                      : 'bg-[#0f0f13] border-neutral-800 text-neutral-300 hover:border-neutral-600 hover:text-white'
-                                  }`}
+                                      ? 'bg-amber-400 border-amber-400 text-black shadow-md shadow-amber-500/15' : 'bg-[#0f0f13] border-neutral-800 text-neutral-300 hover:border-neutral-600 hover:text-white'}`}
                                 >
                                   <span dir="ltr">{tab.label}</span>
                                 </button>
@@ -1447,13 +1441,10 @@ export default function MangaDetailsView({
                             return (
                               <div
                                 key={ch.id}
-                                className={`cv-row border rounded-xl p-3 flex items-center justify-between gap-2 transition ${
+                                className={`cv-row rounded-xl p-3 flex items-center justify-between gap-2 transition ${
                                   isCurrentResume
-                                    ? 'bg-amber-500/10 border-amber-400/70'
-                                    : read
-                                    ? 'bg-[#0f0f13] border-emerald-500/30 opacity-85'
-                                    : 'bg-[#0f0f13] border-neutral-800 hover:border-amber-400/50'
-                                }`}
+                                    ? 'bg-amber-500/10 border-amber-400/70' : read
+                                    ? 'bg-[#0f0f13] border-emerald-500/30 opacity-85' : 'bg-[#0f0f13] border-neutral-800 hover:border-amber-400/50'}`}
                               >
                                 <button
                                   type="button"
@@ -1508,7 +1499,7 @@ export default function MangaDetailsView({
                                     onNavigateDownloads();
                                   }}
                                   aria-label={`تنزيل الفصل ${ch.num}`}
-                                  className="min-w-[44px] min-h-[44px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-amber-300 flex items-center justify-center shrink-0 cursor-pointer transition"
+                                  className="min-w-[44px] min-h-[44px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 hover:text-amber-300 flex items-center justify-center shrink-0 cursor-pointer transition"
                                 >
                                   <Download size={16} />
                                 </button>
@@ -1543,7 +1534,7 @@ export default function MangaDetailsView({
                   initial={{ opacity: 0, y: 24 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 24 }}
-                  className="relative w-full sm:max-w-md bg-[#0f0f13] border border-neutral-800 rounded-t-3xl sm:rounded-3xl p-5 space-y-4 z-10 max-h-[85dvh] overflow-y-auto"
+                  className="relative w-full sm:max-w-md bg-[#0f0f13] rounded-t-3xl sm:rounded-3xl p-5 space-y-4 z-10 max-h-[85dvh] overflow-y-auto"
                 >
                   <div className="flex items-center justify-between">
                     <h3 className="text-base font-black text-white">إضافة إلى مكتبة القراءة</h3>
@@ -1565,11 +1556,9 @@ export default function MangaDetailsView({
                           key={l.id}
                           type="button"
                           onClick={() => void handleSelectListStatus(l.id)}
-                          className={`w-full min-h-[46px] px-4 rounded-xl border flex items-center justify-between text-xs font-black transition cursor-pointer ${
+                          className={`w-full min-h-[46px] px-4 rounded-xl flex items-center justify-between text-xs font-black transition cursor-pointer ${
                             active
-                              ? 'bg-amber-500/15 border-amber-400 text-amber-300'
-                              : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:bg-neutral-800'
-                          }`}
+                              ? 'bg-amber-500/15 border-amber-400 text-amber-300' : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:bg-neutral-800'}`}
                         >
                           <span>{l.label}</span>
                           {active && <Check size={16} className="text-amber-400" />}
@@ -1589,11 +1578,10 @@ export default function MangaDetailsView({
                             key={cl.id}
                             type="button"
                             onClick={() => void handleToggleCustomList(cl.id)}
-                            className={`w-full min-h-[44px] px-4 rounded-xl border flex items-center justify-between text-xs font-bold transition cursor-pointer ${
+                            className={`w-full min-h-[44px] px-4 rounded-xl flex items-center justify-between text-xs font-bold transition cursor-pointer ${
                               checked
                                 ? colorOpt.inactiveClass
-                                : 'bg-neutral-900/60 border-neutral-800 text-neutral-300'
-                            }`}
+                                : 'bg-neutral-900/60 border-neutral-800 text-neutral-300'}`}
                           >
                             <span className="flex items-center gap-2 min-w-0">
                               <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${colorOpt.dotClass}`} />
@@ -1648,11 +1636,11 @@ export default function MangaDetailsView({
                     initial={{ opacity: 0, scale: 0.94, y: 12 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.94, y: 12 }}
-                    className="relative w-full max-w-md bg-[#0f0f13] border border-amber-500/30 rounded-3xl p-5 space-y-4 z-10 shadow-2xl"
+                    className="relative w-full max-w-md bg-[#0f0f13] rounded-3xl p-5 space-y-4 z-10 shadow-2xl"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-2.5">
-                        <div className="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
+                        <div className="w-10 h-10 rounded-2xl bg-amber-500/15 flex items-center justify-center text-amber-300 shrink-0">
                           <CheckCircle2 size={20} />
                         </div>
                         <div>
@@ -1672,7 +1660,7 @@ export default function MangaDetailsView({
                       </button>
                     </div>
 
-                    <div className="bg-amber-500/10 border border-amber-500/20 rounded-2xl p-3.5 space-y-1.5">
+                    <div className="bg-amber-500/10 rounded-2xl p-3.5 space-y-1.5">
                       <p className="text-xs font-bold text-neutral-200 leading-relaxed">
                         اختر طريقة إضافة <span className="text-amber-300">{getUnifiedWorkTitle(manga, 'هذا العمل')}</span> إلى قائمة المكتملين:
                       </p>
@@ -1697,7 +1685,7 @@ export default function MangaDetailsView({
                       <button
                         type="button"
                         onClick={() => void executeCompleteStatus(false)}
-                        className="w-full min-h-[44px] px-4 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-200 text-xs font-bold transition cursor-pointer"
+                        className="w-full min-h-[44px] px-4 rounded-2xl bg-white/5 hover:bg-white/10 text-neutral-200 text-xs font-bold transition cursor-pointer"
                       >
                         قرأته سابقاً / إضافة سريعة للقائمة بدون مكافأة
                       </button>
@@ -1715,7 +1703,7 @@ export default function MangaDetailsView({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 16 }}
                 dir="rtl"
-                className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[140] max-w-[90vw] px-4 py-2.5 rounded-2xl bg-[#111116]/95 border border-amber-500/35 text-xs font-bold text-amber-200 shadow-2xl flex items-center gap-2 backdrop-blur-md"
+                className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[140] max-w-[90vw] px-4 py-2.5 rounded-2xl bg-[#111116]/95 text-xs font-bold text-amber-200 shadow-2xl flex items-center gap-2 backdrop-blur-md"
               >
                 <AlertCircle size={15} className="text-amber-400 shrink-0" />
                 <span>{completionNotice}</span>

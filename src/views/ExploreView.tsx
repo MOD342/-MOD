@@ -59,7 +59,7 @@ const CustomSelect = ({ label, value, options, onChange }: any) => {
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="w-full min-h-[40px] bg-neutral-900 border border-neutral-800 hover:border-neutral-700 text-white rounded-xl py-2 px-3 flex items-center justify-between text-xs font-bold transition-colors cursor-pointer"
+        className="w-full min-h-[40px] bg-neutral-900 hover:border-neutral-700 text-white rounded-xl py-2 px-3 flex items-center justify-between text-xs font-bold transition-colors cursor-pointer"
       >
         <span className="truncate">{selectedOption ? selectedOption.label : 'الكل'}</span>
         <ChevronDown size={14} className={`text-neutral-500 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
@@ -71,7 +71,7 @@ const CustomSelect = ({ label, value, options, onChange }: any) => {
             initial={{ opacity: 0, y: -5 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -5 }}
-            className="absolute top-full mt-1 left-0 right-0 max-h-52 overflow-y-auto bg-neutral-900 border border-neutral-800 rounded-xl shadow-xl shadow-black z-50 hide-scrollbar"
+            className="absolute top-full mt-1 left-0 right-0 max-h-52 overflow-y-auto bg-neutral-900 rounded-xl shadow-xl shadow-black z-50 hide-scrollbar"
           >
             {options.map((opt: any, idx: number) => (
               <button
@@ -695,13 +695,9 @@ export default function ExploreView({
                   type="button"
                   onClick={() => setShowFilters(!showFilters)}
                   aria-label="فلاتر البحث والتصنيفات"
-                  className={`min-w-[44px] min-h-[44px] px-3 rounded-xl transition-all border cursor-pointer flex items-center justify-center gap-1.5 relative ${
+                  className={`min-w-[44px] min-h-[44px] px-3 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 relative ${
                     showFilters || activeFiltersCount > 0
-                      ? mediaKind === 'manga'
-                        ? 'bg-amber-500 border-amber-400 text-black shadow-lg'
-                        : 'bg-purple-600 border-purple-500 text-white shadow-lg'
-                      : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'
-                  }`}
+                      ? mediaKind ==='manga' ? 'bg-amber-500 border-amber-400 text-black shadow-lg' : 'bg-purple-600 border-purple-500 text-white shadow-lg' : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'}`}
                   title="فلاتر البحث"
                 >
                   <Filter size={16} />
@@ -719,7 +715,7 @@ export default function ExploreView({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -4 }}
                     transition={{ duration: 0.14 }}
-                    className="absolute top-full mt-1.5 inset-x-0 z-50 bg-[#0f0f14] border border-neutral-800 rounded-2xl shadow-2xl shadow-black/90 overflow-hidden max-h-[65dvh] overflow-y-auto"
+                    className="absolute top-full mt-1.5 inset-x-0 z-50 bg-[#0f0f14] rounded-2xl shadow-2xl shadow-black/90 overflow-hidden max-h-[65dvh] overflow-y-auto"
                   >
                     {query.trim().length < 2 ? (
                       <div className="p-3 space-y-2.5">
@@ -740,7 +736,7 @@ export default function ExploreView({
                           {recentSearches.map((term) => (
                             <div
                               key={term}
-                              className="inline-flex items-center bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-xl overflow-hidden"
+                              className="inline-flex items-center bg-neutral-900 hover:border-neutral-700 rounded-xl overflow-hidden"
                             >
                               <button
                                 type="button"
@@ -851,7 +847,7 @@ export default function ExploreView({
                                     src={item.posterUrl || FALLBACK_POSTER_DATA_URL}
                                     alt={itemTitle}
                                     loading="lazy"
-                                    className="w-9 h-12 rounded-lg shrink-0 border border-white/10"
+                                    className="w-9 h-12 rounded-lg shrink-0"
                                   />
                                   <div className="flex-1 min-w-0">
                                     <p className="text-xs font-black text-white line-clamp-2 leading-snug" dir="auto">
@@ -912,9 +908,7 @@ export default function ExploreView({
                     onClick={() => setMangaOrigin(o.id)}
                     className={`min-h-[40px] px-3 py-1.5 rounded-xl text-[11px] font-black transition whitespace-nowrap cursor-pointer ${
                       mangaOrigin === o.id
-                        ? 'bg-amber-400 text-black shadow'
-                        : 'bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white'
-                    }`}
+                        ? 'bg-amber-400 text-black shadow' : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'}`}
                   >
                     {o.label}
                   </button>
@@ -927,10 +921,7 @@ export default function ExploreView({
                     setSortOrder('desc');
                   }}
                   className={`min-h-[40px] px-3 py-1.5 rounded-xl text-[11px] font-black transition whitespace-nowrap cursor-pointer ${
-                    orderBy === 'score'
-                      ? 'bg-amber-400 text-black shadow'
-                      : 'bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white'
-                  }`}
+                    orderBy ==='score' ? 'bg-amber-400 text-black shadow' : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'}`}
                 >
                   أعلى تقييم ⭐
                 </button>
@@ -939,10 +930,7 @@ export default function ExploreView({
                   type="button"
                   onClick={() => setStatus(status === 'RELEASING' ? '' : 'RELEASING')}
                   className={`min-h-[40px] px-3 py-1.5 rounded-xl text-[11px] font-black transition whitespace-nowrap cursor-pointer ${
-                    status === 'RELEASING'
-                      ? 'bg-amber-400 text-black shadow'
-                      : 'bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white'
-                  }`}
+                    status ==='RELEASING' ? 'bg-amber-400 text-black shadow' : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'}`}
                 >
                   مستمر 🔴
                 </button>
@@ -954,9 +942,7 @@ export default function ExploreView({
                     onClick={() => toggleMangaGenre(qg.id)}
                     className={`min-h-[40px] px-3 py-1.5 rounded-xl text-[11px] font-black transition whitespace-nowrap cursor-pointer ${
                       selectedMangaGenres.includes(qg.id)
-                        ? 'bg-amber-400 text-black shadow'
-                        : 'bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white'
-                    }`}
+                        ? 'bg-amber-400 text-black shadow' : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'}`}
                   >
                     {qg.label}
                   </button>
@@ -969,14 +955,14 @@ export default function ExploreView({
                     <button
                       type="button"
                       onClick={() => onNavigate('top_anime')}
-                      className="min-h-[40px] px-3 py-1.5 rounded-xl text-[11px] font-black transition whitespace-nowrap cursor-pointer bg-amber-500/15 border border-amber-500/30 text-amber-300 hover:bg-amber-500/25"
+                      className="min-h-[40px] px-3 py-1.5 rounded-xl text-[11px] font-black transition whitespace-nowrap cursor-pointer bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
                     >
                       أفضل الأنميات
                     </button>
                     <button
                       type="button"
                       onClick={() => onNavigate('anime_movies')}
-                      className="min-h-[40px] px-3 py-1.5 rounded-xl text-[11px] font-black transition whitespace-nowrap cursor-pointer bg-rose-500/15 border border-rose-500/30 text-rose-300 hover:bg-rose-500/25"
+                      className="min-h-[40px] px-3 py-1.5 rounded-xl text-[11px] font-black transition whitespace-nowrap cursor-pointer bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
                     >
                       أفلام الأنمي
                     </button>
@@ -988,9 +974,7 @@ export default function ExploreView({
                   onClick={resetAllFilters}
                   className={`min-h-[40px] px-3 py-1.5 rounded-xl text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                     !query && selectedGenres.length === 0 && !minScore && !status && !year && !orderBy
-                      ? 'bg-purple-600 text-white shadow'
-                      : 'bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white'
-                  }`}
+                      ? 'bg-purple-600 text-white shadow' : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'}`}
                 >
                   الكل
                 </button>
@@ -1002,10 +986,7 @@ export default function ExploreView({
                     setSortOrder('desc');
                   }}
                   className={`min-h-[40px] px-3 py-1.5 rounded-xl text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
-                    orderBy === 'score'
-                      ? 'bg-purple-600 text-white shadow'
-                      : 'bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white'
-                  }`}
+                    orderBy ==='score' ? 'bg-purple-600 text-white shadow' : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'}`}
                 >
                   أعلى تقييم ⭐
                 </button>
@@ -1014,10 +995,7 @@ export default function ExploreView({
                   type="button"
                   onClick={() => setStatus(status === 'airing' ? '' : 'airing')}
                   className={`min-h-[40px] px-3 py-1.5 rounded-xl text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
-                    status === 'airing'
-                      ? 'bg-purple-600 text-white shadow'
-                      : 'bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white'
-                  }`}
+                    status ==='airing' ? 'bg-purple-600 text-white shadow' : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'}`}
                 >
                   يعرض حالياً 🔴
                 </button>
@@ -1029,9 +1007,7 @@ export default function ExploreView({
                     onClick={() => toggleGenre(qg.id)}
                     className={`min-h-[40px] px-3 py-1.5 rounded-xl text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                       selectedGenres.includes(qg.id)
-                        ? 'bg-purple-600 text-white shadow'
-                        : 'bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white'
-                    }`}
+                        ? 'bg-purple-600 text-white shadow' : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'}`}
                   >
                     {qg.label}
                   </button>
@@ -1051,7 +1027,7 @@ export default function ExploreView({
                         key={`act-ag-${gid}`}
                         type="button"
                         onClick={() => toggleGenre(gid)}
-                        className="min-h-[30px] inline-flex items-center gap-1 bg-purple-600/20 border border-purple-500/40 text-purple-200 px-2.5 py-0.5 rounded-lg font-bold cursor-pointer hover:bg-purple-600/35 transition"
+                        className="min-h-[30px] inline-flex items-center gap-1 bg-purple-600/20 text-purple-200 px-2.5 py-0.5 rounded-lg font-bold cursor-pointer hover:bg-purple-600/35 transition"
                       >
                         <span>{label}</span>
                         <X size={11} />
@@ -1068,7 +1044,7 @@ export default function ExploreView({
                         key={`act-mg-${gid}`}
                         type="button"
                         onClick={() => toggleMangaGenre(gid)}
-                        className="min-h-[30px] inline-flex items-center gap-1 bg-amber-500/20 border border-amber-500/40 text-amber-200 px-2.5 py-0.5 rounded-lg font-bold cursor-pointer hover:bg-amber-500/35 transition"
+                        className="min-h-[30px] inline-flex items-center gap-1 bg-amber-500/20 text-amber-200 px-2.5 py-0.5 rounded-lg font-bold cursor-pointer hover:bg-amber-500/35 transition"
                       >
                         <span>{label}</span>
                         <X size={11} />
@@ -1080,7 +1056,7 @@ export default function ExploreView({
                   <button
                     type="button"
                     onClick={() => setYear('')}
-                    className="min-h-[30px] inline-flex items-center gap-1 bg-neutral-900 border border-neutral-700 text-neutral-200 px-2.5 py-0.5 rounded-lg font-bold cursor-pointer tabular-nums"
+                    className="min-h-[30px] inline-flex items-center gap-1 bg-neutral-900 text-neutral-200 px-2.5 py-0.5 rounded-lg font-bold cursor-pointer tabular-nums"
                   >
                     <span>سنة {year}</span>
                     <X size={11} />
@@ -1091,7 +1067,7 @@ export default function ExploreView({
                   <button
                     type="button"
                     onClick={() => setMinScore('')}
-                    className="min-h-[30px] inline-flex items-center gap-1 bg-neutral-900 border border-neutral-700 text-yellow-300 px-2.5 py-0.5 rounded-lg font-bold cursor-pointer tabular-nums"
+                    className="min-h-[30px] inline-flex items-center gap-1 bg-neutral-900 text-yellow-300 px-2.5 py-0.5 rounded-lg font-bold cursor-pointer tabular-nums"
                   >
                     <span>تقييم {minScore}+</span>
                     <X size={11} />
@@ -1129,9 +1105,7 @@ export default function ExploreView({
                                 onClick={() => toggleMangaGenre(g.id)}
                                 className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
                                   selectedMangaGenres.includes(g.id)
-                                    ? 'bg-amber-500 text-black shadow'
-                                    : 'bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white'
-                                }`}
+                                    ? 'bg-amber-500 text-black shadow' : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'}`}
                               >
                                 {g.nameAr || translateGenreToArabic(g.name, true)}
                               </button>
@@ -1143,9 +1117,7 @@ export default function ExploreView({
                                 onClick={() => toggleGenre(g.mal_id)}
                                 className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
                                   selectedGenres.includes(g.mal_id)
-                                    ? 'bg-purple-600 text-white shadow'
-                                    : 'bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white'
-                                }`}
+                                    ? 'bg-purple-600 text-white shadow' : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'}`}
                               >
                                 {g.nameAr || translateGenreToArabic(g.name, true)}
                               </button>
@@ -1229,7 +1201,7 @@ export default function ExploreView({
                       <button
                         type="button"
                         onClick={resetAllFilters}
-                        className="min-h-[36px] text-[11px] font-bold text-neutral-300 hover:text-white transition px-4 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 cursor-pointer"
+                        className="min-h-[36px] text-[11px] font-bold text-neutral-300 hover:text-white transition px-4 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 cursor-pointer"
                       >
                         إعادة الافتراضي
                       </button>
@@ -1251,8 +1223,8 @@ export default function ExploreView({
                   <div
                     key={i}
                     className={`${
-                      isListMode ? 'h-32 rounded-xl' : 'aspect-[3/4]'
-                    } bg-neutral-900 animate-pulse border border-white/10`}
+                      isListMode ? 'h-32 rounded-xl' : 'aspect-[3/4] md:rounded-2xl'
+                    } bg-neutral-900/80 animate-pulse`}
                   />
                 ))}
               </div>
@@ -1331,11 +1303,11 @@ export default function ExploreView({
                               clientCache.prefetchDetails(anime._id);
                             }
                           }}
-                          className={`cv-auto cursor-pointer group flex items-stretch bg-neutral-900/95 border border-neutral-800/90 rounded-xl transition-all overflow-hidden shadow-md min-h-[124px] sm:min-h-[132px] ${
-                            isManga ? 'hover:border-amber-400/60' : 'hover:border-purple-500/60'
+                          className={`cv-auto cursor-pointer group flex items-stretch bg-neutral-900/90 hover:bg-neutral-800/85 rounded-xl transition-all overflow-hidden shadow-md min-h-[124px] sm:min-h-[132px] ${
+                            isManga ? 'hover:shadow-amber-500/10' : 'hover:shadow-purple-500/10'
                           }`}
                         >
-                          <div className="w-24 sm:w-28 shrink-0 bg-neutral-950 relative border-l border-white/10 overflow-hidden">
+                          <div className="w-24 sm:w-28 shrink-0 bg-neutral-950 relative overflow-hidden">
                             <ContainedArtwork
                               src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
                               alt={cleanTitle}
@@ -1358,7 +1330,7 @@ export default function ExploreView({
                             <div className="flex flex-wrap items-center justify-start gap-1.5 text-[10px] sm:text-xs font-bold">
                               {ratingVal && (
                                 <span
-                                  className="bg-yellow-500/15 border border-yellow-500/30 text-yellow-400 px-2 py-0.5 rounded-lg flex items-center gap-1 tabular-nums"
+                                  className="bg-yellow-500/15 text-yellow-400 px-2 py-0.5 rounded-lg flex items-center gap-1 tabular-nums"
                                   dir="ltr"
                                 >
                                   <Star size={10} fill="currentColor" /> {ratingVal}
@@ -1373,18 +1345,18 @@ export default function ExploreView({
                                 <span>{shortType}</span>
                               </span>
                               {statusInfo && (
-                                <span className={`border px-2 py-0.5 rounded-lg ${statusInfo.colorClass}`}>
+                                <span className={` px-2 py-0.5 rounded-lg ${statusInfo.colorClass}`}>
                                   {statusInfo.label}
                                 </span>
                               )}
                               {seasonLabel && (
-                                <span className="flex items-center gap-1 bg-neutral-950/90 border border-white/10 text-neutral-300 px-2 py-0.5 rounded-lg tabular-nums">
+                                <span className="flex items-center gap-1 bg-neutral-950/75 text-neutral-300 px-2 py-0.5 rounded-lg tabular-nums">
                                   <Calendar size={10} className="text-neutral-400" />
                                   <span>{seasonLabel}</span>
                                 </span>
                               )}
                               {unitsTotal ? (
-                                <span className="flex items-center gap-1 bg-neutral-950/90 border border-white/10 text-neutral-300 px-2 py-0.5 rounded-lg tabular-nums">
+                                <span className="flex items-center gap-1 bg-neutral-950/75 text-neutral-300 px-2 py-0.5 rounded-lg tabular-nums">
                                   <Layers size={10} className="text-neutral-400" />
                                   <span>
                                     {unitsTotal} {isManga ? 'فصل' : 'حلقة'}
@@ -1398,7 +1370,7 @@ export default function ExploreView({
                                 {genresList.map((g: string, i: number) => (
                                   <span
                                     key={i}
-                                    className="text-[10px] text-neutral-300 bg-neutral-950/80 px-2 py-0.5 rounded-md border border-white/5 truncate"
+                                    className="text-[10px] text-neutral-300 bg-neutral-950/70 px-2 py-0.5 rounded-md truncate"
                                   >
                                     {g}
                                   </span>
@@ -1424,7 +1396,7 @@ export default function ExploreView({
                             clientCache.prefetchDetails(anime._id);
                           }
                         }}
-                        className="cv-auto theme-keep-dark cursor-pointer group relative aspect-[3/4] overflow-hidden bg-neutral-950 border-b border-l border-white/10 md:border md:rounded-2xl"
+                        className="cv-auto theme-keep-dark cursor-pointer group relative aspect-[3/4] overflow-hidden bg-neutral-950 md:rounded-2xl shadow-md"
                       >
                         <ContainedArtwork
                           src={anime.posterUrl || FALLBACK_POSTER_DATA_URL}
@@ -1438,11 +1410,11 @@ export default function ExploreView({
                           className="absolute top-1.5 inset-x-1.5 z-10 flex items-center justify-between gap-1 pointer-events-none"
                           dir="ltr"
                         >
-                          <span className="bg-black/85 text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black border border-white/15 uppercase tracking-tight">
+                          <span className="bg-black/75 text-white px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black uppercase tracking-tight">
                             {shortType}
                           </span>
                           {ratingVal && (
-                            <span className="bg-black/85 text-yellow-400 px-1.5 py-0.5 rounded flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black border border-white/15 shadow tabular-nums">
+                            <span className="bg-black/75 text-yellow-400 px-1.5 py-0.5 rounded flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black shadow tabular-nums">
                               <Star size={8} fill="currentColor" /> {ratingVal}
                             </span>
                           )}
@@ -1475,7 +1447,7 @@ export default function ExploreView({
                       type="button"
                       onClick={() => fetchResults(false)}
                       disabled={loadingMore}
-                      className="min-h-[44px] bg-neutral-900 border border-neutral-800 hover:bg-neutral-800 text-white text-xs font-black py-2.5 px-6 rounded-xl transition flex items-center gap-2 cursor-pointer"
+                      className="min-h-[44px] bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-black py-2.5 px-6 rounded-xl shadow-md transition flex items-center gap-2 cursor-pointer"
                     >
                       {loadingMore ? (
                         <>
@@ -1489,7 +1461,7 @@ export default function ExploreView({
                 )}
               </>
             ) : (
-              <div className="text-center py-16 m-4 bg-neutral-900/20 rounded-2xl border border-neutral-800/40 space-y-3">
+              <div className="text-center py-16 m-4 bg-neutral-900/35 rounded-2xl space-y-3">
                 {fetchError ? (
                   <AlertCircle className="mx-auto text-rose-500" size={36} />
                 ) : (
@@ -1523,7 +1495,7 @@ export default function ExploreView({
                     <button
                       type="button"
                       onClick={resetAllFilters}
-                      className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-xs font-black transition cursor-pointer"
+                      className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 text-xs font-black transition cursor-pointer"
                     >
                       <span>إعادة ضبط الفلاتر</span>
                     </button>

@@ -448,11 +448,9 @@ export default function RewardedVideoAdModal({
               <div className="relative z-20 flex items-center justify-between gap-2 px-3.5 sm:px-6 pt-3 pb-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <div
-                    className={`min-h-[44px] px-3.5 rounded-xl border flex items-center gap-2 backdrop-blur-md transition-colors ${
+                    className={`min-h-[44px] px-3.5 rounded-xl flex items-center gap-2 backdrop-blur-md transition-colors ${
                       isCompleted
-                        ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
-                        : 'bg-black/75 border-white/15 text-white'
-                    }`}
+                        ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300' : 'bg-black/75 text-white'}`}
                   >
                     {isCompleted ? (
                       <>
@@ -474,7 +472,7 @@ export default function RewardedVideoAdModal({
                     type="button"
                     onClick={() => setIsMuted(m => !m)}
                     aria-label={isMuted ? 'تشغيل الصوت' : 'كتم الصوت'}
-                    className="w-11 h-11 rounded-xl bg-black/75 hover:bg-zinc-900 border border-white/15 text-zinc-200 flex items-center justify-center backdrop-blur-md transition cursor-pointer shrink-0"
+                    className="w-11 h-11 rounded-xl bg-black/75 hover:bg-zinc-900 text-zinc-200 flex items-center justify-center backdrop-blur-md transition cursor-pointer shrink-0"
                   >
                     {isMuted ? <VolumeX size={17} /> : <Volume2 size={17} />}
                   </button>
@@ -484,7 +482,7 @@ export default function RewardedVideoAdModal({
                       type="button"
                       onClick={() => setIsPaused(p => !p)}
                       aria-label={isPaused ? 'استئناف' : 'إيقاف مؤقت'}
-                      className="w-11 h-11 rounded-xl bg-black/75 hover:bg-zinc-900 border border-white/15 text-zinc-200 flex items-center justify-center backdrop-blur-md transition cursor-pointer shrink-0"
+                      className="w-11 h-11 rounded-xl bg-black/75 hover:bg-zinc-900 text-zinc-200 flex items-center justify-center backdrop-blur-md transition cursor-pointer shrink-0"
                     >
                       {isPaused ? <Play size={16} className="fill-white" /> : <Pause size={16} />}
                     </button>
@@ -495,11 +493,9 @@ export default function RewardedVideoAdModal({
                 <button
                   type="button"
                   onClick={handleRequestClose}
-                  className={`min-h-[44px] px-3.5 rounded-xl font-black text-xs flex items-center gap-1.5 backdrop-blur-md border transition cursor-pointer shrink-0 ${
+                  className={`min-h-[44px] px-3.5 rounded-xl font-black text-xs flex items-center gap-1.5 backdrop-blur-md transition cursor-pointer shrink-0 ${
                     isCompleted
-                      ? 'bg-emerald-500 hover:bg-emerald-400 text-black border-emerald-400 shadow-lg shadow-emerald-500/25'
-                      : 'bg-black/80 hover:bg-zinc-900 text-white border-white/20'
-                  }`}
+                      ? 'bg-emerald-500 hover:bg-emerald-400 text-black border-emerald-400 shadow-lg shadow-emerald-500/25' : 'bg-black/80 hover:bg-zinc-900 text-white'}`}
                   id="btn_close_rewarded_video_ad"
                 >
                   <X size={16} />
@@ -514,9 +510,9 @@ export default function RewardedVideoAdModal({
                   <motion.div
                     initial={{ opacity: 0, scale: 0.94 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    className={`w-full ${display.isCoverScreen ? 'max-w-xs' : 'max-w-md'} bg-[#111116]/95 border border-emerald-500/35 rounded-3xl p-6 sm:p-7 space-y-4 shadow-2xl text-center`}
+                    className={`w-full ${display.isCoverScreen ? 'max-w-xs' : 'max-w-md'} bg-[#111116]/95 rounded-3xl p-6 sm:p-7 space-y-4 shadow-2xl text-center`}
                   >
-                    <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto">
+                    <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center mx-auto">
                       <CheckCircle2 size={32} />
                     </div>
                     <div className="space-y-1.5">
@@ -530,18 +526,18 @@ export default function RewardedVideoAdModal({
 
                     {rewardBadgeLabel ? (
                       <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                        <div className="bg-emerald-500/15 border border-emerald-500/30 px-4 py-2 rounded-xl flex items-center gap-2 text-emerald-300 font-black text-sm">
+                        <div className="bg-emerald-500/15 px-4 py-2 rounded-xl flex items-center gap-2 text-emerald-300 font-black text-sm">
                           <Sparkles size={16} />
                           <span>{rewardBadgeLabel}</span>
                         </div>
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                        <div className="bg-amber-500/10 border border-amber-500/25 px-4 py-2 rounded-xl flex items-center gap-2 text-amber-300 font-black text-sm tabular-nums">
+                        <div className="bg-amber-500/10 px-4 py-2 rounded-xl flex items-center gap-2 text-amber-300 font-black text-sm tabular-nums">
                           <Coins size={16} />
                           <span>+{expectedCoins} كوينز</span>
                         </div>
-                        <div className="bg-sky-500/10 border border-sky-500/25 px-4 py-2 rounded-xl flex items-center gap-2 text-sky-300 font-black text-sm tabular-nums">
+                        <div className="bg-sky-500/10 px-4 py-2 rounded-xl flex items-center gap-2 text-sky-300 font-black text-sm tabular-nums">
                           <Sparkles size={16} />
                           <span>+{expectedXp} XP</span>
                         </div>
@@ -564,7 +560,7 @@ export default function RewardedVideoAdModal({
                   </motion.div>
                 ) : activeVideoSrc ? (
                   /* Real In-App Video Ad Playing inside <video> */
-                  <div className="w-full max-w-2xl mt-auto mb-2 flex items-center justify-between gap-2 px-3 py-2 bg-black/75 backdrop-blur-md border border-white/10 rounded-xl">
+                  <div className="w-full max-w-2xl mt-auto mb-2 flex items-center justify-between gap-2 px-3 py-2 bg-black/75 backdrop-blur-md rounded-xl">
                     <span className="text-xs font-bold text-zinc-200 truncate">
                       {resolvedAdTitle || 'إعلان فيديو داخل التطبيق'}
                     </span>
@@ -581,7 +577,7 @@ export default function RewardedVideoAdModal({
                   </div>
                 ) : hasScriptBanner ? (
                   /* In-App Script / Native Banner / 300x250 Ad Container directly inside the modal */
-                  <div className="w-full max-w-3xl bg-[#111116]/95 border border-white/15 rounded-2xl p-4 sm:p-5 space-y-3 text-center shadow-2xl backdrop-blur-md">
+                  <div className="w-full max-w-3xl bg-[#111116]/95 rounded-2xl p-4 sm:p-5 space-y-3 text-center shadow-2xl backdrop-blur-md">
                     <div className="flex items-center justify-between gap-2 text-xs font-bold text-amber-400">
                       <div className="flex items-center gap-2">
                         <ShieldCheck size={15} />
@@ -589,7 +585,7 @@ export default function RewardedVideoAdModal({
                       </div>
                       <span className="text-[11px] text-zinc-400 tabular-nums">+{expectedCoins} كوينز عند الاكتمال</span>
                     </div>
-                    <div className="min-h-[250px] max-h-[60vh] overflow-y-auto flex items-center justify-center bg-zinc-950/90 border border-white/10 rounded-xl p-3">
+                    <div className="min-h-[250px] max-h-[60vh] overflow-y-auto flex items-center justify-center bg-zinc-950/90 rounded-xl p-3">
                       <AdScriptRunner scriptCode={monetization.scriptCode} />
                     </div>
                     <p className="text-[11px] text-zinc-400">
@@ -598,7 +594,7 @@ export default function RewardedVideoAdModal({
                   </div>
                 ) : shouldEmbedSponsorFrame ? (
                   /* In-App Sandboxed Sponsor Frame (loads sponsor inside app without opening browser!) */
-                  <div className="w-full max-w-4xl flex-1 max-h-[72vh] flex flex-col bg-[#111116] border border-white/15 rounded-2xl overflow-hidden shadow-2xl">
+                  <div className="w-full max-w-4xl flex-1 max-h-[72vh] flex flex-col bg-[#111116] rounded-2xl overflow-hidden shadow-2xl">
                     <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-zinc-950 border-b border-white/10 text-xs">
                       <div className="flex items-center gap-2 text-zinc-300 font-bold truncate">
                         <ShieldCheck size={14} className="text-emerald-400 shrink-0" />
@@ -645,7 +641,7 @@ export default function RewardedVideoAdModal({
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -10 }}
                         transition={{ duration: 0.35 }}
-                        className="bg-black/65 backdrop-blur-md border border-white/10 rounded-2xl p-5 sm:p-6 space-y-3 shadow-2xl"
+                        className="bg-black/65 backdrop-blur-md rounded-2xl p-5 sm:p-6 space-y-3 shadow-2xl"
                       >
                         <div className="flex items-center justify-center gap-2 text-[11px] font-bold text-zinc-300">
                           <ShieldCheck size={14} style={{ color: currentScene.accent }} />
@@ -701,7 +697,7 @@ export default function RewardedVideoAdModal({
                       {formatTimer(elapsedSeconds)} / {formatTimer(effectiveDuration)}
                     </span>
                   </div>
-                  <div className="w-full h-2 bg-zinc-900 rounded-full overflow-hidden border border-white/10">
+                  <div className="w-full h-2 bg-zinc-900 rounded-full overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-l from-amber-400 via-[#FF1744] to-rose-500 transition-all duration-700"
                       style={{ width: `${progressPercent}%` }}
@@ -724,7 +720,7 @@ export default function RewardedVideoAdModal({
                     initial={{ scale: 0.94, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
                     exit={{ scale: 0.94, opacity: 0 }}
-                    className="w-full max-w-sm bg-[#121218] border border-white/15 rounded-2xl p-5 space-y-4 text-right shadow-2xl"
+                    className="w-full max-w-sm bg-[#121218] rounded-2xl p-5 space-y-4 text-right shadow-2xl"
                   >
                     <div className="flex items-center gap-2.5 text-amber-400">
                       <AlertTriangle size={20} className="shrink-0" />
@@ -745,7 +741,7 @@ export default function RewardedVideoAdModal({
                       <button
                         type="button"
                         onClick={onClose}
-                        className="min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-bold text-xs transition cursor-pointer"
+                        className="min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 font-bold text-xs transition cursor-pointer"
                       >
                         إغلاق الآن
                       </button>

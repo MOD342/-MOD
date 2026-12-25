@@ -295,7 +295,7 @@ export default function AiChatView({
             type="button"
             onClick={onBack}
             aria-label="رجوع"
-            className="min-w-[44px] min-h-[44px] rounded-xl bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 flex items-center justify-center text-zinc-200 transition cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 flex items-center justify-center text-zinc-200 transition cursor-pointer shrink-0"
           >
             <ChevronRight size={20} />
           </button>
@@ -317,7 +317,7 @@ export default function AiChatView({
         {isUnlocked && chat.length > 0 && (
           <div className="flex items-center gap-1.5 shrink-0">
             {confirmClear ? (
-              <div className="flex items-center gap-1 bg-zinc-900 border border-rose-500/40 rounded-xl p-1">
+              <div className="flex items-center gap-1 bg-zinc-900 rounded-xl p-1">
                 <button
                   type="button"
                   onClick={clearChatHistory}
@@ -338,7 +338,7 @@ export default function AiChatView({
                 type="button"
                 onClick={() => setConfirmClear(true)}
                 aria-label="محادثة جديدة"
-                className="min-h-[44px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-bold text-zinc-300 hover:text-white flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-xs font-bold text-zinc-300 hover:text-white flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 <Trash2 size={15} />
                 {!display.isCoverScreen && <span>محادثة جديدة</span>}
@@ -351,8 +351,8 @@ export default function AiChatView({
       {/* Main Content */}
       {!isUnlocked ? (
         <div className="flex-1 overflow-y-auto flex items-center justify-center p-4 sm:p-6">
-          <div className="w-full max-w-md bg-[#111115] border border-zinc-800 rounded-2xl p-6 text-center space-y-5">
-            <div className="w-16 h-16 mx-auto rounded-2xl bg-[#FF1744]/10 border border-[#FF1744]/25 flex items-center justify-center text-[#FF1744]">
+          <div className="w-full max-w-md bg-[#111115] rounded-2xl p-6 text-center space-y-5">
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-[#FF1744]/10 flex items-center justify-center text-[#FF1744]">
               <Award size={30} />
             </div>
 
@@ -363,7 +363,7 @@ export default function AiChatView({
               </p>
             </div>
 
-            <div className="bg-zinc-950 border border-zinc-800/80 p-4 rounded-xl space-y-2.5 text-right">
+            <div className="bg-zinc-950 p-4 rounded-xl space-y-2.5 text-right">
               <div className="flex justify-between text-xs font-bold">
                 <span className="text-zinc-400">مستواك الحالي</span>
                 <span className="text-white tabular-nums">
@@ -391,7 +391,7 @@ export default function AiChatView({
                 <button
                   type="button"
                   onClick={() => onNavigate('level_perks')}
-                  className="min-h-[44px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+                  className="min-h-[44px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
                 >
                   <Zap size={16} />
                   <span>خريطة الامتيازات</span>
@@ -430,7 +430,7 @@ export default function AiChatView({
                         key={prompt}
                         type="button"
                         onClick={() => sendPrompt(prompt)}
-                        className="min-h-[48px] p-3.5 rounded-2xl bg-[#121217] hover:bg-[#1a1a22] border border-zinc-800 hover:border-[#FF1744]/50 text-xs sm:text-[13px] font-bold text-zinc-200 hover:text-white transition text-right cursor-pointer leading-relaxed"
+                        className="min-h-[48px] p-3.5 rounded-2xl bg-[#121217] hover:bg-[#1a1a22] hover:border-[#FF1744]/50 text-xs sm:text-[13px] font-bold text-zinc-200 hover:text-white transition text-right cursor-pointer leading-relaxed"
                       >
                         {prompt}
                       </button>
@@ -457,7 +457,7 @@ export default function AiChatView({
                     }`}
                   >
                     {!isUser && (
-                      <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-[#FF1744]/20 to-rose-500/10 border border-[#FF1744]/30 shrink-0 flex items-center justify-center text-[#FF1744] mt-0.5">
+                      <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-[#FF1744]/20 to-rose-500/10 shrink-0 flex items-center justify-center text-[#FF1744] mt-0.5">
                         <Sparkles size={15} />
                       </div>
                     )}
@@ -466,9 +466,7 @@ export default function AiChatView({
                       <div
                         className={`px-4 py-3 text-[13px] sm:text-sm leading-relaxed rounded-2xl whitespace-pre-wrap break-words ${
                           isUser
-                            ? 'bg-[#FF1744] text-white rounded-tl-sm font-medium'
-                            : 'bg-[#131318] text-zinc-100 border border-zinc-800/90 rounded-tr-sm'
-                        }`}
+                            ? 'bg-[#FF1744] text-white rounded-tl-sm font-medium' : 'bg-[#131318] text-zinc-100 border-zinc-800/90 rounded-tr-sm'}`}
                       >
                         {renderFormattedText(c.text)}
                       </div>
@@ -487,9 +485,9 @@ export default function AiChatView({
                               key={`${c.id}-${anime.id}`}
                               type="button"
                               onClick={() => openCardDetails(anime)}
-                              className="group w-full min-h-[84px] bg-[#111116] hover:bg-[#191922] border border-zinc-800 hover:border-[#FF1744]/60 rounded-2xl p-2.5 flex items-center gap-3 text-right transition cursor-pointer"
+                              className="group w-full min-h-[84px] bg-[#111116] hover:bg-[#191922] hover:border-[#FF1744]/60 rounded-2xl p-2.5 flex items-center gap-3 text-right transition cursor-pointer"
                             >
-                              <div className="w-14 h-20 rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 shrink-0 flex items-center justify-center">
+                              <div className="w-14 h-20 rounded-xl overflow-hidden bg-zinc-900 shrink-0 flex items-center justify-center">
                                 {anime.posterUrl ? (
                                   <img
                                     src={anime.posterUrl}
@@ -579,7 +577,7 @@ export default function AiChatView({
 
             {loading && (
               <div className="flex justify-start">
-                <div className="flex items-center gap-2 bg-[#131318] border border-zinc-800/90 px-4 py-3 rounded-2xl rounded-tr-sm text-xs font-bold text-zinc-300">
+                <div className="flex items-center gap-2 bg-[#131318] px-4 py-3 rounded-2xl rounded-tr-sm text-xs font-bold text-zinc-300">
                   <Loader2 size={14} className="text-[#FF1744] animate-spin" />
                   <span>يكتب لك الآن...</span>
                 </div>
@@ -587,7 +585,7 @@ export default function AiChatView({
             )}
 
             {errorState && (
-              <div className="bg-rose-950/30 border border-rose-500/30 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="bg-rose-950/30 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-2.5 text-xs text-rose-200 leading-relaxed">
                   <AlertCircle size={16} className="text-rose-400 shrink-0 mt-0.5" />
                   <span>{errorState.message}</span>
@@ -611,7 +609,7 @@ export default function AiChatView({
 
           {/* Pinned Auto-Growing Composer */}
           <div className="shrink-0 bg-[#0d0d11] border-t border-zinc-800/80 p-2.5 sm:p-3.5">
-            <div className="flex items-end gap-2 bg-zinc-950 border border-zinc-800 focus-within:border-zinc-600 rounded-2xl p-1.5 pr-3.5 transition-colors">
+            <div className="flex items-end gap-2 bg-zinc-950 focus-within:border-zinc-600 rounded-2xl p-1.5 pr-3.5 transition-colors">
               <textarea
                 ref={textareaRef}
                 rows={1}
