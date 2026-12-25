@@ -132,7 +132,7 @@ export default function HomeView({
   const ramSeedDashboard = useMemo(() => {
     const seed = cloudCatalogService.peekBundleRam<any>(
       'dashboard',
-      `dash_v16_${todayKey}_${initialSeasonKey}_${initialModeKey}`,
+      `dash_v17_${todayKey}_${initialSeasonKey}_${initialModeKey}`,
     );
     return hasValidDashboardCore(seed) ? seed : null;
   }, [todayKey, initialSeasonKey, initialModeKey]);
@@ -268,15 +268,30 @@ export default function HomeView({
     };
   });
 
+  const isCleanHomeAnime = (item: any) => {
+    if (!item) return false;
+    const fmt = String(item.format || item.type || '').toUpperCase();
+    if (fmt === 'MUSIC') return false;
+    return !isNonAnimeMediaMatch({
+      countryOfOrigin: item.countryOfOrigin,
+      format: item.format || item.type,
+      title: item.romajiTitle || item.title || item.englishTitle || '',
+      slug: item.slug || item.okanimeSlug || item.id || '',
+    });
+  };
+
   const fallbackHeroItems = useMemo(() => {
-    if (Array.isArray(dashboard.top5) && dashboard.top5.length > 0) return dashboard.top5;
+    if (Array.isArray(dashboard.top5) && dashboard.top5.length > 0) {
+      const cleanedTop = dashboard.top5.filter(isCleanHomeAnime);
+      if (cleanedTop.length > 0) return cleanedTop;
+    }
     const pool = [
       ...(dashboard.popular || []),
       ...(dashboard.currentSeason || []),
       ...(dashboard.topAnime || []),
       ...(dashboard.movies || []),
       ...(dashboard.schedule || []),
-    ];
+    ].filter(isCleanHomeAnime);
     const seen = new Set<string>();
     const out: any[] = [];
     for (const item of pool) {
@@ -311,7 +326,7 @@ export default function HomeView({
       const clientDay = daysMap[new Date().getDay()];
       const activeSeason = customSeason || sliderSettings.season || 'auto';
       const activeMode = customSliderMode || sliderSettings.sliderMode || 'best_season';
-      const bundleId = `dash_v16_${clientDay}_${activeSeason}_${activeMode}`;
+      const bundleId = `dash_v17_${clientDay}_${activeSeason}_${activeMode}`;
 
       const applyDashboardData = (data: any): boolean => {
         if (!data || !hasValidDashboardCore(data)) return false;
@@ -721,7 +736,7 @@ export default function HomeView({
       dashboard.popular && dashboard.popular.length > 0
         ? dashboard.popular
         : [];
-    return list.filter((a: any) => !isHiddenByAdmin(a));
+    return list.filter((a: any) => !isHiddenByAdmin(a) && isCleanHomeAnime(a));
   }, [dashboard.popular, animeCuration]);
 
   const displayCurrentSeason = useMemo(() => {
@@ -729,7 +744,7 @@ export default function HomeView({
       dashboard.currentSeason && dashboard.currentSeason.length > 0
         ? dashboard.currentSeason
         : [];
-    return list.filter((a: any) => !isHiddenByAdmin(a));
+    return list.filter((a: any) => !isHiddenByAdmin(a) && isCleanHomeAnime(a));
   }, [dashboard.currentSeason, animeCuration]);
 
   const displayTopAnime = useMemo(() => {
@@ -737,7 +752,7 @@ export default function HomeView({
       dashboard.topAnime && dashboard.topAnime.length > 0
         ? dashboard.topAnime
         : [];
-    return list.filter((a: any) => !isHiddenByAdmin(a));
+    return list.filter((a: any) => !isHiddenByAdmin(a) && isCleanHomeAnime(a));
   }, [dashboard.topAnime, animeCuration]);
 
   const displayMovies = useMemo(() => {
@@ -745,7 +760,7 @@ export default function HomeView({
       dashboard.movies && dashboard.movies.length > 0
         ? dashboard.movies
         : [];
-    return list.filter((a: any) => !isHiddenByAdmin(a));
+    return list.filter((a: any) => !isHiddenByAdmin(a) && isCleanHomeAnime(a));
   }, [dashboard.movies, animeCuration]);
 
   const displayDubbedAnime = useMemo(() => {
@@ -763,7 +778,7 @@ export default function HomeView({
 
   // Compute displayed schedule for today
   const displaySchedule = useMemo(() => {
-    return dashboard.schedule && dashboard.schedule.length > 0 ? dashboard.schedule : [];
+    return dashboard.schedule && dashboard.schedule.length > 0 ? dashboard.schedule.filter(isCleanHomeAnime) : [];
   }, [dashboard.schedule]);
 
   const display = useDeviceDisplay();

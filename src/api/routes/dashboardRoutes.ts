@@ -61,7 +61,7 @@ router.get(
         ? userDay
         : days[new Date().getDay()];
 
-      const cacheKey = `dashboard-v12-${currentDay}-${requestedSeason}-${requestedSliderMode}${excludeRecent ? "-norecent" : ""}`;
+      const cacheKey = `dashboard-v13-${currentDay}-${requestedSeason}-${requestedSliderMode}${excludeRecent ? "-norecent" : ""}`;
       const nowMs = Date.now();
       const lastBypassAt = dashboardBypassTimestamps.get(cacheKey) || 0;
       const bypass = rawBypass && nowMs - lastBypassAt >= DASHBOARD_BYPASS_COOLDOWN_MS;
@@ -189,8 +189,19 @@ router.get(
                 : (Number(b.score) || 0) - (Number(a.score) || 0)
             );
 
+      const isCleanDashboardAnime = (a: any) =>
+        a &&
+        String(a.type || a.format || "").toUpperCase() !== "MUSIC" &&
+        !isNonAnimeMediaMatch({
+          countryOfOrigin: a.countryOfOrigin,
+          format: a.format || a.type,
+          title: a.title || a.title_english || "",
+          slug: a.slug || a.okanimeSlug || "",
+        });
+
       for (const anime of sourceSliderAnime) {
         if (top5.length >= 12) break;
+        if (!isCleanDashboardAnime(anime)) continue;
         const idStr = anime.mal_id?.toString();
         if (idStr && !seenTopIds.has(idStr)) {
           seenTopIds.add(idStr);
@@ -335,6 +346,7 @@ router.get(
       // Pass 1: Prefer trending titles that aren't already sitting in the top of recentEpisodes
       for (const anime of trendingPool) {
         if (popular.length >= 12) break;
+        if (!isCleanDashboardAnime(anime)) continue;
         const idStr = anime.mal_id?.toString();
         const titleClean = cleanAnimeTitle(anime.title || anime.title_english) || anime.title || anime.title_english;
         if (idStr && !seenTrendingIds.has(idStr) && !recentTitleKeys.has(titleClean.toLowerCase().trim())) {
@@ -347,7 +359,7 @@ router.get(
             posterUrl: anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url,
             bannerUrl: anime.bannerUrl || anime.bannerImage || "",
             episodeNumber: anime.latestEpisode ? String(anime.latestEpisode) : undefined,
-            rating: anime.score || 8.4,
+            rating: anime.score || 0,
             isDailyTrending: true,
           });
         }
@@ -357,6 +369,7 @@ router.get(
       if (popular.length < 10) {
         for (const anime of trendingPool) {
           if (popular.length >= 12) break;
+          if (!isCleanDashboardAnime(anime)) continue;
           const idStr = anime.mal_id?.toString();
           const titleClean = cleanAnimeTitle(anime.title || anime.title_english) || anime.title || anime.title_english;
           if (idStr && !seenTrendingIds.has(idStr)) {
@@ -368,7 +381,7 @@ router.get(
               englishTitle: anime.title_english || undefined,
               posterUrl: anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url,
               episodeNumber: anime.latestEpisode ? String(anime.latestEpisode) : undefined,
-              rating: anime.score || 8.4,
+              rating: anime.score || 0,
               isDailyTrending: true,
             });
           }
@@ -378,8 +391,9 @@ router.get(
       const seenSeasonIds = new Set<string>();
       const currentSeason = (seasonListRaw || [])
         .filter((anime: any) => {
-          const malId = anime.mal_id.toString();
-          if (!seenSeasonIds.has(malId)) {
+          if (!isCleanDashboardAnime(anime)) return false;
+          const malId = anime.mal_id?.toString();
+          if (malId && !seenSeasonIds.has(malId)) {
             seenSeasonIds.add(malId);
             return true;
           }
@@ -401,6 +415,7 @@ router.get(
       const seenScheduleIds = new Set<string>();
       const schedule = (todayScheduleRaw || [])
         .filter((anime: any) => {
+          if (!isCleanDashboardAnime(anime)) return false;
           const idKey = String(anime._id || anime.slug || anime.mal_id || anime.title || "").trim();
           if (idKey && !seenScheduleIds.has(idKey)) {
             seenScheduleIds.add(idKey);
@@ -426,56 +441,70 @@ router.get(
           broadcast: anime.broadcast || undefined,
         }));
 
-      let moviesList: any[] = (moviesResRaw?.items || []).slice(0, 18).map((item: any) => ({
-        _id: String(item._id || item.slug || item.id || item.title),
-        slug: item.slug || item.id,
-        title: item.title,
-        posterUrl: item.posterUrl || item.imageUrl,
-        type: item.type || "فيلم",
-        episodesCount: item.episodesCount || 1,
-        rating: item.rating || null,
-      }));
+      let moviesList: any[] = (moviesResRaw?.items || [])
+        .filter(isCleanDashboardAnime)
+        .slice(0, 18)
+        .map((item: any) => ({
+          _id: String(item._id || item.slug || item.id || item.title),
+          slug: item.slug || item.id,
+          title: item.title,
+          posterUrl: item.posterUrl || item.imageUrl,
+          type: item.type || "فيلم",
+          episodesCount: item.episodesCount || 1,
+          rating: item.rating || null,
+        }));
       if (moviesList.length === 0) {
         const globalMovies = await fetchWithTimeout(
           anilistService.getTopCatalogPage(1, "MOVIE", 18).catch(() => ({ items: [], hasNext: false })),
           3000,
           { items: [], hasNext: false }
         );
-        moviesList = (globalMovies.items || []).map((m: any) => ({
-          _id: String(m.mal_id || m._id || ""),
-          slug: undefined,
-          title: cleanAnimeTitle(m.title_english || m.title) || m.title_english || m.title,
-          posterUrl: m.images?.jpg?.large_image_url || m.images?.jpg?.image_url || "",
-          type: "فيلم",
-          episodesCount: m.episodes || 1,
-          rating: m.score || 8.4,
-        }));
+        moviesList = (globalMovies.items || [])
+          .filter(isCleanDashboardAnime)
+          .map((m: any) => ({
+            _id: String(m.mal_id || m._id || ""),
+            slug: undefined,
+            title: cleanAnimeTitle(m.title || m.title_english) || m.title || m.title_english,
+            romajiTitle: m.title || undefined,
+            englishTitle: m.title_english || undefined,
+            posterUrl: m.images?.jpg?.large_image_url || m.images?.jpg?.image_url || "",
+            type: "فيلم",
+            episodesCount: m.episodes || 1,
+            rating: m.score || null,
+          }));
       }
 
-      let topAnimeList: any[] = (topAnimeResRaw?.items || []).slice(0, 18).map((item: any) => ({
-        _id: String(item._id || item.slug || item.id || item.title),
-        slug: item.slug || item.id,
-        title: item.title,
-        posterUrl: item.posterUrl || item.imageUrl,
-        type: item.type || "مسلسل",
-        episodesCount: item.episodesCount || undefined,
-        rating: item.rating || null,
-      }));
+      let topAnimeList: any[] = (topAnimeResRaw?.items || [])
+        .filter(isCleanDashboardAnime)
+        .slice(0, 18)
+        .map((item: any) => ({
+          _id: String(item._id || item.slug || item.id || item.title),
+          slug: item.slug || item.id,
+          title: item.title,
+          posterUrl: item.posterUrl || item.imageUrl,
+          type: item.type || "مسلسل",
+          episodesCount: item.episodesCount || undefined,
+          rating: item.rating || null,
+        }));
       if (topAnimeList.length === 0) {
         const globalTop = await fetchWithTimeout(
           anilistService.getTopCatalogPage(1, undefined, 18).catch(() => ({ items: [], hasNext: false })),
           3000,
           { items: [], hasNext: false }
         );
-        topAnimeList = (globalTop.items || []).map((m: any) => ({
-          _id: String(m.mal_id || m._id || ""),
-          slug: undefined,
-          title: cleanAnimeTitle(m.title_english || m.title) || m.title_english || m.title,
-          posterUrl: m.images?.jpg?.large_image_url || m.images?.jpg?.image_url || "",
-          type: "مسلسل",
-          episodesCount: m.episodes || undefined,
-          rating: m.score || 8.5,
-        }));
+        topAnimeList = (globalTop.items || [])
+          .filter(isCleanDashboardAnime)
+          .map((m: any) => ({
+            _id: String(m.mal_id || m._id || ""),
+            slug: undefined,
+            title: cleanAnimeTitle(m.title || m.title_english) || m.title || m.title_english,
+            romajiTitle: m.title || undefined,
+            englishTitle: m.title_english || undefined,
+            posterUrl: m.images?.jpg?.large_image_url || m.images?.jpg?.image_url || "",
+            type: "مسلسل",
+            episodesCount: m.episodes || undefined,
+            rating: m.score || null,
+          }));
       }
 
       const dubbedAnimeList = (dubbedResRaw?.items || []).slice(0, 18).map((item: any) => ({

@@ -149,6 +149,7 @@ const MEDIA_FRAGMENT = `
   meanScore
   genres
   format
+  countryOfOrigin
   duration
   startDate {
     year
@@ -242,6 +243,7 @@ export function mapAniListToJikan(media: any): any {
     year: media.seasonYear || media.startDate?.year || null,
     season: media.season ? media.season.toLowerCase() : null,
     type: media.format || "TV",
+    countryOfOrigin: media.countryOfOrigin ? String(media.countryOfOrigin).toUpperCase() : undefined,
     duration: media.duration ? `${media.duration} min per ep` : "24 min per ep",
     genres: (media.genres || []).map((g: string, idx: number) => ({ mal_id: idx + 1, name: g })),
     studios: (media.studios?.nodes || []).map((s: any) => ({ name: s.name })),
@@ -254,19 +256,31 @@ export function mapAniListToJikan(media: any): any {
   };
 }
 
+function isCleanAniListAnime(media: any): boolean {
+  if (!media) return false;
+  const fmt = String(media.format || "").toUpperCase();
+  if (fmt === "MUSIC" || fmt === "PV" || fmt === "CM") return false;
+  return !isNonAnimeMediaMatch({
+    countryOfOrigin: media.countryOfOrigin,
+    format: fmt,
+    title: media.title?.romaji || media.title?.english || "",
+    slug: "",
+  });
+}
+
 export const anilistService = {
   async getTopPopular(limit = 15): Promise<any[]> {
     const q = `
       query ($perPage: Int) {
         Page(page: 1, perPage: $perPage) {
-          media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) {
+          media(type: ANIME, format_not: MUSIC, sort: POPULARITY_DESC, isAdult: false) {
             ${MEDIA_FRAGMENT}
           }
         }
       }
     `;
-    const data = await queryAniList(q, { perPage: limit }, 12 * 60 * 60 * 1000);
-    return (data?.Page?.media || []).map(mapAniListToJikan).filter(Boolean);
+    const data = await queryAniList(q, { perPage: Math.min(50, limit + 8) }, 12 * 60 * 60 * 1000);
+    return (data?.Page?.media || []).filter(isCleanAniListAnime).slice(0, limit).map(mapAniListToJikan).filter(Boolean);
   },
 
   async getTopCatalogPage(
@@ -278,7 +292,7 @@ export const anilistService = {
     const safeLimit = Math.min(50, Math.max(1, Math.floor(Number(limit) || 28)));
     const isMovies = format === "MOVIE";
     const opName = isMovies ? "TopMoviesCatalogPage" : "TopAnimeCatalogPage";
-    const formatClause = isMovies ? "format: MOVIE, " : "";
+    const formatClause = isMovies ? "format: MOVIE, " : "format_not: MUSIC, ";
     const q = `
       query ${opName}($page: Int, $perPage: Int) {
         Page(page: $page, perPage: $perPage) {
@@ -294,7 +308,7 @@ export const anilistService = {
       { page: safePage, perPage: safeLimit },
       6 * 60 * 60 * 1000,
     );
-    const items = (data?.Page?.media || []).map(mapAniListToJikan).filter(Boolean);
+    const items = (data?.Page?.media || []).filter(isCleanAniListAnime).map(mapAniListToJikan).filter(Boolean);
     return {
       items,
       hasNext: Boolean(data?.Page?.pageInfo?.hasNextPage),
@@ -321,9 +335,9 @@ export const anilistService = {
       }
     `;
 
-    const vars = { season: targetSeason, year: curYear, perPage: limit };
+    const vars = { season: targetSeason, year: curYear, perPage: Math.min(50, limit + 8) };
     const data = await queryAniList(q, vars, 6 * 60 * 60 * 1000);
-    return (data?.Page?.media || []).map(mapAniListToJikan).filter(Boolean);
+    return (data?.Page?.media || []).filter(isCleanAniListAnime).slice(0, limit).map(mapAniListToJikan).filter(Boolean);
   },
 
   async getSeasonalStoreFeed(season?: string, year?: number): Promise<{
@@ -555,6 +569,7 @@ export const anilistService = {
 
   async getSliderByMode(mode: string, limit = 10, seasonParam?: string, yearParam?: number): Promise<any[]> {
     const normalizedMode = (mode || "best_season").toLowerCase();
+    const fetchPerPage = Math.min(50, limit + 10);
 
     if (normalizedMode === "trending_today") {
       const q = `
@@ -566,8 +581,8 @@ export const anilistService = {
           }
         }
       `;
-      const data = await queryAniList(q, { perPage: limit }, 60 * 60 * 1000);
-      return (data?.Page?.media || []).map(mapAniListToJikan).filter(Boolean);
+      const data = await queryAniList(q, { perPage: fetchPerPage }, 60 * 60 * 1000);
+      return (data?.Page?.media || []).filter(isCleanAniListAnime).slice(0, limit).map(mapAniListToJikan).filter(Boolean);
     }
 
     if (normalizedMode === "all_time_best") {
@@ -580,8 +595,8 @@ export const anilistService = {
           }
         }
       `;
-      const data = await queryAniList(q, { perPage: limit }, 12 * 60 * 60 * 1000);
-      return (data?.Page?.media || []).map(mapAniListToJikan).filter(Boolean);
+      const data = await queryAniList(q, { perPage: fetchPerPage }, 12 * 60 * 60 * 1000);
+      return (data?.Page?.media || []).filter(isCleanAniListAnime).slice(0, limit).map(mapAniListToJikan).filter(Boolean);
     }
 
     if (normalizedMode === "classic_historical") {
@@ -594,8 +609,8 @@ export const anilistService = {
           }
         }
       `;
-      const data = await queryAniList(q, { perPage: limit }, 12 * 60 * 60 * 1000);
-      return (data?.Page?.media || []).map(mapAniListToJikan).filter(Boolean);
+      const data = await queryAniList(q, { perPage: fetchPerPage }, 12 * 60 * 60 * 1000);
+      return (data?.Page?.media || []).filter(isCleanAniListAnime).slice(0, limit).map(mapAniListToJikan).filter(Boolean);
     }
 
     // Strict Seasonal Resolution for best_season & trending_season
@@ -620,10 +635,10 @@ export const anilistService = {
       `;
       const data = await queryAniList(
         q,
-        { season: targetSeason, year: curYear, perPage: limit },
+        { season: targetSeason, year: curYear, perPage: fetchPerPage },
         2 * 60 * 60 * 1000,
       );
-      return (data?.Page?.media || []).map(mapAniListToJikan).filter(Boolean);
+      return (data?.Page?.media || []).filter(isCleanAniListAnime).slice(0, limit).map(mapAniListToJikan).filter(Boolean);
     }
 
     // Default: best_season (الأفضل هذا الموسم — strictly current/selected season & year only)
@@ -638,17 +653,17 @@ export const anilistService = {
     `;
     const data = await queryAniList(
       q,
-      { season: targetSeason, year: curYear, perPage: limit },
+      { season: targetSeason, year: curYear, perPage: fetchPerPage },
       2 * 60 * 60 * 1000,
     );
-    const items = (data?.Page?.media || []).map(mapAniListToJikan).filter(Boolean);
+    const items = (data?.Page?.media || []).filter(isCleanAniListAnime).slice(0, limit).map(mapAniListToJikan).filter(Boolean);
 
     // If very early in the season and most entries lack averageScore yet, sort within the SAME season+year by popularity & score
     if (items.length < 3) {
       const popQ = `
         query ($season: MediaSeason, $year: Int, $perPage: Int) {
           Page(page: 1, perPage: $perPage) {
-            media(type: ANIME, season: $season, seasonYear: $year, sort: [POPULARITY_DESC, SCORE_DESC], isAdult: false) {
+            media(type: ANIME, season: $season, seasonYear: $year, format_not: MUSIC, sort: [POPULARITY_DESC, SCORE_DESC], isAdult: false) {
               ${MEDIA_FRAGMENT}
             }
           }
@@ -656,10 +671,10 @@ export const anilistService = {
       `;
       const popData = await queryAniList(
         popQ,
-        { season: targetSeason, year: curYear, perPage: limit },
+        { season: targetSeason, year: curYear, perPage: fetchPerPage },
         2 * 60 * 60 * 1000,
       );
-      return (popData?.Page?.media || []).map(mapAniListToJikan).filter(Boolean);
+      return (popData?.Page?.media || []).filter(isCleanAniListAnime).slice(0, limit).map(mapAniListToJikan).filter(Boolean);
     }
 
     return items;
@@ -735,6 +750,7 @@ export const anilistService = {
     if (statusVal) variables.status = statusVal;
     if (params.year && !isNaN(Number(params.year))) variables.seasonYear = Number(params.year);
 
+    const hasTextQuery = Boolean(params.q && params.q.trim());
     const gql = `
       query (
         $page: Int,
@@ -755,6 +771,7 @@ export const anilistService = {
           media(
             type: ANIME,
             isAdult: false,
+            ${hasTextQuery ? "" : "format_not: MUSIC,"}
             search: $search,
             genre_in: $genre_in,
             tag_in: $tag_in,
@@ -770,7 +787,8 @@ export const anilistService = {
     `;
 
     const resData = await queryAniList(gql, variables, 30 * 60 * 1000);
-    const list = (resData?.Page?.media || []).map(mapAniListToJikan).filter(Boolean);
+    const rawMedia: any[] = resData?.Page?.media || [];
+    const list = (hasTextQuery ? rawMedia : rawMedia.filter(isCleanAniListAnime)).map(mapAniListToJikan).filter(Boolean);
     return {
       data: list,
       hasNextPage: Boolean(resData?.Page?.pageInfo?.hasNextPage),

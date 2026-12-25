@@ -685,6 +685,7 @@ export const mangaService = {
         manhuaCn,
         hasNextPage: Boolean(data?.latest?.pageInfo?.hasNextPage),
         currentPage: Number(data?.latest?.pageInfo?.currentPage || page),
+        source: "anilist",
       };
 
       if (trending.length > 0 || latest.length > 0) {
@@ -712,6 +713,7 @@ export const mangaService = {
       manhuaCn: CURATED_FALLBACK_MANGA.filter((m) => m.countryOfOrigin === "CN"),
       hasNextPage: false,
       currentPage: 1,
+      source: "curated-fallback",
     };
     });
   },

@@ -8,7 +8,7 @@ import PullToRefresh from '../components/PullToRefresh';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
 import ContainedArtwork from '../components/ContainedArtwork';
-import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
+import { getUnifiedWorkTitle, isNonAnimeMediaMatch } from '../utils/animeTitleCleaner';
 
 const SEASONS = [
   { value: 'now', label: 'الموسم الحالي' },
@@ -38,6 +38,17 @@ const sanitizeSeasonList = (list: any[]): any[] => {
   const seen = new Set<string>();
   const out: any[] = [];
   for (const item of Array.isArray(list) ? list : []) {
+    if (!item) continue;
+    const fmt = String(item.format || item.type || '').toUpperCase();
+    if (fmt === 'MUSIC') continue;
+    if (
+      isNonAnimeMediaMatch({
+        countryOfOrigin: item.countryOfOrigin,
+        format: item.format || item.type,
+        title: item.romajiTitle || item.title || item.englishTitle || '',
+        slug: item.slug || item.id || '',
+      })
+    ) continue;
     const rid = resolveSeasonAnimeId(item);
     if (!rid || seen.has(rid)) continue;
     seen.add(rid);
@@ -50,7 +61,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
   const [selectedSeason, setSelectedSeason] = useState('now');
   const [selectedYear, setSelectedYear] = useState(currentYear);
   const [animeList, setAnimeList] = useState<any[]>(() => {
-    const cached = clientCache.get<any[]>('client_season_v3_now_' + currentYear);
+    const cached = clientCache.get<any[]>('client_season_v4_now_' + currentYear);
     return (cached && cached.length > 0) ? sanitizeSeasonList(cached) : getCuratedSeasonAnime();
   });
   const [page, setPage] = useState(1);
@@ -73,7 +84,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
 
   // Fetch season data via 3-tier Cloud Catalog (Device -> Shared Cloud -> Live)
   const loadSeasonData = useCallback(async (season: string, year: number, forceBypass = false) => {
-    const cacheKey = `client_season_v3_${season}_${year}`;
+    const cacheKey = `client_season_v4_${season}_${year}`;
     const cached = !forceBypass ? clientCache.get<any[]>(cacheKey) : null;
     const validCached = cached ? sanitizeSeasonList(cached) : null;
     setFetchError(false);
@@ -96,7 +107,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
       let lastHasNext = false;
       let serverConfirmedEmpty = false;
       const data = await cloudCatalogService.getBundleWithCloud<any[]>({
-        bundleId: `season_v3_${season}_${year}`,
+        bundleId: `season_v4_${season}_${year}`,
         kind: 'season',
         freshTtlMs: isDynamic ? 6 * 60 * 60 * 1000 : 30 * 24 * 60 * 60 * 1000,
         staleTtlMs: isDynamic ? 7 * 24 * 60 * 60 * 1000 : 90 * 24 * 60 * 60 * 1000,
@@ -104,9 +115,34 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
         countItems: (arr) => (Array.isArray(arr) ? arr.length : 0),
         fetchLive: async () => {
           const reqUrl = buildSeasonUrl(season, year, 1, forceBypass);
-          const res = await fetch(reqUrl, { cache: forceBypass ? 'no-store' : 'default' });
-          if (!res.ok) return null;
-          const json = await res.json();
+          const cleanReqUrl = buildSeasonUrl(season, year, 1, false);
+          let json: any = null;
+          try {
+            const res = await fetch(reqUrl, { cache: forceBypass ? 'no-store' : 'default' });
+            if (res.ok) json = await res.json();
+          } catch {}
+
+          const isFallback =
+            !json?.success ||
+            !Array.isArray(json.data) ||
+            json.data.length === 0 ||
+            json?.source === 'mal-official' ||
+            json?.source === 'kitsu-fallback' ||
+            json?.source === 'jikan-fallback';
+
+          if (isFallback) {
+            try {
+              const { handleFrontendFallback } = await import('../utils/frontendFallback');
+              const fbRes = await handleFrontendFallback(cleanReqUrl);
+              if (fbRes && fbRes.ok) {
+                const fbJson = await fbRes.json().catch(() => null);
+                if (fbJson?.success && Array.isArray(fbJson.data) && fbJson.data.length > 0) {
+                  json = fbJson;
+                }
+              }
+            } catch {}
+          }
+
           if (!json?.success || !Array.isArray(json.data)) return null;
           const cleaned = sanitizeSeasonList(json.data);
           lastHasNext = typeof json.hasNext === 'boolean' ? json.hasNext : cleaned.length >= 20;
@@ -162,7 +198,7 @@ export default function CurrentSeasonView({ onBack, onAnimeClick }: { onBack: ()
       }
       setAnimeList((prev) => {
         const merged = sanitizeSeasonList([...prev, ...incoming]);
-        clientCache.set(`client_season_v3_${selectedSeason}_${selectedYear}`, merged, 6 * 60 * 60 * 1000);
+        clientCache.set(`client_season_v4_${selectedSeason}_${selectedYear}`, merged, 6 * 60 * 60 * 1000);
         return merged;
       });
       setPage(nextPage);

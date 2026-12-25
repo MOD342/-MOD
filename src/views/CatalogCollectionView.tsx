@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ChevronRight, ChevronLeft, RefreshCw, Play, Star, Tv, Film, Crown, AlertCircle, Mic } from 'lucide-react';
 import { clientCache } from '../utils/clientCache';
 import { cloudCatalogService, rememberAnimeSlugHint } from '../services/cloudCatalogService';
-import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
+import { getUnifiedWorkTitle, isNonAnimeMediaMatch } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
@@ -28,7 +28,7 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
   const endpointBase = isDubbed ? '/api/anime/dubbed' : isMovies ? '/api/anime/movies' : '/api/anime/top';
 
   const [page, setPage] = useState<number>(1);
-  const initialCache = clientCache.get<{ items: any[]; hasNext: boolean }>(`client_catalog_collection_v1_${mode}_p_1`);
+  const initialCache = clientCache.get<{ items: any[]; hasNext: boolean }>(`client_catalog_collection_v2_${mode}_p_1`);
   const hasInitialItems = Boolean(initialCache && Array.isArray(initialCache.items) && initialCache.items.length > 0);
   const [hasNext, setHasNext] = useState<boolean>(hasInitialItems ? Boolean(initialCache?.hasNext) : true);
   const [items, setItems] = useState<any[]>(hasInitialItems ? initialCache!.items : []);
@@ -46,7 +46,7 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
       setLoading(true);
     }
 
-    const cacheKey = `client_catalog_collection_v1_${mode}_p_${safePage}`;
+    const cacheKey = `client_catalog_collection_v2_${mode}_p_${safePage}`;
     if (!forceBypass) {
       const cached = clientCache.get<{ items: any[]; hasNext: boolean }>(cacheKey);
       if (cached && Array.isArray(cached.items) && cached.items.length > 0) {
@@ -61,7 +61,7 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
     try {
       const bundleKind = isDubbed ? 'season' : isMovies ? 'movies' : 'top';
       const resolved = await cloudCatalogService.getBundleWithCloud<{ items: any[]; hasNext: boolean }>({
-        bundleId: `${mode}_p_${safePage}`,
+        bundleId: `${mode}_v2_p_${safePage}`,
         kind: bundleKind,
         freshTtlMs: isMovies ? 24 * 60 * 60 * 1000 : isDubbed ? 6 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000,
         staleTtlMs: 7 * 24 * 60 * 60 * 1000,
@@ -70,17 +70,60 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
         fetchLive: async () => {
           const ts = Date.now();
           const queryParams = new URLSearchParams({ page: String(safePage) });
+          const cleanReqUrl = `${endpointBase}?${queryParams.toString()}`;
           if (forceBypass) {
             queryParams.set('bypass', 'true');
             queryParams.set('_t', String(ts));
           }
-          const r = await fetch(`${endpointBase}?${queryParams.toString()}`, {
-            cache: forceBypass ? 'no-store' : 'default',
-          });
-          if (!r.ok) return null;
-          const json = await r.json();
-          if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-            const formatted = json.data.map((item: any, idx: number) => {
+          let json: any = null;
+          try {
+            const r = await fetch(`${endpointBase}?${queryParams.toString()}`, {
+              cache: forceBypass ? 'no-store' : 'default',
+            });
+            if (r.ok) json = await r.json();
+          } catch {}
+
+          const isFallback =
+            !isDubbed &&
+            (!json?.success ||
+              !Array.isArray(json.data) ||
+              json.data.length === 0 ||
+              json?.source === 'mal-official' ||
+              json?.source === 'kitsu-fallback' ||
+              json?.source === 'jikan-fallback');
+
+          if (isFallback) {
+            try {
+              const { handleFrontendFallback } = await import('../utils/frontendFallback');
+              const fbRes = await handleFrontendFallback(cleanReqUrl);
+              if (fbRes && fbRes.ok) {
+                const fbJson = await fbRes.json().catch(() => null);
+                if (fbJson?.success && Array.isArray(fbJson.data) && fbJson.data.length > 0) {
+                  json = fbJson;
+                }
+              }
+            } catch {}
+          }
+
+          if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+            const filtered = json.data.filter((item: any) => {
+              if (!item) return false;
+              const fmt = String(item.format || item.type || '').toUpperCase();
+              if (fmt === 'MUSIC') return false;
+              if (
+                !isDubbed &&
+                isNonAnimeMediaMatch({
+                  countryOfOrigin: item.countryOfOrigin,
+                  format: item.format || item.type,
+                  title: item.romajiTitle || item.title || item.englishTitle || '',
+                  slug: item.slug || item.id || '',
+                })
+              ) {
+                return false;
+              }
+              return true;
+            });
+            const formatted = filtered.map((item: any, idx: number) => {
               const cleanTitle = getUnifiedWorkTitle(item, 'Anime');
               const targetId = item._id || item.slug || item.id || `search-${cleanTitle}`;
               const posterImg = item.posterUrl || item.imageUrl || '';
@@ -98,7 +141,7 @@ export default function CatalogCollectionView({ mode, onBack, onAnimeClick }: Ca
               };
             });
             const nextFlag = typeof json.hasNext === 'boolean' ? json.hasNext : formatted.length >= 20;
-            return { items: formatted, hasNext: nextFlag };
+            return formatted.length > 0 ? { items: formatted, hasNext: nextFlag } : null;
           }
           return null;
         },

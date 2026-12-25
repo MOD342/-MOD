@@ -101,23 +101,26 @@ export function getStaticFallback(url: string, error?: any): any {
 
   if (/\/anime\/\d+/.test(url) && !url.includes("/pictures") && !url.includes("/characters") && !url.includes("/relations") && !url.includes("/recommendations")) {
     const idMatch = url.match(/\/anime\/(\d+)/);
-    const id = idMatch ? idMatch[1] : "21";
-    const curated = getCuratedAnimeById(id);
+    const id = idMatch ? idMatch[1] : "";
+    const curated = id ? getCuratedAnimeById(id) : null;
+    if (!curated || !curated.title) {
+      return { data: null };
+    }
     return {
       data: {
-        mal_id: parseInt(curated._id || id, 10) || 21,
-        title: curated.title || "One Piece",
-        title_english: curated.englishTitle || curated.title || "One Piece",
-        synopsis: curated.description || "قصة الأنمي متوفرة.",
+        mal_id: parseInt(curated._id || id, 10) || 0,
+        title: curated.title,
+        title_english: curated.englishTitle || curated.title,
+        synopsis: curated.description || "",
         images: {
           jpg: {
             large_image_url: curated.posterUrl,
             image_url: curated.posterUrl,
           },
         },
-        score: curated.rating || 8.8,
+        score: curated.rating || 0,
         status: curated.status === "مكتمل" ? "Finished Airing" : curated.status === "قادم" ? "Not yet aired" : "Currently Airing",
-        genres: (curated.genres || ["أكشن"]).map((g: string) => ({ name: g })),
+        genres: (curated.genres || []).map((g: string) => ({ name: g })),
         episodes: parseInt(curated.episodesCount, 10) || undefined,
         duration: "24 min per ep",
       },

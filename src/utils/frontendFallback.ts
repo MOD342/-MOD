@@ -462,11 +462,27 @@ const ANILIST_CARD_FRAGMENT = `
   trending
   genres
   format
+  countryOfOrigin
   nextAiringEpisode {
     episode
     airingAt
   }
 `;
+
+function isCleanClientAnimeMedia(m: any): boolean {
+  if (!m) return false;
+  const fmt = String(m.format || m.type || '').toUpperCase();
+  if (fmt === 'MUSIC' || fmt === 'PV' || fmt === 'CM') return false;
+  return !isNonAnimeMediaMatch({
+    countryOfOrigin: m.countryOfOrigin,
+    format: fmt,
+    title:
+      typeof m.title === 'string'
+        ? m.title
+        : m.title?.romaji || m.title?.english || m.romajiTitle || m.englishTitle || '',
+    slug: m.okanimeSlug || m.slug || '',
+  });
+}
 
 function mapMediaToCard(m: any) {
   const hasMal = Number(m.idMal || 0) > 0;
@@ -514,6 +530,8 @@ function mapMediaToCard(m: any) {
     episodeNumber: String(Math.max(1, latestEp)),
     releaseYear: String(m.seasonYear || 2025),
     season: (m.season || 'winter').toLowerCase(),
+    format: m.format || undefined,
+    countryOfOrigin: m.countryOfOrigin ? String(m.countryOfOrigin).toUpperCase() : undefined,
     animeId: {
       _id: id,
       id,
@@ -1546,27 +1564,27 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       try {
         const gql = `
           query {
-            trending: Page(page: 1, perPage: 12) {
+            trending: Page(page: 1, perPage: 20) {
               media(type: ANIME, ${top5Criteria}, isAdult: false) {
                 ${ANILIST_CARD_FRAGMENT}
               }
             }
-            releasing: Page(page: 1, perPage: 20) {
+            releasing: Page(page: 1, perPage: 28) {
               media(type: ANIME, season: ${seasonUpper}, seasonYear: ${curYear}, format_not: MUSIC, sort: [POPULARITY_DESC, SCORE_DESC], isAdult: false) {
                 ${ANILIST_CARD_FRAGMENT}
               }
             }
-            popular: Page(page: 1, perPage: 16) {
+            popular: Page(page: 1, perPage: 22) {
               media(type: ANIME, format_not: MUSIC, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
                 ${ANILIST_CARD_FRAGMENT}
               }
             }
-            movies: Page(page: 1, perPage: 18) {
+            movies: Page(page: 1, perPage: 22) {
               media(type: ANIME, format: MOVIE, sort: [SCORE_DESC, POPULARITY_DESC], isAdult: false) {
                 ${ANILIST_CARD_FRAGMENT}
               }
             }
-            topAnime: Page(page: 1, perPage: 18) {
+            topAnime: Page(page: 1, perPage: 22) {
               media(type: ANIME, format_not: MUSIC, sort: [SCORE_DESC, POPULARITY_DESC], isAdult: false) {
                 ${ANILIST_CARD_FRAGMENT}
               }
@@ -1582,41 +1600,44 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           fetchCombinedDubbedCatalogEdge(1, '', clientEdgeFetcher).catch(() => ({ items: [], hasNext: false })),
         ]);
 
-        const top5 = data?.trending?.media?.length > 0 ? data.trending.media.map(mapMediaToCard) : getCuratedTop5();
-        const releasingCards = (data?.releasing?.media || []).map(mapMediaToCard);
+        const top5Clean = (data?.trending?.media || []).filter(isCleanClientAnimeMedia);
+        const top5 = top5Clean.length > 0 ? top5Clean.slice(0, 12).map(mapMediaToCard) : getCuratedTop5();
+        const releasingCards = (data?.releasing?.media || []).filter(isCleanClientAnimeMedia).slice(0, 24).map(mapMediaToCard);
         const recentEpisodes =
           primaryRecent.length > 0
-            ? primaryRecent
+            ? primaryRecent.filter(isCleanClientAnimeMedia)
             : releasingCards.length > 0
             ? releasingCards.slice(0, 14)
             : getCuratedRecentEpisodes();
-        const popular = data?.popular?.media?.length > 0
-          ? data.popular.media.map((m: any) => ({ ...mapMediaToCard(m), isDailyTrending: true }))
+        const popularClean = (data?.popular?.media || []).filter(isCleanClientAnimeMedia);
+        const popular = popularClean.length > 0
+          ? popularClean.slice(0, 16).map((m: any) => ({ ...mapMediaToCard(m), isDailyTrending: true }))
           : getCuratedSeasonAnime().slice(0, 10);
         const scheduleList =
           weekScheduleMap && Array.isArray(weekScheduleMap[currentDay]) && weekScheduleMap[currentDay].length > 0
-            ? weekScheduleMap[currentDay]
+            ? weekScheduleMap[currentDay].filter(isCleanClientAnimeMedia)
             : top5;
-        const moviesFallback = (data?.movies?.media || []).map((m: any) => {
+        const moviesFallback = (data?.movies?.media || []).filter(isCleanClientAnimeMedia).map((m: any) => {
           const card = mapMediaToCard(m);
           return { ...card, id: card._id, type: 'فيلم' };
         });
-        const topAnimeFallback = (data?.topAnime?.media || []).map((m: any) => {
+        const topAnimeFallback = (data?.topAnime?.media || []).filter(isCleanClientAnimeMedia).map((m: any) => {
           const card = mapMediaToCard(m);
           return { ...card, id: card._id, type: 'مسلسل' };
         });
 
         return createSimulatedResponse({
           success: true,
+          catalogSource: data ? 'anilist' : 'curated-fallback',
           data: {
             top5,
             recentEpisodes,
             popular,
             currentSeason: releasingCards.length > 0 ? releasingCards : getCuratedSeasonAnime(),
             schedule: scheduleList,
-            movies: moviesRes?.items?.length ? moviesRes.items.slice(0, 18) : moviesFallback.slice(0, 18),
+            movies: moviesRes?.items?.length ? moviesRes.items.filter(isCleanClientAnimeMedia).slice(0, 18) : moviesFallback.slice(0, 18),
             topAnime: topAnimeRes?.items?.length
-              ? topAnimeRes.items.slice(0, 18)
+              ? topAnimeRes.items.filter(isCleanClientAnimeMedia).slice(0, 18)
               : topAnimeFallback.length > 0
               ? topAnimeFallback.slice(0, 18)
               : getCuratedTop5(),
@@ -1659,18 +1680,20 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       try {
         const gql = `
           query {
-            Page(page: 1, perPage: 8) {
-              media(type: ANIME, sort: TRENDING_DESC, isAdult: false) {
+            Page(page: 1, perPage: 12) {
+              media(type: ANIME, format_not: MUSIC, sort: TRENDING_DESC, isAdult: false) {
                 ${ANILIST_CARD_FRAGMENT}
               }
             }
           }
         `;
         const data = await queryAniListDirect(gql);
-        if (data?.Page?.media?.length > 0) {
+        const cleanTop5 = (data?.Page?.media || []).filter(isCleanClientAnimeMedia);
+        if (cleanTop5.length > 0) {
           return createSimulatedResponse({
             success: true,
-            data: data.Page.media.map(mapMediaToCard)
+            source: 'anilist',
+            data: cleanTop5.slice(0, 8).map(mapMediaToCard)
           });
         }
       } catch {}
@@ -1701,16 +1724,16 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       try {
         const aniGql = `
           query ($p: Int) {
-            Page(page: $p, perPage: 24) {
+            Page(page: $p, perPage: 28) {
               pageInfo { hasNextPage }
-              media(type: ANIME, status: RELEASING, sort: [UPDATED_AT_DESC, TRENDING_DESC], isAdult: false) {
+              media(type: ANIME, status: RELEASING, format_not: MUSIC, sort: [UPDATED_AT_DESC, TRENDING_DESC], isAdult: false) {
                 ${ANILIST_CARD_FRAGMENT}
               }
             }
           }
         `;
         const aniData = await queryAniListDirect(aniGql, { p: pageParam });
-        const list: any[] = aniData?.Page?.media || [];
+        const list: any[] = (aniData?.Page?.media || []).filter(isCleanClientAnimeMedia);
         if (list.length > 0) {
           const mapped = list.map((m: any) => {
             const card = mapMediaToCard(m);
@@ -1775,19 +1798,21 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       const pageParam = Math.max(1, Number(urlObj.searchParams.get('page')) || 1);
       const path = pageParam > 1 ? `/anime-movies?page=${pageParam}` : '/anime-movies';
       const res = await fetchOkanimeCatalogClient(path, 'فيلم');
-      if (res.items.length > 0) {
+      const okClean = res.items.filter(isCleanClientAnimeMedia);
+      if (okClean.length > 0) {
         return createSimulatedResponse({
           success: true,
+          source: 'okanime',
           page: pageParam,
           hasNext: res.hasNext,
           hasPrev: pageParam > 1,
-          data: res.items
+          data: okClean
         });
       }
       try {
         const gql = `
           query ($page: Int) {
-            Page(page: $page, perPage: 28) {
+            Page(page: $page, perPage: 32) {
               pageInfo { hasNextPage }
               media(type: ANIME, format: MOVIE, sort: [SCORE_DESC, POPULARITY_DESC], isAdult: false) {
                 ${ANILIST_CARD_FRAGMENT}
@@ -1796,13 +1821,14 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           }
         `;
         const data = await queryAniListDirect(gql, { page: pageParam });
-        const list = (data?.Page?.media || []).map((m: any) => {
+        const list = (data?.Page?.media || []).filter(isCleanClientAnimeMedia).map((m: any) => {
           const card = mapMediaToCard(m);
           return { ...card, id: card._id, type: 'فيلم' };
         });
         if (list.length > 0) {
           return createSimulatedResponse({
             success: true,
+            source: 'anilist',
             page: pageParam,
             hasNext: Boolean(data?.Page?.pageInfo?.hasNextPage),
             hasPrev: pageParam > 1,
@@ -1823,34 +1849,37 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       const pageParam = Math.max(1, Number(urlObj.searchParams.get('page')) || 1);
       const path = pageParam > 1 ? `/top-anime?page=${pageParam}` : '/top-anime';
       const res = await fetchOkanimeCatalogClient(path, 'مسلسل');
-      if (res.items.length > 0) {
+      const okClean = res.items.filter(isCleanClientAnimeMedia);
+      if (okClean.length > 0) {
         return createSimulatedResponse({
           success: true,
+          source: 'okanime',
           page: pageParam,
           hasNext: res.hasNext,
           hasPrev: pageParam > 1,
-          data: res.items
+          data: okClean
         });
       }
       try {
         const gql = `
           query ($page: Int) {
-            Page(page: $page, perPage: 28) {
+            Page(page: $page, perPage: 32) {
               pageInfo { hasNextPage }
-              media(type: ANIME, sort: [SCORE_DESC, POPULARITY_DESC], isAdult: false) {
+              media(type: ANIME, format_not: MUSIC, sort: [SCORE_DESC, POPULARITY_DESC], isAdult: false) {
                 ${ANILIST_CARD_FRAGMENT}
               }
             }
           }
         `;
         const data = await queryAniListDirect(gql, { page: pageParam });
-        const list = (data?.Page?.media || []).map((m: any) => {
+        const list = (data?.Page?.media || []).filter(isCleanClientAnimeMedia).map((m: any) => {
           const card = mapMediaToCard(m);
           return { ...card, id: card._id, type: 'مسلسل' };
         });
         if (list.length > 0) {
           return createSimulatedResponse({
             success: true,
+            source: 'anilist',
             page: pageParam,
             hasNext: Boolean(data?.Page?.pageInfo?.hasNextPage),
             hasPrev: pageParam > 1,
@@ -1902,12 +1931,14 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           const varsUpcoming: Record<string, any> = { page: pageParam };
           if (rawYear > 1970) varsUpcoming.year = rawYear;
           const upData = await queryAniListDirect(gqlUpcoming, varsUpcoming);
-          if (upData?.Page?.media?.length > 0) {
+          const cleanUp = (upData?.Page?.media || []).filter(isCleanClientAnimeMedia);
+          if (cleanUp.length > 0) {
             return createSimulatedResponse({
               success: true,
+              source: 'anilist',
               page: pageParam,
               hasNext: Boolean(upData.Page.pageInfo?.hasNextPage),
-              data: upData.Page.media.map(mapMediaToCard)
+              data: cleanUp.map(mapMediaToCard)
             });
           }
           return createSimulatedResponse({ success: true, page: pageParam, hasNext: false, data: [] });
@@ -1922,7 +1953,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
 
         const gql = `
           query ($page: Int, $season: MediaSeason, $year: Int) {
-            Page(page: $page, perPage: 36) {
+            Page(page: $page, perPage: 44) {
               pageInfo { hasNextPage }
               media(type: ANIME, season: $season, seasonYear: $year, format_not: MUSIC, sort: [POPULARITY_DESC, SCORE_DESC], isAdult: false) {
                 ${ANILIST_CARD_FRAGMENT}
@@ -1931,12 +1962,14 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           }
         `;
         const data = await queryAniListDirect(gql, { page: pageParam, season: targetSeason, year: targetYear });
-        if (data?.Page?.media?.length > 0) {
+        const cleanSea = (data?.Page?.media || []).filter(isCleanClientAnimeMedia);
+        if (cleanSea.length > 0) {
           return createSimulatedResponse({
             success: true,
+            source: 'anilist',
             page: pageParam,
             hasNext: Boolean(data.Page.pageInfo?.hasNextPage),
-            data: data.Page.media.map(mapMediaToCard)
+            data: cleanSea.map(mapMediaToCard)
           });
         }
       } catch {}
@@ -1993,6 +2026,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               }
               media(
                 type: ANIME,
+                ${q ? '' : 'format_not: MUSIC,'}
                 search: $search,
                 status: $status,
                 seasonYear: $seasonYear,
@@ -2021,10 +2055,13 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         if (minScoreParam > 0) vars.averageScore_greater = Math.round(minScoreParam * 10);
 
         const data = await queryAniListDirect(gql, vars);
-        if (data?.Page?.media?.length > 0) {
+        const rawSearch: any[] = data?.Page?.media || [];
+        const cleanSearch = q ? rawSearch : rawSearch.filter(isCleanClientAnimeMedia);
+        if (cleanSearch.length > 0) {
           return createSimulatedResponse({
             success: true,
-            data: data.Page.media.map(mapMediaToCard),
+            source: 'anilist',
+            data: cleanSearch.map(mapMediaToCard),
             pagination: {
               has_next_page: Boolean(data.Page.pageInfo?.hasNextPage),
               current_page: data.Page.pageInfo?.currentPage || pageParam
@@ -3329,9 +3366,10 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         const gql = `
           query {
             Page(page: 1, perPage: 50) {
-              media(type: ANIME, status: RELEASING, sort: POPULARITY_DESC, isAdult: false) {
+              media(type: ANIME, status: RELEASING, format_not: MUSIC, sort: POPULARITY_DESC, isAdult: false) {
                 id
                 idMal
+                countryOfOrigin
                 title {
                   english
                   romaji
@@ -3356,7 +3394,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           }
         `;
         const data = await queryAniListDirect(gql);
-        const mediaList = data?.Page?.media || [];
+        const mediaList = (data?.Page?.media || []).filter(isCleanClientAnimeMedia);
         if (mediaList.length > 0) {
           const allMapped = mediaList.map((m: any, idx: number) => {
             let bDay = days[idx % 7];
@@ -3366,11 +3404,15 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               bDay = days[d.getUTCDay()];
               bTime = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
             }
+            const romaji = m.title?.romaji || m.title?.english || 'Anime';
+            const eng = m.title?.english || romaji;
             return {
               mal_id: m.idMal || m.id,
               _id: String(m.idMal || m.id),
-              title: m.title?.english || m.title?.romaji || 'Anime',
-              title_english: m.title?.english || m.title?.romaji || 'Anime',
+              title: romaji,
+              romajiTitle: romaji,
+              englishTitle: eng,
+              title_english: eng,
               images: {
                 jpg: {
                   large_image_url: m.coverImage?.extraLarge || m.coverImage?.large || '',
@@ -5209,10 +5251,11 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         const manhwaKr = (j?.data?.manhwaKr?.media || []).map(mapMangaNode);
         const mangaJp = (j?.data?.mangaJp?.media || []).map(mapMangaNode);
         const manhuaCn = (j?.data?.manhuaCn?.media || []).map(mapMangaNode);
-        if (cleanPath === '/api/manga/trending') return createSimulatedResponse({ success: true, data: trending });
+        if (cleanPath === '/api/manga/trending') return createSimulatedResponse({ success: true, source: 'anilist', data: trending });
         if (cleanPath === '/api/manga/latest') {
           return createSimulatedResponse({
             success: true,
+            source: 'anilist',
             data: latest,
             pagination: {
               has_next_page: Boolean(j?.data?.latest?.pageInfo?.hasNextPage),
@@ -5222,6 +5265,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         }
         return createSimulatedResponse({
           success: true,
+          source: 'anilist',
           data: {
             trending,
             latest,

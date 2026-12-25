@@ -3,7 +3,7 @@ import { Search, Filter, Star, Loader2, ChevronDown, Calendar, Tv, Layers, Refre
 import { motion, AnimatePresence } from 'motion/react';
 import { clientCache } from '../utils/clientCache';
 import { rememberAnimeSlugHint, rememberMangaHint } from '../services/cloudCatalogService';
-import { cleanAnimeTitle, getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
+import { cleanAnimeTitle, getUnifiedWorkTitle, isNonAnimeMediaMatch } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
@@ -396,7 +396,7 @@ export default function ExploreView({
       const controller = new AbortController();
       activeAbortRef.current = controller;
 
-      const cacheKey = `client_explore_results_v5_${url}`;
+      const cacheKey = `client_explore_results_v6_${url}`;
       const networkUrl = forceBypass ? `${url}&bypass=true&_t=${Date.now()}` : url;
 
       if (reset) {
@@ -422,21 +422,66 @@ export default function ExploreView({
       }
 
       try {
-        const res = await fetch(networkUrl, {
-          cache: forceBypass ? 'no-store' : undefined,
-          signal: controller.signal,
-        });
-        const data = await res.json();
+        let data: any = null;
+        let resOk = false;
+        try {
+          const res = await fetch(networkUrl, {
+            cache: forceBypass ? 'no-store' : undefined,
+            signal: controller.signal,
+          });
+          resOk = res.ok;
+          if (res.ok) data = await res.json();
+        } catch (fetchErr: any) {
+          if (fetchErr?.name === 'AbortError' || seqId !== fetchSeqRef.current) throw fetchErr;
+        }
+        if (seqId !== fetchSeqRef.current) return;
+
+        const isAnimeFallback =
+          mediaKind === 'anime' &&
+          (!resOk ||
+            !data?.success ||
+            !Array.isArray(data?.data) ||
+            data?.source === 'mal-official' ||
+            data?.source === 'kitsu-fallback' ||
+            data?.source === 'jikan-fallback' ||
+            data?.hybridFallback);
+
+        if (isAnimeFallback) {
+          try {
+            const { handleFrontendFallback } = await import('../utils/frontendFallback');
+            const fbRes = await handleFrontendFallback(url);
+            if (fbRes && fbRes.ok) {
+              const fbJson = await fbRes.json().catch(() => null);
+              if (fbJson?.success && Array.isArray(fbJson.data) && fbJson.data.length > 0) {
+                data = fbJson;
+              }
+            }
+          } catch {}
+        }
         if (seqId !== fetchSeqRef.current) return;
 
         if (data?.success && Array.isArray(data.data)) {
+          const cleanedData =
+            mediaKind === 'anime' && !debouncedQuery.trim()
+              ? data.data.filter((item: any) => {
+                  if (!item) return false;
+                  const fmt = String(item.format || item.type || '').toUpperCase();
+                  if (fmt === 'MUSIC') return false;
+                  return !isNonAnimeMediaMatch({
+                    countryOfOrigin: item.countryOfOrigin,
+                    format: item.format || item.type,
+                    title: item.romajiTitle || item.title || item.englishTitle || '',
+                    slug: item.slug || item.id || '',
+                  });
+                })
+              : data.data;
           if (reset) {
-            setResults(data.data);
-            if (data.data.length > 0) {
+            setResults(cleanedData);
+            if (cleanedData.length > 0) {
               clientCache.set(
                 cacheKey,
                 {
-                  data: data.data,
+                  data: cleanedData,
                   hasNextPage: data.pagination?.has_next_page || false,
                 },
                 30 * 60 * 1000,
@@ -445,7 +490,7 @@ export default function ExploreView({
           } else {
             setResults((prev) => {
               const seen = new Set(prev.map((x) => String(x._id)));
-              const extra = data.data.filter((x: any) => !seen.has(String(x._id)));
+              const extra = cleanedData.filter((x: any) => !seen.has(String(x._id)));
               return [...prev, ...extra];
             });
           }

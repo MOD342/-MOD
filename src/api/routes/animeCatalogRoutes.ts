@@ -3,7 +3,7 @@ import { serverCache } from "../../services/cacheService";
 import { getPrimarySourceOrigin } from "../../sources/registry";
 import { anilistService, isAniListOnCooldown } from "../../services/anilistService";
 import { fetchFallbackAnimeFullDetails } from "../../services/fallbackCatalogService";
-import { cleanAnimeTitle, normalizeConfusableLatin, isGarbageAnimeBadgeTitle } from "../../utils/animeTitleCleaner";
+import { cleanAnimeTitle, normalizeConfusableLatin, isGarbageAnimeBadgeTitle, isNonAnimeMediaMatch } from "../../utils/animeTitleCleaner";
 import { splitAniListGenresAndTags } from "../../utils/genreTaxonomy";
 import {
   CURATED_ANIME_LIST,
@@ -1325,7 +1325,7 @@ router.get(
 
       if (year && season) {
         url = `https://api.jikan.moe/v4/seasons/${year}/${season}`;
-        cacheKey = `season-v4-${year}-${season}`;
+        cacheKey = `season-v5-${year}-${season}`;
       } else {
         url = `https://api.jikan.moe/v4/seasons/now`;
         const currentYear = new Date().getFullYear();
@@ -1334,7 +1334,7 @@ router.get(
           (Date.now() - oneJan.getTime()) / (24 * 60 * 60 * 1000),
         );
         const resultWeek = Math.ceil((numberOfDays + oneJan.getDay() + 1) / 7);
-        cacheKey = `season-now-v4-${currentYear}-W${resultWeek}`;
+        cacheKey = `season-now-v5-${currentYear}-W${resultWeek}`;
       }
 
       const cached = await serverCache.get<any>(cacheKey);
@@ -1359,23 +1359,37 @@ router.get(
         if (rawList.length >= 6) isFromLiveSource = true;
       }
 
-      const results = rawList.map((anime: any) => ({
-        _id: anime.canonicalId || anime.mal_id.toString(),
-        anilistId: anime.anilist_id || undefined,
-        title: anime.title || anime.title_english,
-        romajiTitle: anime.title || undefined,
-        englishTitle: anime.title_english || undefined,
-        posterUrl:
-          anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url,
-        rating: anime.score || 0,
-        genres: anime.genres?.map((g: any) => g.name) || [],
-        status:
-          anime.status === "Finished Airing"
-            ? "مكتمل"
-            : anime.status === "Currently Airing"
-              ? "مستمر"
-              : "قادم",
-      }));
+      const results = (rawList || [])
+        .filter((anime: any) =>
+          anime &&
+          String(anime.type || anime.format || "").toUpperCase() !== "MUSIC" &&
+          !isNonAnimeMediaMatch({
+            countryOfOrigin: anime.countryOfOrigin,
+            format: anime.format || anime.type,
+            title: anime.title || anime.title_english || "",
+            slug: anime.slug || "",
+          })
+        )
+        .map((anime: any) => ({
+          _id: anime.canonicalId || anime.mal_id.toString(),
+          anilistId: anime.anilist_id || undefined,
+          title: anime.title || anime.title_english,
+          romajiTitle: anime.title || undefined,
+          englishTitle: anime.title_english || undefined,
+          posterUrl:
+            anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url,
+          bannerUrl: anime.bannerUrl || anime.bannerImage || "",
+          rating: anime.score || 0,
+          season: anime.season ? String(anime.season).toLowerCase() : undefined,
+          releaseYear: anime.year || anime.seasonYear ? String(anime.year || anime.seasonYear) : undefined,
+          genres: anime.genres?.map((g: any) => g.name) || [],
+          status:
+            anime.status === "Finished Airing"
+              ? "مكتمل"
+              : anime.status === "Currently Airing"
+                ? "مستمر"
+                : "قادم",
+        }));
 
       if (isFromLiveSource && results.length >= 6) {
         await serverCache.set(cacheKey, results, 7 * 24 * 60 * 60 * 1000);

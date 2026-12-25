@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { ChevronRight, Loader2, Clock, Search, AlertCircle, Star, Tv, Calendar, Layers, RefreshCw } from 'lucide-react';
-import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
+import { getUnifiedWorkTitle, isNonAnimeMediaMatch } from '../utils/animeTitleCleaner';
 import { cloudCatalogService } from '../services/cloudCatalogService';
 import { clientCache } from '../utils/clientCache';
 import PullToRefresh from '../components/PullToRefresh';
@@ -107,14 +107,62 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
     return map[d];
   });
 
+  const sanitizeScheduleList = useCallback((arr: any[]): any[] => {
+    return (Array.isArray(arr) ? arr : []).filter((item: any) => {
+      if (!item) return false;
+      const fmt = String(item.format || item.type || '').toUpperCase();
+      if (fmt === 'MUSIC') return false;
+      return !isNonAnimeMediaMatch({
+        countryOfOrigin: item.countryOfOrigin,
+        format: item.format || item.type,
+        title: item.romajiTitle || item.title || item.englishTitle || '',
+        slug: item.slug || item.id || '',
+      });
+    });
+  }, []);
+
+  const fetchScheduleDayWithUpgrade = useCallback(async (dayId: string, forceBypass: boolean) => {
+    const cleanUrl = `/api/anime/jikan-schedule?day=${dayId}`;
+    const ts = forceBypass ? `&_t=${Date.now()}` : '';
+    let json: any = null;
+    try {
+      const res = await fetch(`${cleanUrl}${ts}`, {
+        cache: forceBypass ? 'no-store' : 'default',
+      });
+      if (res.ok) json = await res.json();
+    } catch {}
+    const isFb =
+      !json?.success ||
+      !Array.isArray(json.data) ||
+      json.data.length === 0 ||
+      json?.source === 'kitsu-fallback' ||
+      json?.source === 'jikan-fallback';
+    if (isFb) {
+      try {
+        const { handleFrontendFallback } = await import('../utils/frontendFallback');
+        const fbRes = await handleFrontendFallback(cleanUrl);
+        if (fbRes && fbRes.ok) {
+          const fbJson = await fbRes.json().catch(() => null);
+          if (fbJson?.success && Array.isArray(fbJson.data) && fbJson.data.length > 0) {
+            json = fbJson;
+          }
+        }
+      } catch {}
+    }
+    if (json?.success && Array.isArray(json.data)) {
+      return sanitizeScheduleList(json.data);
+    }
+    return null;
+  }, [sanitizeScheduleList]);
+
   const [schedule, setSchedule] = useState<any[]>(() => {
     const day = initialDay || ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date().getDay()];
-    const cached = clientCache.get<any[]>(`client_sched_v1_${day}`);
+    const cached = clientCache.get<any[]>(`client_sched_v2_${day}`);
     return Array.isArray(cached) ? cached : [];
   });
   const [loading, setLoading] = useState<boolean>(() => {
     const day = initialDay || ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date().getDay()];
-    const cached = clientCache.get<any[]>(`client_sched_v1_${day}`);
+    const cached = clientCache.get<any[]>(`client_sched_v2_${day}`);
     return !(Array.isArray(cached) && cached.length > 0);
   });
   const [refreshing, setRefreshing] = useState(false);
@@ -126,12 +174,12 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
   const [layoutMode, cycleLayoutMode] = useGlobalLayoutMode();
 
   const fetchDailySchedule = useCallback(async (forceBypass = false) => {
-    const cacheKey = `client_sched_v1_${selectedDay}`;
+    const cacheKey = `client_sched_v2_${selectedDay}`;
     setFetchError(false);
     if (!forceBypass) {
       const cached = clientCache.get<any[]>(cacheKey);
       if (Array.isArray(cached) && cached.length > 0) {
-        setSchedule(cached);
+        setSchedule(sanitizeScheduleList(cached));
         setLoading(false);
         setRefreshing(false);
         return;
@@ -141,25 +189,19 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
     else setLoading(true);
     try {
       const list = await cloudCatalogService.getBundleWithCloud<any[]>({
-        bundleId: `sched_${selectedDay}`,
+        bundleId: `sched_v2_${selectedDay}`,
         kind: 'schedule',
         freshTtlMs: 24 * 60 * 60 * 1000,
         staleTtlMs: 7 * 24 * 60 * 60 * 1000,
         forceRefresh: forceBypass,
         countItems: (arr) => (Array.isArray(arr) ? arr.length : 0),
-        fetchLive: async () => {
-          const ts = forceBypass ? `&_t=${Date.now()}` : '';
-          const res = await fetch(`/api/anime/jikan-schedule?day=${selectedDay}${ts}`, {
-            cache: forceBypass ? 'no-store' : 'default',
-          });
-          const json = await res.json();
-          return json.success && Array.isArray(json.data) ? json.data : null;
-        },
+        fetchLive: () => fetchScheduleDayWithUpgrade(selectedDay, forceBypass),
         onData: (arr) => {
           if (Array.isArray(arr)) {
-            setSchedule(arr);
-            if (arr.length > 0) {
-              clientCache.set(cacheKey, arr, 6 * 60 * 60 * 1000);
+            const clean = sanitizeScheduleList(arr);
+            setSchedule(clean);
+            if (clean.length > 0) {
+              clientCache.set(cacheKey, clean, 6 * 60 * 60 * 1000);
             }
             setLoading(false);
           }
@@ -175,7 +217,7 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
       setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedDay]);
+  }, [selectedDay, fetchScheduleDayWithUpgrade, sanitizeScheduleList]);
 
   const fetchFullWeek = useCallback(async (forceBypass = false) => {
     setFetchError(false);
@@ -183,36 +225,29 @@ export default function ScheduleView({ onBack, onAnimeClick, initialDay }: Sched
     else setWeekLoading(true);
     const dataMap: Record<string, any[]> = {};
     try {
-      const ts = forceBypass ? `&_t=${Date.now()}` : '';
       for (let i = 0; i < DAYS.length; i += 2) {
         const chunk = DAYS.slice(i, i + 2);
         await Promise.all(
           chunk.map(async (day) => {
-            const cacheKey = `client_sched_v1_${day.id}`;
+            const cacheKey = `client_sched_v2_${day.id}`;
             if (!forceBypass) {
               const cached = clientCache.get<any[]>(cacheKey);
               if (Array.isArray(cached) && cached.length > 0) {
-                dataMap[day.id] = cached;
+                dataMap[day.id] = sanitizeScheduleList(cached);
                 return;
               }
             }
             try {
               const list = await cloudCatalogService.getBundleWithCloud<any[]>({
-                bundleId: `sched_${day.id}`,
+                bundleId: `sched_v2_${day.id}`,
                 kind: 'schedule',
                 freshTtlMs: 24 * 60 * 60 * 1000,
                 staleTtlMs: 7 * 24 * 60 * 60 * 1000,
                 forceRefresh: forceBypass,
                 countItems: (arr) => (Array.isArray(arr) ? arr.length : 0),
-                fetchLive: async () => {
-                  const res = await fetch(`/api/anime/jikan-schedule?day=${day.id}${ts}`, {
-                    cache: forceBypass ? 'no-store' : 'default',
-                  });
-                  const json = await res.json();
-                  return json.success && Array.isArray(json.data) ? json.data : null;
-                },
+                fetchLive: () => fetchScheduleDayWithUpgrade(day.id, forceBypass),
               });
-              const resolved = Array.isArray(list) ? list : [];
+              const resolved = Array.isArray(list) ? sanitizeScheduleList(list) : [];
               if (resolved.length > 0) {
                 clientCache.set(cacheKey, resolved, 6 * 60 * 60 * 1000);
               }

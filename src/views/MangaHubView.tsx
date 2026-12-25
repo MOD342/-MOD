@@ -114,48 +114,48 @@ export default function MangaHubView({
   const [updatesTab, setUpdatesTab] = useState<UpdatesTab>('recent_chapters');
   const [selectedGenre, setSelectedGenre] = useState<string>('الكل');
   const [trending, setTrending] = useState<any[]>(() => {
-    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    const cached = clientCache.get<any>('client_manga_hub_v3_ALL');
     return Array.isArray(cached?.trending) ? cached.trending : [];
   });
   const [latest, setLatest] = useState<any[]>(() => {
-    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    const cached = clientCache.get<any>('client_manga_hub_v3_ALL');
     return Array.isArray(cached?.latest) ? cached.latest : [];
   });
   const [topRated, setTopRated] = useState<any[]>(() => {
-    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    const cached = clientCache.get<any>('client_manga_hub_v3_ALL');
     return Array.isArray(cached?.topRated) ? cached.topRated : [];
   });
   const [completed, setCompleted] = useState<any[]>(() => {
-    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    const cached = clientCache.get<any>('client_manga_hub_v3_ALL');
     return Array.isArray(cached?.completed) ? cached.completed : [];
   });
   const [actionFantasy, setActionFantasy] = useState<any[]>(() => {
-    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    const cached = clientCache.get<any>('client_manga_hub_v3_ALL');
     return Array.isArray(cached?.actionFantasy) ? cached.actionFantasy : [];
   });
   const [romanceDrama, setRomanceDrama] = useState<any[]>(() => {
-    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    const cached = clientCache.get<any>('client_manga_hub_v3_ALL');
     return Array.isArray(cached?.romanceDrama) ? cached.romanceDrama : [];
   });
   const [manhwaKr, setManhwaKr] = useState<any[]>(() => {
-    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    const cached = clientCache.get<any>('client_manga_hub_v3_ALL');
     return Array.isArray(cached?.manhwaKr) ? cached.manhwaKr : [];
   });
   const [mangaJp, setMangaJp] = useState<any[]>(() => {
-    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    const cached = clientCache.get<any>('client_manga_hub_v3_ALL');
     return Array.isArray(cached?.mangaJp) ? cached.mangaJp : [];
   });
   const [manhuaCn, setManhuaCn] = useState<any[]>(() => {
-    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    const cached = clientCache.get<any>('client_manga_hub_v3_ALL');
     return Array.isArray(cached?.manhuaCn) ? cached.manhuaCn : [];
   });
   const [page, setPage] = useState(1);
   const [hasNextPage, setHasNextPage] = useState(() => {
-    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    const cached = clientCache.get<any>('client_manga_hub_v3_ALL');
     return cached ? Boolean(cached.hasNextPage) : true;
   });
   const [loading, setLoading] = useState(() => {
-    const cached = clientCache.get<any>('client_manga_hub_v2_ALL');
+    const cached = clientCache.get<any>('client_manga_hub_v3_ALL');
     return !(cached && (cached.trending?.length || cached.latest?.length));
   });
   const [loadingMore, setLoadingMore] = useState(false);
@@ -288,17 +288,44 @@ export default function MangaHubView({
       return;
     }
     const target = mode === 'manhwa_kr' ? 'KR' : mode === 'manga_jp' ? 'JP' : 'CN';
+    const cacheKey = `client_manga_trending_origin_v2_${target}`;
     let cancelled = false;
-    void clientCache.fetchWithRevalidate<any[]>(
-      `client_manga_trending_origin_${target}`,
-      `/api/manga/trending?origin=${target}`,
-      (items) => {
-        if (!cancelled && Array.isArray(items)) {
-          setDedicatedOriginBannerItems(items);
+    const cached = clientCache.get<any[]>(cacheKey);
+    if (Array.isArray(cached) && cached.length > 0) {
+      setDedicatedOriginBannerItems(cached);
+    }
+    const cleanUrl = `/api/manga/trending?origin=${target}`;
+    void (async () => {
+      try {
+        let json: any = null;
+        try {
+          const res = await fetch(cleanUrl);
+          if (res.ok) json = await res.json();
+        } catch {}
+        const isFb =
+          !json?.success ||
+          !Array.isArray(json.data) ||
+          json.data.length === 0 ||
+          json?.source === 'mangadex-fallback' ||
+          json?.source === 'curated-fallback';
+        if (isFb) {
+          try {
+            const { handleFrontendFallback } = await import('../utils/frontendFallback');
+            const fbRes = await handleFrontendFallback(cleanUrl);
+            if (fbRes && fbRes.ok) {
+              const fbJson = await fbRes.json().catch(() => null);
+              if (fbJson?.success && Array.isArray(fbJson.data) && fbJson.data.length > 0) {
+                json = fbJson;
+              }
+            }
+          } catch {}
         }
-      },
-      45 * 60 * 1000,
-    );
+        if (!cancelled && json?.success && Array.isArray(json.data) && json.data.length > 0) {
+          setDedicatedOriginBannerItems(json.data);
+          clientCache.set(cacheKey, json.data, 45 * 60 * 1000);
+        }
+      } catch {}
+    })();
     return () => {
       cancelled = true;
     };
@@ -348,7 +375,7 @@ export default function MangaHubView({
 
   const loadHub = useCallback(
     async (targetOrigin: OriginTab, forceBypass = false) => {
-      const cacheKey = `client_manga_hub_v2_${targetOrigin}`;
+      const cacheKey = `client_manga_hub_v3_${targetOrigin}`;
       setFetchError(false);
 
       if (!forceBypass) {
@@ -365,17 +392,38 @@ export default function MangaHubView({
 
       try {
         const data = await cloudCatalogService.getBundleWithCloud<any>({
-          bundleId: `manga_hub_v2_${targetOrigin}_p1`,
+          bundleId: `manga_hub_v3_${targetOrigin}_p1`,
           kind: 'manga_hub',
           freshTtlMs: 3 * 60 * 60 * 1000,
           staleTtlMs: 24 * 60 * 60 * 1000,
           forceRefresh: forceBypass,
           countItems: (d) => (d?.trending?.length || 0) + (d?.latest?.length || 0),
           fetchLive: async () => {
-            const res = await fetch(
-              `/api/manga/hub?origin=${targetOrigin}&page=1${forceBypass ? `&_t=${Date.now()}` : ''}`,
-            );
-            const json = await res.json();
+            const cleanUrl = `/api/manga/hub?origin=${targetOrigin}&page=1`;
+            let json: any = null;
+            try {
+              const res = await fetch(`${cleanUrl}${forceBypass ? `&_t=${Date.now()}` : ''}`);
+              if (res.ok) json = await res.json();
+            } catch {}
+            const isFb =
+              !json?.success ||
+              !json?.data ||
+              json?.source === 'mangadex-fallback' ||
+              json?.source === 'curated-fallback' ||
+              json?.data?.source === 'mangadex-fallback' ||
+              json?.data?.source === 'curated-fallback';
+            if (isFb) {
+              try {
+                const { handleFrontendFallback } = await import('../utils/frontendFallback');
+                const fbRes = await handleFrontendFallback(cleanUrl);
+                if (fbRes && fbRes.ok) {
+                  const fbJson = await fbRes.json().catch(() => null);
+                  if (fbJson?.success && fbJson?.data) {
+                    json = fbJson;
+                  }
+                }
+              } catch {}
+            }
             return json?.success && json?.data ? json.data : null;
           },
           onData: (d) => {
