@@ -1,4 +1,4 @@
-name: Build Signed Android APK
+name: Build Signed Android APK and AAB
 
 on:
   push:
@@ -11,12 +11,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-apk-${{ github.ref }}
+  group: build-android-release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build-apk:
-    name: Build Signed Release APK
+  build-android-release:
+    name: Build Signed Release APK and AAB
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -60,6 +60,11 @@ jobs:
 
       - name: Install NPM Dependencies
         run: npm ci || npm install
+
+      - name: Run Type Check and Smoke Tests
+        run: |
+          npm run lint
+          npm run test:smoke
 
       - name: Restore & Validate google-services.json (before Android sync)
         env:
@@ -279,7 +284,7 @@ jobs:
           print(f"Expected release certificate SHA-256 extracted: {colon_fp}")
           PYEOF
 
-      - name: Clean & Assemble Signed Release APK
+      - name: Clean & Assemble Signed Release APK and AAB
         env:
           EXPECTED_CERT_SHA256: ${{ env.EXPECTED_CERT_SHA256 }}
         run: |
@@ -289,7 +294,7 @@ jobs:
           fi
           chmod +x android/gradlew
           cd android
-          ./gradlew clean assembleRelease --no-daemon --stacktrace -PexpectedCertSha256="$EXPECTED_CERT_SHA256"
+          ./gradlew clean assembleRelease bundleRelease --no-daemon --stacktrace -PexpectedCertSha256="$EXPECTED_CERT_SHA256"
 
       - name: Print R8 Missing Rules (on failure)
         if: failure()
@@ -300,39 +305,32 @@ jobs:
             cat "$MISSING_RULES"
           fi
 
-      - name: Verify Signed Release APK
+      - name: Verify APK and AAB, and Report Build Metadata
         env:
           EXPECTED_CERT_SHA256: ${{ env.EXPECTED_CERT_SHA256 }}
         run: |
-          APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
-          if [ ! -f "$APK_PATH" ]; then
-            echo "::error::Signed APK not found at $APK_PATH"
-            ls -la android/app/build/outputs/apk/release/ || true
-            exit 1
-          fi
-          ls -lh "$APK_PATH"
-
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)"
-          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
-            SIGNER_OUT="$("$APKSIGNER" verify --print-certs "$APK_PATH")"
-            echo "$SIGNER_OUT"
-            ACTUAL_SHA="$(echo "$SIGNER_OUT" | grep -i "SHA-256 digest" | head -n 1 | sed -E 's/.*SHA-256 digest:\s*//I' | tr -cd '0-9a-fA-F' | tr '[:lower:]' '[:upper:]')"
-            EXPECTED_SHA="$(echo "${EXPECTED_CERT_SHA256:-}" | tr -cd '0-9a-fA-F' | tr '[:lower:]' '[:upper:]')"
-            if [ -n "$EXPECTED_SHA" ] && [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
-              echo "::error::APK signing certificate SHA-256 mismatch! Expected $EXPECTED_SHA but got ${ACTUAL_SHA:-EMPTY}"
-              exit 1
-            fi
-            echo "Verified APK signing certificate matches EXPECTED_CERT_SHA256."
-          else
-            echo "::warning::apksigner not found; checking APK zip signature entries via unzip."
-            unzip -l "$APK_PATH" | grep -E "META-INF/.*\.(RSA|DSA|EC|SF)$"
-          fi
+          node scripts/verify-android-release.mjs
 
       - name: Upload Signed APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Signed AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Android Release Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-report
+          path: android-release-report.md
           if-no-files-found: error
           retention-days: 30
