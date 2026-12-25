@@ -78,8 +78,8 @@ function normalizeFingerprint(value) {
 
 function verifyApk(artifactPath) {
   const output = run(apksigner, ['verify', '--verbose', '--print-certs', artifactPath]);
-  const sha1Match = output.match(/Signer #1 certificate SHA-?1 digest:\s*([a-f0-9:]+)/i);
-  const sha256Match = output.match(/Signer #1 certificate SHA-?256 digest:\s*([a-f0-9:]+)/i);
+  const sha1Match = output.match(/certificate SHA-?1 digest:\s*([a-f0-9:]+)/i);
+  const sha256Match = output.match(/certificate SHA-?256 digest:\s*([a-f0-9:]+)/i);
   if (!sha256Match) {
     throw new Error(`Could not read the APK signer certificate SHA-256 fingerprint. apksigner output: ${output.trim().slice(0, 1000)}`);
   }
