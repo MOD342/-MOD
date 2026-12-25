@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,12 +37,15 @@ if (!apksigner) {
 }
 
 function run(command, args) {
-  try {
-    return execFileSync(command, args, { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch (error) {
-    const details = [error.stdout, error.stderr].filter(Boolean).join('\n').trim();
-    throw new Error(`${command} ${args.join(' ')} failed${details ? `:\n${details}` : '.'}`);
+  const result = spawnSync(command, args, { cwd: rootDir, encoding: 'utf8' });
+  const output = [result.stdout, result.stderr].filter(Boolean).join('\n');
+  if (result.error || result.status !== 0) {
+    const details = output.trim();
+    throw new Error(
+      `${command} ${args.join(' ')} failed${result.error ? `: ${result.error.message}` : ''}${details ? `:\n${details}` : '.'}`,
+    );
   }
+  return output;
 }
 
 function findArtifact(metadataPath, expectedType, expectedFile) {
@@ -88,7 +91,7 @@ function verifyApk(artifactPath) {
 }
 
 function verifyAab(artifactPath) {
-  const output = run('jarsigner', ['-verify', '-verbose', '-certs', artifactPath]);
+  const output = run('jarsigner', ['-verify', '-certs', artifactPath]);
   if (!/jar verified\./i.test(output)) {
     throw new Error('jarsigner did not report that the AAB signature is valid.');
   }
