@@ -876,6 +876,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     setResolvedIframeUrl(null);
     setDeadServerError(false);
     setExtractedStream(null);
+    setPreferDirectPlayer(true);
     if (warmTimerRef.current !== null) {
       window.clearTimeout(warmTimerRef.current);
       warmTimerRef.current = null;
@@ -903,16 +904,19 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       return;
     }
 
-    // Keep VK Video / Dailymotion inside their clean native multi-quality iframe players
+    // Keep VK Video / Dailymotion / OK.ru / Videa inside their clean native multi-quality iframe players.
+    // OK.ru & Videa sign direct CDN links to the extractor IP (403 on user's phone) and Videa serves VP9/WebM
+    // for 480p/1080p, whereas their official embeds have no X-Frame-Options/frame-ancestors restrictions.
     const keepNativeMultiIframe =
       lower.includes('vk.com') ||
       lower.includes('vkvideo') ||
-      lower.includes('dailymotion');
+      lower.includes('dailymotion') ||
+      lower.includes('ok.ru') ||
+      lower.includes('videa.hu');
 
     const isExtractableHost =
       !keepNativeMultiIframe &&
-      (lower.includes('ok.ru') ||
-        lower.includes('o4zpxow') ||
+      (lower.includes('o4zpxow') ||
         lower.includes('nku67qv') ||
         lower.includes('okvmwyc') ||
         lower.includes('4g.') ||
@@ -926,25 +930,40 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         lower.includes('drive.usercontent') ||
         lower.includes('docs.google.com/file') ||
         lower.includes('gdrive') ||
+        lower.includes('4shared') ||
         lower.includes('megamax') ||
         lower.includes('share4max') ||
         lower.includes('sendvid') ||
         lower.includes('mp4upload') ||
         lower.includes('yourupload') ||
-        lower.includes('videa.hu') ||
         lower.includes('vidmoly') ||
         lower.includes('mixdrop') ||
         lower.includes('vidoza') ||
         lower.includes('filemoon') ||
+        lower.includes('filelions') ||
+        lower.includes('vidhide') ||
         lower.includes('dood') ||
         lower.includes('d000d') ||
+        lower.includes('d0o0d') ||
+        lower.includes('ds2play') ||
         lower.includes('playmogo') ||
         lower.includes('voe.') ||
         lower.includes('lulustream') ||
+        lower.includes('luluvid') ||
         lower.includes('morencius') ||
         lower.includes('earnvids') ||
         lower.includes('asnwish') ||
         lower.includes('streamwish') ||
+        lower.includes('wishfast') ||
+        lower.includes('embedwish') ||
+        lower.includes('awish') ||
+        lower.includes('swish') ||
+        lower.includes('sfastwish') ||
+        lower.includes('flaswish') ||
+        lower.includes('obeywish') ||
+        lower.includes('cdnwish') ||
+        lower.includes('hgcloud') ||
+        lower.includes('dhcplay') ||
         lower.includes('uqload') ||
         lower.includes('streamtape'));
 
@@ -1561,9 +1580,42 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     setQualityPickerMode(null);
     setActionNotice(null);
 
+    const epTitle = `${unifiedAnimeTitle} - ${episode?.title || `الحلقة ${episode?.num || 1}`}`;
+    const safeFileName = `${(anime?.englishTitle || anime?.title || 'Anime').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-') || 'Anime'}-Ep-${episode?.num || 1}.mp4`;
+
+    // Instant reuse: if the active player already resolved a direct MP4 URL (same link that enables download in external players), use it immediately!
+    if (extractedStream?.sources && extractedStream.sources.length > 0) {
+      const directMp4Sources = extractedStream.sources.filter(
+        (src) => src.file && src.type !== 'iframe' && src.type !== 'hls',
+      );
+      const exactMatch =
+        selectedQuality === 'auto'
+          ? directMp4Sources[0]
+          : directMp4Sources.find((src) => matchQualityTierFromLabel(src.label) === selectedQuality);
+      if (exactMatch?.file) {
+        const absUrl = resolveAbsoluteApiUrlForExternalIntent(exactMatch.file);
+        const dlLoc = resolveDownloadFolderLocation({
+          itemType: 'episode',
+          workTitle: unifiedAnimeTitle,
+          englishTitle: anime?.englishTitle,
+          romajiTitle: anime?.romajiTitle,
+        });
+        void requestSystemStoragePermission();
+        await openDownloadManager(absUrl, safeFileName, 'video/mp4', dlLoc.relativeDir);
+        setActionNotice(`بدأ تجهيز التنزيل المباشر (${epTitle}).`);
+        return;
+      }
+    }
+
     const dlCandidates = servers.filter((s) => s.category === 'download').map((s) => s.url);
     const watchCandidates = servers.filter((s) => s.category !== 'download').map((s) => s.url);
-    const candidates = Array.from(new Set([...dlCandidates, ...watchCandidates])).filter(Boolean);
+    const candidates = Array.from(
+      new Set([
+        ...dlCandidates,
+        ...(activeServerUrl ? [activeServerUrl] : []),
+        ...watchCandidates,
+      ]),
+    ).filter(Boolean);
 
     if (candidates.length === 0) {
       setActionNotice('لا تتوفر روابط تنزيل لهذه الحلقة حالياً.');
@@ -2017,7 +2069,10 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
 
           {/* Embedded Server Player + Direct Stream + Ad/Redirect Shield + Natural Fullscreen */}
           {(() => {
-            const embedUrl = resolvedIframeUrl || activeServerUrl || '';
+            const rawEmbedUrl = resolvedIframeUrl || activeServerUrl || '';
+            const embedUrl = rawEmbedUrl.includes('ok.ru/video/')
+              ? rawEmbedUrl.replace(/ok\.ru\/video\/(\d+)/i, 'ok.ru/videoembed/$1')
+              : rawEmbedUrl;
             const canNativeHls =
               typeof document !== 'undefined' &&
               Boolean(document.createElement('video').canPlayType('application/vnd.apple.mpegurl'));
@@ -2179,13 +2234,14 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                         String(embedUrl || ''),
                       );
                       const useSandbox = playerAdShield && !isAntiSandboxHost;
+                      const needsOriginReferrer = /ok\.ru|vk\.com|vkvideo/i.test(String(embedUrl || ''));
                       return (
                         <iframe
                           key={`iframe_${embedUrl}_${useSandbox ? 'shield' : 'raw'}_${iframeReloadSeed}`}
                           src={embedUrl}
                           title={`${unifiedAnimeTitle} - ${activeServerLabel || 'المشغل'}`}
                           className="w-full h-full border-0 bg-black"
-                          referrerPolicy="no-referrer"
+                          referrerPolicy={needsOriginReferrer ? 'origin' : 'no-referrer'}
                           allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
                           allowFullScreen
                           sandbox={

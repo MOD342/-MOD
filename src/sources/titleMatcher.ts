@@ -260,6 +260,7 @@ export function cleanSearchQueryUnified(title: string): string {
     .replace(/\b(?:TV|ONA|OVA|Special|Movie|Dub|Dubbed|Sub)\b/gi, ' ')
     .replace(/(?:جميع\s*حلقات|اون\s*لاين|مترجمه?|مدبلجه?|انمي|فيلم|فلم|مانجا|مانهوا)/gi, ' ')
     .replace(/(?:الحلقه|حلقه)\s*\d+/gi, ' ')
+    .replace(/(?:^|\s)و?الاخيره?(?=$|\s)/gi, ' ')
     .replace(/(?:الموسم|الجزء|القسم)\s*(?:\d+|الاول|الثاني|الثالث|الرابع|الخامس|السادس|الاخير)/gi, ' ')
     .replace(/[:\-–_\\/]+/g, ' ')
     .replace(/\s+/g, ' ')
@@ -275,6 +276,7 @@ export function normalizeTitleForMatching(raw: string): string {
   return withArabicNums
     .replace(/\(\s*(?:19|20)\d{2}\s*\)/g, ' ')
     .replace(/(?:جميع\s*حلقات|اون\s*لاين|مترجمه?|مدبلجه?|انمي|مانجا|مانهوا)/gi, ' ')
+    .replace(/(?:^|\s)و?الاخيره?(?=$|\s)/gi, ' ')
     .replace(/[^a-z0-9\u0600-\u06FF\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

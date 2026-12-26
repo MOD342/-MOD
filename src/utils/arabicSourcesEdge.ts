@@ -13,6 +13,7 @@ import {
 } from '../sources/registry';
 import {
   cleanSearchQueryUnified,
+  pickBestTitleMatch,
   scoreTitleCandidateUnified,
 } from '../sources/titleMatcher';
 
@@ -36,7 +37,7 @@ export interface EdgeSourceEpisode {
 }
 
 export interface EdgeSourceAnimeDetails {
-  source: 'anime4up' | 'animenest' | 'animetna' | 'shahiid' | 'myseed' | 'spacepowerfan' | 'egydead';
+  source: 'anime4up' | 'animenest' | 'animetna' | 'ristoanime' | 'shahiid' | 'myseed' | 'spacepowerfan' | 'egydead';
   id: string;
   slug: string;
   title: string;
@@ -70,7 +71,7 @@ export interface EdgeRecentEpisodeItem {
   episode: string;
   imageUrl: string;
   link: string;
-  source: 'anime4up' | 'shahiid' | 'animenest' | 'animetna';
+  source: 'anime4up' | 'shahiid' | 'animenest' | 'animetna' | 'ristoanime';
   anilistId?: number;
   publishedAt?: string;
 }
@@ -98,6 +99,7 @@ export type EdgeSourceFetcher = (
 export const ANIME4UP_ORIGIN = 'https://animee4up.com';
 export const ANIMENEST_ORIGIN = 'https://www.animenest.co';
 export const ANIMETNA_ORIGIN = 'https://animetna.com';
+export const RISTOANIME_ORIGIN = 'https://ristoanime.cc';
 export const SHAHIID_ORIGIN = 'https://shahiid-anime.net';
 export const MYSEED_ORIGIN = 'https://myseed.sbs';
 export const SPACEPOWERFAN_ORIGIN = 'https://spacepowerfan.com';
@@ -106,6 +108,7 @@ export const EGYDEAD_ORIGIN = 'https://tv10.egydead.live';
 export const getAnime4upOrigin = () => getPrimarySourceOrigin('anime4up', ANIME4UP_ORIGIN);
 export const getAnimeNestOrigin = () => getPrimarySourceOrigin('animenest', ANIMENEST_ORIGIN);
 export const getAnimeTnaOrigin = () => getPrimarySourceOrigin('animetna', ANIMETNA_ORIGIN);
+export const getRistoAnimeOrigin = () => getPrimarySourceOrigin('ristoanime', RISTOANIME_ORIGIN);
 export const getShahiidOrigin = () => getPrimarySourceOrigin('shahiid', SHAHIID_ORIGIN);
 export const getMySeedOrigin = () => getPrimarySourceOrigin('myseed', MYSEED_ORIGIN);
 export const getSpacePowerFanOrigin = () => getPrimarySourceOrigin('spacepowerfan', SPACEPOWERFAN_ORIGIN);
@@ -116,6 +119,7 @@ function inferArabicSourceId(urlOrHost: string): string {
   if (h.includes('animee4up') || h.includes('anime4up')) return 'anime4up';
   if (h.includes('animenest')) return 'animenest';
   if (h.includes('animetna')) return 'animetna';
+  if (h.includes('ristoanime')) return 'ristoanime';
   if (h.includes('shahiid')) return 'shahiid';
   if (h.includes('myseed')) return 'myseed';
   if (h.includes('spacepowerfan')) return 'spacepowerfan';
@@ -332,8 +336,8 @@ export function isDeadLegacyHostUrl(url: string): boolean {
 function stripSourceSiteNamesFromLabel(raw: string): string {
   return (raw || '')
     .replace(/\(.*?\)|\[.*?\]/g, ' ')
-    .replace(/(?:anime4up|animenest|animetna|okanime|myseed|arabseed|spacepowerfan|egydead|witanime|animelek|xsanime|animerco|animewitcher|animeblkom|shahiid-?anime|shahid-?anime)/gi, ' ')
-    .replace(/(?:ماي\s*سيد|عرب\s*سيد|أوكي\s*أنمي|اوكي\s*انمي|أنمي\s*فور\s*أب|انمي\s*فور\s*اب|انميتنا|أنميتنا|أنمي\s*نيست|انمي\s*نيست|انمي\s*دار|سبيس\s*باور|إيجي\s*ديد|ايجي\s*ديد|ويت\s*أنمي|شاهد\s*أنمي|شاهد\s*انمي)/gi, ' ')
+    .replace(/(?:anime4up|animenest|animetna|ristoanime|okanime|myseed|arabseed|spacepowerfan|egydead|witanime|animelek|xsanime|animerco|animewitcher|animeblkom|shahiid-?anime|shahid-?anime)/gi, ' ')
+    .replace(/(?:ماي\s*سيد|عرب\s*سيد|أوكي\s*أنمي|اوكي\s*انمي|أنمي\s*فور\s*أب|انمي\s*فور\s*اب|انميتنا|أنميتنا|ريسطو\s*انمي|ريستو\s*انمي|أنمي\s*نيست|انمي\s*نيست|انمي\s*دار|سبيس\s*باور|إيجي\s*ديد|ايجي\s*ديد|ويت\s*أنمي|شاهد\s*أنمي|شاهد\s*انمي)/gi, ' ')
     .replace(/(?:^|\s)ال?(?:سيرفر|مشغل|تحميل|تنزيل|مباشر|احتياطي|السريع|السحابي|الرئيسي|العالمي|المتعدد|الاحتياطي|الإضافي|الاضافي)(?=\s|$)/gi, ' ')
     .replace(/\b(?:1080p|720p|480p|360p|fhd|hd|sd)\b/gi, ' ')
     .replace(/\s+/g, ' ')
@@ -4189,4 +4193,320 @@ export async function fetchAnimeTnaRecentEpisodesEdge(
     }
   }
   return [];
+}
+
+// ============================================================================
+// RistoAnime (ristoanime.cc) — Fast Arabic WordPress (TopAnime) Source
+// ============================================================================
+
+function normalizeRistoAnimeHostUrl(rawUrl: string): string {
+  let clean = decodeHtmlEntitiesEdge(String(rawUrl || '')).trim();
+  if (clean.startsWith('//')) clean = `https:${clean}`;
+  // Strip stray ".html" suffix added by RistoAnime theme on mega.nz and sendvid embeds
+  if (/mega\.nz\/embed\/[^"'#]+#[^"']+\.html$/i.test(clean)) {
+    clean = clean.replace(/\.html$/i, '');
+  } else if (/(?:sendvid\.com\/embed|hgcloud\.[a-z]+\/e|dhcplay\.[a-z]+\/e|voe\.[a-z]+\/e)\/[a-z0-9_-]+\.html$/i.test(clean)) {
+    clean = clean.replace(/\.html$/i, '');
+  }
+  // Strip malformed mirror query string appended on uqload.vc embeds (e.g. ?e16.uqload.vc/i/...)
+  if (/uqload\.vc\/e\/[a-z0-9_-]+\?e\d+\.uqload\.vc\//i.test(clean)) {
+    clean = clean.split('?')[0];
+  }
+  return clean;
+}
+
+function cleanRistoAnimeDisplayTitle(raw: string): string {
+  return decodeHtmlEntitiesEdge(stripHtmlTagsEdge(raw || ''))
+    .replace(/جميع\s*حلقات/gi, ' ')
+    .replace(/(?:^|\s)(?:مسلسلات|افلام|أفلام)\s*(?:انمي|أنمي)?(?=\s|$)/gi, ' ')
+    .replace(/(?:^|\s)(?:انمي|أنمي|فيلم|فلم)(?=\s|$)/gi, ' ')
+    .replace(/(?:الحلقة|حلقة)\s*\d+(?:\.\d+)?/gi, ' ')
+    .replace(/(?:^|\s)و?الأخيرة(?=\s|$)|(?:^|\s)و?الاخيرة(?=\s|$)/gi, ' ')
+    .replace(/(?:^|\s)مترجم[ةه]?(?=\s|$)|(?:^|\s)مدبلج[ةه]?(?=\s|$)/gi, ' ')
+    .replace(/(?:أون|اون)\s*لاين/gi, ' ')
+    .replace(/&#(?:8220|8221|8216|8217);|[“”‘’]/g, '"')
+    .replace(/\s*\|\s*ristoanime.*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseRistoAnimeWatchAndDownloadHtml(watchHtml: string, downloadHtml = ''): EdgeSourceServer[] {
+  const out: EdgeSourceServer[] = [];
+  const seen = new Set<string>();
+
+  const addLink = (rawUrl: string, rawLabel: string, category: 'watch' | 'download') => {
+    const clean = normalizeRistoAnimeHostUrl(rawUrl);
+    if (!clean || !parseSafeEdgePublicUrl(clean)) return;
+    if (/ristoanime\./i.test(clean)) return;
+    if (isDeadLegacyHostUrl(clean) || isAdShortenerUrl(clean)) return;
+    const key = `${category}:${clean}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const serverName = normalizeArabicHostName(rawLabel, clean);
+    const quality: EdgeSourceServerQuality = isMultiQualityWatchHost(serverName, clean)
+      ? 'multi'
+      : mapHostQualityEdge(rawLabel);
+    out.push({
+      serverName,
+      url: clean,
+      type: /\.(?:mp4|mkv)(?:$|[?#])/i.test(clean) ? 'direct' : 'iframe',
+      quality,
+      category,
+      source: 'ristoanime',
+    });
+  };
+
+  if (watchHtml) {
+    const ulMatch = watchHtml.match(/<ul[^>]+id=["']watch["'][^>]*>([\s\S]*?)<\/ul>/i);
+    const scope = ulMatch ? ulMatch[1] : watchHtml;
+    const liRe = /<li\b[^>]*data-watch=["']([^"']+)["'][^>]*>([\s\S]*?)<\/li>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = liRe.exec(scope)) !== null) {
+      addLink(m[1], stripHtmlTagsEdge(m[2] || ''), 'watch');
+    }
+  }
+
+  if (downloadHtml) {
+    const dlBlock = downloadHtml.match(/ServersList\s+Download[\s\S]*?<\/ul>/i);
+    if (dlBlock) {
+      const aRe = /<a\b[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+      let am: RegExpExecArray | null;
+      while ((am = aRe.exec(dlBlock[0])) !== null) {
+        const em = am[2].match(/<em>([^<]+)<\/em>/i)?.[1] || '';
+        addLink(am[1], em || stripHtmlTagsEdge(am[2] || ''), 'download');
+      }
+    }
+  }
+
+  return normalizeArabicServerList(out);
+}
+
+async function fetchRistoEpisodeServersByPageUrl(
+  episodePageUrl: string,
+  origin: string,
+  fetcher: EdgeSourceFetcher,
+): Promise<EdgeSourceServer[]> {
+  const baseUrl = String(episodePageUrl || '').trim().replace(/\/(?:watch|download)\/?$/i, '').replace(/\/+$/, '');
+  if (!baseUrl || !parseSafeEdgePublicUrl(baseUrl)) return [];
+  const watchUrl = `${baseUrl}/watch`;
+  const dlUrl = `${baseUrl}/download`;
+  const headers = { Referer: `${baseUrl}/` };
+
+  const [watchRes, dlRes] = await Promise.all([
+    fetcher(watchUrl, { headers, timeoutMs: 4800 }).catch(() => null),
+    fetcher(dlUrl, { headers, timeoutMs: 4200 }).catch(() => null),
+  ]);
+
+  const parsed = parseRistoAnimeWatchAndDownloadHtml(
+    watchRes?.ok ? watchRes.text : '',
+    dlRes?.ok ? dlRes.text : '',
+  );
+  if (parsed.length > 0) {
+    recordSourceSuccess('ristoanime', origin);
+  }
+  return parsed;
+}
+
+export async function extractRistoAnimeEpisodeServersEdge(
+  epIdOrUrl: string,
+  candidateTitles: string[],
+  epNum: string,
+  seasonNumber = 1,
+  fetcher: EdgeSourceFetcher = defaultEdgeFetcher,
+  alternateEpNums: string[] = [],
+): Promise<EdgeSourceServer[]> {
+  if (!isSourceEnabled('ristoanime') || isSourceCircuitOpen('ristoanime')) return [];
+  const origins = getSourceOrigins('ristoanime', { fallbackOrigins: [RISTOANIME_ORIGIN] });
+  if (origins.length === 0) return [];
+  const origin = origins[0];
+
+  if (epIdOrUrl.startsWith('rst_ep__')) {
+    const decoded = decodeBase64Utf8Edge(epIdOrUrl.slice('rst_ep__'.length)).trim();
+    if (decoded && parseSafeEdgePublicUrl(decoded)) {
+      const directServers = await fetchRistoEpisodeServersByPageUrl(decoded, origin, fetcher);
+      if (directServers.length > 0) return directServers;
+    }
+  } else if (/^https?:\/\/[^/]*ristoanime\./i.test(epIdOrUrl)) {
+    const directServers = await fetchRistoEpisodeServersByPageUrl(epIdOrUrl, origin, fetcher);
+    if (directServers.length > 0) return directServers;
+  }
+
+  const epTargets = Array.from(
+    new Set([String(parseInt(epNum, 10) || epNum || '1'), ...alternateEpNums].filter(Boolean)),
+  );
+  const queries = Array.from(
+    new Set(
+      (candidateTitles || [])
+        .map((t) => cleanSearchQueryUnified(t))
+        .filter((t) => t.length >= 2),
+    ),
+  ).slice(0, 2);
+
+  if (queries.length === 0) return [];
+
+  for (const q of queries) {
+    try {
+      const ajaxRes = await fetcher(`${origin}/wp-content/themes/TopAnime/Ajaxt/Searching.php`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          'X-Requested-With': 'XMLHttpRequest',
+          Referer: `${origin}/`,
+        },
+        body: `search=${encodeURIComponent(q)}`,
+        timeoutMs: 4500,
+      });
+
+      if (!ajaxRes?.ok || !ajaxRes.text) {
+        recordSourceFailure('ristoanime', `search HTTP ${ajaxRes?.status || 0}`, origin);
+        continue;
+      }
+
+      const candidates: Array<{ title: string; url: string; slug: string; year?: number }> = [];
+      const seenUrls = new Set<string>();
+      const liRe = /<li>([\s\S]*?)<\/li>/gi;
+      let lm: RegExpExecArray | null;
+      while ((lm = liRe.exec(ajaxRes.text)) !== null) {
+        const block = lm[1] || '';
+        const hrefMatch = block.match(/<h1[^>]*>\s*<a[^>]+href=["'](https?:\/\/[^"']*ristoanime\.[^"']*\/series\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+        if (!hrefMatch) continue;
+        const url = hrefMatch[1].trim();
+        if (seenUrls.has(url)) continue;
+        seenUrls.add(url);
+        const rawTitle = stripHtmlTagsEdge(hrefMatch[2] || '');
+        const cleanTitle = cleanRistoAnimeDisplayTitle(rawTitle);
+        const altTitle = cleanRistoAnimeDisplayTitle(block.match(/<img[^>]+alt=["']([^"']+)["']/i)?.[1] || '');
+        const yearNum = Number(block.match(/\/release-year\/(\d{4})\//i)?.[1] || 0) || undefined;
+        let slug = '';
+        try {
+          slug = decodeURIComponent(new URL(url).pathname).replace(/^\/series\//i, '').replace(/\/+$/, '');
+        } catch {}
+        candidates.push({
+          title: cleanTitle || altTitle || rawTitle,
+          url,
+          slug,
+          year: yearNum,
+        });
+      }
+
+      if (candidates.length === 0) continue;
+
+      const best = pickBestTitleMatch(candidateTitles, candidates, {
+        preferredSeasonNum: seasonNumber,
+        minScore: 48,
+      });
+      if (!best.item) continue;
+
+      const seriesRes = await fetcher(best.item.url, {
+        headers: { Referer: `${origin}/` },
+        timeoutMs: 4800,
+      }).catch(() => null);
+      if (!seriesRes?.ok || !seriesRes.text) continue;
+
+      const epBlock = seriesRes.text.match(/class=["'][^"']*EpisodesList[^"']*["'][\s\S]*/i)?.[0] || seriesRes.text;
+      const epLinks: Array<{ url: string; num: string }> = [];
+      const epRe = /<a\b[^>]+href=["'](https?:\/\/[^"']*ristoanime\.[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+      let em: RegExpExecArray | null;
+      while ((em = epRe.exec(epBlock)) !== null) {
+        const epUrl = em[1].trim();
+        if (/\/series\/|\/category\/|\/genre\/|\/release-year\/|\/tag\//i.test(epUrl)) continue;
+        let decodedPath = epUrl;
+        try {
+          decodedPath = decodeURIComponent(epUrl);
+        } catch {}
+        const label = stripHtmlTagsEdge(em[2] || '');
+        const numMatch =
+          label.match(/(?:الحلقة|حلقة)\s*(\d+(?:\.\d+)?)/i)?.[1] ||
+          decodedPath.match(/(?:الحلقة|حلقة)[-\s]*(\d+(?:\.\d+)?)/i)?.[1] ||
+          '';
+        if (numMatch) {
+          epLinks.push({ url: epUrl, num: String(parseInt(numMatch, 10) || numMatch) });
+        }
+      }
+
+      for (const targetEp of epTargets) {
+        const found = epLinks.find((e) => e.num === String(parseInt(targetEp, 10) || targetEp));
+        if (!found) continue;
+        const servers = await fetchRistoEpisodeServersByPageUrl(found.url, origin, fetcher);
+        if (servers.length > 0) return servers;
+      }
+    } catch (err: any) {
+      recordSourceFailure('ristoanime', err?.message || 'extract error', origin);
+    }
+  }
+
+  return [];
+}
+
+export async function fetchRistoAnimeRecentEpisodesEdge(
+  page = 1,
+  fetcher: EdgeSourceFetcher = defaultEdgeFetcher,
+): Promise<EdgeRecentEpisodeItem[]> {
+  if (!isSourceEnabled('ristoanime') || isSourceCircuitOpen('ristoanime')) return [];
+  const safePage = Math.max(1, Math.floor(Number(page) || 1));
+  const origins = getSourceOrigins('ristoanime', { fallbackOrigins: [RISTOANIME_ORIGIN] });
+  if (origins.length === 0) return [];
+  const origin = origins[0];
+
+  const targetUrl = safePage <= 1 ? `${origin}/` : `${origin}/page/${safePage}/`;
+  try {
+    const res = await fetcher(targetUrl, {
+      headers: { Referer: `${origin}/` },
+      timeoutMs: 5200,
+    });
+    if (!res?.ok || !res.text) {
+      recordSourceFailure('ristoanime', `recent HTTP ${res?.status || 0}`, origin);
+      return [];
+    }
+
+    const out: EdgeRecentEpisodeItem[] = [];
+    const seen = new Set<string>();
+    const aRe = /<a\b[^>]+href=["'](https?:\/\/[^"']*ristoanime\.[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = aRe.exec(res.text)) !== null) {
+      const href = m[1].trim();
+      if (/\/(?:series|movies|views|filtering|time|contactus|dmca|privacy-policy|anime4up|witanime|category|genre|tag|release-year|wp-content)\//i.test(href)) {
+        continue;
+      }
+      let decodedHref = href;
+      try {
+        decodedHref = decodeURIComponent(href);
+      } catch {}
+      if (!/(?:الحلقة|حلقة)/i.test(decodedHref)) continue;
+      if (seen.has(href)) continue;
+
+      const inner = m[2] || '';
+      const epNum =
+        decodedHref.match(/(?:الحلقة|حلقة)[-\s]*(\d+(?:\.\d+)?)/i)?.[1] ||
+        stripHtmlTagsEdge(inner).match(/(?:الحلقة|حلقة)\s*(\d+(?:\.\d+)?)/i)?.[1] ||
+        '';
+      if (!epNum) continue;
+
+      const rawText = stripHtmlTagsEdge(inner).replace(/^مسلسلات\s*انمي\s*/i, '').trim();
+      const title = cleanRistoAnimeDisplayTitle(rawText);
+      if (!title || title.length < 2 || /مدبلج|\bdub(?:bed)?\b/i.test(rawText)) continue;
+
+      seen.add(href);
+      let imageUrl = inner.match(/<img[^>]+(?:data-image|data-src|src)=["'](https?:\/\/[^"']+)["']/i)?.[1]?.trim() || '';
+      if (imageUrl && !parseSafeEdgePublicUrl(imageUrl)) imageUrl = '';
+
+      out.push({
+        id: `rst_ep__${encodeBase64UrlUtf8Edge(href)}`,
+        title,
+        episode: String(parseInt(epNum, 10) || epNum),
+        imageUrl,
+        link: href,
+        source: 'ristoanime',
+      });
+      if (out.length >= 24) break;
+    }
+
+    if (out.length > 0) {
+      recordSourceSuccess('ristoanime', origin);
+    }
+    return out;
+  } catch (err: any) {
+    recordSourceFailure('ristoanime', err?.message || 'recent fetch error', origin);
+    return [];
+  }
 }

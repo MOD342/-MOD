@@ -221,6 +221,17 @@ export async function saveEconomyConfig(next: Partial<EconomyConfig>): Promise<E
   }
   try {
     await setDoc(doc(db, 'globalSettings', 'economyConfig'), firestorePayload, { merge: true });
+    // Keep monetization doc ad reward fields aligned with economy config
+    setDoc(
+      doc(db, 'globalSettings', 'monetization'),
+      {
+        rewardCoins: normalized.adRewardCoins,
+        rewardXp: normalized.adRewardXp,
+        dailyLimit: normalized.adDailyLimit,
+        updatedAt: normalized.updatedAt,
+      },
+      { merge: true },
+    ).catch(() => {});
     memoryConfig = normalized;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));

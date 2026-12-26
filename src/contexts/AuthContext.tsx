@@ -24,7 +24,7 @@ import {
 import { auth, db } from '../firebase';
 import { doc, getDoc, setDoc, serverTimestamp, updateDoc, onSnapshot, collection, getDocs, deleteDoc } from 'firebase/firestore';
 import { updateDailyStreak } from '../services/gamificationService';
-import { moderationService, RoleLevel, isStaffEmail } from '../services/moderationService';
+import { moderationService, RoleLevel, isStaffEmail, isPermanentOwnerIdentity } from '../services/moderationService';
 import { notificationsService } from '../services/notificationsService';
 import { listService } from '../services/listService';
 import { clientCache } from '../utils/clientCache';
@@ -260,7 +260,9 @@ export const useAuth = () => useContext(AuthContext);
 export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }) => {
   const [user, setUser] = useState<AppUser | null>(null);
   const [userData, setUserData] = useState<any | null>(null);
-  const [userRole, setUserRole] = useState<RoleLevel>(() => isStaffEmail(auth.currentUser?.email) ? 'owner' : 'user');
+  const [userRole, setUserRole] = useState<RoleLevel>(() =>
+    isPermanentOwnerIdentity(auth.currentUser?.uid, auth.currentUser?.email, auth.currentUser?.emailVerified) ? 'owner' : 'user'
+  );
   const [banInfo, setBanInfo] = useState<{ isBanned: boolean; reason?: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [runtimeEnv, setRuntimeEnv] = useState<DetectedRuntimeEnvironment>(() => detectRuntimeEnvironment());
@@ -455,7 +457,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
           emailVerified: u.emailVerified,
           providerIds: u.providerData?.map(p => p.providerId) || []
         });
-        if (isStaffEmail(u.email)) {
+        if (isPermanentOwnerIdentity(u.uid, u.email, u.emailVerified)) {
           setUserRole('owner');
         }
       } else {
@@ -475,7 +477,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
         // Enforce real-time ban checking (permanent owners cannot be locked out)
         const banRef = doc(db, 'bannedUsers', u.uid);
         unsubBan = onSnapshot(banRef, (banSnap) => {
-          if (banSnap.exists() && !isStaffEmail(u.email)) {
+          if (banSnap.exists() && !isPermanentOwnerIdentity(u.uid, u.email, u.emailVerified)) {
             setBanInfo({ isBanned: true, reason: banSnap.data()?.reason || 'مخالفة قوانين المنصة ودليله السلوكي.' });
           } else {
             setBanInfo(null);
@@ -580,7 +582,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
           });
           
           const roleData = await moderationService.getCurrentUserRole(u);
-          setUserRole(isStaffEmail(u.email) ? 'owner' : roleData);
+          setUserRole(isPermanentOwnerIdentity(u.uid, u.email, u.emailVerified) ? 'owner' : roleData);
 
           // Migrate any guest local lists/entries saved before login into Firestore cloud storage
           import('../services/listService')
@@ -605,7 +607,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
              displayName: u.displayName || u.email?.split('@')[0] || 'أوتاكو الرائع',
              email: u.email || '',
              photoURL: u.photoURL || '',
-             role: isStaffEmail(u.email) ? 'owner' : 'user',
+             role: isPermanentOwnerIdentity(u.uid, u.email, u.emailVerified) ? 'owner' : 'user',
              createdAt: new Date().toISOString(),
              xp: 0,
              level: 1,
@@ -622,7 +624,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
              lastActiveDate: new Date().toISOString().split('T')[0]
            };
            setUserData(fallbackData);
-           setUserRole(isStaffEmail(u.email) ? 'owner' : fallbackData.role);
+           setUserRole(isPermanentOwnerIdentity(u.uid, u.email, u.emailVerified) ? 'owner' : fallbackData.role);
            setLoading(false);
         }
       } else {

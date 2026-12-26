@@ -203,6 +203,86 @@ function videaRc4(data: Buffer, key: Buffer): Buffer {
   return out;
 }
 
+const DEFAULT_VIDEA_STATIC_SECRET =
+  "xHb0ZvME5q8CBcoQi6AngerDu3FGO9fkUlwPmLVY_RTzj2hJIS4NasXWKy1td7p";
+
+async function fetchVideaXmlSources(
+  vcode: string,
+  xt: string,
+  staticSecret: string,
+): Promise<{ file: string; label: string; type: string; mimeType: string }[]> {
+  const seed = crypto.randomBytes(6).toString("base64url").slice(0, 8);
+  let rKeys = ["e", "a", "g", "j", "d", "c", "h", "i", "b", "f"];
+  const c: Record<string, string> = {};
+  for (let i = 0; i < xt.length; i++) {
+    const k = rKeys[Math.floor(i / 8) + 1];
+    if (i % 8 === 0) c[k] = "";
+    c[k] += xt[i];
+  }
+  c.e = seed;
+
+  const d = (c.a || "") + (c.g || "") + (c.j || "") + (c.d || "");
+  const u = (c.c || "") + (c.h || "") + (c.i || "") + (c.b || "");
+  let mixed = "";
+  for (let i = 0; i < d.length; i++) {
+    const idx = i - (staticSecret.indexOf(d.charAt(i)) - 31);
+    mixed += u.charAt(idx);
+  }
+  rKeys = ["f", "h", "c", "b", "i"];
+  for (let i = 0; i < mixed.length; i++) {
+    const k = rKeys[Math.floor(i / 8) + 1];
+    if (i % 8 === 0) c[k] = "";
+    c[k] += mixed.charAt(i);
+  }
+
+  const xmlUrl = `https://videa.hu/player/xml?v=${encodeURIComponent(vcode)}&_s=${encodeURIComponent(c.e)}&_t=${encodeURIComponent((c.h || "") + (c.c || ""))}`;
+  const xmlResp = await fetchWithTimeout(
+    xmlUrl,
+    { headers: { "User-Agent": STREAM_UA, Referer: `https://videa.hu/player?v=${vcode}` } },
+    5000,
+  );
+  if (!xmlResp.ok) return [];
+  const xs = xmlResp.headers.get("x-videa-xs") || "";
+  const rawBody = await xmlResp.text();
+  let plainXml = rawBody;
+  if (!rawBody.trim().startsWith("<") && xs) {
+    c.f = xs;
+    const rc4Key = Buffer.from((c.b || "") + (c.i || "") + (c.e || "") + c.f, "utf8");
+    plainXml = videaRc4(Buffer.from(rawBody, "base64"), rc4Key).toString("utf8");
+  }
+
+  const results: { file: string; label: string; type: string; mimeType: string; resScore: number }[] = [];
+  const srcRegex = /<video_source([^>]*)>([^<]+)<\/video_source>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = srcRegex.exec(plainXml)) !== null) {
+    const attrs = m[1];
+    let srcPath = m[2].trim().replace(/&amp;/g, "&");
+    const name = attrs.match(/name=["']([^"']+)["']/i)?.[1] || "360p";
+    const exp = attrs.match(/exp=["']([^"']+)["']/i)?.[1] || "";
+    const mimeType = attrs.match(/mimetype=["']([^"']+)["']/i)?.[1] || "video/mp4";
+    const hashMatch = plainXml.match(new RegExp(`<hash_value_${name}>([^<]+)</hash_value_${name}>`, "i"));
+    const md5 = hashMatch?.[1]?.trim() || "";
+    if (srcPath.startsWith("//")) srcPath = `https:${srcPath}`;
+    else if (srcPath.startsWith("/")) srcPath = `https://videa.hu${srcPath}`;
+    const sep = srcPath.includes("?") ? "&" : "?";
+    const finalUrl = md5 && exp ? `${srcPath}${sep}md5=${encodeURIComponent(md5)}&expires=${encodeURIComponent(exp)}` : srcPath;
+
+    const numRes = parseInt(name.replace(/\D+/g, "") || "360", 10);
+    const isWebm = mimeType.toLowerCase().includes("webm");
+    const mp4TieBreaker = isWebm ? 0 : 5;
+    results.push({
+      file: finalUrl,
+      label: name,
+      type: isWebm ? "webm" : "mp4",
+      mimeType,
+      resScore: numRes * 10 + mp4TieBreaker,
+    });
+  }
+
+  results.sort((a, b) => b.resScore - a.resScore);
+  return results.map(({ file, label, type, mimeType }) => ({ file, label, type, mimeType }));
+}
+
 export async function extractVideaDirectSources(
   videaUrl: string,
 ): Promise<{ file: string; label: string; type: string; mimeType: string }[]> {
@@ -224,94 +304,32 @@ export async function extractVideaDirectSources(
     if (!xtMatch || xtMatch[1].length < 64) return [];
     const xt = xtMatch[1];
 
-    const staticSecret = await serverCache.getOrFetch<string>(
-      "videa_player_secret_v1",
-      async () => {
-        try {
-          const jsPath = html.match(/src=["'](\/static\/uis\/player\/js\/VideaPlayerClasses\.min\.js[^"']*)["']/)?.[1];
-          if (jsPath) {
-            const jr = await fetchWithTimeout(`https://videa.hu${jsPath}`, { headers: { "User-Agent": STREAM_UA } }, 4500);
-            if (jr.ok) {
-              const jt = await jr.text();
-              const sec = jt.match(/processEmbedParams\([^,]+,[^,]+,[^,]+,\s*["']([A-Za-z0-9_-]{64})["']\)/)?.[1];
-              if (sec) return sec;
+    const cachedSecret =
+      (await serverCache.get<string>("videa_player_secret_v2", false)) ||
+      DEFAULT_VIDEA_STATIC_SECRET;
+    let sources = await fetchVideaXmlSources(vcode, xt, cachedSecret);
+    if (sources.length > 0) return sources;
+
+    // Fallback: refresh secret from player JS only when XML decryption fails (current secret is 63 chars)
+    try {
+      const jsPath = html.match(/src=["'](\/static\/uis\/player\/js\/VideaPlayerClasses\.min\.js[^"']*)["']/)?.[1];
+      if (jsPath) {
+        const jr = await fetchWithTimeout(`https://videa.hu${jsPath}`, { headers: { "User-Agent": STREAM_UA } }, 4500);
+        if (jr.ok) {
+          const jt = await jr.text();
+          const sec = jt.match(/processEmbedParams\([^,]+,[^,]+,[^,]+,\s*["']([A-Za-z0-9_-]{60,68})["']\)/)?.[1];
+          if (sec && sec !== cachedSecret) {
+            sources = await fetchVideaXmlSources(vcode, xt, sec);
+            if (sources.length > 0) {
+              await serverCache.set("videa_player_secret_v2", sec, 12 * 60 * 60 * 1000);
+              return sources;
             }
           }
-        } catch (_) {}
-        return "xHb0ZvME5q8CBcoQi6AngerDu3FGO9fkUlwPmLVY_RTzj2hJIS4NasXWKy1td7p";
-      },
-      12 * 60 * 60 * 1000,
-    );
+        }
+      }
+    } catch (_) {}
 
-    const seed = crypto.randomBytes(6).toString("base64url").slice(0, 8);
-    let rKeys = ["e", "a", "g", "j", "d", "c", "h", "i", "b", "f"];
-    const c: Record<string, string> = {};
-    for (let i = 0; i < xt.length; i++) {
-      const k = rKeys[Math.floor(i / 8) + 1];
-      if (i % 8 === 0) c[k] = "";
-      c[k] += xt[i];
-    }
-    c.e = seed;
-
-    const d = (c.a || "") + (c.g || "") + (c.j || "") + (c.d || "");
-    const u = (c.c || "") + (c.h || "") + (c.i || "") + (c.b || "");
-    let mixed = "";
-    for (let i = 0; i < d.length; i++) {
-      const idx = i - (staticSecret.indexOf(d.charAt(i)) - 31);
-      mixed += u.charAt(idx);
-    }
-    rKeys = ["f", "h", "c", "b", "i"];
-    for (let i = 0; i < mixed.length; i++) {
-      const k = rKeys[Math.floor(i / 8) + 1];
-      if (i % 8 === 0) c[k] = "";
-      c[k] += mixed.charAt(i);
-    }
-
-    const xmlUrl = `https://videa.hu/player/xml?v=${encodeURIComponent(vcode)}&_s=${encodeURIComponent(c.e)}&_t=${encodeURIComponent((c.h || "") + (c.c || ""))}`;
-    const xmlResp = await fetchWithTimeout(
-      xmlUrl,
-      { headers: { "User-Agent": STREAM_UA, Referer: `https://videa.hu/player?v=${vcode}` } },
-      5000,
-    );
-    if (!xmlResp.ok) return [];
-    const xs = xmlResp.headers.get("x-videa-xs") || "";
-    const rawBody = await xmlResp.text();
-    let plainXml = rawBody;
-    if (!rawBody.trim().startsWith("<") && xs) {
-      c.f = xs;
-      const rc4Key = Buffer.from((c.b || "") + (c.i || "") + (c.e || "") + c.f, "utf8");
-      plainXml = videaRc4(Buffer.from(rawBody, "base64"), rc4Key).toString("utf8");
-    }
-
-    const results: { file: string; label: string; type: string; mimeType: string; resScore: number }[] = [];
-    const srcRegex = /<video_source([^>]*)>([^<]+)<\/video_source>/gi;
-    let m: RegExpExecArray | null;
-    while ((m = srcRegex.exec(plainXml)) !== null) {
-      const attrs = m[1];
-      let srcPath = m[2].trim().replace(/&amp;/g, "&");
-      const name = attrs.match(/name=["']([^"']+)["']/i)?.[1] || "360p";
-      const exp = attrs.match(/exp=["']([^"']+)["']/i)?.[1] || "";
-      const mimeType = attrs.match(/mimetype=["']([^"']+)["']/i)?.[1] || "video/mp4";
-      const hashMatch = plainXml.match(new RegExp(`<hash_value_${name}>([^<]+)</hash_value_${name}>`, "i"));
-      const md5 = hashMatch?.[1]?.trim() || "";
-      if (srcPath.startsWith("//")) srcPath = `https:${srcPath}`;
-      else if (srcPath.startsWith("/")) srcPath = `https://videa.hu${srcPath}`;
-      const sep = srcPath.includes("?") ? "&" : "?";
-      const finalUrl = md5 && exp ? `${srcPath}${sep}md5=${encodeURIComponent(md5)}&expires=${encodeURIComponent(exp)}` : srcPath;
-
-      const numRes = parseInt(name.replace(/\D+/g, "") || "360", 10);
-      const mp4TieBreaker = mimeType.includes("mp4") ? 5 : 0;
-      results.push({
-        file: finalUrl,
-        label: name,
-        type: "mp4",
-        mimeType,
-        resScore: numRes * 10 + mp4TieBreaker,
-      });
-    }
-
-    results.sort((a, b) => b.resScore - a.resScore);
-    return results.map(({ file, label, type, mimeType }) => ({ file, label, type, mimeType }));
+    return [];
   } catch {
     return [];
   }
@@ -756,12 +774,13 @@ export async function extractDirectStream(
         sources: [{ file: targetUrl, label: "FHD", type: "iframe" }],
       };
     }
+    const isExplicitlyDeadOkRu = (rawHtml: string): boolean =>
+      /Видео не найдено|видео удалено|видео заблокировано|video not found|has been deleted|has been removed|blocked by copyright|доступ к видео ограничен/i.test(
+        rawHtml,
+      );
     if (
       isDeadEmbedHtml(html) ||
-      (targetUrl.includes("ok.ru") &&
-        html.includes("AnonymVKIDAutologin") &&
-        !html.includes("data-options") &&
-        !html.includes("flashvars"))
+      (targetUrl.includes("ok.ru") && isExplicitlyDeadOkRu(html))
     ) {
       return { directUrl: "", type: "iframe", sources: [], isDead: true };
     }
@@ -1366,7 +1385,7 @@ export async function extractDirectStream(
     }
 
     // 4. دعم سيرفر Doodstream و d000d تلقائياً بقراءة الـ MD5 الراجع
-    if (currentUrl.includes("dood") || currentUrl.includes("d000d")) {
+    if (/dood|d000d|d0o0d|ds2play|playmogo/.test(currentUrl)) {
       const direct = await extractDoodstreamLink(
         currentUrl,
         combinedCodeToScan,
@@ -1450,16 +1469,15 @@ export async function extractDirectStream(
       };
     }
 
-    if (
-      currentUrl.includes("ok.ru") &&
-      !html.includes("data-options") &&
-      !html.includes("flashvars")
-    ) {
+    if (currentUrl.includes("ok.ru") && isExplicitlyDeadOkRu(html)) {
       return { directUrl: "", type: "iframe", sources: [], isDead: true };
     }
 
     // If no direct MP4/M3U8 was unpacked from the host, return the actual embed/nested iframe URL so the player renders the real server!
-    const embedFallbackUrl = nestedIframeUrl || currentUrl || targetUrl;
+    const rawEmbedFallbackUrl = nestedIframeUrl || currentUrl || targetUrl;
+    const embedFallbackUrl = rawEmbedFallbackUrl.includes("ok.ru/video/")
+      ? rawEmbedFallbackUrl.replace(/ok\.ru\/video\/(\d+)/i, "ok.ru/videoembed/$1")
+      : rawEmbedFallbackUrl;
     return {
       directUrl: embedFallbackUrl,
       type: "iframe",

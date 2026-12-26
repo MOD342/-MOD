@@ -45,11 +45,18 @@ import {
   Zap
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { moderationService, RoleLevel, GlobalRole, ModPermissions, AuditLogEntry, PromoCodeEntry, isStaffEmail, getAdminAuthHeaders, ServerVerifiedSession } from '../services/moderationService';
+import { moderationService, RoleLevel, GlobalRole, ModPermissions, AuditLogEntry, PromoCodeEntry, isPermanentOwnerIdentity, getAdminAuthHeaders, ServerVerifiedSession } from '../services/moderationService';
+import {
+  DEFAULT_STARTIO_APP_ID,
+  DEFAULT_STARTIO_PLACEMENTS,
+  normalizeStartIoPlacements,
+  saveCachedStartIoConfig,
+  type StartIoPlacements,
+} from '../services/startIoService';
 import { notificationsService } from '../services/notificationsService';
 import { Recommendation } from '../services/animeInteractionService';
 import { auth, db } from '../firebase';
-import { collection, query, limit, onSnapshot, doc, getDoc, updateDoc, deleteDoc, deleteField, increment, serverTimestamp, arrayUnion, arrayRemove, addDoc } from 'firebase/firestore';
+import { collection, query, limit, onSnapshot, doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, increment, serverTimestamp, arrayUnion, arrayRemove, addDoc } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { AdminDashboardProvider } from './admin/AdminDashboardContext';
 import { AdminOverviewTab } from './admin/AdminOverviewTab';
@@ -119,7 +126,9 @@ export default function AdminDashboardView({
   const display = useDeviceDisplay();
   const { customItems } = useStoreCatalog();
   const allKnownStoreItems = useMemo(() => getAllKnownStoreItems().filter((i) => i.type !== 'aura'), [customItems]);
-  const isDirectStaff = isStaffEmail(authUser?.email) || isStaffEmail(auth.currentUser?.email);
+  const isDirectStaff =
+    isPermanentOwnerIdentity(authUser?.uid || authUser?.id, authUser?.email, authUser?.emailVerified) ||
+    isPermanentOwnerIdentity(auth.currentUser?.uid, auth.currentUser?.email, auth.currentUser?.emailVerified);
   const [role, setRole] = useState<RoleLevel | null>(
     isDirectStaff ? 'owner' : contextRole && contextRole !== 'user' ? contextRole : null
   );
@@ -284,12 +293,19 @@ export default function AdminDashboardView({
   const [helpTelegramUrl, setHelpTelegramUrl] = useState('https://t.me/+St876s24-2I4N2U0');
   const [groupTelegramUrl, setGroupTelegramUrl] = useState('https://t.me/+pW720892GZRkN2I0');
   const [donateTelegramUrl, setDonateTelegramUrl] = useState('https://t.me/Mod_342');
-  const [monetizationMode, setMonetizationMode] = useState<'simulation' | 'direct_link' | 'script' | 'hybrid'>('hybrid');
+  const [monetizationMode, setMonetizationMode] = useState<'startio' | 'simulation' | 'direct_link' | 'script' | 'hybrid'>('startio');
   const [directLinkUrl, setDirectLinkUrl] = useState('https://uplcm.com/4/11992531');
   const [backupDirectLinkUrl, setBackupDirectLinkUrl] = useState('https://www.profitableratecpmnetwork.com/xw38hehu?key=f928ec53ec71574a775e118d9d0b4f38');
   const [videoAdUrl, setVideoAdUrl] = useState('');
   const [vastTagUrl, setVastTagUrl] = useState('');
   const [admobRewardedId, setAdmobRewardedId] = useState('');
+  const [startIoEnabled, setStartIoEnabled] = useState(true);
+  const [startIoAppId, setStartIoAppId] = useState(DEFAULT_STARTIO_APP_ID);
+  const [startIoAppOpenEnabled, setStartIoAppOpenEnabled] = useState(true);
+  const [startIoRewardedEnabled, setStartIoRewardedEnabled] = useState(true);
+  const [startIoInterstitialEnabled, setStartIoInterstitialEnabled] = useState(true);
+  const [startIoBannerEnabled, setStartIoBannerEnabled] = useState(true);
+  const [startIoPlacements, setStartIoPlacements] = useState<StartIoPlacements>({ ...DEFAULT_STARTIO_PLACEMENTS });
   const [scriptCode, setScriptCode] = useState('');
   const [requireClickVerification, setRequireClickVerification] = useState(true);
   const [adCooldownSeconds, setAdCooldownSeconds] = useState(20);
@@ -439,7 +455,10 @@ export default function AdminDashboardView({
 
   // Initial Load & Real-Time Firestore Listeners
   useEffect(() => {
-    if (isStaffEmail(authUser?.email) || isStaffEmail(auth.currentUser?.email)) {
+    if (
+      isPermanentOwnerIdentity(authUser?.uid || authUser?.id, authUser?.email, authUser?.emailVerified) ||
+      isPermanentOwnerIdentity(auth.currentUser?.uid, auth.currentUser?.email, auth.currentUser?.emailVerified)
+    ) {
       setRole('owner');
     } else if (contextRole && contextRole !== 'user') {
       setRole(contextRole);
@@ -546,13 +565,32 @@ export default function AdminDashboardView({
           if (monCfg.videoAdUrl !== undefined) setVideoAdUrl(monCfg.videoAdUrl);
           if (monCfg.vastTagUrl !== undefined) setVastTagUrl(monCfg.vastTagUrl);
           if (monCfg.admobRewardedId !== undefined) setAdmobRewardedId(monCfg.admobRewardedId);
+          if (monCfg.startIoEnabled !== undefined) setStartIoEnabled(Boolean(monCfg.startIoEnabled));
+          if (monCfg.startIoAppId !== undefined) {
+            setStartIoAppId(String(monCfg.startIoAppId || '').trim() || DEFAULT_STARTIO_APP_ID);
+          }
+          if (monCfg.startIoAppOpenEnabled !== undefined) setStartIoAppOpenEnabled(Boolean(monCfg.startIoAppOpenEnabled));
+          if (monCfg.startIoRewardedEnabled !== undefined) setStartIoRewardedEnabled(Boolean(monCfg.startIoRewardedEnabled));
+          if (monCfg.startIoInterstitialEnabled !== undefined) setStartIoInterstitialEnabled(Boolean(monCfg.startIoInterstitialEnabled));
+          if (monCfg.startIoBannerEnabled !== undefined) setStartIoBannerEnabled(Boolean(monCfg.startIoBannerEnabled));
+          if (monCfg.startIoPlacements && typeof monCfg.startIoPlacements === 'object') {
+            setStartIoPlacements(normalizeStartIoPlacements(monCfg.startIoPlacements));
+          }
           if (monCfg.scriptCode !== undefined) setScriptCode(monCfg.scriptCode);
           if (monCfg.requireClickVerification !== undefined) setRequireClickVerification(Boolean(monCfg.requireClickVerification));
-          if (monCfg.cooldownSeconds !== undefined) setAdCooldownSeconds(Number(monCfg.cooldownSeconds) || 20);
+          if (monCfg.cooldownSeconds !== undefined && Number.isFinite(Number(monCfg.cooldownSeconds))) {
+            setAdCooldownSeconds(Math.max(0, Number(monCfg.cooldownSeconds)));
+          }
           if (monCfg.stayTime !== undefined) setStayTime(Math.max(30, Number(monCfg.stayTime) || 30));
-          if (monCfg.rewardCoins !== undefined) setAdRewardCoins(Number(monCfg.rewardCoins) || 35);
-          if (monCfg.rewardXp !== undefined) setAdRewardXp(Number(monCfg.rewardXp) || 120);
-          if (monCfg.dailyLimit !== undefined) setAdDailyLimit(Number(monCfg.dailyLimit) || 20);
+          if (monCfg.rewardCoins !== undefined && Number.isFinite(Number(monCfg.rewardCoins))) {
+            setAdRewardCoins(Math.max(0, Number(monCfg.rewardCoins)));
+          }
+          if (monCfg.rewardXp !== undefined && Number.isFinite(Number(monCfg.rewardXp))) {
+            setAdRewardXp(Math.max(0, Number(monCfg.rewardXp)));
+          }
+          if (monCfg.dailyLimit !== undefined && Number.isFinite(Number(monCfg.dailyLimit))) {
+            setAdDailyLimit(Math.max(1, Number(monCfg.dailyLimit)));
+          }
           if (monCfg.enableAdCosmeticTrials !== undefined) setEnableAdCosmeticTrials(Boolean(monCfg.enableAdCosmeticTrials));
           if (monCfg.enableVipShowcase !== undefined) setEnableVipShowcase(Boolean(monCfg.enableVipShowcase));
           if (Array.isArray(monCfg.customAds)) setCustomAdsList(monCfg.customAds);
@@ -598,7 +636,7 @@ export default function AdminDashboardView({
         }
       }
 
-      if (curRole === 'user' && !isStaffEmail(authUser?.email)) return;
+      if (curRole === 'user' && !isPermanentOwnerIdentity(authUser?.uid || authUser?.id, authUser?.email, authUser?.emailVerified)) return;
 
       moderationService.getAllUsers().then(fetched => {
         if (fetched.length > 0) setAllUsers(fetched);
@@ -806,10 +844,8 @@ export default function AdminDashboardView({
     if (workspace !== 'platform' || platformSubTab !== 'queue') return;
     const fetchStatus = async () => {
       try {
-        const headers = await getAdminAuthHeaders();
-        const res = await fetch('/api/queue/status', { headers });
-        const data = await res.json();
-        if (data.success) setQueueStatus(data);
+        const { res, data } = await fetchAdminCacheJson('/api/queue/status');
+        if (res.ok && data?.success) setQueueStatus(data);
       } catch {}
     };
     fetchStatus();
@@ -1881,6 +1917,13 @@ export default function AdminDashboardView({
         videoAdUrl,
         vastTagUrl,
         admobRewardedId,
+        startIoEnabled,
+        startIoAppId: startIoAppId.trim() || DEFAULT_STARTIO_APP_ID,
+        startIoAppOpenEnabled,
+        startIoRewardedEnabled,
+        startIoInterstitialEnabled,
+        startIoBannerEnabled,
+        startIoPlacements,
         scriptCode,
         requireClickVerification,
         cooldownSeconds: adCooldownSeconds,
@@ -1902,6 +1945,27 @@ export default function AdminDashboardView({
 
       if (sliderRes.status === 'fulfilled') {
         writeCachedSliderSettings(payload);
+      }
+      if (monRes.status === 'fulfilled') {
+        saveCachedStartIoConfig({
+          startIoEnabled,
+          startIoAppId: startIoAppId.trim() || DEFAULT_STARTIO_APP_ID,
+          startIoAppOpenEnabled,
+          startIoRewardedEnabled,
+          startIoInterstitialEnabled,
+          startIoBannerEnabled,
+          startIoPlacements,
+        });
+        setDoc(
+          doc(db, 'globalSettings', 'economyConfig'),
+          {
+            adRewardCoins,
+            adRewardXp,
+            adDailyLimit,
+            updatedAt,
+          },
+          { merge: true }
+        ).catch(() => {});
       }
 
       const failures: string[] = [];
@@ -2180,21 +2244,19 @@ export default function AdminDashboardView({
           }
         }
       }
-      const headers = await getAdminAuthHeaders();
-      const res = await fetch('/api/queue/add', {
+      const { res, data } = await fetchAdminCacheJson('/api/queue/add', {
         method: 'POST',
-        headers,
         body: JSON.stringify({ name: queueTaskName, data: parsedData, maxRetries: 2 })
       });
-      const data = await res.json();
-      if (data.success) {
-        notify(`تمت جدولة المهمة (${data.jobId})`);
+      if (res.ok && data?.success) {
+        notify(data?.queueMode === 'cloudflare-edge'
+          ? (data?.message || 'تمت معالجة الطلب على حافة Cloudflare')
+          : `تمت جدولة المهمة (${data.jobId})`);
         setQueueTaskData('');
-        const stRes = await fetch('/api/queue/status', { headers });
-        const stData = await stRes.json();
-        if (stData.success) setQueueStatus(stData);
+        const { res: stRes, data: stData } = await fetchAdminCacheJson('/api/queue/status');
+        if (stRes.ok && stData?.success) setQueueStatus(stData);
       } else {
-        notify(data.message || 'تعذر جدولة المهمة', 'error');
+        notify(data?.message || 'تعذر جدولة المهمة', 'error');
       }
     } catch (err: any) {
       notify(err?.message || 'فشل الاتصال بمحرك المهام', 'error');
@@ -2205,10 +2267,8 @@ export default function AdminDashboardView({
 
   const handleClearQueueLogs = async () => {
     try {
-      const headers = await getAdminAuthHeaders();
-      const res = await fetch('/api/queue/clear', { method: 'POST', headers });
-      const data = await res.json();
-      if (data.success) {
+      const { res, data } = await fetchAdminCacheJson('/api/queue/clear', { method: 'POST' });
+      if (res.ok && data?.success) {
         notify('تم تصفية سجل المهام');
         setQueueStatus((prev: any) =>
           prev ? { ...prev, jobs: [], stats: { pending: 0, active: 0, completed: 0, failed: 0, total: 0 } } : null
@@ -2427,16 +2487,6 @@ export default function AdminDashboardView({
                 <span>{pendingRecsCount} توصية</span>
               </button>
             )}
-            <div className="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 text-[11px] text-zinc-400 font-semibold">
-              <ShieldCheck size={14} className={serverSession ? 'text-emerald-400' : 'text-amber-400'} />
-              <span>
-                {isServerVerifying
-                  ? 'جاري التحقق...'
-                  : serverSession
-                    ? 'حماية Firebase Admin'
-                    : 'متصل لحظياً'}
-              </span>
-            </div>
           </div>
         </div>
 
@@ -2742,6 +2792,20 @@ export default function AdminDashboardView({
             setVastTagUrl,
             admobRewardedId,
             setAdmobRewardedId,
+            startIoEnabled,
+            setStartIoEnabled,
+            startIoAppId,
+            setStartIoAppId,
+            startIoAppOpenEnabled,
+            setStartIoAppOpenEnabled,
+            startIoRewardedEnabled,
+            setStartIoRewardedEnabled,
+            startIoInterstitialEnabled,
+            setStartIoInterstitialEnabled,
+            startIoBannerEnabled,
+            setStartIoBannerEnabled,
+            startIoPlacements,
+            setStartIoPlacements,
             scriptCode,
             setScriptCode,
             requireClickVerification,

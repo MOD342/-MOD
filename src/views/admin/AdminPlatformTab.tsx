@@ -234,6 +234,20 @@ export const AdminPlatformTab: React.FC = () => {
     setVastTagUrl,
     admobRewardedId,
     setAdmobRewardedId,
+    startIoEnabled,
+    setStartIoEnabled,
+    startIoAppId,
+    setStartIoAppId,
+    startIoAppOpenEnabled,
+    setStartIoAppOpenEnabled,
+    startIoRewardedEnabled,
+    setStartIoRewardedEnabled,
+    startIoInterstitialEnabled,
+    setStartIoInterstitialEnabled,
+    startIoBannerEnabled,
+    setStartIoBannerEnabled,
+    startIoPlacements,
+    setStartIoPlacements,
     scriptCode,
     setScriptCode,
     requireClickVerification,
@@ -326,115 +340,102 @@ export const AdminPlatformTab: React.FC = () => {
     [],
   );
 
+  const [adsSubTab, setAdsSubTab] = useState<"startio" | "rewards" | "fallback" | "links">("startio");
   const todayKey = new Date().toISOString().split("T")[0];
+  const canSeeAdminTabs = role === "owner" || role === "admin";
+
+  const platformGroups: Array<{
+    id: "appearance" | "monetization" | "system";
+    label: string;
+    tabs: Array<{ id: string; label: string }>;
+  }> = [
+    {
+      id: "appearance",
+      label: "المظهر والمحتوى",
+      tabs: [
+        { id: "slider", label: "البانرات" },
+        { id: "homes", label: "الشاشتان الرئيسيتان" },
+        { id: "curation", label: "التثبيت والإخفاء" },
+      ],
+    },
+    {
+      id: "monetization",
+      label: "الإعلانات والمتجر",
+      tabs: [
+        { id: "links_ads", label: "الإعلانات والروابط" },
+        ...(canSeeAdminTabs
+          ? [
+              { id: "custom_store", label: "عناصر المتجر" },
+              { id: "orders_economy", label: "الطلبات والاقتصاد" },
+            ]
+          : []),
+      ],
+    },
+    ...(canSeeAdminTabs
+      ? [
+          {
+            id: "system" as const,
+            label: "النظام",
+            tabs: [
+              { id: "sources", label: "المصادر والمرايا" },
+              { id: "queue", label: "مهام السحب" },
+              { id: "maintenance", label: "الصيانة" },
+            ],
+          },
+        ]
+      : []),
+  ];
+
+  const activeGroup =
+    platformGroups.find((g) => g.tabs.some((t) => t.id === platformSubTab)) ||
+    platformGroups[0];
 
   return (
     <>
       {workspace === "platform" && canAccessPlatform && (
         <div className="space-y-5">
-          {/* Sub-Tabs Selector (>= 44px touch targets, horizontally scrollable on mobile) */}
-          <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar bg-[#121215] p-1.5 rounded-2xl">
-            <button
-              type="button"
-              onClick={() => setPlatformSubTab("slider")}
-              className={`min-h-[44px] flex items-center gap-2 px-4 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                platformSubTab === "slider" ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              <LayoutTemplate size={15} className="text-[#FF1744]" />
-              <span>البانرات والسلايدر</span>
-            </button>
+          {/* Clean 2-level navigation: 3 concise groups + focused sub-tabs */}
+          <div className="space-y-2.5 border-b border-white/10 pb-2">
+            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar">
+              {platformGroups.map((group) => {
+                const active = group.id === activeGroup.id;
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    onClick={() => setPlatformSubTab(group.tabs[0].id as any)}
+                    className={`min-h-[42px] px-4 rounded-xl text-xs font-black whitespace-nowrap shrink-0 transition cursor-pointer ${
+                      active
+                        ? "bg-white/10 text-white"
+                        : "text-zinc-400 hover:text-zinc-200 hover:bg-white/5"
+                    }`}
+                  >
+                    {group.label}
+                  </button>
+                );
+              })}
+            </div>
 
-            <button
-              type="button"
-              onClick={() => setPlatformSubTab("homes")}
-              className={`min-h-[44px] flex items-center gap-2 px-4 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                platformSubTab === "homes" ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              <Layers size={15} className="text-purple-400" />
-              <span>الشاشتان الرئيسيتان</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPlatformSubTab("links_ads")}
-              className={`min-h-[44px] flex items-center gap-2 px-4 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                platformSubTab === "links_ads" ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              <Coins size={15} className="text-amber-400" />
-              <span>الإعلانات والروابط</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPlatformSubTab("curation")}
-              className={`min-h-[44px] flex items-center gap-2 px-4 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                platformSubTab === "curation" ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              <Pin size={15} className="text-emerald-400" />
-              <span>تثبيت وإخفاء الأنميات</span>
-            </button>
-
-            {(role === "owner" || role === "admin") && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setPlatformSubTab("custom_store")}
-                  className={`min-h-[44px] flex items-center gap-2 px-4 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                    platformSubTab === "custom_store" ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <Sparkles size={15} className="text-amber-400" />
-                  <span>عناصر المتجر الخاصة</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPlatformSubTab("orders_economy")}
-                  className={`min-h-[44px] flex items-center gap-2 px-4 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                    platformSubTab === "orders_economy" ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <Crown size={15} className="text-amber-300" />
-                  <span>الطلبات والعروض والاقتصاد</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPlatformSubTab("sources")}
-                  className={`min-h-[44px] flex items-center gap-2 px-4 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                    platformSubTab === "sources" ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <Globe size={15} className="text-cyan-400" />
-                  <span>المصادر والمرايا</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPlatformSubTab("queue")}
-                  className={`min-h-[44px] flex items-center gap-2 px-4 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                    platformSubTab === "queue" ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <Server size={15} className="text-sky-400" />
-                  <span>مهام السحب (Queue)</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPlatformSubTab("maintenance")}
-                  className={`min-h-[44px] flex items-center gap-2 px-4 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                    platformSubTab === "maintenance" ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <Wrench size={15} className="text-rose-400" />
-                  <span>الصيانة والأداء</span>
-                </button>
-              </>
+            {activeGroup.tabs.length > 1 && (
+              <div className="flex items-center gap-5 overflow-x-auto hide-scrollbar px-1">
+                {activeGroup.tabs.map((tab) => {
+                  const active = platformSubTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setPlatformSubTab(tab.id as any)}
+                      className={`pb-2.5 pt-1 text-xs font-bold whitespace-nowrap shrink-0 border-b-2 transition cursor-pointer ${
+                        active
+                          ? "border-[#FF1744] text-white"
+                          : "border-transparent text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
 
@@ -1488,300 +1489,405 @@ export const AdminPlatformTab: React.FC = () => {
               SUB-TAB 3: ADS, REWARDS ("ادعم التطبيق") & TELEGRAM LINKS
              ============================================================ */}
           {platformSubTab === "links_ads" && (
-            <div className="space-y-5">
-              {/* Live Ad Performance Strip */}
-              <div className={`grid ${display.isCoverScreen ? "grid-cols-1" : "grid-cols-2 lg:grid-cols-4"} gap-3.5`}>
-                <div className="bg-[#121215] rounded-2xl p-4">
-                  <span className="text-xs text-zinc-400 font-bold block">مشاهدات اليوم</span>
-                  <span className="text-2xl font-black text-amber-400 mt-1 block font-mono tabular-nums">
+            <div className="space-y-6">
+              {/* Quiet unboxed summary strip */}
+              <div className={`grid ${display.isCoverScreen ? "grid-cols-2" : "grid-cols-2 lg:grid-cols-4"} gap-4 py-3 border-b border-white/10`}>
+                <div>
+                  <span className="text-[11px] text-zinc-400 block">مشاهدات اليوم</span>
+                  <span className="text-xl font-black text-amber-400 font-mono tabular-nums">
                     {adStatsData.dailyViews?.[todayKey] || 0}
                   </span>
-                  <span className="text-[11px] text-zinc-500 mt-0.5 block">مشاهدة مكتملة اليوم</span>
                 </div>
-                <div className="bg-[#121215] rounded-2xl p-4">
-                  <span className="text-xs text-zinc-400 font-bold block">إجمالي المشاهدات</span>
-                  <span className="text-2xl font-black text-white mt-1 block font-mono tabular-nums">
+                <div>
+                  <span className="text-[11px] text-zinc-400 block">إجمالي المشاهدات</span>
+                  <span className="text-xl font-black text-white font-mono tabular-nums">
                     {(adStatsData.totalViews || 0).toLocaleString()}
                   </span>
-                  <span className="text-[11px] text-zinc-500 mt-0.5 block">منذ التفعيل</span>
                 </div>
-                <div className="bg-[#121215] rounded-2xl p-4">
-                  <span className="text-xs text-zinc-400 font-bold block">كوينز موزعة</span>
-                  <span className="text-2xl font-black text-emerald-400 mt-1 block font-mono tabular-nums">
+                <div>
+                  <span className="text-[11px] text-zinc-400 block">كوينز موزعة</span>
+                  <span className="text-xl font-black text-emerald-400 font-mono tabular-nums">
                     {(adStatsData.totalCoinsDistributed || 0).toLocaleString()}
                   </span>
-                  <span className="text-[11px] text-zinc-500 mt-0.5 block">شاملة مكافآت السلسلة</span>
                 </div>
-                <div className="bg-[#121215] rounded-2xl p-4">
-                  <span className="text-xs text-zinc-400 font-bold block">خبرة (XP) موزعة</span>
-                  <span className="text-2xl font-black text-sky-400 mt-1 block font-mono tabular-nums">
+                <div>
+                  <span className="text-[11px] text-zinc-400 block">خبرة (XP) موزعة</span>
+                  <span className="text-xl font-black text-sky-400 font-mono tabular-nums">
                     {(adStatsData.totalXpDistributed || 0).toLocaleString()}
                   </span>
-                  <span className="text-[11px] text-zinc-500 mt-0.5 block">نقاط خبرة مكتسبة</span>
                 </div>
               </div>
 
-              {/* Card 1: Opt-In Ad Economy & Behavior ("ادعم التطبيق") */}
-              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
-                      <Tv size={18} />
+              {/* Clean inner navigation for Ads & Links */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-1 p-1 bg-[#121215] rounded-xl overflow-x-auto hide-scrollbar">
+                  {[
+                    { id: "startio" as const, label: "Start.io والمواقع" },
+                    { id: "rewards" as const, label: "المكافآت" },
+                    { id: "fallback" as const, label: "البدائل والفيديو" },
+                    { id: "links" as const, label: "روابط الدعم" },
+                  ].map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setAdsSubTab(item.id)}
+                      className={`min-h-[38px] px-3.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                        adsSubTab === item.id
+                          ? "bg-white/12 text-white"
+                          : "text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsPreviewingAd(true)}
+                  className="min-h-[40px] px-4 rounded-xl bg-white/8 hover:bg-white/12 text-amber-300 text-xs font-bold flex items-center gap-2 cursor-pointer transition shrink-0"
+                >
+                  <PlayCircle size={15} />
+                  <span>معاينة الإعلان</span>
+                </button>
+              </div>
+
+              {/* PANEL 1: Start.io Master & Per-Location Controls */}
+              {adsSubTab === "startio" && (
+                <div className="bg-[#121215] rounded-2xl p-5 sm:p-6 space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-white/10">
+                    <div className="space-y-1">
+                      <h2 className="text-sm font-black text-white">إعلانات Start.io الافتراضية</h2>
+                      <p className="text-xs text-zinc-400">
+                        تحكم بمعرّف التطبيق ومكان ظهور كل إعلان — دون نافذة موافقة تلقائية عند التشغيل
+                      </p>
+                    </div>
+                    <label className="inline-flex items-center gap-2.5 cursor-pointer text-xs font-black text-white shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={startIoEnabled !== false}
+                        onChange={e => setStartIoEnabled?.(e.target.checked)}
+                        className="w-5 h-5 accent-sky-500 rounded cursor-pointer"
+                      />
+                      <span>{startIoEnabled !== false ? "Start.io مفعّل" : "Start.io متوقف"}</span>
+                    </label>
+                  </div>
+
+                  <div className="max-w-sm">
+                    <label className="block text-xs text-zinc-300 font-bold mb-1.5">
+                      معرّف تطبيق Start.io (App ID)
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={startIoAppId ?? "211900287"}
+                      onChange={e => setStartIoAppId?.(e.target.value.replace(/[^0-9a-zA-Z_-]/g, ""))}
+                      placeholder="211900287"
+                      className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3.5 text-xs text-white font-mono focus:outline-none focus:ring-1 focus:ring-sky-400"
+                    />
+                  </div>
+
+                  {/* Grouped clean placement rows with hairline dividers */}
+                  <div className={`space-y-1 divide-y divide-white/8 ${startIoEnabled === false ? "opacity-55" : ""}`}>
+                    {[
+                      {
+                        groupTitle: "إعلان فتح التطبيق",
+                        groupHint: "مرة واحدة يومياً بعد تجاوز الترحيب والأذونات",
+                        enabled: startIoAppOpenEnabled !== false,
+                        onToggleGroup: (v: boolean) => setStartIoAppOpenEnabled?.(v),
+                        locations: [
+                          { key: "appOpenLaunch", label: "عند فتح التطبيق" },
+                        ],
+                      },
+                      {
+                        groupTitle: "البانر الأصلي (Native)",
+                        groupHint: "شريحة مدمجة داخل البانر الرئيسي بوسم «إعلان»",
+                        enabled: startIoBannerEnabled !== false,
+                        onToggleGroup: (v: boolean) => setStartIoBannerEnabled?.(v),
+                        locations: [
+                          { key: "bannerHomeAnime", label: "الرئيسية (الأنمي)" },
+                          { key: "bannerMangaHub", label: "واجهة المانجا" },
+                        ],
+                      },
+                      {
+                        groupTitle: "الإعلان البيني (Interstitial)",
+                        groupHint: "يظهر عند الرجوع فقط بمهلة 3 دقائق ولا يقطع المشاهدة",
+                        enabled: startIoInterstitialEnabled !== false,
+                        onToggleGroup: (v: boolean) => setStartIoInterstitialEnabled?.(v),
+                        locations: [
+                          { key: "interstitialExitEpisode", label: "بعد مشغل الحلقات" },
+                          { key: "interstitialExitManga", label: "بعد قارئ المانجا" },
+                        ],
+                      },
+                      {
+                        groupTitle: "الفيديو بمكافأة (Rewarded)",
+                        groupHint: "اختياري للمستخدم مقابل كوينز وخبرة أو تجربة 24 ساعة",
+                        enabled: startIoRewardedEnabled !== false,
+                        onToggleGroup: (v: boolean) => setStartIoRewardedEnabled?.(v),
+                        locations: [
+                          { key: "rewardedSupportPortal", label: "بوابة الدعم" },
+                          { key: "rewardedStoreTrial", label: "المتجر (تجربة 24 ساعة)" },
+                        ],
+                      },
+                    ].map((group) => (
+                      <div key={group.groupTitle} className="py-4 first:pt-1 last:pb-0 space-y-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <h3 className="text-xs font-black text-white">{group.groupTitle}</h3>
+                            <p className="text-[11px] text-zinc-400 mt-0.5">{group.groupHint}</p>
+                          </div>
+                          <label className="inline-flex items-center gap-2 cursor-pointer text-[11px] font-bold text-zinc-300 shrink-0">
+                            <input
+                              type="checkbox"
+                              checked={group.enabled}
+                              onChange={e => group.onToggleGroup(e.target.checked)}
+                              className="w-4 h-4 accent-sky-500 rounded cursor-pointer"
+                            />
+                            <span>{group.enabled ? "مفعّل" : "موقوف"}</span>
+                          </label>
+                        </div>
+
+                        <div className={`flex flex-wrap gap-x-8 gap-y-2.5 pr-1 ${!group.enabled ? "opacity-50" : ""}`}>
+                          {group.locations.map((loc) => {
+                            const checked = startIoPlacements?.[loc.key] !== false;
+                            return (
+                              <label
+                                key={loc.key}
+                                className="inline-flex items-center gap-2.5 cursor-pointer text-xs font-semibold text-zinc-200 min-h-[36px]"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) => {
+                                    const val = e.target.checked;
+                                    setStartIoPlacements?.((prev: any) => ({
+                                      appOpenLaunch: prev?.appOpenLaunch !== false,
+                                      bannerHomeAnime: prev?.bannerHomeAnime !== false,
+                                      bannerMangaHub: prev?.bannerMangaHub !== false,
+                                      interstitialExitEpisode: prev?.interstitialExitEpisode !== false,
+                                      interstitialExitManga: prev?.interstitialExitManga !== false,
+                                      rewardedSupportPortal: prev?.rewardedSupportPortal !== false,
+                                      rewardedStoreTrial: prev?.rewardedStoreTrial !== false,
+                                      [loc.key]: val,
+                                    }));
+                                  }}
+                                  className="w-4 h-4 accent-emerald-500 rounded cursor-pointer"
+                                />
+                                <span>{loc.label}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* PANEL 2: Rewards & Ad Behavior */}
+              {adsSubTab === "rewards" && (
+                <div className="bg-[#121215] rounded-2xl p-5 sm:p-6 space-y-6">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+                    <div>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">المدة (ث)</label>
+                      <EditableNumberInput
+                        min={30}
+                        max={90}
+                        value={stayTime}
+                        onValueChange={setStayTime}
+                        className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-white font-bold text-center tabular-nums focus:outline-none"
+                      />
                     </div>
                     <div>
-                      <h2 className="text-sm font-black text-white">إعدادات إعلان «ادعم التطبيق» والمكافآت</h2>
-                      <p className="text-xs text-zinc-400 mt-0.5">
-                        يظهر للمستخدم اختيارياً عند ضغط زر «ادعم التطبيق» داخل نافذة التطبيق مباشرة
-                      </p>
+                      <label className="block text-xs text-amber-400 font-bold mb-1.5">الكوينز</label>
+                      <EditableNumberInput
+                        min={5}
+                        max={500}
+                        value={adRewardCoins}
+                        onValueChange={setAdRewardCoins}
+                        className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-amber-400 font-bold text-center tabular-nums focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-sky-400 font-bold mb-1.5">الخبرة (XP)</label>
+                      <EditableNumberInput
+                        min={10}
+                        max={1000}
+                        value={adRewardXp}
+                        onValueChange={setAdRewardXp}
+                        className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-sky-400 font-bold text-center tabular-nums focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-emerald-400 font-bold mb-1.5">الحد اليومي</label>
+                      <EditableNumberInput
+                        min={1}
+                        max={100}
+                        value={adDailyLimit}
+                        onValueChange={setAdDailyLimit}
+                        className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-emerald-400 font-bold text-center tabular-nums focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">فاصل الأمان (ث)</label>
+                      <EditableNumberInput
+                        min={5}
+                        max={120}
+                        value={adCooldownSeconds}
+                        onValueChange={setAdCooldownSeconds}
+                        className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-zinc-200 font-bold text-center tabular-nums focus:outline-none"
+                      />
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setIsPreviewingAd(true)}
-                    className="min-h-[42px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-amber-300 text-xs font-black flex items-center gap-2 cursor-pointer transition shrink-0"
-                  >
-                    <PlayCircle size={16} />
-                    <span>معاينة الإعلان الآن</span>
-                  </button>
-                </div>
+                  <div className="divide-y divide-white/8 border-t border-white/10">
+                    <label className="flex items-center justify-between gap-4 py-3.5 cursor-pointer">
+                      <div>
+                        <span className="text-xs font-bold text-white block">زر زيارة اختيارية للراعي مع الفيديو</span>
+                        <span className="text-[11px] text-zinc-400 block mt-0.5">يُبقي العدّاد داخل التطبيق دون خروج إجباري</span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={requireClickVerification}
+                        onChange={e => setRequireClickVerification(e.target.checked)}
+                        className="w-4.5 h-4.5 accent-[#FF1744] rounded cursor-pointer shrink-0"
+                      />
+                    </label>
 
-                {/* Primary Controls Row */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-                  <div className="lg:col-span-2">
-                    <label className="block text-xs text-zinc-400 font-bold mb-1.5">طريقة العرض داخل التطبيق</label>
+                    <label className="flex items-center justify-between gap-4 py-3.5 cursor-pointer">
+                      <div>
+                        <span className="text-xs font-bold text-white block">تجربة مظاهر المتجر 24 ساعة بإعلان</span>
+                        <span className="text-[11px] text-zinc-400 block mt-0.5">تتيح تجربة العناصر مجاناً ليوم واحد بعد إعلان اختياري</span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(enableAdCosmeticTrials)}
+                        onChange={e => setEnableAdCosmeticTrials(e.target.checked)}
+                        className="w-4.5 h-4.5 accent-amber-400 rounded cursor-pointer shrink-0"
+                      />
+                    </label>
+
+                    <label className="flex items-center justify-between gap-4 py-3.5 pb-0 cursor-pointer">
+                      <div>
+                        <span className="text-xs font-bold text-white block">عرض بطاقة VIP وطلبات المتجر في الدعم</span>
+                        <span className="text-[11px] text-zinc-400 block mt-0.5">تعريف الأعضاء بمزايا VIP الداعمة وطلب عناصر مخصصة</span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(enableVipShowcase)}
+                        onChange={e => setEnableVipShowcase(e.target.checked)}
+                        className="w-4.5 h-4.5 accent-amber-400 rounded cursor-pointer shrink-0"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {/* PANEL 3: Web / Fallback Ad Sources */}
+              {adsSubTab === "fallback" && (
+                <div className="bg-[#121215] rounded-2xl p-5 sm:p-6 space-y-5">
+                  <div className="max-w-md">
+                    <label className="block text-xs text-zinc-300 font-bold mb-1.5">مصدر العرض الافتراضي / الاحتياطي</label>
                     <select
                       value={monetizationMode}
                       onChange={e => setMonetizationMode(e.target.value as any)}
-                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-bold focus:outline-none focus:border-[#FF1744]"
+                      className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3.5 text-xs text-white font-bold focus:outline-none focus:ring-1 focus:ring-[#FF1744]"
                     >
-                      <option value="script">كود إعلان مدمج داخل التطبيق (الأفضل: Native / 300x250)</option>
+                      <option value="startio">Start.io (الافتراضي لجميع الإعلانات)</option>
+                      <option value="script">كود إعلان مدمج داخل التطبيق (Native / 300x250)</option>
                       <option value="hybrid">مدمج (كود داخل التطبيق + رابط بديل)</option>
                       <option value="direct_link">رابط راعي مباشر داخل إطار معزول</option>
                       <option value="simulation">بطاقات الرعاة المخصصة</option>
                     </select>
                   </div>
 
-                  <div>
-                    <label className="block text-xs text-zinc-400 font-bold mb-1.5">مدة الإعلان (ث)</label>
-                    <EditableNumberInput
-                      min={30}
-                      max={90}
-                      value={stayTime}
-                      onValueChange={setStayTime}
-                      className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-white font-bold text-center tabular-nums focus:outline-none focus:border-[#FF1744]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-amber-400 font-bold mb-1.5">مكافأة الكوينز</label>
-                    <EditableNumberInput
-                      min={5}
-                      max={500}
-                      value={adRewardCoins}
-                      onValueChange={setAdRewardCoins}
-                      className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-amber-400 font-bold text-center tabular-nums focus:outline-none focus:border-amber-400"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-sky-400 font-bold mb-1.5">مكافأة XP</label>
-                    <EditableNumberInput
-                      min={10}
-                      max={1000}
-                      value={adRewardXp}
-                      onValueChange={setAdRewardXp}
-                      className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-sky-400 font-bold text-center tabular-nums focus:outline-none focus:border-sky-400"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-emerald-400 font-bold mb-1.5">الحد اليومي</label>
-                    <EditableNumberInput
-                      min={1}
-                      max={100}
-                      value={adDailyLimit}
-                      onValueChange={setAdDailyLimit}
-                      className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-emerald-400 font-bold text-center tabular-nums focus:outline-none focus:border-emerald-400"
-                    />
-                  </div>
-                </div>
-
-                {/* Cooldown & Security Policy Row */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-zinc-950/80 rounded-xl p-3.5">
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 pt-2 border-t border-white/8">
                     <div>
-                      <span className="text-xs font-black text-white block">فاصل الأمان بين كل إعلانين (بالثواني)</span>
-                      <span className="text-[11px] text-zinc-400 block mt-0.5">
-                        يمنع النقرات الآلية المتكررة لحماية حسابك في الشبكة الإعلانية
-                      </span>
-                    </div>
-                    <EditableNumberInput
-                      min={5}
-                      max={120}
-                      value={adCooldownSeconds}
-                      onValueChange={setAdCooldownSeconds}
-                      className="w-20 min-h-[42px] bg-zinc-900 rounded-xl px-2.5 text-xs text-amber-400 font-bold text-center tabular-nums focus:outline-none"
-                    />
-                  </div>
-
-                  <label className="flex items-center justify-between gap-3 cursor-pointer">
-                    <div>
-                      <span className="text-xs font-black text-white block">عرض زر زيارة اختيارية للراعي مع الفيديو</span>
-                      <span className="text-[11px] text-zinc-400 block mt-0.5">
-                        يُبقي العداد يعمل داخل التطبيق دون إجبار المستخدم على الخروج
-                      </span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={requireClickVerification}
-                      onChange={e => setRequireClickVerification(e.target.checked)}
-                      className="w-5 h-5 accent-[#FF1744] rounded cursor-pointer shrink-0"
-                    />
-                  </label>
-                </div>
-
-                {/* Safe Cosmetic Trial & VIP Showcase Controls */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-zinc-950/80 rounded-xl p-3.5">
-                  <label className="flex items-center justify-between gap-3 cursor-pointer">
-                    <div>
-                      <span className="text-xs font-black text-amber-300 block">تجربة مظاهر المتجر 24 ساعة بإعلان</span>
-                      <span className="text-[11px] text-zinc-400 block mt-0.5">
-                        تتيح تجربة الصور والإطارات والبطاقات العالية مجاناً ليوم واحد بعد مشاهدة إعلان اختياري
-                      </span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(enableAdCosmeticTrials)}
-                      onChange={e => setEnableAdCosmeticTrials(e.target.checked)}
-                      className="w-5 h-5 accent-amber-400 rounded cursor-pointer shrink-0"
-                    />
-                  </label>
-
-                  <label className="flex items-center justify-between gap-3 cursor-pointer">
-                    <div>
-                      <span className="text-xs font-black text-white block">عرض بطاقة VIP وطلبات المتجر في مركز الدعم</span>
-                      <span className="text-[11px] text-zinc-400 block mt-0.5">
-                        تعريف الأعضاء بمزايا VIP الداعمة وطلب عناصر مخصصة دون التأثير على مجانية المشاهدة
-                      </span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(enableVipShowcase)}
-                      onChange={e => setEnableVipShowcase(e.target.checked)}
-                      className="w-5 h-5 accent-amber-400 rounded cursor-pointer shrink-0"
-                    />
-                  </label>
-                </div>
-
-                {/* Card 2 inside: In-App Ad Code & Video Sources */}
-                {(monetizationMode === "script" || monetizationMode === "hybrid") && (
-                  <div className="bg-zinc-950 rounded-2xl p-4 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="text-xs text-amber-400 font-black flex items-center gap-1.5">
-                        <ShieldCheck size={15} />
-                        <span>كود الإعلان المدمج (HTML / Script — مثل Adsterra NativeBanner أو 300×250)</span>
-                      </label>
-                      <span className="text-[11px] text-zinc-400">لا تضع كود Popunder هنا لتجنب الإعلانات المنبثقة</span>
-                    </div>
-                    <textarea
-                      rows={4}
-                      dir="ltr"
-                      value={scriptCode}
-                      onChange={e => setScriptCode(e.target.value)}
-                      placeholder="<script ...></script><div id='container-...'></div>"
-                      className="w-full bg-zinc-900/80 rounded-xl p-3 text-xs text-white font-mono focus:outline-none focus:border-amber-400 resize-y"
-                    />
-                  </div>
-                )}
-
-                {/* Native Video / VAST / AdMob Inputs */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs text-emerald-400 font-bold mb-1.5">
-                      رابط فيديو VAST XML (داخل التطبيق)
-                    </label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={vastTagUrl || ""}
-                      onChange={e => setVastTagUrl?.(e.target.value)}
-                      placeholder="https://.../vast.xml"
-                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-mono focus:outline-none focus:border-emerald-400"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-emerald-400 font-bold mb-1.5">
-                      رابط فيديو MP4 مباشر (اختياري)
-                    </label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={videoAdUrl || ""}
-                      onChange={e => setVideoAdUrl?.(e.target.value)}
-                      placeholder="https://.../sponsor-ad.mp4"
-                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-mono focus:outline-none focus:border-emerald-400"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-sky-400 font-bold mb-1.5">
-                      معرّف AdMob Rewarded للأندرويد APK
-                    </label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={admobRewardedId || ""}
-                      onChange={e => setAdmobRewardedId?.(e.target.value)}
-                      placeholder="ca-app-pub-xxxx/xxxx"
-                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-mono focus:outline-none focus:border-sky-400"
-                    />
-                  </div>
-                </div>
-
-                {/* Direct Smartlinks (for direct_link & hybrid) */}
-                {(monetizationMode === "direct_link" || monetizationMode === "hybrid") && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                    <div>
-                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">
-                        رابط Smartlink الأساسي (اختياري)
-                      </label>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">رابط VAST XML</label>
                       <input
                         type="text"
                         dir="ltr"
-                        value={directLinkUrl}
-                        onChange={e => setDirectLinkUrl(e.target.value)}
-                        placeholder="https://..."
-                        className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-mono focus:outline-none"
+                        value={vastTagUrl || ""}
+                        onChange={e => setVastTagUrl?.(e.target.value)}
+                        placeholder="https://.../vast.xml"
+                        className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-white font-mono focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">
-                        رابط Smartlink الاحتياطي للتناوب (اختياري)
-                      </label>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">فيديو MP4 مباشر</label>
                       <input
                         type="text"
                         dir="ltr"
-                        value={backupDirectLinkUrl}
-                        onChange={e => setBackupDirectLinkUrl(e.target.value)}
-                        placeholder="https://..."
-                        className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-mono focus:outline-none"
+                        value={videoAdUrl || ""}
+                        onChange={e => setVideoAdUrl?.(e.target.value)}
+                        placeholder="https://.../ad.mp4"
+                        className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-white font-mono focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">معرّف AdMob Rewarded</label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={admobRewardedId || ""}
+                        onChange={e => setAdmobRewardedId?.(e.target.value)}
+                        placeholder="ca-app-pub-xxxx/xxxx"
+                        className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-white font-mono focus:outline-none"
                       />
                     </div>
                   </div>
-                )}
 
-                {/* Custom Sponsor & Community Ads Builder (when simulation mode is chosen) */}
-                {monetizationMode === "simulation" && (
-                  <div className="bg-zinc-950 rounded-2xl p-4 space-y-4">
-                    <div className="border-b border-zinc-800 pb-3">
-                      <h3 className="text-xs font-black text-white flex items-center gap-1.5 tabular-nums">
-                        <Sparkles size={14} className="text-amber-400" />
-                        <span>بطاقات الرعاة والمجتمع المخصصة ({customAdsList.length})</span>
-                      </h3>
-                      <p className="text-[11px] text-zinc-400 mt-0.5">
-                        أضف بطاقات لقناتك أو فعالياتك داخل التطبيق مع رابط اختياري
-                      </p>
+                  {(monetizationMode === "script" || monetizationMode === "hybrid") && (
+                    <div className="space-y-2 pt-2 border-t border-white/8">
+                      <label className="text-xs text-zinc-300 font-bold block">كود الإعلان المدمج (HTML / Script)</label>
+                      <textarea
+                        rows={4}
+                        dir="ltr"
+                        value={scriptCode}
+                        onChange={e => setScriptCode(e.target.value)}
+                        placeholder="<script ...></script><div id='container-...'></div>"
+                        className="w-full bg-zinc-950 rounded-xl p-3 text-xs text-white font-mono focus:outline-none resize-y"
+                      />
                     </div>
+                  )}
+
+                  {(monetizationMode === "direct_link" || monetizationMode === "hybrid") && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-2 border-t border-white/8">
+                      <div>
+                        <label className="block text-xs text-zinc-400 font-bold mb-1.5">رابط Smartlink الأساسي</label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={directLinkUrl}
+                          onChange={e => setDirectLinkUrl(e.target.value)}
+                          placeholder="https://..."
+                          className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-white font-mono focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-zinc-400 font-bold mb-1.5">رابط Smartlink الاحتياطي</label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={backupDirectLinkUrl}
+                          onChange={e => setBackupDirectLinkUrl(e.target.value)}
+                          placeholder="https://..."
+                          className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-white font-mono focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {monetizationMode === "simulation" && (
+                    <div className="pt-2 border-t border-white/8 space-y-4">
+                      <div>
+                        <h3 className="text-xs font-black text-white tabular-nums">
+                          بطاقات الرعاة والمجتمع المخصصة ({customAdsList.length})
+                        </h3>
+                        <p className="text-[11px] text-zinc-400 mt-0.5">
+                          أضف بطاقات لقناتك أو فعالياتك داخل التطبيق مع رابط اختياري
+                        </p>
+                      </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                       <input
@@ -1896,85 +2002,83 @@ export const AdminPlatformTab: React.FC = () => {
                     )}
                   </div>
                 )}
-              </div>
+                </div>
+              )}
 
-              {/* Card 2: Official Telegram Channels & Support Links */}
-              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4">
-                <div className="flex items-center gap-2.5 border-b border-zinc-800/80 pb-3">
-                  <div className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
-                    <MessageCircle size={18} />
-                  </div>
+              {/* PANEL 4: Support Links */}
+              {adsSubTab === "links" && (
+                <div className="bg-[#121215] rounded-2xl p-5 sm:p-6 space-y-5">
                   <div>
                     <h2 className="text-sm font-black text-white">روابط التواصل والدعم الرسمية</h2>
                     <p className="text-xs text-zinc-400 mt-0.5">
-                      الروابط المستخدمة داخل شاشة «مركز الدعم» للتواصل عبر تليجرام
+                      الروابط المستخدمة داخل شاشة مركز الدعم للتواصل عبر تليجرام
                     </p>
                   </div>
-                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                  <div>
-                    <label className="block text-xs text-zinc-400 font-bold mb-1.5">رابط المساعدة والشكاوى</label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={helpTelegramUrl}
-                      onChange={e => setHelpTelegramUrl(e.target.value)}
-                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-mono focus:outline-none focus:border-sky-400"
-                    />
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">رابط المساعدة والشكاوى</label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={helpTelegramUrl}
+                        onChange={e => setHelpTelegramUrl(e.target.value)}
+                        className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-white font-mono focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">رابط مجموعة الدردشة</label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={groupTelegramUrl}
+                        onChange={e => setGroupTelegramUrl(e.target.value)}
+                        className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-white font-mono focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-zinc-400 font-bold mb-1.5">رابط تواصل المالك / الرعاية</label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={donateTelegramUrl}
+                        onChange={e => setDonateTelegramUrl(e.target.value)}
+                        className="w-full min-h-[44px] bg-zinc-950 rounded-xl px-3 text-xs text-white font-mono focus:outline-none"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs text-zinc-400 font-bold mb-1.5">رابط مجموعة الدردشة</label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={groupTelegramUrl}
-                      onChange={e => setGroupTelegramUrl(e.target.value)}
-                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-mono focus:outline-none focus:border-emerald-400"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-zinc-400 font-bold mb-1.5">رابط تواصل المالك / الرعاية</label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={donateTelegramUrl}
-                      onChange={e => setDonateTelegramUrl(e.target.value)}
-                      className="w-full min-h-[44px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 text-xs text-white font-mono focus:outline-none focus:border-amber-400"
-                    />
-                  </div>
-                </div>
 
+                  {(role === "owner" || role === "admin") && (
+                    <div className="pt-4 border-t border-white/8 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-cyan-400 block">الرابط الدائم لخادم البيانات (API)</span>
+                        <p className="text-[11px] text-zinc-400 font-mono truncate mt-0.5" dir="ltr">
+                          {activeGlobalApiUrl}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPlatformSubTab("maintenance")}
+                        className="min-h-[40px] px-4 rounded-xl bg-white/8 hover:bg-white/12 text-cyan-300 text-xs font-bold cursor-pointer transition shrink-0"
+                      >
+                        تعديل من الصيانة
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Single shared Save action across all Ads & Links sub-tabs */}
+              <div className="flex justify-end pt-1">
                 <button
                   type="button"
                   onClick={saveSliderSettings}
                   disabled={isSavingSettings}
-                  className="w-full min-h-[48px] bg-[#FF1744] hover:bg-rose-600 text-white font-black rounded-xl text-sm transition cursor-pointer shadow-lg shadow-[#FF1744]/15"
+                  className="w-full sm:w-auto sm:min-w-[220px] min-h-[46px] px-6 bg-[#FF1744] hover:bg-rose-600 text-white font-black rounded-xl text-sm transition cursor-pointer"
                 >
-                  {isSavingSettings ? "جاري حفظ ومزامنة الإعدادات..." : "حفظ إعدادات الإعلانات والروابط"}
+                  {isSavingSettings ? "جاري الحفظ..." : "حفظ إعدادات الإعلانات والروابط"}
                 </button>
               </div>
-
-              {(role === "owner" || role === "admin") && (
-                <div className="bg-[#121215] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2 text-xs font-black text-cyan-400">
-                      <Globe size={15} />
-                      <span>الرابط الدائم لخادم البيانات (API)</span>
-                    </div>
-                    <p className="text-[11px] text-zinc-400 font-mono truncate" dir="ltr">
-                      {activeGlobalApiUrl}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setPlatformSubTab("maintenance")}
-                    className="min-h-[40px] px-4 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-xs font-black cursor-pointer transition shrink-0"
-                  >
-                    تعديل وتعميم الرابط الدائم
-                  </button>
-                </div>
-              )}
             </div>
           )}
 
@@ -3419,6 +3523,9 @@ export const AdminPlatformTab: React.FC = () => {
               videoAdUrl,
               vastTagUrl,
               admobRewardedId,
+              startIoEnabled,
+              startIoAppId,
+              startIoRewardedEnabled,
               scriptCode,
               requireClickVerification,
               cooldownSeconds: adCooldownSeconds,

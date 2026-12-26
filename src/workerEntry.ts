@@ -541,11 +541,14 @@ async function handleEdgeAdminRoutes(
   const isAdminRoute =
     pathname.startsWith('/api/admin/') ||
     pathname === '/api/queue/status' ||
+    pathname === '/api/queue/add' ||
+    pathname === '/api/queue/clear' ||
     pathname === '/api/queue/preload' ||
     pathname === '/api/cache/stats' ||
     pathname === '/api/cache/mode' ||
     pathname === '/api/cache/clear' ||
     pathname === '/api/scheduler/status' ||
+    pathname === '/api/system/factory-reset' ||
     pathname === '/api/system/sources-health' ||
     pathname === '/api/system/sources-circuit/reset';
   if (!isAdminRoute) return null;
@@ -900,9 +903,52 @@ async function handleEdgeAdminRoutes(
     return jsonResponse({
       success: true,
       queueMode: 'cloudflare-edge',
-      pendingJobs: 0,
-      activeJobs: 0,
-      completedJobs: 0,
+      stats: { pending: 0, active: 0, completed: 0, failed: 0, total: 0 },
+      jobs: [],
+    });
+  }
+
+  if (pathname === '/api/queue/add' && request.method === 'POST') {
+    const check = checkEdgeActionAuthorization(ctx, 'manage_cache_queue');
+    if (!check.allowed) {
+      return jsonResponse({ success: false, message: check.reason }, 403);
+    }
+    const body: any = await request.json().catch(() => ({}));
+    const jobName = String(body?.name || '').trim();
+    if (!jobName) {
+      return jsonResponse({ success: false, message: 'اسم المهمة مطلوب' }, 400);
+    }
+    await clearEdgeCache();
+    return jsonResponse({
+      success: true,
+      queueMode: 'cloudflare-edge',
+      jobId: `edge_${Date.now()}`,
+      message: `تم تحديث كاش الحافة لمهمة (${jobName}) — طابور الخلفية الكامل يتوفر عند تشغيل خادم Node.`,
+    });
+  }
+
+  if (pathname === '/api/queue/clear' && request.method === 'POST') {
+    const check = checkEdgeActionAuthorization(ctx, 'manage_cache_queue');
+    if (!check.allowed) {
+      return jsonResponse({ success: false, message: check.reason }, 403);
+    }
+    return jsonResponse({
+      success: true,
+      queueMode: 'cloudflare-edge',
+      message: 'تم تصفية سجل مهام حافة Cloudflare.',
+    });
+  }
+
+  if (pathname === '/api/system/factory-reset' && request.method === 'POST') {
+    if (ctx.role !== 'owner') {
+      return jsonResponse({ success: false, message: 'هذا الإجراء حصري للمالك فقط.' }, 403);
+    }
+    await clearEdgeCache();
+    resetCircuitBreaker();
+    return jsonResponse({
+      success: true,
+      message: 'تم تفريغ كاش حافة Cloudflare وتصفير قواطع الدائرة بنجاح.',
+      timestamp: Date.now(),
     });
   }
 
@@ -2740,11 +2786,14 @@ export default {
       if (
         pathname.startsWith('/api/admin/') ||
         pathname === '/api/queue/status' ||
+        pathname === '/api/queue/add' ||
+        pathname === '/api/queue/clear' ||
         pathname === '/api/queue/preload' ||
         pathname === '/api/cache/stats' ||
         pathname === '/api/cache/mode' ||
         pathname === '/api/cache/clear' ||
         pathname === '/api/scheduler/status' ||
+        pathname === '/api/system/factory-reset' ||
         pathname === '/api/system/sources-health' ||
         pathname === '/api/system/sources-circuit/reset'
       ) {

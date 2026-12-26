@@ -43,6 +43,8 @@ import {
   extractAnimeNestEpisodeServersEdge,
   fetchAnimeTnaRecentEpisodesEdge,
   extractAnimeTnaEpisodeServersEdge,
+  fetchRistoAnimeRecentEpisodesEdge,
+  extractRistoAnimeEpisodeServersEdge,
   fetchShahiidRecentEpisodesEdge,
   fetchShahiidAnimeDetailsEdge,
   extractShahiidAnimeEpisodeServersEdge,
@@ -111,6 +113,7 @@ function inferEdgeKnownSourceId(hostname: string): string {
   if (h.includes('animee4up') || h.includes('anime4up')) return 'anime4up';
   if (h.includes('animenest')) return 'animenest';
   if (h.includes('animetna')) return 'animetna';
+  if (h.includes('ristoanime')) return 'ristoanime';
   if (h.includes('shahiid')) return 'shahiid';
   if (h.includes('myseed')) return 'myseed';
   if (h.includes('animerco')) return 'animerco';
@@ -3548,6 +3551,21 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
       return finalizeAndRespond(directSeededServers);
     }
   }
+  if (rawInput.startsWith('rst_ep__')) {
+    const rstDirect = await extractRistoAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber).catch(() => []);
+    for (const s of rstDirect) {
+      directSeededServers.push({
+        serverName: s.serverName,
+        url: s.url,
+        type: (s.type === 'direct' || s.type === 'hls' ? 'direct' : 'iframe') as 'direct' | 'iframe',
+        quality: s.quality,
+        category: s.category,
+      });
+    }
+    if (countReliableEmbeddable(directSeededServers) >= 2) {
+      return finalizeAndRespond(directSeededServers);
+    }
+  }
 
   if (rawInput.includes('/episode/')) {
     try {
@@ -3709,6 +3727,7 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
       };
 
       registerTask('animenest', () => extractAnimeNestEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, backupAltEpNums));
+      registerTask('ristoanime', () => extractRistoAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, backupAltEpNums));
       registerTask('animetna', () => extractAnimeTnaEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, backupAltEpNums));
       registerTask('shahiid', () => extractShahiidAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, backupAltEpNums));
       registerTask('anime4up', () => extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, backupAltEpNums));
@@ -4147,6 +4166,85 @@ function videaRc4Bytes(data: Uint8Array, key: Uint8Array): Uint8Array {
   return out;
 }
 
+const DEFAULT_VIDEA_EDGE_SECRET = 'xHb0ZvME5q8CBcoQi6AngerDu3FGO9fkUlwPmLVY_RTzj2hJIS4NasXWKy1td7p';
+
+async function fetchVideaXmlSourcesEdge(
+  vcode: string,
+  xt: string,
+  staticSecret: string,
+): Promise<{ file: string; label: string; type: string; mimeType: string }[]> {
+  const rndBytes = crypto.getRandomValues(new Uint8Array(6));
+  const seed = toBase64Url(rndBytes).slice(0, 8);
+  let rKeys = ['e', 'a', 'g', 'j', 'd', 'c', 'h', 'i', 'b', 'f'];
+  const c: Record<string, string> = {};
+  for (let i = 0; i < xt.length; i++) {
+    const k = rKeys[Math.floor(i / 8) + 1];
+    if (i % 8 === 0) c[k] = '';
+    c[k] += xt[i];
+  }
+  c.e = seed;
+
+  const d = (c.a || '') + (c.g || '') + (c.j || '') + (c.d || '');
+  const u = (c.c || '') + (c.h || '') + (c.i || '') + (c.b || '');
+  let mixed = '';
+  for (let i = 0; i < d.length; i++) {
+    const idx = i - (staticSecret.indexOf(d.charAt(i)) - 31);
+    mixed += u.charAt(idx);
+  }
+  rKeys = ['f', 'h', 'c', 'b', 'i'];
+  for (let i = 0; i < mixed.length; i++) {
+    const k = rKeys[Math.floor(i / 8) + 1];
+    if (i % 8 === 0) c[k] = '';
+    c[k] += mixed.charAt(i);
+  }
+
+  const xmlUrl = `https://videa.hu/player/xml?v=${encodeURIComponent(vcode)}&_s=${encodeURIComponent(c.e)}&_t=${encodeURIComponent((c.h || '') + (c.c || ''))}`;
+  const xmlResp = await fetchEdgeTimeout(
+    xmlUrl,
+    { headers: { 'User-Agent': EDGE_STREAM_UA, Referer: `https://videa.hu/player?v=${vcode}` } },
+    5000,
+  );
+  if (!xmlResp.ok) return [];
+  const xs = xmlResp.headers.get('x-videa-xs') || '';
+  const rawBody = await xmlResp.text();
+  let plainXml = rawBody;
+  if (!rawBody.trim().startsWith('<') && xs) {
+    c.f = xs;
+    const binStr = atob(rawBody);
+    const rawBytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) rawBytes[i] = binStr.charCodeAt(i);
+    const keyBytes = new TextEncoder().encode((c.b || '') + (c.i || '') + (c.e || '') + c.f);
+    plainXml = new TextDecoder().decode(videaRc4Bytes(rawBytes, keyBytes));
+  }
+
+  const results: { file: string; label: string; type: string; mimeType: string; score: number }[] = [];
+  const srcRe = /<video_source([^>]*)>([^<]+)<\/video_source>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = srcRe.exec(plainXml)) !== null) {
+    const attrs = m[1];
+    let srcPath = m[2].trim().replace(/&amp;/g, '&');
+    const name = attrs.match(/name=["']([^"']+)["']/i)?.[1] || '360p';
+    const exp = attrs.match(/exp=["']([^"']+)["']/i)?.[1] || '';
+    const mimeType = attrs.match(/mimetype=["']([^"']+)["']/i)?.[1] || 'video/mp4';
+    const md5 = plainXml.match(new RegExp(`<hash_value_${name}>([^<]+)</hash_value_${name}>`, 'i'))?.[1]?.trim() || '';
+    if (srcPath.startsWith('//')) srcPath = `https:${srcPath}`;
+    else if (srcPath.startsWith('/')) srcPath = `https://videa.hu${srcPath}`;
+    const sep = srcPath.includes('?') ? '&' : '?';
+    const finalUrl = md5 && exp ? `${srcPath}${sep}md5=${encodeURIComponent(md5)}&expires=${encodeURIComponent(exp)}` : srcPath;
+    const numRes = parseInt(name.replace(/\D+/g, '') || '360', 10);
+    const isWebm = mimeType.toLowerCase().includes('webm');
+    results.push({
+      file: finalUrl,
+      label: name,
+      type: isWebm ? 'webm' : 'mp4',
+      mimeType,
+      score: numRes * 10 + (isWebm ? 0 : 5),
+    });
+  }
+  results.sort((a, b) => b.score - a.score);
+  return results.map(({ file, label, type, mimeType }) => ({ file, label, type, mimeType }));
+}
+
 async function extractVideaDirectEdge(
   videaUrl: string,
 ): Promise<{ file: string; label: string; type: string; mimeType: string }[]> {
@@ -4167,88 +4265,30 @@ async function extractVideaDirectEdge(
     const xt = html.match(/var\s+_xt\s*=\s*["']([^"']+)["']/)?.[1];
     if (!xt || xt.length < 64) return [];
 
-    let staticSecret = 'xHb0ZvME5q8CBcoQi6AngerDu3FGO9fkUlwPmLVY_RTzj2hJIS4NasXWKy1td7p';
+    const cachedSecret = edgeRamGet<string>('videa_player_secret_v2') || DEFAULT_VIDEA_EDGE_SECRET;
+    let sources = await fetchVideaXmlSourcesEdge(vcode, xt, cachedSecret);
+    if (sources.length > 0) return sources;
+
+    // Fallback: refresh secret from player JS only if XML decryption failed (current secret is 63 chars)
     try {
       const jsPath = html.match(/src=["'](\/static\/uis\/player\/js\/VideaPlayerClasses\.min\.js[^"']*)["']/)?.[1];
       if (jsPath) {
         const jr = await fetchEdgeTimeout(`https://videa.hu${jsPath}`, { headers: { 'User-Agent': EDGE_STREAM_UA } }, 3500);
         if (jr.ok) {
           const jt = await jr.text();
-          const sec = jt.match(/processEmbedParams\([^,]+,[^,]+,[^,]+,\s*["']([A-Za-z0-9_-]{64})["']\)/)?.[1];
-          if (sec) staticSecret = sec;
+          const sec = jt.match(/processEmbedParams\([^,]+,[^,]+,[^,]+,\s*["']([A-Za-z0-9_-]{60,68})["']\)/)?.[1];
+          if (sec && sec !== cachedSecret) {
+            sources = await fetchVideaXmlSourcesEdge(vcode, xt, sec);
+            if (sources.length > 0) {
+              edgeRamSet('videa_player_secret_v2', sec, 12 * 60 * 60 * 1000);
+              return sources;
+            }
+          }
         }
       }
     } catch {}
 
-    const rndBytes = crypto.getRandomValues(new Uint8Array(6));
-    const seed = toBase64Url(rndBytes).slice(0, 8);
-    let rKeys = ['e', 'a', 'g', 'j', 'd', 'c', 'h', 'i', 'b', 'f'];
-    const c: Record<string, string> = {};
-    for (let i = 0; i < xt.length; i++) {
-      const k = rKeys[Math.floor(i / 8) + 1];
-      if (i % 8 === 0) c[k] = '';
-      c[k] += xt[i];
-    }
-    c.e = seed;
-
-    const d = (c.a || '') + (c.g || '') + (c.j || '') + (c.d || '');
-    const u = (c.c || '') + (c.h || '') + (c.i || '') + (c.b || '');
-    let mixed = '';
-    for (let i = 0; i < d.length; i++) {
-      const idx = i - (staticSecret.indexOf(d.charAt(i)) - 31);
-      mixed += u.charAt(idx);
-    }
-    rKeys = ['f', 'h', 'c', 'b', 'i'];
-    for (let i = 0; i < mixed.length; i++) {
-      const k = rKeys[Math.floor(i / 8) + 1];
-      if (i % 8 === 0) c[k] = '';
-      c[k] += mixed.charAt(i);
-    }
-
-    const xmlUrl = `https://videa.hu/player/xml?v=${encodeURIComponent(vcode)}&_s=${encodeURIComponent(c.e)}&_t=${encodeURIComponent((c.h || '') + (c.c || ''))}`;
-    const xmlResp = await fetchEdgeTimeout(
-      xmlUrl,
-      { headers: { 'User-Agent': EDGE_STREAM_UA, Referer: `https://videa.hu/player?v=${vcode}` } },
-      5000,
-    );
-    if (!xmlResp.ok) return [];
-    const xs = xmlResp.headers.get('x-videa-xs') || '';
-    const rawBody = await xmlResp.text();
-    let plainXml = rawBody;
-    if (!rawBody.trim().startsWith('<') && xs) {
-      c.f = xs;
-      const binStr = atob(rawBody);
-      const rawBytes = new Uint8Array(binStr.length);
-      for (let i = 0; i < binStr.length; i++) rawBytes[i] = binStr.charCodeAt(i);
-      const keyBytes = new TextEncoder().encode((c.b || '') + (c.i || '') + (c.e || '') + c.f);
-      plainXml = new TextDecoder().decode(videaRc4Bytes(rawBytes, keyBytes));
-    }
-
-    const results: { file: string; label: string; type: string; mimeType: string; score: number }[] = [];
-    const srcRe = /<video_source([^>]*)>([^<]+)<\/video_source>/gi;
-    let m: RegExpExecArray | null;
-    while ((m = srcRe.exec(plainXml)) !== null) {
-      const attrs = m[1];
-      let srcPath = m[2].trim().replace(/&amp;/g, '&');
-      const name = attrs.match(/name=["']([^"']+)["']/i)?.[1] || '360p';
-      const exp = attrs.match(/exp=["']([^"']+)["']/i)?.[1] || '';
-      const mimeType = attrs.match(/mimetype=["']([^"']+)["']/i)?.[1] || 'video/mp4';
-      const md5 = plainXml.match(new RegExp(`<hash_value_${name}>([^<]+)</hash_value_${name}>`, 'i'))?.[1]?.trim() || '';
-      if (srcPath.startsWith('//')) srcPath = `https:${srcPath}`;
-      else if (srcPath.startsWith('/')) srcPath = `https://videa.hu${srcPath}`;
-      const sep = srcPath.includes('?') ? '&' : '?';
-      const finalUrl = md5 && exp ? `${srcPath}${sep}md5=${encodeURIComponent(md5)}&expires=${encodeURIComponent(exp)}` : srcPath;
-      const numRes = parseInt(name.replace(/\D+/g, '') || '360', 10);
-      results.push({
-        file: finalUrl,
-        label: name,
-        type: 'mp4',
-        mimeType,
-        score: numRes * 10 + (mimeType.includes('mp4') ? 5 : 0),
-      });
-    }
-    results.sort((a, b) => b.score - a.score);
-    return results.map(({ file, label, type, mimeType }) => ({ file, label, type, mimeType }));
+    return [];
   } catch {
     return [];
   }
@@ -4576,12 +4616,13 @@ export async function extractEdgeDirectStream(
     if (isChallengeHtml(currentHtml)) {
       return { directUrl: targetUrl, type: 'iframe', sources: [{ file: targetUrl, label: 'FHD', type: 'iframe' }] };
     }
+    const isExplicitlyDeadOkRu = (rawHtml: string): boolean =>
+      /Видео не найдено|видео удалено|видео заблокировано|video not found|has been deleted|has been removed|blocked by copyright|доступ к видео ограничен/i.test(
+        rawHtml,
+      );
     if (
       isDeadEmbedHtml(currentHtml) ||
-      (targetUrl.includes('ok.ru') &&
-        currentHtml.includes('AnonymVKIDAutologin') &&
-        !currentHtml.includes('data-options') &&
-        !currentHtml.includes('flashvars'))
+      (targetUrl.includes('ok.ru') && isExplicitlyDeadOkRu(currentHtml))
     ) {
       return { directUrl: '', type: 'iframe', sources: [], isDead: true };
     }
@@ -4844,7 +4885,7 @@ export async function extractEdgeDirectStream(
       }
     }
 
-    if (currentUrl.includes('dood') || currentUrl.includes('d000d')) {
+    if (/dood|d000d|d0o0d|ds2play|playmogo/.test(currentUrl)) {
       const md5Match = combinedCode.match(/\/(pass_md5\/[A-Za-z0-9_.-]*)/);
       if (md5Match) {
         try {
@@ -4892,15 +4933,14 @@ export async function extractEdgeDirectStream(
       return { directUrl: primary.file, type: primary.type === 'hls' ? 'hls' : 'direct', sources };
     }
 
-    if (
-      currentUrl.includes('ok.ru') &&
-      !html.includes('data-options') &&
-      !html.includes('flashvars')
-    ) {
+    if (currentUrl.includes('ok.ru') && isExplicitlyDeadOkRu(html)) {
       return { directUrl: '', type: 'iframe', sources: [], isDead: true };
     }
 
-    const embedFallback = nestedIframeUrl || currentUrl || targetUrl;
+    const rawEmbedFallback = nestedIframeUrl || currentUrl || targetUrl;
+    const embedFallback = rawEmbedFallback.includes('ok.ru/video/')
+      ? rawEmbedFallback.replace(/ok\.ru\/video\/(\d+)/i, 'ok.ru/videoembed/$1')
+      : rawEmbedFallback;
     return {
       directUrl: embedFallback,
       type: 'iframe',
@@ -5753,7 +5793,7 @@ export async function handleEdgeExtractPost(request: Request): Promise<Response>
     return edgeJson({ success: false, message: 'رابط غير صالح أو غير مسموح' }, 400);
   }
   const normalizedUrl = String(rawUrl).trim();
-  const extractCacheKey = `edge_ext_v3:${normalizedUrl}`;
+  const extractCacheKey = `edge_ext_v4:${normalizedUrl}`;
   const cached = edgeRamGet<any>(extractCacheKey);
   if (cached) {
     return edgeJson(cached);
@@ -6415,8 +6455,18 @@ async function fetchEdgeRecentEpisodesWithMeta(page = 1): Promise<EdgeRecentResu
     return [];
   };
 
+  const tryRistoRecent = async (): Promise<any[]> => {
+    if (!isSourceEnabled('ristoanime') || isSourceCircuitOpen('ristoanime')) return [];
+    try {
+      const rstRecent = await fetchRistoAnimeRecentEpisodesEdge(page);
+      if (rstRecent.length > 0) return mapEdgeRecent(rstRecent, 'ristoanime');
+    } catch {}
+    return [];
+  };
+
   const sourceProbes: Array<{ id: string; run: () => Promise<any[]> }> = [
     { id: 'animenest', run: tryNestRecent },
+    { id: 'ristoanime', run: tryRistoRecent },
     { id: 'anime4up', run: tryA4uRecent },
     { id: 'animetna', run: tryTnaRecent },
     { id: 'shahiid', run: tryShahiidRecent },

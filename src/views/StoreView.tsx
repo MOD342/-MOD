@@ -232,9 +232,12 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
   // 24h Rewarded-Ad Cosmetic Trial State
   const [enableAdCosmeticTrials, setEnableAdCosmeticTrials] = useState(true);
   const [monetizationConfig, setMonetizationConfig] = useState<MonetizationConfig>({
-    mode: 'simulation',
+    mode: 'startio',
     directLinkUrl: '',
     scriptCode: '',
+    startIoEnabled: true,
+    startIoAppId: '211900287',
+    startIoRewardedEnabled: true,
     stayTime: 30,
     rewardCoins: 25,
     rewardXp: 120,
@@ -249,10 +252,17 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
       .then((snap) => {
         if (snap.exists()) {
           const data = snap.data() as any;
-          if (typeof data.enableAdCosmeticTrials === 'boolean') {
-            setEnableAdCosmeticTrials(data.enableAdCosmeticTrials);
-          }
-          setMonetizationConfig((prev) => ({ ...prev, ...data }));
+          const trialToggle = typeof data.enableAdCosmeticTrials === 'boolean' ? data.enableAdCosmeticTrials : true;
+          const placementAllowed = data.startIoPlacements?.rewardedStoreTrial !== false;
+          setEnableAdCosmeticTrials(trialToggle && placementAllowed);
+          setMonetizationConfig((prev) => ({
+            ...prev,
+            ...data,
+            mode: data.mode || 'startio',
+            startIoEnabled: data.startIoEnabled !== false,
+            startIoAppId: String(data.startIoAppId || '').trim() || '211900287',
+            startIoRewardedEnabled: data.startIoRewardedEnabled !== false && placementAllowed,
+          }));
         }
       })
       .catch(() => {});

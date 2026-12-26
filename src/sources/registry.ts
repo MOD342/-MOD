@@ -66,6 +66,17 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       notes: 'مصدر عربي سريع للمترجم والمدبلج (Streamwish, DoodStream, VOE, Mixdrop, LuluStream)',
     },
     {
+      id: 'ristoanime',
+      name: 'RistoAnime (ريسطو انمي)',
+      category: 'anime',
+      adapter: 'arabic_html',
+      enabled: true,
+      priority: 3,
+      origins: ['https://ristoanime.cc'],
+      referer: 'https://ristoanime.cc/',
+      notes: 'مصدر عربي سريع بدون تحدي Cloudflare — يوفر Videa وSendvid وMP4Upload وVidmoly وVOE وUqload وMega وMediafire',
+    },
+    {
       id: 'animetna',
       name: 'AnimeTna (انميتنا)',
       category: 'anime',

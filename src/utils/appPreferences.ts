@@ -3,10 +3,12 @@ export type HomeMode = 'anime' | 'manga';
 const DEFAULT_HOME_KEY = 'anime_mod_default_home_mode';
 const ONBOARDING_KEY = 'anime_mod_onboarding_v1_done';
 const DATA_SAVER_KEY = 'anime_mod_data_saver_mode';
+const PERSONALIZED_ADS_KEY = 'anime_mod_personalized_ads_enabled';
 
 export const HOME_MODE_CHANGED_EVENT = 'otaku:default-home-changed';
 export const ONBOARDING_RESET_EVENT = 'otaku:onboarding-reset';
 export const DATA_SAVER_CHANGED_EVENT = 'otaku:data-saver-changed';
+export const PERSONALIZED_ADS_CHANGED_EVENT = 'otaku:personalized-ads-changed';
 
 export function getDataSaverEnabled(): boolean {
   try {
@@ -24,6 +26,48 @@ export function setDataSaverEnabled(enabled: boolean): void {
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(DATA_SAVER_CHANGED_EVENT, { detail: { enabled } }));
+  }
+}
+
+export function getPersonalizedAdsEnabled(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return true;
+    const raw = localStorage.getItem(PERSONALIZED_ADS_KEY);
+    // Default ON (true) so users receive personalized ads unless they explicitly opt out in Settings
+    if (raw === 'false') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function syncPersonalizedAdsConsentToNative(enabled: boolean): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const bridge = (window as any).AndroidNativeBridge;
+    if (typeof bridge?.setStartIoUserConsent === 'function') {
+      return Boolean(bridge.setStartIoUserConsent(Boolean(enabled)));
+    }
+  } catch {
+    // ignore bridge errors in non-native environments
+  }
+  return false;
+}
+
+export function setPersonalizedAdsEnabled(enabled: boolean): void {
+  const next = Boolean(enabled);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(PERSONALIZED_ADS_KEY, next ? 'true' : 'false');
+    }
+  } catch {
+    // ignore storage errors
+  }
+  syncPersonalizedAdsConsentToNative(next);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(PERSONALIZED_ADS_CHANGED_EVENT, { detail: { enabled: next } }),
+    );
   }
 }
 

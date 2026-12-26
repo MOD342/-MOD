@@ -952,6 +952,8 @@ export default function MangaHubView({
                 speedSeconds={bannerCfg.mangaBannerSpeed || 5}
                 modeLabel={bannerModeLabel}
                 isHomeMode
+                enableNativeAd
+                nativeAdPlacement="bannerMangaHub"
                 onItemClick={(item) => onMangaClick(String(item._id))}
               />
             )}

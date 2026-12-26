@@ -31,9 +31,13 @@ export const isStaffEmail = (email?: string | null): boolean => {
   return ADMIN_EMAILS.some(adminEmail => adminEmail.toLowerCase() === clean);
 };
 
-export const isPermanentOwnerIdentity = (uid?: string | null, email?: string | null): boolean => {
+export const isPermanentOwnerIdentity = (
+  uid?: string | null,
+  email?: string | null,
+  emailVerified?: boolean | null
+): boolean => {
   if (uid && OWNER_UIDS.includes(uid)) return true;
-  return isStaffEmail(email);
+  return isStaffEmail(email) && emailVerified === true;
 };
 
 export interface GlobalRole {
@@ -193,7 +197,7 @@ async function ensureSettingsWriteAuthorized(targetId: string): Promise<void> {
     if (
       role !== 'owner' &&
       role !== 'admin' &&
-      !isPermanentOwnerIdentity(auth.currentUser.uid, auth.currentUser.email)
+      !isPermanentOwnerIdentity(auth.currentUser.uid, auth.currentUser.email, auth.currentUser.emailVerified)
     ) {
       const perms = await moderationService.getModPermissions();
       if (!perms.canManageSettings) {
@@ -390,7 +394,7 @@ export const moderationService = {
       }
       // Old backend host unreachable/5xx/timeout: fall through to role check + Firestore rules
       const role = await moderationService.getCurrentUserRole(auth.currentUser);
-      if (role !== 'owner' && role !== 'admin' && !isPermanentOwnerIdentity(auth.currentUser.uid, auth.currentUser.email)) {
+      if (role !== 'owner' && role !== 'admin' && !isPermanentOwnerIdentity(auth.currentUser.uid, auth.currentUser.email, auth.currentUser.emailVerified)) {
         const perms = await moderationService.getModPermissions();
         if (!perms.canManageSettings) {
           throw new Error('لا تملك صلاحيات تعديل الرابط الدائم للمنصة.');
@@ -472,7 +476,7 @@ export const moderationService = {
       if (
         role !== 'owner' &&
         role !== 'admin' &&
-        !isPermanentOwnerIdentity(auth.currentUser.uid, auth.currentUser.email)
+        !isPermanentOwnerIdentity(auth.currentUser.uid, auth.currentUser.email, auth.currentUser.emailVerified)
       ) {
         const perms = await moderationService.getModPermissions();
         if (!perms.canManageSettings) {
@@ -535,7 +539,7 @@ export const moderationService = {
     const uid = targetUser.uid || targetUser.id;
     const isVerifiedOwner =
       OWNER_UIDS.includes(uid) ||
-      (isStaffEmail(email) && targetUser.emailVerified !== false);
+      (isStaffEmail(email) && targetUser.emailVerified === true);
 
     if (isVerifiedOwner) {
       if (uid) {
@@ -997,7 +1001,7 @@ export const moderationService = {
     }
 
     // 3. Re-register current staff owner role so the admin doesn't lose access
-    if (auth.currentUser && isStaffEmail(auth.currentUser.email)) {
+    if (auth.currentUser && isPermanentOwnerIdentity(auth.currentUser.uid, auth.currentUser.email, auth.currentUser.emailVerified)) {
       try {
         await setDoc(doc(db, 'globalRoles', auth.currentUser.uid), {
           role: 'owner',

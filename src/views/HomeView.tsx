@@ -797,6 +797,8 @@ export default function HomeView({
             limit={clampedAdminLimit}
             speedSeconds={sliderSettings.speed || 5}
             isHomeMode
+            enableNativeAd
+            nativeAdPlacement="bannerHomeAnime"
             modeLabel={
               sliderSettings.sliderMode === 'custom'
                 ? 'مختارات السلايدر'

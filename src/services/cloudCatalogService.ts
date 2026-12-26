@@ -232,11 +232,16 @@ export function isExtractableWatchUrlClient(rawUrl: string): boolean {
   if (lower.includes('/api/anime/stream-proxy') || /\.(mp4|m3u8|webm)(\?|$)/i.test(lower)) {
     return false;
   }
-  if (lower.includes('vk.com') || lower.includes('vkvideo') || lower.includes('dailymotion')) {
+  if (
+    lower.includes('vk.com') ||
+    lower.includes('vkvideo') ||
+    lower.includes('dailymotion') ||
+    lower.includes('ok.ru') ||
+    lower.includes('videa.hu')
+  ) {
     return false;
   }
   return (
-    lower.includes('ok.ru') ||
     lower.includes('o4zpxow') ||
     lower.includes('nku67qv') ||
     lower.includes('okvmwyc') ||
@@ -251,25 +256,40 @@ export function isExtractableWatchUrlClient(rawUrl: string): boolean {
     lower.includes('drive.usercontent') ||
     lower.includes('docs.google.com/file') ||
     lower.includes('gdrive') ||
+    lower.includes('4shared') ||
     lower.includes('megamax') ||
     lower.includes('share4max') ||
     lower.includes('sendvid') ||
     lower.includes('mp4upload') ||
     lower.includes('yourupload') ||
-    lower.includes('videa.hu') ||
     lower.includes('vidmoly') ||
     lower.includes('mixdrop') ||
     lower.includes('vidoza') ||
     lower.includes('filemoon') ||
+    lower.includes('filelions') ||
+    lower.includes('vidhide') ||
     lower.includes('dood') ||
     lower.includes('d000d') ||
+    lower.includes('d0o0d') ||
+    lower.includes('ds2play') ||
     lower.includes('playmogo') ||
     lower.includes('voe.') ||
     lower.includes('lulustream') ||
+    lower.includes('luluvid') ||
     lower.includes('morencius') ||
     lower.includes('earnvids') ||
     lower.includes('asnwish') ||
     lower.includes('streamwish') ||
+    lower.includes('wishfast') ||
+    lower.includes('embedwish') ||
+    lower.includes('awish') ||
+    lower.includes('swish') ||
+    lower.includes('sfastwish') ||
+    lower.includes('flaswish') ||
+    lower.includes('obeywish') ||
+    lower.includes('cdnwish') ||
+    lower.includes('hgcloud') ||
+    lower.includes('dhcplay') ||
     lower.includes('uqload') ||
     lower.includes('streamtape')
   );

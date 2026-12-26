@@ -35,12 +35,19 @@ import { rememberAnimeSlugHint } from './services/cloudCatalogService';
 import { isEphemeralSelfActivityNotification } from './services/notificationsService';
 import {
   getDefaultHomeMode,
+  getPersonalizedAdsEnabled,
   isOnboardingCompleted,
   shouldAllowNotificationByType,
+  syncPersonalizedAdsConsentToNative,
   HOME_MODE_CHANGED_EVENT,
   ONBOARDING_RESET_EVENT,
   type HomeMode,
 } from './utils/appPreferences';
+import {
+  fetchStartIoConfigFromFirestore,
+  maybeShowStartIoAppOpenOncePerDay,
+  showStartIoInterstitial,
+} from './services/startIoService';
 
 const ExploreView = lazyWithRetry(VIEW_IMPORTERS.ExploreView, 'ExploreView');
 const CommunityView = lazyWithRetry(VIEW_IMPORTERS.CommunityView, 'CommunityView');
@@ -146,6 +153,8 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(false);
   const [askPermissions, setAskPermissions] = useState(false);
   const [onboardingDone, setOnboardingDone] = useState<boolean>(isOnboardingCompleted);
+  const sessionStartTsRef = useRef<number>(Date.now());
+  const startIoConfigRef = useRef<Awaited<ReturnType<typeof fetchStartIoConfigFromFirestore>> | null>(null);
   const [homeMode, setHomeMode] = useState<HomeMode>(getDefaultHomeMode);
   const [dualHomeConfig, setDualHomeConfig] = useState<DualHomeConfig>(() => {
     const cached = readCachedSliderSettings();
@@ -865,6 +874,12 @@ export default function App() {
   useEffect(() => {
     applyViewportAndCutoutMetrics();
     if (!Capacitor.isNativePlatform()) return;
+    syncPersonalizedAdsConsentToNative(getPersonalizedAdsEnabled());
+    void fetchStartIoConfigFromFirestore()
+      .then((cfg) => {
+        startIoConfigRef.current = cfg;
+      })
+      .catch(() => {});
     if (!Capacitor.isPluginAvailable('StatusBar')) return;
     try {
       StatusBar.setOverlaysWebView({ overlay: true }).catch(() => {});
@@ -872,6 +887,21 @@ export default function App() {
       StatusBar.hide().catch(() => {});
     } catch {}
   }, []);
+
+  // عرض إعلان فتح التطبيق (مرة واحدة يومياً) فقط بعد تجاوز شاشة الترحيب والأذونات
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    if (!onboardingDone || askPermissions || banInfo?.isBanned) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      maybeShowStartIoAppOpenOncePerDay(startIoConfigRef.current || undefined, 'appOpenLaunch');
+    }, 1500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [onboardingDone, askPermissions, banInfo?.isBanned]);
 
   const getOrCreateBaseTab = (tab: string): StackEntry => {
     const existing = visitedBaseTabsRef.current.find((e) => e.name === tab);
@@ -916,6 +946,7 @@ export default function App() {
 
   const goBack = () => {
     const prevTop = viewStackRef.current[viewStackRef.current.length - 1];
+    const leavingMediaView = prevTop?.name === 'watch_episode' || prevTop?.name === 'manga_reader';
     if (prevTop) {
       scrollPositionsRef.current.delete(prevTop.uid);
     }
@@ -928,6 +959,17 @@ export default function App() {
     } else if (activeTabRef.current !== 'home' || prevTop?.name !== 'home') {
       setActiveTab('home');
       setViewStack([getOrCreateBaseTab('home')]);
+    }
+    if (
+      leavingMediaView &&
+      Capacitor.isNativePlatform() &&
+      Date.now() - sessionStartTsRef.current >= 60_000
+    ) {
+      const interstitialPlacement =
+        prevTop?.name === 'watch_episode' ? 'interstitialExitEpisode' : 'interstitialExitManga';
+      setTimeout(() => {
+        showStartIoInterstitial(startIoConfigRef.current || undefined, interstitialPlacement);
+      }, 350);
     }
   };
 

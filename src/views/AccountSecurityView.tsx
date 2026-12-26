@@ -51,6 +51,9 @@ import {
 import {
   getDataSaverEnabled,
   setDataSaverEnabled,
+  getPersonalizedAdsEnabled,
+  setPersonalizedAdsEnabled,
+  PERSONALIZED_ADS_CHANGED_EVENT,
   reopenOnboarding,
   getNotificationPreferences,
   setNotificationPreferences,
@@ -137,6 +140,9 @@ export default function AccountSecurityView({
   const [backupMsg, setBackupMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const backupFileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [dataSaver, setDataSaver] = useState<boolean>(() => getDataSaverEnabled());
+  const [personalizedAds, setPersonalizedAds] = useState<boolean>(() =>
+    getPersonalizedAdsEnabled(),
+  );
 
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(() =>
     getNotificationPreferences(),
@@ -178,12 +184,18 @@ export default function AccountSecurityView({
       const detail = (e as CustomEvent)?.detail as FcmClientStatus | undefined;
       setFcmStatus(detail || getFcmClientStatus());
     };
+    const onPersonalizedAdsEvent = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (typeof detail?.enabled === 'boolean') setPersonalizedAds(detail.enabled);
+      else setPersonalizedAds(getPersonalizedAdsEnabled());
+    };
     const onVis = () => {
       if (document.visibilityState === 'visible') syncOsPerms();
     };
 
     window.addEventListener(NOTIFICATION_PREFS_CHANGED_EVENT, onPrefsEvent);
     window.addEventListener(FCM_STATUS_CHANGED_EVENT, onFcmEvent);
+    window.addEventListener(PERSONALIZED_ADS_CHANGED_EVENT, onPersonalizedAdsEvent);
     window.addEventListener('focus', onVis);
     document.addEventListener('visibilitychange', onVis);
 
@@ -203,6 +215,7 @@ export default function AccountSecurityView({
       removed = true;
       window.removeEventListener(NOTIFICATION_PREFS_CHANGED_EVENT, onPrefsEvent);
       window.removeEventListener(FCM_STATUS_CHANGED_EVENT, onFcmEvent);
+      window.removeEventListener(PERSONALIZED_ADS_CHANGED_EVENT, onPersonalizedAdsEvent);
       window.removeEventListener('focus', onVis);
       document.removeEventListener('visibilitychange', onVis);
       resumeHandle?.remove().catch(() => {});
@@ -1159,6 +1172,58 @@ export default function AccountSecurityView({
                   </div>
                 )}
               </div>
+            </section>
+
+            {/* Ads Privacy & Personalization */}
+            <section
+              id="settings_ads_privacy_section"
+              className="bg-[#101016] rounded-2xl p-4 sm:p-5 space-y-3.5"
+            >
+              <div className="flex items-center gap-2 border-b border-white/[0.06] pb-3">
+                <ShieldCheck size={17} className="text-sky-400 shrink-0" />
+                <div>
+                  <h2 className="text-sm font-black text-white">خصوصية الإعلانات</h2>
+                  <p className="text-[11px] text-neutral-400 mt-0.5">
+                    التحكم في تخصيص الإعلانات المعروضة داخل التطبيق
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={personalizedAds}
+                id="toggle_personalized_ads"
+                onClick={() => {
+                  const next = !personalizedAds;
+                  setPersonalizedAds(next);
+                  setPersonalizedAdsEnabled(next);
+                }}
+                className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] rounded-xl px-4 py-3 text-right transition cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-lg bg-sky-500/10 flex items-center justify-center text-sky-400 shrink-0">
+                    <SlidersHorizontal size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-white">الإعلانات المخصصة</div>
+                    <div className="text-[11px] text-neutral-400 mt-0.5 leading-snug">
+                      السماح بعرض إعلانات تناسب اهتماماتك، ويمكنك إيقاف هذا الخيار في أي وقت
+                    </div>
+                  </div>
+                </div>
+                <div
+                  className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
+                    personalizedAds ? 'bg-emerald-500' : 'bg-neutral-700'
+                  }`}
+                >
+                  <span
+                    className={`w-5 h-5 bg-white rounded-full shadow absolute top-0.5 transition-all ${
+                      personalizedAds ? 'left-0.5' : 'right-0.5'
+                    }`}
+                  />
+                </div>
+              </button>
             </section>
 
             {/* Unified Legal & About Card */}

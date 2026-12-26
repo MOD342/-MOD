@@ -19,14 +19,18 @@ import ViewportPortal from './ViewportPortal';
 import AdScriptRunner from './AdScriptRunner';
 import { openExternalUrl } from '../utils/externalNavigation';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
+import { showStartIoRewardedVideo } from '../services/startIoService';
 
 export interface MonetizationConfig {
-  mode: 'simulation' | 'direct_link' | 'script' | 'hybrid';
+  mode: 'startio' | 'simulation' | 'direct_link' | 'script' | 'hybrid';
   directLinkUrl: string;
   backupDirectLinkUrl?: string;
   videoAdUrl?: string;
   vastTagUrl?: string;
   admobRewardedId?: string;
+  startIoEnabled?: boolean;
+  startIoAppId?: string;
+  startIoRewardedEnabled?: boolean;
   scriptCode: string;
   requireClickVerification?: boolean;
   cooldownSeconds?: number;
@@ -116,11 +120,15 @@ export default function RewardedVideoAdModal({
   const [resolvedAdTitle, setResolvedAdTitle] = useState<string>('');
   const [isLoadingVast, setIsLoadingVast] = useState(false);
   const [iframeLoaded, setIframeLoaded] = useState(false);
-  const [nativeSdkStatus, setNativeSdkStatus] = useState<'idle' | 'showing' | 'unavailable'>('idle');
+  const [nativeSdkStatus, setNativeSdkStatus] = useState<'idle' | 'loading' | 'showing' | 'unavailable'>('idle');
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const rewardClaimedRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   const sponsorUrl =
     monetization.backupDirectLinkUrl && watchedToday % 2 === 1
@@ -183,8 +191,71 @@ export default function RewardedVideoAdModal({
     let cancelled = false;
 
     const initInAppAd = async () => {
-      // 1. Try Native Android Rewarded Ad SDK (Capacitor AdMob plugin or custom AndroidNativeBridge)
+      // 1. Try Native Android Rewarded Ad SDK (Start.io first, then Capacitor AdMob plugin or custom AndroidNativeBridge)
       if (Capacitor.isNativePlatform()) {
+        if (monetization.startIoEnabled !== false && monetization.startIoRewardedEnabled !== false) {
+          const startedStartIo = await new Promise<boolean>((resolve) => {
+            let displayed = false;
+            const loadTimeout = setTimeout(() => {
+              if (!displayed && !cancelled) {
+                resolve(false);
+              }
+            }, 12000);
+            const launched = showStartIoRewardedVideo(
+              (res) => {
+                if (cancelled) {
+                  clearTimeout(loadTimeout);
+                  resolve(false);
+                  return;
+                }
+                if (res.status === 'displayed') {
+                  displayed = true;
+                  clearTimeout(loadTimeout);
+                  setNativeSdkStatus('showing');
+                  return;
+                }
+                clearTimeout(loadTimeout);
+                if (res.rewarded) {
+                  grantRewardOnce();
+                  resolve(true);
+                } else if (res.status === 'closed') {
+                  onCloseRef.current();
+                  resolve(true);
+                } else {
+                  resolve(false);
+                }
+              },
+              {
+                startIoEnabled: monetization.startIoEnabled !== false,
+                startIoAppId: monetization.startIoAppId || '211900287',
+                startIoAppOpenEnabled: true,
+                startIoRewardedEnabled: monetization.startIoRewardedEnabled !== false,
+                startIoInterstitialEnabled: true,
+                startIoBannerEnabled: true,
+                startIoPlacements: {
+                  appOpenLaunch: true,
+                  bannerHomeAnime: true,
+                  bannerMangaHub: true,
+                  interstitialExitEpisode: true,
+                  interstitialExitManga: true,
+                  rewardedSupportPortal: true,
+                  rewardedStoreTrial: true,
+                },
+              },
+            );
+            if (!launched) {
+              clearTimeout(loadTimeout);
+              resolve(false);
+            } else {
+              setNativeSdkStatus('loading');
+            }
+          });
+          if (startedStartIo || cancelled) {
+            return;
+          }
+          setNativeSdkStatus('unavailable');
+        }
+
         const admobPlugin = (window as any).Capacitor?.Plugins?.AdMob;
         if (admobPlugin && monetization.admobRewardedId) {
           try {
@@ -251,7 +322,16 @@ export default function RewardedVideoAdModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, baseDuration, monetization.admobRewardedId, monetization.vastTagUrl, grantRewardOnce]);
+  }, [
+    isOpen,
+    baseDuration,
+    monetization.admobRewardedId,
+    monetization.startIoEnabled,
+    monetization.startIoAppId,
+    monetization.startIoRewardedEnabled,
+    monetization.vastTagUrl,
+    grantRewardOnce,
+  ]);
 
   // Subtle completion chime when unmuted
   const playCompletionChime = useCallback(() => {
@@ -276,9 +356,10 @@ export default function RewardedVideoAdModal({
     } catch {}
   }, [isMuted]);
 
-  // Main 1s countdown loop
+  // Main 1s countdown loop (paused while native Start.io rewarded video is loading/showing so it never double-grants or grants early)
+  const isNativeStartIoActive = nativeSdkStatus === 'loading' || nativeSdkStatus === 'showing';
   useEffect(() => {
-    if (!isOpen || isCompleted || isPaused || confirmEarlyClose) return;
+    if (!isOpen || isCompleted || isPaused || confirmEarlyClose || isNativeStartIoActive) return;
 
     if (countdown <= 0) {
       playCompletionChime();
@@ -291,7 +372,7 @@ export default function RewardedVideoAdModal({
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [isOpen, countdown, isCompleted, isPaused, confirmEarlyClose, playCompletionChime, grantRewardOnce]);
+  }, [isOpen, countdown, isCompleted, isPaused, confirmEarlyClose, isNativeStartIoActive, playCompletionChime, grantRewardOnce]);
 
   // Sync HTML5 video play/pause/mute
   useEffect(() => {
@@ -677,9 +758,11 @@ export default function RewardedVideoAdModal({
                           </div>
                         )}
 
-                        {nativeSdkStatus === 'showing' && (
+                        {(nativeSdkStatus === 'loading' || nativeSdkStatus === 'showing') && (
                           <div className="pt-1 text-[11px] text-emerald-300 font-bold">
-                            تم تشغيل وحدة الإعلان الأصلية داخل التطبيق
+                            {nativeSdkStatus === 'loading'
+                              ? 'جاري تحميل إعلان الفيديو داخل التطبيق...'
+                              : 'تم تشغيل وحدة الإعلان الأصلية داخل التطبيق'}
                           </div>
                         )}
                       </motion.div>

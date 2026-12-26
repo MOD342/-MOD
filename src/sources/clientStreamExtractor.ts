@@ -160,10 +160,96 @@ function videaRc4BytesPure(data: Uint8Array, key: Uint8Array): Uint8Array {
   return out;
 }
 
+const DEFAULT_VIDEA_PURE_SECRET =
+  'xHb0ZvME5q8CBcoQi6AngerDu3FGO9fkUlwPmLVY_RTzj2hJIS4NasXWKy1td7p';
+
+async function fetchVideaXmlSourcesPure(
+  vcode: string,
+  xt: string,
+  staticSecret: string,
+  fetcher: EdgeSourceFetcher,
+): Promise<{ file: string; label: string; type: 'mp4' | 'webm'; mimeType: string }[]> {
+  const seed = toBase64UrlPure(randomBytesPure(6)).slice(0, 8);
+  let rKeys = ['e', 'a', 'g', 'j', 'd', 'c', 'h', 'i', 'b', 'f'];
+  const c: Record<string, string> = {};
+  for (let i = 0; i < xt.length; i++) {
+    const k = rKeys[Math.floor(i / 8) + 1];
+    if (i % 8 === 0) c[k] = '';
+    c[k] += xt[i];
+  }
+  c.e = seed;
+
+  const d = (c.a || '') + (c.g || '') + (c.j || '') + (c.d || '');
+  const u = (c.c || '') + (c.h || '') + (c.i || '') + (c.b || '');
+  let mixed = '';
+  for (let i = 0; i < d.length; i++) {
+    const idx = i - (staticSecret.indexOf(d.charAt(i)) - 31);
+    mixed += u.charAt(idx);
+  }
+  rKeys = ['f', 'h', 'c', 'b', 'i'];
+  for (let i = 0; i < mixed.length; i++) {
+    const k = rKeys[Math.floor(i / 8) + 1];
+    if (i % 8 === 0) c[k] = '';
+    c[k] += mixed.charAt(i);
+  }
+
+  const xmlUrl = `https://videa.hu/player/xml?v=${encodeURIComponent(vcode)}&_s=${encodeURIComponent(c.e)}&_t=${encodeURIComponent((c.h || '') + (c.c || ''))}`;
+  const xmlResp = await fetcher(xmlUrl, {
+    headers: {
+      'User-Agent': STREAM_UA,
+      Referer: `https://videa.hu/player?v=${vcode}`,
+    },
+    timeoutMs: 5000,
+  });
+  if (!xmlResp.ok || !xmlResp.text) return [];
+  const xs = xmlResp.headers?.['x-videa-xs'] || '';
+  const rawBody = xmlResp.text;
+  let plainXml = rawBody;
+  if (!rawBody.trim().startsWith('<') && xs) {
+    c.f = xs;
+    const binStr = atob(rawBody);
+    const rawBytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) rawBytes[i] = binStr.charCodeAt(i);
+    const keyBytes = new TextEncoder().encode((c.b || '') + (c.i || '') + (c.e || '') + c.f);
+    plainXml = new TextDecoder().decode(videaRc4BytesPure(rawBytes, keyBytes));
+  }
+
+  const results: { file: string; label: string; type: 'mp4' | 'webm'; mimeType: string; score: number }[] = [];
+  const srcRe = /<video_source([^>]*)>([^<]+)<\/video_source>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = srcRe.exec(plainXml)) !== null) {
+    const attrs = m[1];
+    let srcPath = m[2].trim().replace(/&amp;/g, '&');
+    const name = attrs.match(/name=["']([^"']+)["']/i)?.[1] || '360p';
+    const exp = attrs.match(/exp=["']([^"']+)["']/i)?.[1] || '';
+    const mimeType = attrs.match(/mimetype=["']([^"']+)["']/i)?.[1] || 'video/mp4';
+    const md5 =
+      plainXml
+        .match(new RegExp(`<hash_value_${name}>([^<]+)</hash_value_${name}>`, 'i'))?.[1]
+        ?.trim() || '';
+    if (srcPath.startsWith('//')) srcPath = `https:${srcPath}`;
+    else if (srcPath.startsWith('/')) srcPath = `https://videa.hu${srcPath}`;
+    const sep = srcPath.includes('?') ? '&' : '?';
+    const finalUrl =
+      md5 && exp ? `${srcPath}${sep}md5=${encodeURIComponent(md5)}&expires=${encodeURIComponent(exp)}` : srcPath;
+    const numRes = parseInt(name.replace(/\D+/g, '') || '360', 10);
+    const isWebm = mimeType.toLowerCase().includes('webm');
+    results.push({
+      file: finalUrl,
+      label: name,
+      type: isWebm ? 'webm' : 'mp4',
+      mimeType,
+      score: numRes * 10 + (isWebm ? 0 : 5),
+    });
+  }
+  results.sort((a, b) => b.score - a.score);
+  return results.map(({ file, label, type, mimeType }) => ({ file, label, type, mimeType }));
+}
+
 async function extractVideaDirectPure(
   videaUrl: string,
   fetcher: EdgeSourceFetcher,
-): Promise<{ file: string; label: string; type: 'mp4'; mimeType: string }[]> {
+): Promise<{ file: string; label: string; type: 'mp4' | 'webm'; mimeType: string }[]> {
   try {
     const vMatch =
       videaUrl.match(/[?&]v=([A-Za-z0-9_-]+)/) ||
@@ -180,7 +266,10 @@ async function extractVideaDirectPure(
     const xt = html.match(/var\s+_xt\s*=\s*["']([^"']+)["']/)?.[1];
     if (!xt || xt.length < 64) return [];
 
-    let staticSecret = 'xHb0ZvME5q8CBcoQi6AngerDu3FGO9fkUlwPmLVY_RTzj2hJIS4NasXWKy1td7p';
+    let sources = await fetchVideaXmlSourcesPure(vcode, xt, DEFAULT_VIDEA_PURE_SECRET, fetcher);
+    if (sources.length > 0) return sources;
+
+    // Fallback: refresh secret from player JS only if XML decryption fails (current secret is 63 chars)
     try {
       const jsPath = html.match(
         /src=["'](\/static\/uis\/player\/js\/VideaPlayerClasses\.min\.js[^"']*)["']/,
@@ -192,87 +281,17 @@ async function extractVideaDirectPure(
         });
         if (jr.ok && jr.text) {
           const sec = jr.text.match(
-            /processEmbedParams\([^,]+,[^,]+,[^,]+,\s*["']([A-Za-z0-9_-]{64})["']\)/,
+            /processEmbedParams\([^,]+,[^,]+,[^,]+,\s*["']([A-Za-z0-9_-]{60,68})["']\)/,
           )?.[1];
-          if (sec) staticSecret = sec;
+          if (sec && sec !== DEFAULT_VIDEA_PURE_SECRET) {
+            sources = await fetchVideaXmlSourcesPure(vcode, xt, sec, fetcher);
+            if (sources.length > 0) return sources;
+          }
         }
       }
     } catch {}
 
-    const seed = toBase64UrlPure(randomBytesPure(6)).slice(0, 8);
-    let rKeys = ['e', 'a', 'g', 'j', 'd', 'c', 'h', 'i', 'b', 'f'];
-    const c: Record<string, string> = {};
-    for (let i = 0; i < xt.length; i++) {
-      const k = rKeys[Math.floor(i / 8) + 1];
-      if (i % 8 === 0) c[k] = '';
-      c[k] += xt[i];
-    }
-    c.e = seed;
-
-    const d = (c.a || '') + (c.g || '') + (c.j || '') + (c.d || '');
-    const u = (c.c || '') + (c.h || '') + (c.i || '') + (c.b || '');
-    let mixed = '';
-    for (let i = 0; i < d.length; i++) {
-      const idx = i - (staticSecret.indexOf(d.charAt(i)) - 31);
-      mixed += u.charAt(idx);
-    }
-    rKeys = ['f', 'h', 'c', 'b', 'i'];
-    for (let i = 0; i < mixed.length; i++) {
-      const k = rKeys[Math.floor(i / 8) + 1];
-      if (i % 8 === 0) c[k] = '';
-      c[k] += mixed.charAt(i);
-    }
-
-    const xmlUrl = `https://videa.hu/player/xml?v=${encodeURIComponent(vcode)}&_s=${encodeURIComponent(c.e)}&_t=${encodeURIComponent((c.h || '') + (c.c || ''))}`;
-    const xmlResp = await fetcher(xmlUrl, {
-      headers: {
-        'User-Agent': STREAM_UA,
-        Referer: `https://videa.hu/player?v=${vcode}`,
-      },
-      timeoutMs: 5000,
-    });
-    if (!xmlResp.ok || !xmlResp.text) return [];
-    const xs = xmlResp.headers?.['x-videa-xs'] || '';
-    const rawBody = xmlResp.text;
-    let plainXml = rawBody;
-    if (!rawBody.trim().startsWith('<') && xs) {
-      c.f = xs;
-      const binStr = atob(rawBody);
-      const rawBytes = new Uint8Array(binStr.length);
-      for (let i = 0; i < binStr.length; i++) rawBytes[i] = binStr.charCodeAt(i);
-      const keyBytes = new TextEncoder().encode((c.b || '') + (c.i || '') + (c.e || '') + c.f);
-      plainXml = new TextDecoder().decode(videaRc4BytesPure(rawBytes, keyBytes));
-    }
-
-    const results: { file: string; label: string; type: 'mp4'; mimeType: string; score: number }[] = [];
-    const srcRe = /<video_source([^>]*)>([^<]+)<\/video_source>/gi;
-    let m: RegExpExecArray | null;
-    while ((m = srcRe.exec(plainXml)) !== null) {
-      const attrs = m[1];
-      let srcPath = m[2].trim().replace(/&amp;/g, '&');
-      const name = attrs.match(/name=["']([^"']+)["']/i)?.[1] || '360p';
-      const exp = attrs.match(/exp=["']([^"']+)["']/i)?.[1] || '';
-      const mimeType = attrs.match(/mimetype=["']([^"']+)["']/i)?.[1] || 'video/mp4';
-      const md5 =
-        plainXml
-          .match(new RegExp(`<hash_value_${name}>([^<]+)</hash_value_${name}>`, 'i'))?.[1]
-          ?.trim() || '';
-      if (srcPath.startsWith('//')) srcPath = `https:${srcPath}`;
-      else if (srcPath.startsWith('/')) srcPath = `https://videa.hu${srcPath}`;
-      const sep = srcPath.includes('?') ? '&' : '?';
-      const finalUrl =
-        md5 && exp ? `${srcPath}${sep}md5=${encodeURIComponent(md5)}&expires=${encodeURIComponent(exp)}` : srcPath;
-      const numRes = parseInt(name.replace(/\D+/g, '') || '360', 10);
-      results.push({
-        file: finalUrl,
-        label: name,
-        type: 'mp4',
-        mimeType,
-        score: numRes * 10 + (mimeType.includes('mp4') ? 5 : 0),
-      });
-    }
-    results.sort((a, b) => b.score - a.score);
-    return results.map(({ file, label, type, mimeType }) => ({ file, label, type, mimeType }));
+    return [];
   } catch {
     return [];
   }
@@ -810,7 +829,7 @@ export async function extractClientDirectStream(
     if (currentUrl.includes('videa.hu')) {
       const videaSrcs = await extractVideaDirectPure(currentUrl, fetcher);
       videaSrcs.forEach((vs) =>
-        sources.push({ file: vs.file, label: vs.label, type: vs.type }),
+        sources.push({ file: vs.file, label: vs.label, type: vs.type === 'webm' ? 'mp4' : vs.type }),
       );
     }
 
@@ -1059,7 +1078,7 @@ export async function extractClientDirectStream(
     }
 
     // dood / d000d
-    if (currentUrl.includes('dood') || currentUrl.includes('d000d')) {
+    if (/dood|d000d|d0o0d|ds2play|playmogo/.test(currentUrl)) {
       const md5Match = combinedCode.match(/\/(pass_md5\/[A-Za-z0-9_.-]*)/);
       if (md5Match) {
         try {
@@ -1133,13 +1152,17 @@ export async function extractClientDirectStream(
 
     if (
       currentUrl.includes('ok.ru') &&
-      !html.includes('data-options') &&
-      !html.includes('flashvars')
+      /Видео не найдено|видео удалено|видео заблокировано|video not found|has been deleted|has been removed|blocked by copyright|доступ к видео ограничен/i.test(
+        html,
+      )
     ) {
       return { directUrl: '', type: 'iframe', sources: [], isDead: true };
     }
 
-    const embedFallback = nestedIframeUrl || currentUrl || targetUrl;
+    const rawEmbedFallback = nestedIframeUrl || currentUrl || targetUrl;
+    const embedFallback = rawEmbedFallback.includes('ok.ru/video/')
+      ? rawEmbedFallback.replace(/ok\.ru\/video\/(\d+)/i, 'ok.ru/videoembed/$1')
+      : rawEmbedFallback;
     return {
       directUrl: embedFallback,
       type: 'iframe',

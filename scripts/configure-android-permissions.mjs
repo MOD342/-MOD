@@ -39,6 +39,7 @@ const REQUIRED_PERMISSIONS = [
   '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />',
   '<uses-permission android:name="android.permission.VIBRATE" />',
   '<uses-permission android:name="android.permission.WAKE_LOCK" />',
+  '<uses-permission android:name="com.google.android.gms.permission.AD_ID" />',
 ];
 
 const DISALLOWED_PERMISSION_NAMES = [
@@ -141,6 +142,13 @@ function patchAndroidManifest() {
   fs.writeFileSync(networkSecurityPath, NETWORK_SECURITY_XML, 'utf8');
 
   let content = fs.readFileSync(manifestPath, 'utf8');
+
+  if (!content.includes('xmlns:tools=')) {
+    content = content.replace(
+      '<manifest',
+      '<manifest xmlns:tools="http://schemas.android.com/tools"'
+    );
+  }
 
   if (content.includes('android:usesCleartextTraffic')) {
     content = content.replace(/android:usesCleartextTraffic="(true|false)"/g, 'android:usesCleartextTraffic="false"');
@@ -353,6 +361,56 @@ function patchAndroidManifest() {
             android:value="animemod_episodes" />
     `;
     content = content.replace('</application>', `${fcmMetaData}</application>`);
+  }
+
+  const startIoAppId = (process.env.STARTIO_APP_ID || '211900287').trim() || '211900287';
+  if (!content.includes('com.startapp.sdk.APPLICATION_ID') && content.includes('</application>')) {
+    const startIoMetaData = `
+        <!-- Start.io SDK: disable auto-init & automatic privacy dialog so consent is controlled from app Settings (default ON) -->
+        <meta-data
+            android:name="com.startapp.sdk.APPLICATION_ID"
+            android:value="${startIoAppId}" />
+        <meta-data
+            android:name="com.startapp.sdk.RETURN_ADS_ENABLED"
+            android:value="false" />
+        <meta-data
+            android:name="com.startapp.sdk.CONSENT_ENABLED"
+            android:value="false" />
+    `;
+    content = content.replace('</application>', `${startIoMetaData}</application>`);
+  } else {
+    if (!content.includes('com.startapp.sdk.CONSENT_ENABLED') && content.includes('</application>')) {
+      content = content.replace(
+        '</application>',
+        `\n        <meta-data\n            android:name="com.startapp.sdk.CONSENT_ENABLED"\n            android:value="false" />\n    </application>`
+      );
+    } else {
+      content = content.replace(
+        /(<meta-data[^>]*android:name="com\.startapp\.sdk\.CONSENT_ENABLED"[^>]*android:value=")(?:true|false)(")/g,
+        '$1false$2'
+      );
+    }
+    if (!content.includes('com.startapp.sdk.RETURN_ADS_ENABLED') && content.includes('</application>')) {
+      content = content.replace(
+        '</application>',
+        `\n        <meta-data\n            android:name="com.startapp.sdk.RETURN_ADS_ENABLED"\n            android:value="false" />\n    </application>`
+      );
+    } else {
+      content = content.replace(
+        /(<meta-data[^>]*android:name="com\.startapp\.sdk\.RETURN_ADS_ENABLED"[^>]*android:value=")(?:true|false)(")/g,
+        '$1false$2'
+      );
+    }
+  }
+
+  if (!content.includes('com.startapp.sdk.adsbase.StartAppInitProvider') && content.includes('</application>')) {
+    const removeStartIoAutoInit = `
+        <provider
+            android:name="com.startapp.sdk.adsbase.StartAppInitProvider"
+            android:authorities="\${applicationId}.startappinitprovider"
+            tools:node="remove" />
+    `;
+    content = content.replace('</application>', `${removeStartIoAutoInit}</application>`);
   }
 
   fs.mkdirSync(resValuesDir, { recursive: true });
@@ -1773,6 +1831,429 @@ public class OtakuLightweightBgService extends Service {
   }
 }
 
+function generateStartIoManagerJava(packageName, targetDir) {
+  const startIoPath = path.join(targetDir, 'OtakuStartIoManager.java');
+  const existing = fs.existsSync(startIoPath) ? fs.readFileSync(startIoPath, 'utf8') : '';
+  if (existing.includes('OTAKU_STARTIO_MGR_V3')) return;
+
+  const startIoJava = `package ${packageName};
+
+// OTAKU_STARTIO_MGR_V3
+import android.app.Activity;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebView;
+import android.widget.FrameLayout;
+import com.startapp.sdk.adsbase.Ad;
+import com.startapp.sdk.adsbase.StartAppAd;
+import com.startapp.sdk.adsbase.StartAppSDK;
+import com.startapp.sdk.adsbase.adlisteners.AdDisplayListener;
+import com.startapp.sdk.adsbase.adlisteners.AdEventListener;
+import com.startapp.sdk.adsbase.adlisteners.VideoListener;
+import com.startapp.sdk.adsnative.NativeAdDetails;
+import com.startapp.sdk.adsnative.NativeAdPreferences;
+import com.startapp.sdk.adsnative.StartAppNativeAd;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONObject;
+
+/**
+ * Manages Start.io SDK initialization, silent consent suppression ("pas", default ON),
+ * editable App ID/format flags, App-Open (1x/day), Rewarded Video, Interstitial, and Native Ads.
+ */
+public final class OtakuStartIoManager {
+    public static final String PREFS_NAME = "otakumod_startio_prefs";
+    public static final String KEY_ENABLED = "startio_enabled";
+    public static final String KEY_APP_ID = "startio_app_id";
+    public static final String KEY_APP_OPEN_ENABLED = "startio_app_open_enabled";
+    public static final String KEY_REWARDED_ENABLED = "startio_rewarded_enabled";
+    public static final String KEY_INTERSTITIAL_ENABLED = "startio_interstitial_enabled";
+    public static final String KEY_BANNER_ENABLED = "startio_banner_enabled";
+    public static final String KEY_LAST_APP_OPEN_DAY = "startio_last_app_open_day";
+    public static final String KEY_LAST_INTERSTITIAL_TS = "startio_last_interstitial_ts";
+    public static final String KEY_PERSONALIZED_ADS = "personalized_ads_enabled";
+    public static final String KEY_CONSENT_TS = "personalized_ads_consent_ts";
+    public static final String DEFAULT_APP_ID = "${(process.env.STARTIO_APP_ID || '211900287').trim() || '211900287'}";
+    private static final long INTERSTITIAL_MIN_INTERVAL_MS = 180_000L;
+
+    private static volatile boolean sInitialized = false;
+    private static final ConcurrentHashMap<String, NativeAdDetails> sNativeAds = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, View> sNativeProxyViews = new ConcurrentHashMap<>();
+
+    private OtakuStartIoManager() {}
+
+    public static boolean isPersonalizedAdsEnabled(Context context) {
+        if (context == null) return true;
+        try {
+            SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            return prefs.getBoolean(KEY_PERSONALIZED_ADS, true);
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    private static long getOrCreateConsentTimestamp(Context context) {
+        long now = System.currentTimeMillis();
+        if (context == null) return now;
+        try {
+            SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            long saved = prefs.getLong(KEY_CONSENT_TS, 0L);
+            if (saved > 0L) return saved;
+            prefs.edit()
+                .putLong(KEY_CONSENT_TS, now)
+                .putBoolean(KEY_PERSONALIZED_ADS, prefs.getBoolean(KEY_PERSONALIZED_ADS, true))
+                .apply();
+        } catch (Throwable ignored) {}
+        return now;
+    }
+
+    private static String todayKey() {
+        try {
+            return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        } catch (Throwable ignored) {
+            return String.valueOf(System.currentTimeMillis() / 86_400_000L);
+        }
+    }
+
+    private static SharedPreferences prefs(Context ctx) {
+        return ctx.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    public static synchronized void init(Activity activity) {
+        if (activity == null) return;
+        final Context appCtx = activity.getApplicationContext();
+        final boolean personalized = isPersonalizedAdsEnabled(appCtx);
+        final long consentTs = getOrCreateConsentTimestamp(appCtx);
+        SharedPreferences p = prefs(appCtx);
+        if (!p.getBoolean(KEY_ENABLED, true)) return;
+
+        String resolvedAppId = p.getString(KEY_APP_ID, DEFAULT_APP_ID);
+        if (resolvedAppId == null || resolvedAppId.trim().isEmpty()) {
+            resolvedAppId = DEFAULT_APP_ID;
+        } else {
+            resolvedAppId = resolvedAppId.trim();
+        }
+
+        // Apply consent before init as well so no automatic dialog can fire during startup
+        try {
+            StartAppSDK.setUserConsent(appCtx, "pas", consentTs, personalized);
+        } catch (Throwable ignored) {}
+
+        if (!sInitialized) {
+            try {
+                StartAppSDK.initParams(appCtx, resolvedAppId)
+                    .setReturnAdsEnabled(false)
+                    .init();
+                sInitialized = true;
+            } catch (Throwable ignored) {}
+        }
+
+        // Re-apply immediately after init so the SDK singleton persists the explicit consent choice
+        try {
+            StartAppSDK.setUserConsent(appCtx, "pas", consentTs, personalized);
+        } catch (Throwable ignored) {}
+    }
+
+    public static boolean configure(Activity activity, String configJson) {
+        if (activity == null || configJson == null || configJson.trim().isEmpty()) return false;
+        try {
+            JSONObject obj = new JSONObject(configJson);
+            String appId = obj.optString("startIoAppId", DEFAULT_APP_ID).trim();
+            if (appId.isEmpty()) appId = DEFAULT_APP_ID;
+            prefs(activity).edit()
+                .putBoolean(KEY_ENABLED, obj.optBoolean("startIoEnabled", true))
+                .putString(KEY_APP_ID, appId)
+                .putBoolean(KEY_APP_OPEN_ENABLED, obj.optBoolean("startIoAppOpenEnabled", true))
+                .putBoolean(KEY_REWARDED_ENABLED, obj.optBoolean("startIoRewardedEnabled", true))
+                .putBoolean(KEY_INTERSTITIAL_ENABLED, obj.optBoolean("startIoInterstitialEnabled", true))
+                .putBoolean(KEY_BANNER_ENABLED, obj.optBoolean("startIoBannerEnabled", true))
+                .apply();
+            init(activity);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean setPersonalizedAdsConsent(Context context, boolean enabled) {
+        if (context == null) return false;
+        final Context appCtx = context.getApplicationContext();
+        final long now = System.currentTimeMillis();
+        try {
+            prefs(appCtx).edit()
+                .putBoolean(KEY_PERSONALIZED_ADS, enabled)
+                .putLong(KEY_CONSENT_TS, now)
+                .apply();
+        } catch (Throwable ignored) {}
+        try {
+            StartAppSDK.setUserConsent(appCtx, "pas", now, enabled);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean showAppOpenOncePerDay(final Activity activity) {
+        if (activity == null) return false;
+        SharedPreferences p = prefs(activity);
+        if (!p.getBoolean(KEY_ENABLED, true) || !p.getBoolean(KEY_APP_OPEN_ENABLED, true)) return false;
+        final String today = todayKey();
+        if (today.equals(p.getString(KEY_LAST_APP_OPEN_DAY, ""))) return false;
+
+        init(activity);
+        activity.runOnUiThread(() -> {
+            try {
+                final StartAppAd ad = new StartAppAd(activity);
+                ad.loadAd(StartAppAd.AdMode.AUTOMATIC, new AdEventListener() {
+                    @Override
+                    public void onReceiveAd(Ad receivedAd) {
+                        try {
+                            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                                boolean shown = ad.showAd();
+                                if (shown) {
+                                    prefs(activity).edit().putString(KEY_LAST_APP_OPEN_DAY, today).apply();
+                                }
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+
+                    @Override
+                    public void onFailedToReceiveAd(Ad failedAd) {
+                        // Do not burn the daily App-Open slot on no-fill / offline errors
+                    }
+                });
+            } catch (Throwable ignored) {}
+        });
+        return true;
+    }
+
+    public static boolean showInterstitial(final Activity activity) {
+        if (activity == null) return false;
+        SharedPreferences p = prefs(activity);
+        if (!p.getBoolean(KEY_ENABLED, true) || !p.getBoolean(KEY_INTERSTITIAL_ENABLED, true)) return false;
+        long now = System.currentTimeMillis();
+        long last = p.getLong(KEY_LAST_INTERSTITIAL_TS, 0L);
+        if (last > 0L && (now - last) < INTERSTITIAL_MIN_INTERVAL_MS) return false;
+
+        init(activity);
+        activity.runOnUiThread(() -> {
+            try {
+                final StartAppAd ad = new StartAppAd(activity);
+                ad.loadAd(StartAppAd.AdMode.AUTOMATIC, new AdEventListener() {
+                    @Override
+                    public void onReceiveAd(Ad receivedAd) {
+                        try {
+                            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                                boolean shown = ad.showAd();
+                                if (shown) {
+                                    prefs(activity).edit().putLong(KEY_LAST_INTERSTITIAL_TS, System.currentTimeMillis()).apply();
+                                }
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+
+                    @Override
+                    public void onFailedToReceiveAd(Ad failedAd) {}
+                });
+            } catch (Throwable ignored) {}
+        });
+        return true;
+    }
+
+    private static void emitJs(final Activity activity, final WebView webView, final String js) {
+        if (activity == null || webView == null || js == null) return;
+        activity.runOnUiThread(() -> {
+            try {
+                webView.evaluateJavascript(js, null);
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    public static boolean showRewardedVideo(final Activity activity, final WebView webView) {
+        if (activity == null) return false;
+        SharedPreferences p = prefs(activity);
+        if (!p.getBoolean(KEY_ENABLED, true) || !p.getBoolean(KEY_REWARDED_ENABLED, true)) return false;
+
+        init(activity);
+        final AtomicBoolean rewarded = new AtomicBoolean(false);
+        final AtomicBoolean emitted = new AtomicBoolean(false);
+
+        activity.runOnUiThread(() -> {
+            try {
+                final StartAppAd rewardedAd = new StartAppAd(activity);
+                rewardedAd.setVideoListener(new VideoListener() {
+                    @Override
+                    public void onVideoCompleted() {
+                        rewarded.set(true);
+                        if (emitted.compareAndSet(false, true)) {
+                            emitJs(activity, webView, "window.__onStartIoRewardedResult && window.__onStartIoRewardedResult({status:'rewarded'});");
+                        }
+                    }
+                });
+                rewardedAd.loadAd(StartAppAd.AdMode.REWARDED_VIDEO, new AdEventListener() {
+                    @Override
+                    public void onReceiveAd(Ad ad) {
+                        try {
+                            if (activity.isFinishing() || activity.isDestroyed()) {
+                                if (emitted.compareAndSet(false, true)) {
+                                    emitJs(activity, webView, "window.__onStartIoRewardedResult && window.__onStartIoRewardedResult({status:'failed'});");
+                                }
+                                return;
+                            }
+                            boolean shown = rewardedAd.showAd(new AdDisplayListener() {
+                                @Override
+                                public void adHidden(Ad hiddenAd) {
+                                    if (emitted.compareAndSet(false, true)) {
+                                        String st = rewarded.get() ? "rewarded" : "closed";
+                                        emitJs(activity, webView, "window.__onStartIoRewardedResult && window.__onStartIoRewardedResult({status:'" + st + "'});");
+                                    }
+                                }
+
+                                @Override
+                                public void adDisplayed(Ad displayedAd) {
+                                    if (!emitted.get()) {
+                                        emitJs(activity, webView, "window.__onStartIoRewardedResult && window.__onStartIoRewardedResult({status:'displayed'});");
+                                    }
+                                }
+
+                                @Override
+                                public void adClicked(Ad clickedAd) {}
+
+                                @Override
+                                public void adNotDisplayed(Ad notDisplayedAd) {
+                                    if (emitted.compareAndSet(false, true)) {
+                                        emitJs(activity, webView, "window.__onStartIoRewardedResult && window.__onStartIoRewardedResult({status:'failed'});");
+                                    }
+                                }
+                            });
+                            if (!shown && emitted.compareAndSet(false, true)) {
+                                emitJs(activity, webView, "window.__onStartIoRewardedResult && window.__onStartIoRewardedResult({status:'failed'});");
+                            }
+                        } catch (Throwable ignored) {
+                            if (emitted.compareAndSet(false, true)) {
+                                emitJs(activity, webView, "window.__onStartIoRewardedResult && window.__onStartIoRewardedResult({status:'failed'});");
+                            }
+                        }
+                    }
+
+                    @Override
+                    public void onFailedToReceiveAd(Ad ad) {
+                        if (emitted.compareAndSet(false, true)) {
+                            emitJs(activity, webView, "window.__onStartIoRewardedResult && window.__onStartIoRewardedResult({status:'failed'});");
+                        }
+                    }
+                });
+            } catch (Throwable ignored) {
+                if (emitted.compareAndSet(false, true)) {
+                    emitJs(activity, webView, "window.__onStartIoRewardedResult && window.__onStartIoRewardedResult({status:'failed'});");
+                }
+            }
+        });
+        return true;
+    }
+
+    public static boolean loadNativeAd(final Activity activity, final WebView webView) {
+        if (activity == null) return false;
+        SharedPreferences p = prefs(activity);
+        if (!p.getBoolean(KEY_ENABLED, true) || !p.getBoolean(KEY_BANNER_ENABLED, true)) return false;
+
+        init(activity);
+        activity.runOnUiThread(() -> {
+            try {
+                final StartAppNativeAd nativeAd = new StartAppNativeAd(activity.getApplicationContext());
+                NativeAdPreferences adPrefs = new NativeAdPreferences()
+                    .setAdsNumber(1)
+                    .setAutoBitmapDownload(false);
+                nativeAd.loadAd(adPrefs, new AdEventListener() {
+                    @Override
+                    public void onReceiveAd(Ad ad) {
+                        try {
+                            ArrayList<NativeAdDetails> list = nativeAd.getNativeAds();
+                            if (list == null || list.isEmpty() || list.get(0) == null) {
+                                emitJs(activity, webView, "window.__onStartIoNativeAd && window.__onStartIoNativeAd(null);");
+                                return;
+                            }
+                            NativeAdDetails details = list.get(0);
+                            String id = UUID.randomUUID().toString();
+                            sNativeAds.put(id, details);
+
+                            JSONObject json = new JSONObject();
+                            json.put("id", id);
+                            json.put("title", details.getTitle() != null ? details.getTitle() : "");
+                            json.put("description", details.getDescription() != null ? details.getDescription() : "");
+                            json.put("imageUrl", details.getImageUrl() != null ? details.getImageUrl() : "");
+                            json.put("secondaryImageUrl", details.getSecondaryImageUrl() != null ? details.getSecondaryImageUrl() : "");
+                            json.put("rating", details.getRating());
+                            json.put("isApp", details.isApp());
+                            json.put("callToAction", details.isApp() ? "تثبيت" : "استكشف");
+                            emitJs(activity, webView, "window.__onStartIoNativeAd && window.__onStartIoNativeAd(" + JSONObject.quote(json.toString()) + ");");
+                        } catch (Throwable ignored) {
+                            emitJs(activity, webView, "window.__onStartIoNativeAd && window.__onStartIoNativeAd(null);");
+                        }
+                    }
+
+                    @Override
+                    public void onFailedToReceiveAd(Ad ad) {
+                        emitJs(activity, webView, "window.__onStartIoNativeAd && window.__onStartIoNativeAd(null);");
+                    }
+                });
+            } catch (Throwable ignored) {
+                emitJs(activity, webView, "window.__onStartIoNativeAd && window.__onStartIoNativeAd(null);");
+            }
+        });
+        return true;
+    }
+
+    private static View ensureProxyView(Activity activity, String adId, NativeAdDetails details) {
+        View existing = sNativeProxyViews.get(adId);
+        if (existing != null) return existing;
+        View proxy = new View(activity);
+        proxy.setLayoutParams(new FrameLayout.LayoutParams(1, 1));
+        proxy.setAlpha(0f);
+        View root = activity.findViewById(android.R.id.content);
+        if (root instanceof ViewGroup) {
+            ((ViewGroup) root).addView(proxy);
+        }
+        details.registerViewForInteraction(proxy);
+        sNativeProxyViews.put(adId, proxy);
+        return proxy;
+    }
+
+    public static void trackNativeImpression(final Activity activity, final String adId) {
+        if (activity == null || adId == null) return;
+        final NativeAdDetails details = sNativeAds.get(adId);
+        if (details == null) return;
+        activity.runOnUiThread(() -> {
+            try {
+                ensureProxyView(activity, adId, details);
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    public static void trackNativeClick(final Activity activity, final String adId) {
+        if (activity == null || adId == null) return;
+        final NativeAdDetails details = sNativeAds.get(adId);
+        if (details == null) return;
+        activity.runOnUiThread(() -> {
+            try {
+                View proxy = ensureProxyView(activity, adId, details);
+                proxy.performClick();
+            } catch (Throwable ignored) {}
+        });
+    }
+}
+`;
+  fs.writeFileSync(startIoPath, startIoJava, 'utf8');
+  console.log('✅ OtakuStartIoManager.java تم ترقيته إلى V3 (جميع أنواع إعلانات Start.io + منع نافذة الخصوصية التلقائية).');
+}
+
 function patchMainActivityJava() {
   const javaDir = path.join(androidMainDir, 'java');
   const mainActivityPath = findMainActivityJava(javaDir);
@@ -1787,6 +2268,7 @@ function patchMainActivityJava() {
   const targetDir = path.dirname(mainActivityPath);
 
   generateBackgroundSyncJobServiceJava(packageName, targetDir);
+  generateStartIoManagerJava(packageName, targetDir);
 
   const storageHelperPath = path.join(targetDir, 'OtakuDownloadStorageHelper.java');
   const existingStorageHelper = fs.existsSync(storageHelperPath) ? fs.readFileSync(storageHelperPath, 'utf8') : '';
@@ -3856,7 +4338,28 @@ public class OtakuDownloadForegroundService extends Service {
   }
 
   if (current.includes('MOD_NATIVE_BRIDGE_V18')) {
-    console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V18.');
+    let patchedExisting = current;
+    if (!patchedExisting.includes('OtakuStartIoManager.init(this)')) {
+      patchedExisting = patchedExisting.replace(
+        'OtakuBackgroundSyncJobService.syncScheduleFromPrefs(this);',
+        'OtakuBackgroundSyncJobService.syncScheduleFromPrefs(this);\n        OtakuStartIoManager.init(this);'
+      );
+    }
+    if (!patchedExisting.includes('public boolean configureStartIo(')) {
+      const consentBlock = patchedExisting.includes('public boolean setStartIoUserConsent(')
+        ? ''
+        : `        @JavascriptInterface\n        public boolean setStartIoUserConsent(boolean enabled) {\n            return OtakuStartIoManager.setPersonalizedAdsConsent(MainActivity.this, enabled);\n        }\n\n        @JavascriptInterface\n        public boolean getStartIoUserConsent() {\n            return OtakuStartIoManager.isPersonalizedAdsEnabled(MainActivity.this);\n        }\n\n`;
+      patchedExisting = patchedExisting.replace(
+        'public class AndroidNativeBridge {',
+        `public class AndroidNativeBridge {\n${consentBlock}        @JavascriptInterface\n        public boolean configureStartIo(String configJson) {\n            return OtakuStartIoManager.configure(MainActivity.this, configJson);\n        }\n\n        @JavascriptInterface\n        public boolean showStartIoAppOpen() {\n            return OtakuStartIoManager.showAppOpenOncePerDay(MainActivity.this);\n        }\n\n        @JavascriptInterface\n        public boolean showStartIoInterstitial() {\n            return OtakuStartIoManager.showInterstitial(MainActivity.this);\n        }\n\n        @JavascriptInterface\n        public boolean showStartIoRewardedVideo() {\n            WebView wv = getBridge() != null ? getBridge().getWebView() : null;\n            return OtakuStartIoManager.showRewardedVideo(MainActivity.this, wv);\n        }\n\n        @JavascriptInterface\n        public boolean loadStartIoNativeAd() {\n            WebView wv = getBridge() != null ? getBridge().getWebView() : null;\n            return OtakuStartIoManager.loadNativeAd(MainActivity.this, wv);\n        }\n\n        @JavascriptInterface\n        public void trackStartIoNativeImpression(String adId) {\n            OtakuStartIoManager.trackNativeImpression(MainActivity.this, adId);\n        }\n\n        @JavascriptInterface\n        public void trackStartIoNativeClick(String adId) {\n            OtakuStartIoManager.trackNativeClick(MainActivity.this, adId);\n        }\n`
+      );
+    }
+    if (patchedExisting !== current) {
+      fs.writeFileSync(mainActivityPath, patchedExisting, 'utf8');
+      console.log('✅ MainActivity.java تم تحديثه بربط Start.io الصامت وموافقة الإعلانات المخصصة.');
+    } else {
+      console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V18.');
+    }
     return;
   }
 
@@ -3973,21 +4476,79 @@ public class MainActivity extends BridgeActivity {
     private WebChromeClient.CustomViewCallback customVideoCallback = null;
     private OnBackPressedCallback customVideoBackCallback = null;
 
-    private static final String[] AD_BLOCKED_HOSTS = new String[] {
-        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.",
-        "popads.net", "popcash.net", "exoclick.com", "exosrv.com", "realsrv.com",
-        "adsterra.com", "highperformanceformat.com", "effectivegatecpm.com", "profitablecpmrate.com",
-        "propellerads.com", "monetag.com", "acscdn.com", "alwingulla.com", "in-page-push.com",
-        "hilltopads.net", "juicyads.com", "tsyndicate.com", "adtng.com", "trafficjunky.",
-        "onclickalgo.com", "onclickads.net", "onclkds.com", "pushwhy.com", "bet365", "1xbet"
+    private static final String[] OWN_AD_ALLOWLIST_HOSTS = new String[] {
+        "start.io", "startapp.com", "startapp.io", "startappservice.com",
+        "startappnetwork.com", "startappexchange.com"
     };
 
-    private static boolean isBlockedAdUrlNative(String rawUrl) {
-        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
+    // Aggressive popunder, redirect, push-spam, and betting networks used by third-party video embed players
+    private static final String[] ALWAYS_BLOCKED_POPUNDER_HOSTS = new String[] {
+        "popads.net", "popcash.net", "exoclick.com", "exosrv.com", "realsrv.com",
+        "magsrv.com", "onclickalgo.com", "onclickads.net", "onclkds.com", "onclickmax.com",
+        "onclickperformance.com", "pushwhy.com", "trafficjunky.net", "trafficjunky.com",
+        "juicyads.com", "tsyndicate.com", "adtng.com", "clickadu.com", "clickaine.com",
+        "hilltopads.net", "hilltopads.com", "richads.com", "adspyglass.com", "plugrush.com",
+        "bidvertiser.com", "galaksion.com", "evadav.com", "pushhouse.com", "pushame.com",
+        "notix.io", "acscdn.com", "alwingulla.com", "in-page-push.com", "a-ads.com",
+        "ad-maven.com", "admaven.com", "dolohen.com", "zfgloaded.com", "whoursie.com",
+        "propu.sh", "deloton.com", "onmarshtompor.com", "zeroredirect.com", "adcash.com",
+        "ouo.io", "shorte.st", "shrinkme.io", "linkvertise.com",
+        "bet365.com", "1xbet.com", "melbet.com", "mostbet.com", "parimatch.com", "batery.in"
+    };
+
+    // Additional ad networks blocked inside third-party video embed iframes (when Referer is an external host)
+    // so our own app-origin sponsor frames (AdScriptRunner) and native Start.io SDK remain unaffected.
+    private static final String[] EMBED_ONLY_BLOCKED_AD_HOSTS = new String[] {
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
+        "adsterra.com", "highperformanceformat.com", "effectivegatecpm.com", "profitablecpmrate.com",
+        "effectivecpm.com", "highcpmgate.com", "revenuecpmgate.com", "cloudatacdn.com",
+        "propellerads.com", "monetag.com", "adskeeper.com", "mgid.com", "taboola.com", "outbrain.com"
+    };
+
+    private static String extractHostLowerNative(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return "";
+        try {
+            Uri uri = Uri.parse(rawUrl.trim());
+            String host = uri != null ? uri.getHost() : null;
+            return host != null ? host.toLowerCase(Locale.ROOT) : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static boolean hostMatchesAnyNative(String host, String[] domains) {
+        if (host == null || host.isEmpty()) return false;
+        for (String d : domains) {
+            if (host.equals(d) || host.endsWith("." + d)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isBlockedRedirectSchemeNative(String rawUrl) {
+        if (rawUrl == null) return false;
         String lower = rawUrl.trim().toLowerCase(Locale.ROOT);
-        if (lower.startsWith("intent:") || lower.startsWith("market:")) return true;
-        for (String h : AD_BLOCKED_HOSTS) {
-            if (lower.contains(h)) return true;
+        return lower.startsWith("intent:")
+            || lower.startsWith("market:")
+            || lower.startsWith("tbopen:")
+            || lower.startsWith("snssdk:")
+            || lower.startsWith("whatsapp:")
+            || lower.startsWith("tg:")
+            || lower.startsWith("sms:")
+            || lower.startsWith("tel:");
+    }
+
+    private static boolean isBlockedAdUrlNative(String rawUrl, String refererUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
+        if (isBlockedRedirectSchemeNative(rawUrl)) return true;
+        String host = extractHostLowerNative(rawUrl);
+        if (host.isEmpty()) return false;
+        // Never block our own Start.io SDK traffic
+        if (hostMatchesAnyNative(host, OWN_AD_ALLOWLIST_HOSTS)) return false;
+        if (hostMatchesAnyNative(host, ALWAYS_BLOCKED_POPUNDER_HOSTS)) return true;
+        String refTrim = refererUrl != null ? refererUrl.trim() : "";
+        boolean fromExternalEmbed = !refTrim.isEmpty() && !isAppLocalOriginNative(refTrim);
+        if (fromExternalEmbed && hostMatchesAnyNative(host, EMBED_ONLY_BLOCKED_AD_HOSTS)) {
+            return true;
         }
         return false;
     }
@@ -4040,6 +4601,7 @@ public class MainActivity extends BridgeActivity {
         attachNativeBridgeAndCutoutListener();
         captureNotificationTapIntent(getIntent());
         OtakuBackgroundSyncJobService.syncScheduleFromPrefs(this);
+        OtakuStartIoManager.init(this);
     }
 
     private boolean isAppDebuggableNative() {
@@ -4373,11 +4935,24 @@ public class MainActivity extends BridgeActivity {
                 });
 
                 webView.setWebViewClient(new BridgeWebViewClient(getBridge()) {
+                    private String getHeaderIgnoreCase(WebResourceRequest request, String name) {
+                        try {
+                            if (request == null || request.getRequestHeaders() == null) return "";
+                            for (java.util.Map.Entry<String, String> entry : request.getRequestHeaders().entrySet()) {
+                                if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(name)) {
+                                    return entry.getValue() != null ? entry.getValue() : "";
+                                }
+                            }
+                        } catch (Throwable ignored) {}
+                        return "";
+                    }
+
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                         try {
                             String urlStr = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
-                            if (isBlockedAdUrlNative(urlStr)) {
+                            String refererStr = getHeaderIgnoreCase(request, "Referer");
+                            if (isBlockedAdUrlNative(urlStr, refererStr)) {
                                 return true;
                             }
                             if (request != null && request.isForMainFrame() && !isAppLocalOriginNative(urlStr)) {
@@ -4391,7 +4966,19 @@ public class MainActivity extends BridgeActivity {
                     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                         try {
                             String urlStr = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
-                            if (isBlockedAdUrlNative(urlStr)) {
+                            String refererStr = getHeaderIgnoreCase(request, "Referer");
+                            if (isBlockedAdUrlNative(urlStr, refererStr)) {
+                                String lowerUrl = urlStr.toLowerCase(Locale.ROOT);
+                                if (lowerUrl.contains(".js") && !lowerUrl.contains(".json")) {
+                                    return new WebResourceResponse(
+                                        "application/javascript",
+                                        "utf-8",
+                                        200,
+                                        "OK",
+                                        null,
+                                        new ByteArrayInputStream("/* blocked */".getBytes(StandardCharsets.UTF_8))
+                                    );
+                                }
                                 return new WebResourceResponse(
                                     "text/plain",
                                     "utf-8",
@@ -4913,6 +5500,53 @@ public class MainActivity extends BridgeActivity {
     }
 
     public class AndroidNativeBridge {
+        @JavascriptInterface
+        public boolean setStartIoUserConsent(boolean enabled) {
+            return OtakuStartIoManager.setPersonalizedAdsConsent(MainActivity.this, enabled);
+        }
+
+        @JavascriptInterface
+        public boolean getStartIoUserConsent() {
+            return OtakuStartIoManager.isPersonalizedAdsEnabled(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public boolean configureStartIo(String configJson) {
+            return OtakuStartIoManager.configure(MainActivity.this, configJson);
+        }
+
+        @JavascriptInterface
+        public boolean showStartIoAppOpen() {
+            return OtakuStartIoManager.showAppOpenOncePerDay(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public boolean showStartIoInterstitial() {
+            return OtakuStartIoManager.showInterstitial(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public boolean showStartIoRewardedVideo() {
+            WebView wv = getBridge() != null ? getBridge().getWebView() : null;
+            return OtakuStartIoManager.showRewardedVideo(MainActivity.this, wv);
+        }
+
+        @JavascriptInterface
+        public boolean loadStartIoNativeAd() {
+            WebView wv = getBridge() != null ? getBridge().getWebView() : null;
+            return OtakuStartIoManager.loadNativeAd(MainActivity.this, wv);
+        }
+
+        @JavascriptInterface
+        public void trackStartIoNativeImpression(String adId) {
+            OtakuStartIoManager.trackNativeImpression(MainActivity.this, adId);
+        }
+
+        @JavascriptInterface
+        public void trackStartIoNativeClick(String adId) {
+            OtakuStartIoManager.trackNativeClick(MainActivity.this, adId);
+        }
+
         @JavascriptInterface
         public boolean openExternalPlayer(String url, String title, String mimeType) {
             final boolean[] ok = new boolean[] { false };
@@ -6005,14 +6639,30 @@ function patchBuildGradle() {
     }
   }
 
+  // 4. Ensure Start.io SDK dependency exists inside dependencies { ... }
+  if (!content.includes('com.startapp:inapp-sdk')) {
+    const depsBlock = findGroovyBlockRange(content, 'dependencies');
+    if (depsBlock) {
+      const startIoDep = `\n    implementation 'com.startapp:inapp-sdk:5.5.2'\n`;
+      content = `${content.slice(0, depsBlock.closeBraceIndex)}${startIoDep}${content.slice(depsBlock.closeBraceIndex)}`;
+    }
+  }
+
   fs.writeFileSync(appBuildGradlePath, content, 'utf8');
-  console.log(`✅ android/app/build.gradle تم تهيئته للتوقيع الرسمي وحماية البصمة (v${targetVersionName}).`);
+  console.log(`✅ android/app/build.gradle تم تهيئته للتوقيع الرسمي وحماية البصمة وStart.io (v${targetVersionName}).`);
 }
 
 function patchProguardRules() {
   if (!fs.existsSync(proguardRulesPath)) return;
   let content = fs.readFileSync(proguardRulesPath, 'utf8');
-  if (content.includes('ZORYX_PROGUARD_RULES_V4')) return;
+  if (content.includes('ZORYX_PROGUARD_RULES_V4')) {
+    if (!content.includes('com.startapp.**')) {
+      const startIoRules = `\n# Start.io SDK keep rules\n-keep public class com.otakuhub.app.OtakuStartIoManager { *; }\n-keep class com.startapp.** { *; }\n-dontwarn com.startapp.**\n`;
+      fs.writeFileSync(proguardRulesPath, `${content.trimEnd()}\n${startIoRules}`, 'utf8');
+      console.log('✅ proguard-rules.pro تم إضافة قواعد Start.io إليه.');
+    }
+    return;
+  }
 
   // Strip any previous ZORYX_PROGUARD_RULES block so upgrades stay clean and deduplicated
   content = content.replace(/\n?# ZORYX_PROGUARD_RULES_V\d+[\s\S]*$/m, '');
@@ -6039,6 +6689,9 @@ function patchProguardRules() {
 -keep public class com.otakuhub.app.OtakuLightweightBgService { *; }
 -keep public class com.otakuhub.app.OtakuDownloadForegroundService { *; }
 -keep public class com.otakuhub.app.OtakuBackgroundAlarmReceiver { *; }
+-keep public class com.otakuhub.app.OtakuStartIoManager { *; }
+-keep class com.startapp.** { *; }
+-dontwarn com.startapp.**
 # Strip verbose/debug/info logs from release bytecode
 -assumenosideeffects class android.util.Log {
     public static int d(...);

@@ -168,12 +168,15 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
   const [cooldownError, setCooldownError] = useState<number | null>(null);
 
   const [monetization, setMonetization] = useState<MonetizationConfig>({
-    mode: 'simulation',
+    mode: 'startio',
     directLinkUrl: '',
     backupDirectLinkUrl: '',
     videoAdUrl: '',
     vastTagUrl: '',
     admobRewardedId: '',
+    startIoEnabled: true,
+    startIoAppId: '211900287',
+    startIoRewardedEnabled: true,
     scriptCode: '',
     requireClickVerification: false,
     cooldownSeconds: 20,
@@ -183,12 +186,13 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
     dailyLimit: 8,
     customAds: []
   });
+  const [supportAdEnabled, setSupportAdEnabled] = useState(true);
   const [enableVipShowcase, setEnableVipShowcase] = useState(true);
 
   const isVip = isUserVipActive(userData);
   const vipRemainingLabel = getVipRemainingLabel(userData);
 
-  const DAILY_LIMIT = Math.min(monetization.dailyLimit || 8, 25);
+  const DAILY_LIMIT = Math.max(1, Math.min(monetization.dailyLimit || 8, 100));
   const STREAK_STEP = 4;
   const STREAK_BONUS_COINS = 50;
   const adDurationSeconds = Math.max(30, Number(monetization.stayTime) || 30);
@@ -217,20 +221,25 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
           const rawSecondary = String(data.backupDirectLinkUrl || '').trim();
           const savedSecondary = /^https:\/\//i.test(rawSecondary) ? rawSecondary : '';
 
+          const placementAllowed = data.startIoPlacements?.rewardedSupportPortal !== false;
+          setSupportAdEnabled(placementAllowed);
           setMonetization({
-            mode: data.mode ?? 'simulation',
+            mode: data.mode ?? 'startio',
             directLinkUrl: savedPrimary,
             backupDirectLinkUrl: savedSecondary,
             videoAdUrl: data.videoAdUrl ?? '',
             vastTagUrl: data.vastTagUrl ?? '',
             admobRewardedId: data.admobRewardedId ?? '',
+            startIoEnabled: data.startIoEnabled !== false,
+            startIoAppId: String(data.startIoAppId || '').trim() || '211900287',
+            startIoRewardedEnabled: data.startIoRewardedEnabled !== false && placementAllowed,
             scriptCode: data.scriptCode ?? '',
             requireClickVerification: data.requireClickVerification ?? false,
-            cooldownSeconds: Number(data.cooldownSeconds) || 20,
+            cooldownSeconds: Number.isFinite(Number(data.cooldownSeconds)) ? Number(data.cooldownSeconds) : 20,
             stayTime: Math.max(30, Number(data.stayTime) || 30),
-            rewardCoins: Number(ecoData?.adRewardCoins ?? data.rewardCoins ?? 15),
-            rewardXp: Number(ecoData?.adRewardXp ?? data.rewardXp ?? 40),
-            dailyLimit: Number(ecoData?.adDailyLimit ?? data.dailyLimit ?? 8),
+            rewardCoins: Number(data.rewardCoins ?? ecoData?.adRewardCoins ?? 15),
+            rewardXp: Number(data.rewardXp ?? ecoData?.adRewardXp ?? 40),
+            dailyLimit: Number(data.dailyLimit ?? ecoData?.adDailyLimit ?? 8),
             customAds: Array.isArray(data.customAds) ? data.customAds : []
           });
           if (typeof data.enableVipShowcase === 'boolean') {
@@ -287,6 +296,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
   }, [cooldownError]);
 
   const handleOpenOptInAd = () => {
+    if (!supportAdEnabled) return;
     if (watchedToday >= DAILY_LIMIT) {
       setLimitError(true);
       return;
@@ -539,13 +549,15 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
             <button
               type="button"
               onClick={handleOpenOptInAd}
-              disabled={watchedToday >= DAILY_LIMIT || (cooldownError !== null && cooldownError > 0)}
+              disabled={!supportAdEnabled || watchedToday >= DAILY_LIMIT || (cooldownError !== null && cooldownError > 0)}
               className="min-h-[48px] px-6 bg-gradient-to-r from-[#FF1744] to-rose-600 hover:from-red-500 hover:to-rose-500 disabled:opacity-45 text-white font-black text-sm rounded-xl shadow-lg shadow-[#FF1744]/20 transition flex items-center justify-center gap-2.5 cursor-pointer"
               id="btn_support_app_watch_ad"
             >
               <PlayCircle size={19} />
               <span>
-                {cooldownError !== null && cooldownError > 0
+                {!supportAdEnabled
+                  ? 'الإعلان متوقف مؤقتاً من الإدارة'
+                  : cooldownError !== null && cooldownError > 0
                   ? `انتظر ${cooldownError} ثانية...`
                   : watchedToday >= DAILY_LIMIT
                   ? 'اكتمل الحد اليومي'
@@ -1018,12 +1030,14 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                   <button
                     type="button"
                     onClick={handleOpenOptInAd}
-                    disabled={watchedToday >= DAILY_LIMIT || (cooldownError !== null && cooldownError > 0)}
+                    disabled={!supportAdEnabled || watchedToday >= DAILY_LIMIT || (cooldownError !== null && cooldownError > 0)}
                     className="min-h-[46px] px-6 bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-black font-black text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer shrink-0"
                   >
                     <Play size={15} className="fill-black" />
                     <span>
-                      {cooldownError !== null && cooldownError > 0
+                      {!supportAdEnabled
+                        ? 'الإعلان متوقف من الإدارة'
+                        : cooldownError !== null && cooldownError > 0
                         ? `انتظر ${cooldownError} ثانية`
                         : `تشغيل إعلان الدعم (${adDurationSeconds}ث)`}
                     </span>

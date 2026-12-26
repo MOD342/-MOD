@@ -716,7 +716,7 @@ router.post(
       return res.status(400).json({ success: false, message: "رابط غير صالح أو غير مسموح" });
     }
 
-    const extractKey = `extract_stream_v13:${url.trim()}`;
+    const extractKey = `extract_stream_v14:${url.trim()}`;
     const cached = await serverCache.get<Awaited<ReturnType<typeof extractDirectStream>>>(extractKey);
     let extracted = cached;
 

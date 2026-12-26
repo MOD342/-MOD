@@ -5,6 +5,11 @@ import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { LongPressCopy } from './LongPressCopy';
 import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import type { BannerStyle } from '../types/platformConfig';
+import {
+  triggerStartIoNativeAdClick,
+  triggerStartIoNativeAdImpression,
+  useStartIoBannerAdSlide,
+} from '../services/startIoService';
 
 export interface HeroBannerItem {
   _id: string | number;
@@ -20,6 +25,10 @@ export interface HeroBannerItem {
   okanimeSlug?: string;
   slug?: string;
   anilistId?: number;
+  isNativeAd?: boolean;
+  nativeAdId?: string;
+  nativeAdDescription?: string;
+  nativeAdCta?: string;
 }
 
 interface CinematicHeroBannerProps {
@@ -30,6 +39,8 @@ interface CinematicHeroBannerProps {
   speedSeconds?: number;
   modeLabel?: string;
   isHomeMode?: boolean;
+  enableNativeAd?: boolean;
+  nativeAdPlacement?: 'bannerHomeAnime' | 'bannerMangaHub';
   onItemClick: (item: HeroBannerItem) => void;
 }
 
@@ -498,7 +509,9 @@ function GalleryMarqueeStrip({
         className={`flex flex-nowrap overflow-x-auto hide-scrollbar touch-pan-x cursor-grab active:cursor-grabbing ${heightClass}`}
       >
         {marqueeLoopItems.map((item, idx) => {
-          const unifiedTitle = getUnifiedWorkTitle(item, 'Anime');
+          const unifiedTitle = item.isNativeAd
+            ? item.title
+            : getUnifiedWorkTitle(item, 'Anime');
           const posterSrc = item.posterUrl || item.bannerUrl || '';
           const isDuplicateHalf = idx >= galleryHalf.length;
 
@@ -541,13 +554,19 @@ function GalleryMarqueeStrip({
                     </span>
                   ) : null}
                 </div>
-                {item.originLabel && (
+                {(item.isNativeAd || item.originLabel) && (
                   <span
                     className={`block text-[10px] font-bold mt-0.5 ${
-                      isManga ? 'text-amber-300/90' : 'text-rose-300/90'
+                      item.isNativeAd
+                        ? 'text-amber-300'
+                        : isManga
+                        ? 'text-amber-300/90'
+                        : 'text-rose-300/90'
                     }`}
                   >
-                    {item.originLabel}
+                    {item.isNativeAd
+                      ? `إعلان · ${item.nativeAdCta || 'استكشف'}`
+                      : item.originLabel}
                   </span>
                 )}
               </div>
@@ -711,8 +730,12 @@ export default function CinematicHeroBanner({
   speedSeconds = 5,
   modeLabel,
   isHomeMode = true,
+  enableNativeAd = false,
+  nativeAdPlacement,
   onItemClick,
 }: CinematicHeroBannerProps) {
+  const nativeAdSlide = useStartIoBannerAdSlide(enableNativeAd, nativeAdPlacement);
+  const trackedNativeAdIdsRef = useRef<Set<string>>(new Set());
   const display = useDeviceDisplay();
   const useSideRail =
     !display.isTv &&
@@ -755,12 +778,19 @@ export default function CinematicHeroBanner({
 
   // "إطار المعرض" (spotlight) ignores portrait/landscape completely and always uses all posters.
   // "المسرح الكامل" (classic): vertical posters on phones (< 640px portrait), horizontal banners on wide/landscape/tablet/desktop/TV devices.
-  const visibleItems = isGalleryStrip
+  const baseVisibleItems = isGalleryStrip
     ? items.slice(0, Math.max(clampedLimit, Math.min(items.length, 16)))
     : (useWideClassicArtwork || (!isClassicBanner && isContainerLandscape && !isPeekCarousel)
         ? wideItems
         : items
       ).slice(0, clampedLimit);
+  const visibleItems = React.useMemo(() => {
+    if (!nativeAdSlide || baseVisibleItems.length === 0) return baseVisibleItems;
+    const out = [...baseVisibleItems];
+    const insertAt = Math.min(out.length, 2);
+    out.splice(insertAt, 0, nativeAdSlide);
+    return out;
+  }, [baseVisibleItems, nativeAdSlide]);
   const count = visibleItems.length;
   const hasMultiple = count > 1;
   const isManga = accent === 'manga';
@@ -993,6 +1023,33 @@ export default function CinematicHeroBanner({
     return () => clearInterval(timer);
   }, [animateToTrackPos, durationSec, hasMultiple, isDragging, isGalleryStrip, isPaused]);
 
+  // Fire Start.io native ad impression once when the ad slide is visible
+  useEffect(() => {
+    if (isGalleryStrip) {
+      if (nativeAdSlide?.nativeAdId && !trackedNativeAdIdsRef.current.has(nativeAdSlide.nativeAdId)) {
+        trackedNativeAdIdsRef.current.add(nativeAdSlide.nativeAdId);
+        triggerStartIoNativeAdImpression(nativeAdSlide.nativeAdId);
+      }
+      return;
+    }
+    const current = visibleItems[displayIdx];
+    if (current?.isNativeAd && current.nativeAdId && !trackedNativeAdIdsRef.current.has(current.nativeAdId)) {
+      trackedNativeAdIdsRef.current.add(current.nativeAdId);
+      triggerStartIoNativeAdImpression(current.nativeAdId);
+    }
+  }, [displayIdx, isGalleryStrip, nativeAdSlide, visibleItems]);
+
+  const handleActivateItem = useCallback(
+    (item: HeroBannerItem) => {
+      if (item.isNativeAd) {
+        triggerStartIoNativeAdClick(item.nativeAdId);
+        return;
+      }
+      onItemClick(item);
+    },
+    [onItemClick],
+  );
+
   if (count === 0) return null;
 
   const getBackdropSrc = (item: HeroBannerItem) =>
@@ -1012,6 +1069,9 @@ export default function CinematicHeroBanner({
   };
 
   const renderKickerText = (item: HeroBannerItem, logicalIdx: number) => {
+    if (item.isNativeAd) {
+      return `إعلان · ${item.nativeAdCta || 'محتوى ممول'}`;
+    }
     const source = item.badgeText || modeLabel || (isManga ? 'الأكثر قراءة' : 'المختارات');
     return `${formatSlideIndex(logicalIdx)} / ${formatSlideIndex(count - 1)} · ${source}`;
   };
@@ -1202,7 +1262,7 @@ export default function CinematicHeroBanner({
                 key={`classic-${item._id}-${rawIdx}`}
                 onClick={() => {
                   if (dragPreventClickRef.current) return;
-                  onItemClick(item);
+                  handleActivateItem(item);
                 }}
                 dir="rtl"
                 tabIndex={logicalIdx === displayIdx ? 0 : -1}
@@ -1251,10 +1311,18 @@ export default function CinematicHeroBanner({
 
                       <h2 className="text-xl sm:text-3xl md:text-[2.5rem] font-black text-white leading-[1.16] line-clamp-2 [text-wrap:balance] drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
                         {(() => {
-                          const displayTitle = getUnifiedWorkTitle(item, 'Anime');
+                          const displayTitle = item.isNativeAd
+                            ? item.title
+                            : getUnifiedWorkTitle(item, 'Anime');
                           return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
                         })()}
                       </h2>
+
+                      {item.isNativeAd && item.nativeAdDescription && (
+                        <p className="text-xs sm:text-sm text-neutral-200 line-clamp-2 max-w-lg">
+                          {item.nativeAdDescription}
+                        </p>
+                      )}
 
                       <div className="flex items-center flex-wrap gap-x-2 gap-y-1 text-xs sm:text-[13px] text-neutral-100 font-semibold tabular-nums">
                         {item.rating && item.rating > 0 ? (
@@ -1335,7 +1403,7 @@ export default function CinematicHeroBanner({
                   key={`split-${item._id}-${rawIdx}`}
                   onClick={() => {
                     if (dragPreventClickRef.current) return;
-                    onItemClick(item);
+                    handleActivateItem(item);
                   }}
                   dir="rtl"
                   tabIndex={logicalIdx === displayIdx ? 0 : -1}
@@ -1374,8 +1442,8 @@ export default function CinematicHeroBanner({
                     >
                       <BannerImage
                         src={getPosterSrc(item)}
-                        alt={getUnifiedWorkTitle(item, 'Anime')}
-                        fallbackTitle={getUnifiedWorkTitle(item, 'Anime')}
+                        alt={item.isNativeAd ? item.title : getUnifiedWorkTitle(item, 'Anime')}
+                        fallbackTitle={item.isNativeAd ? item.title : getUnifiedWorkTitle(item, 'Anime')}
                         loading={slideLoading}
                         fetchPriority={slideFetchPriority}
                         className="w-full h-full object-cover"
@@ -1393,10 +1461,18 @@ export default function CinematicHeroBanner({
 
                       <h2 className="text-lg sm:text-2xl md:text-[1.9rem] font-black text-white leading-snug line-clamp-2 [text-wrap:balance] drop-shadow">
                         {(() => {
-                          const displayTitle = getUnifiedWorkTitle(item, 'Anime');
+                          const displayTitle = item.isNativeAd
+                            ? item.title
+                            : getUnifiedWorkTitle(item, 'Anime');
                           return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
                         })()}
                       </h2>
+
+                      {item.isNativeAd && item.nativeAdDescription && (
+                        <p className="text-xs text-neutral-200 line-clamp-2 max-w-md">
+                          {item.nativeAdDescription}
+                        </p>
+                      )}
 
                       <div className="flex items-center flex-wrap gap-x-2 gap-y-1 text-xs sm:text-[13px] text-neutral-100 font-semibold tabular-nums">
                         {item.rating && item.rating > 0 ? (
@@ -1417,7 +1493,7 @@ export default function CinematicHeroBanner({
                         ))}
                       </div>
 
-                      {item.status && (
+                      {!item.isNativeAd && item.status && (
                         <p className="text-[11px] text-neutral-300 font-medium">
                           {item.status}
                         </p>
@@ -1505,7 +1581,7 @@ export default function CinematicHeroBanner({
                       if (!isCentered && hasMultiple) {
                         jumpToSlide(logicalIdx);
                       } else {
-                        onItemClick(item);
+                        handleActivateItem(item);
                       }
                     }}
                     style={{ width: `${geo.cardWidth}px` }}
@@ -1520,8 +1596,8 @@ export default function CinematicHeroBanner({
                   >
                     <BannerImage
                       src={getPosterSrc(item)}
-                      alt={getUnifiedWorkTitle(item, 'Anime')}
-                      fallbackTitle={getUnifiedWorkTitle(item, 'Anime')}
+                      alt={item.isNativeAd ? item.title : getUnifiedWorkTitle(item, 'Anime')}
+                      fallbackTitle={item.isNativeAd ? item.title : getUnifiedWorkTitle(item, 'Anime')}
                       loading={isNear ? 'eager' : 'lazy'}
                       fetchPriority={isCentered ? 'high' : 'auto'}
                       className="w-full h-full object-cover pointer-events-none select-none"
@@ -1545,7 +1621,9 @@ export default function CinematicHeroBanner({
 
                       <h2 className="text-sm sm:text-base font-black text-white line-clamp-1 [text-wrap:balance]">
                         {(() => {
-                          const displayTitle = getUnifiedWorkTitle(item, 'Anime');
+                          const displayTitle = item.isNativeAd
+                            ? item.title
+                            : getUnifiedWorkTitle(item, 'Anime');
                           return <LongPressCopy text={displayTitle}>{displayTitle}</LongPressCopy>;
                         })()}
                       </h2>
@@ -1595,7 +1673,7 @@ export default function CinematicHeroBanner({
       speedSeconds={durationSec}
       heightClass={galleryHeightClass}
       prefersReducedMotion={prefersReducedMotion}
-      onItemClick={onItemClick}
+      onItemClick={handleActivateItem}
     />
   );
 }
