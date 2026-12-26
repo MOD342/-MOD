@@ -6901,19 +6901,25 @@ function patchAppIcons() {
   const sourceStatBadge = path.join(rootDir, 'public/notif_badge.png');
   const resDrawableXxxhdpiDir = path.join(androidMainDir, 'res/drawable-xxxhdpi');
   fs.mkdirSync(resDrawableXxxhdpiDir, { recursive: true });
+  const statBadgeDensityDirs = [
+    path.join(androidMainDir, 'res/drawable-mdpi'),
+    path.join(androidMainDir, 'res/drawable-hdpi'),
+    path.join(androidMainDir, 'res/drawable-xhdpi'),
+    resDrawableXxhdpiDir,
+    resDrawableXxxhdpiDir,
+  ];
   const staleStatPaths = [
     path.join(resDrawableDir, 'ic_stat_otakumod.xml'),
     path.join(resDrawableDir, 'ic_stat_otakumod.png'),
-    path.join(androidMainDir, 'res/drawable-mdpi/ic_stat_otakumod.png'),
-    path.join(androidMainDir, 'res/drawable-hdpi/ic_stat_otakumod.png'),
-    path.join(androidMainDir, 'res/drawable-xhdpi/ic_stat_otakumod.png'),
   ];
   for (const stalePath of staleStatPaths) {
     try { fs.rmSync(stalePath, { force: true }); } catch {}
   }
   const badgeSrc = fs.existsSync(sourceStatBadge) ? sourceStatBadge : sourceIcon;
-  fs.copyFileSync(badgeSrc, path.join(resDrawableXxhdpiDir, 'ic_stat_otakumod.png'));
-  fs.copyFileSync(badgeSrc, path.join(resDrawableXxxhdpiDir, 'ic_stat_otakumod.png'));
+  for (const densityDir of statBadgeDensityDirs) {
+    fs.mkdirSync(densityDir, { recursive: true });
+    fs.copyFileSync(badgeSrc, path.join(densityDir, 'ic_stat_otakumod.png'));
+  }
 
   const bgColorXmlPath = path.join(resValuesDir, 'ic_launcher_background.xml');
   fs.mkdirSync(resValuesDir, { recursive: true });
@@ -6923,11 +6929,14 @@ function patchAppIcons() {
     'utf8'
   );
 
+  // Android adaptive icons mask the artwork to a separate safe zone and can crop
+  // a full-bleed launcher image. Keep the complete source PNG in every legacy
+  // launcher density instead, so the same uncropped artwork appears on the home
+  // screen and in notifications.
   const anydpiDir = path.join(androidMainDir, 'res/mipmap-anydpi-v26');
-  fs.mkdirSync(anydpiDir, { recursive: true });
-  const adaptiveXml = `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n`;
-  fs.writeFileSync(path.join(anydpiDir, 'ic_launcher.xml'), adaptiveXml, 'utf8');
-  fs.writeFileSync(path.join(anydpiDir, 'ic_launcher_round.xml'), adaptiveXml, 'utf8');
+  for (const adaptiveName of ['ic_launcher.xml', 'ic_launcher_round.xml']) {
+    try { fs.rmSync(path.join(anydpiDir, adaptiveName), { force: true }); } catch {}
+  }
   console.log('✅ تم تطبيق أيقونة اوتاكو MOD الرسمية وأيقونات إشعارات النظام في أندرويد.');
 }
 
