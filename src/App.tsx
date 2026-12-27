@@ -51,6 +51,7 @@ import {
 
 const ExploreView = lazyWithRetry(VIEW_IMPORTERS.ExploreView, 'ExploreView');
 const CommunityView = lazyWithRetry(VIEW_IMPORTERS.CommunityView, 'CommunityView');
+const CharactersView = lazyWithRetry(VIEW_IMPORTERS.CharactersView, 'CharactersView');
 const MyListsView = lazyWithRetry(VIEW_IMPORTERS.MyListsView, 'MyListsView');
 const ProfileView = lazyWithRetry(VIEW_IMPORTERS.ProfileView, 'ProfileView');
 const AccountSecurityView = lazyWithRetry(VIEW_IMPORTERS.AccountSecurityView, 'AccountSecurityView');
@@ -1317,10 +1318,8 @@ export default function App() {
         );
       case 'characters':
         return (
-          <CommunityView
-            initialTab="characters"
+          <CharactersView
             onBack={goBack}
-            onUserClick={(userId) => navigateTo('other_profile', { userId })}
             onAnimeClick={(id) => navigateTo('anime_details', { id })}
             onMangaClick={(id) => navigateTo('manga_details', { id })}
             onNavigate={navigateTo}

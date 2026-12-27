@@ -1762,10 +1762,13 @@ class DownloadManagerService {
           if (isDefinitivelyDead) continue;
 
           const expectedTotal = item.totalBytes > 0 ? item.totalBytes : savedMetaTotal;
+          const sizeDiff = expectedTotal > 0 && fastProbe.totalBytes > 0
+            ? Math.abs(expectedTotal - fastProbe.totalBytes)
+            : 0;
           const isConsistentSize =
             expectedTotal <= 0 ||
             fastProbe.totalBytes <= 0 ||
-            Math.abs(expectedTotal - fastProbe.totalBytes) <= 65_536;
+            sizeDiff <= Math.max(262_144, Math.floor(expectedTotal * 0.01));
           if (!isConsistentSize) continue;
 
           const looksAlive =
@@ -1778,7 +1781,10 @@ class DownloadManagerService {
             (fastProbe.status === 0 ||
               fastProbe.status === 405 ||
               fastProbe.status === 429 ||
-              fastProbe.status === 503);
+              fastProbe.status === 500 ||
+              fastProbe.status === 502 ||
+              fastProbe.status === 503 ||
+              fastProbe.status === 504);
 
           if (looksAlive || isInconclusiveWhileResuming) {
             return {
@@ -1792,7 +1798,7 @@ class DownloadManagerService {
                 : item.externalDirectUrl || null,
               externalDirectMime: item.externalDirectMime || 'video/mp4',
               filename: item.filename,
-              sizeBytes: fastProbe.totalBytes > 0 ? fastProbe.totalBytes : expectedTotal || null,
+              sizeBytes: expectedTotal > 0 ? expectedTotal : fastProbe.totalBytes || null,
               resolvedQuality: item.resolvedQuality || formatQualityLabel(item.requestedQuality),
               usedFallbackQuality: Boolean(item.usedFallbackQuality),
               serverName: item.serverName || null,
@@ -1901,9 +1907,18 @@ class DownloadManagerService {
     const wantExternal = item.targetMode === 'external' || Capacitor.isNativePlatform();
 
     const tryResolveWithServers = async (servers: any[]) => {
+      const preferredSrvNorm = String(item.serverName || '').trim().toLowerCase();
+      const isPreferred = (s: any) =>
+        Boolean(preferredSrvNorm) &&
+        String(s?.serverName || '').trim().toLowerCase() === preferredSrvNorm;
       const dlServers = servers.filter((s) => s.category === 'download');
       const watchServers = servers.filter((s) => s.category !== 'download');
-      const orderedServers = [...dlServers, ...watchServers];
+      const baseOrdered = [...dlServers, ...watchServers];
+      // When resuming a partial download, put the exact same server first so refreshed signed links continue the same file!
+      const orderedServers =
+        preferredSrvNorm && (item.downloadedBytes || 0) > 0
+          ? [...baseOrdered.filter(isPreferred), ...baseOrdered.filter((s) => !isPreferred(s))]
+          : baseOrdered;
       const serverCandidates = orderedServers.map((s) => ({
         url: s.url,
         quality: s.quality,

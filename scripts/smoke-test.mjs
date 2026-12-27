@@ -242,7 +242,14 @@ test('manga chapter fetching is strictly Arabic-only with English fallbacks disa
     assert.ok(!content.includes(token), `${file} must not contain English chapter fallback: ${token}`);
   }
 
-  for (const id of ['weebcentral', 'mangapill', 'mangafire', 'dilar']) {
+  for (const id of ['weebcentral', 'mangapill', 'mangafire', 'myseed', 'hianime', 'allanime']) {
+    assert.ok(
+      !new RegExp(`id:\\s*'${id}'`).test(registry),
+      `registry.ts must not contain removed source ${id}`
+    );
+  }
+
+  for (const id of ['dilar']) {
     const m = registry.match(new RegExp(`id:\\s*'${id}'[\\s\\S]{0,220}?enabled:\\s*(true|false)`));
     assert.ok(m, `registry.ts must declare source ${id}`);
     assert.equal(m[1], 'false', `registry.ts source ${id} must be disabled`);

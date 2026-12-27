@@ -16,6 +16,7 @@ import {
   type MediaCategory,
 } from "../../sources/registry";
 import { probeSourcesRegistryHealth } from "../../sources/probe";
+import { runDeepSourcesDiagnostics } from "../../sources/deepDiagnostics";
 import { APP_RELEASE_DATE, APP_SIGNATURE, APP_VERSION } from "../../utils/appInfo";
 
 const router = Router();
@@ -86,6 +87,40 @@ router.get(
       runtime: process.env.VERCEL ? "vercel-serverless" : "node-express",
       registry: getSourcesRegistry(),
       circuits: getCircuitSnapshot(),
+      results,
+      timestamp: Date.now(),
+    });
+  }),
+);
+
+router.post(
+  "/system/sources-deep-test",
+  requireServerAdminAuth("moderator", "access_dashboard"),
+  handleAsync(async (req: Request, res: Response) => {
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const catParam = String(body.category || "all").toLowerCase();
+    const category: MediaCategory | "all" =
+      catParam === "anime" || catParam === "manga" ? catParam : "all";
+    const sourceId =
+      typeof body.sourceId === "string" && body.sourceId.trim()
+        ? body.sourceId.trim().toLowerCase()
+        : undefined;
+
+    await syncSourcesRegistryFromFirestoreRest(undefined, undefined, {
+      forceRefresh: body.refresh === true,
+      timeoutMs: 2500,
+    }).catch(() => null);
+
+    const results = await runDeepSourcesDiagnostics({
+      sourceId,
+      category,
+      includeDisabled: true,
+      timeoutMs: 6500,
+    });
+
+    res.json({
+      success: true,
+      runtime: process.env.VERCEL ? "vercel-serverless" : "node-express",
       results,
       timestamp: Date.now(),
     });

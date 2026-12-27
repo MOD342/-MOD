@@ -213,6 +213,13 @@ const FALLBACK_WORKER_SECRETS: SecretStatusItem[] = [
     configured: false,
     purpose: "ربط Cloudflare KV (Binding في wrangler.jsonc) لحفظ حالة مهام الإشعارات المجدولة.",
   },
+  {
+    key: "OTAKU_R2",
+    group: "security_edge",
+    importance: "optional",
+    configured: false,
+    purpose: "ربط Cloudflare R2 (Binding في wrangler.jsonc) لرفع وعرض صور منشورات المجتمع المضغوطة.",
+  },
 ];
 
 export const AdminSecretsChecklistCard: React.FC = () => {

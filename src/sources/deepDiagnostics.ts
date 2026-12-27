@@ -1,0 +1,645 @@
+// Pure-JS Deep Source Diagnostics Engine
+// Tests each registered anime/manga source end-to-end:
+//   - Reachability, redirects, latency, and real Cloudflare JS challenge detection
+//   - Works count, episodes/chapters count, locked/paid chapters count
+//   - Watch servers & download servers (anime) or sample chapter pages (manga)
+// Compatible with Node.js Express, Cloudflare Workers (--platform=neutral), Browser Vite, and Capacitor APK.
+
+import {
+  getOrderedSources,
+  sanitizeSourceOriginUrl,
+  type MediaCategory,
+  type SourceConfig,
+  type SourceDeepTestResult,
+} from './registry';
+
+const BROWSER_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+const APP_API_UA = 'OtakuHub/1.0';
+
+export function detectRealCloudflareChallenge(
+  status: number,
+  body: string,
+  headers?: Headers | Record<string, string>,
+): boolean {
+  const getHeader = (name: string): string => {
+    if (!headers) return '';
+    if (typeof (headers as Headers).get === 'function') {
+      return String((headers as Headers).get(name) || '');
+    }
+    const lower = name.toLowerCase();
+    for (const [k, v] of Object.entries(headers as Record<string, string>)) {
+      if (k.toLowerCase() === lower) return String(v || '');
+    }
+    return '';
+  };
+
+  if (/challenge/i.test(getHeader('cf-mitigated'))) return true;
+  if (!body) return false;
+  // Ignore harmless login/comment Turnstile CSS stylesheets on working 200 OK sites (e.g. 3asq.online)
+  if (status >= 200 && status < 300 && body.length > 25000) return false;
+  return (
+    /<title[^>]*>\s*Just a moment\.{0,3}\s*<\/title>/i.test(body) ||
+    /window\._cf_chl_opt|\/cdn-cgi\/challenge-platform\/h\/|id=["']challenge-form["']|cf-browser-verification/i.test(
+      body.slice(0, 12000),
+    ) ||
+    (status === 403 && /bot challenge not passed|verify you are human|checking your browser/i.test(body.slice(0, 4000)))
+  );
+}
+
+interface HttpResult {
+  ok: boolean;
+  status: number;
+  url: string;
+  finalOrigin: string;
+  latencyMs: number;
+  text: string;
+  cfChallenge: boolean;
+  error?: string;
+}
+
+async function safeGet(
+  url: string,
+  headers: Record<string, string>,
+  timeoutMs: number,
+  init?: { method?: 'GET' | 'POST'; body?: string },
+): Promise<HttpResult> {
+  const startedAt = Date.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: init?.method || 'GET',
+      headers,
+      body: init?.body,
+      redirect: 'follow',
+      signal: ctrl.signal,
+    });
+    const text = await res.text().catch(() => '');
+    const latencyMs = Math.max(1, Date.now() - startedAt);
+    let finalOrigin = '';
+    try {
+      finalOrigin = new URL(res.url || url).origin;
+    } catch {}
+    const cfChallenge = detectRealCloudflareChallenge(res.status, text, res.headers);
+    return {
+      ok: res.status >= 200 && res.status < 400 && !cfChallenge,
+      status: res.status,
+      url: res.url || url,
+      finalOrigin,
+      latencyMs,
+      text,
+      cfChallenge,
+    };
+  } catch (err: any) {
+    const isAbort = err?.name === 'AbortError';
+    return {
+      ok: false,
+      status: isAbort ? 504 : 0,
+      url,
+      finalOrigin: '',
+      latencyMs: Math.max(1, Date.now() - startedAt),
+      text: '',
+      cfChallenge: false,
+      error: isAbort ? 'انتهت المهلة (Timeout)' : String(err?.message || 'خطأ شبكة').slice(0, 120),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function defaultHeadersForSource(source: SourceConfig, origin: string): Record<string, string> {
+  if (source.adapter === 'mangadex_api') {
+    return { 'User-Agent': APP_API_UA, Accept: 'application/json' };
+  }
+  return {
+    'User-Agent': BROWSER_UA,
+    Accept: 'text/html,application/json,application/xhtml+xml,*/*;q=0.8',
+    'Accept-Language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
+    Referer: source.referer || `${origin}/`,
+  };
+}
+
+function uniqueMatches(text: string, regex: RegExp, limit = 50): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(text)) !== null) {
+    const val = String(m[1] || m[0] || '').trim();
+    if (!val || seen.has(val)) continue;
+    seen.add(val);
+    out.push(val);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function stripTags(raw: string): string {
+  return String(raw || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function countWatchAndDownloadFromHtml(html: string): { watch: number; download: number } {
+  const watchUrls = new Set<string>();
+  const dlUrls = new Set<string>();
+
+  for (const m of html.matchAll(/<iframe\b[^>]*src=["'](https?:\/\/[^"']+)["']/gi)) {
+    const u = m[1];
+    if (/googletagmanager|facebook\.com|ads|recaptcha|cloudflare/i.test(u)) continue;
+    watchUrls.add(u);
+  }
+  for (const m of html.matchAll(/data-(?:embed|link|url|src|server|video)=["'](https?:\/\/[^"']+)["']/gi)) {
+    const u = m[1];
+    if (/googletagmanager|facebook\.com|ads|gravatar|wp-content/i.test(u)) continue;
+    watchUrls.add(u);
+  }
+  for (const m of html.matchAll(/<a\b[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]{0,160}?)<\/a>/gi)) {
+    const u = m[1];
+    const label = stripTags(m[2]);
+    if (
+      /(?:mediafire|mega\.nz|4shared|gofile|pixeldrain|hexupload|krakenfiles|hgcloud|dhcplay|mp4upload|sendvid|uqload|filelions|vidhide|mixdrop|voe\.sx)/i.test(
+        u,
+      ) &&
+      (/تحميل|download|جودة|1080|720|480|360|fhd|hd|sd/i.test(label) || /\/download\//i.test(u))
+    ) {
+      dlUrls.add(u);
+    } else if (/videa\.hu|ok\.ru|vk\.com|vkvideo|vidmoly|streamwish|doodstream|d0o0d|ds2play|luluvid|lulustream/i.test(u)) {
+      watchUrls.add(u);
+    }
+  }
+  return { watch: watchUrls.size, download: dlUrls.size };
+}
+
+function extractNoteIfRedirected(origin: string, finalOrigin: string): string | undefined {
+  if (finalOrigin && finalOrigin !== origin) {
+    return `تم التحويل تلقائياً إلى ${finalOrigin.replace(/^https?:\/\//, '')}`;
+  }
+  return undefined;
+}
+
+async function testMangaSourceDeep(source: SourceConfig, origin: string, timeoutMs: number): Promise<SourceDeepTestResult> {
+  const base: SourceDeepTestResult = {
+    sourceId: source.id,
+    name: source.name,
+    category: source.category,
+    adapter: source.adapter,
+    origin,
+    enabled: source.enabled,
+    preferClientInApk: source.preferClientInApk,
+    ok: false,
+    reachable: false,
+    status: 0,
+    latencyMs: 0,
+    cloudflareChallenge: false,
+    worksCount: 0,
+    episodesOrChaptersCount: 0,
+    lockedCount: 0,
+    samplePagesCount: 0,
+    stageReached: 'unreachable',
+    checkedAtMs: Date.now(),
+  };
+
+  const headers = defaultHeadersForSource(source, origin);
+
+  // 1) MangaDex official API (strictly Arabic chapters + OtakuHub/1.0 UA)
+  if (source.adapter === 'mangadex_api') {
+    const r = await safeGet(`${origin}/manga?limit=5&availableTranslatedLanguage[]=ar&order[latestUploadedChapter]=desc`, headers, timeoutMs);
+    base.status = r.status;
+    base.latencyMs = r.latencyMs;
+    base.finalOrigin = r.finalOrigin;
+    base.cloudflareChallenge = r.cfChallenge;
+    base.reachable = r.status > 0;
+    if (!r.ok) {
+      base.error = r.cfChallenge ? 'تحدي بوت/Cloudflare من MangaDex' : r.error || `HTTP ${r.status}`;
+      base.stageReached = r.cfChallenge ? 'blocked' : 'unreachable';
+      return base;
+    }
+    try {
+      const json = JSON.parse(r.text);
+      const list: any[] = Array.isArray(json?.data) ? json.data : [];
+      base.worksCount = list.length;
+      base.stageReached = list.length > 0 ? 'works' : 'home';
+      const first = list[0];
+      if (first?.id) {
+        const titleObj = first.attributes?.title || {};
+        base.sampleWorkTitle = String(titleObj['ja-ro'] || titleObj.en || Object.values(titleObj)[0] || first.id);
+        const feedRes = await safeGet(
+          `${origin}/manga/${encodeURIComponent(first.id)}/feed?limit=50&translatedLanguage[]=ar&order[chapter]=desc`,
+          headers,
+          timeoutMs,
+        );
+        if (feedRes.ok) {
+          const feedJson = JSON.parse(feedRes.text);
+          const chs: any[] = Array.isArray(feedJson?.data) ? feedJson.data : [];
+          base.episodesOrChaptersCount = chs.length;
+          base.stageReached = chs.length > 0 ? 'items' : 'works';
+          if (chs[0]?.id) {
+            const pRes = await safeGet(`${origin}/at-home/server/${encodeURIComponent(chs[0].id)}`, headers, timeoutMs);
+            if (pRes.ok) {
+              const pJson = JSON.parse(pRes.text);
+              const imgs: any[] = Array.isArray(pJson?.chapter?.data) ? pJson.chapter.data : [];
+              base.samplePagesCount = imgs.length;
+              if (imgs.length > 0) base.stageReached = 'servers_or_pages';
+            }
+          }
+        }
+      }
+      base.ok = base.worksCount > 0 && base.episodesOrChaptersCount > 0;
+      base.note = 'فصول عربية فقط عبر User-Agent: OtakuHub/1.0';
+    } catch {
+      base.error = 'استجابة JSON غير صالحة';
+    }
+    return base;
+  }
+
+  // 2) Azora JSON API
+  if (source.adapter === 'azora_api') {
+    const r = await safeGet(`${origin}/api/query?perPage=5`, headers, timeoutMs);
+    base.status = r.status;
+    base.latencyMs = r.latencyMs;
+    base.finalOrigin = r.finalOrigin;
+    base.cloudflareChallenge = r.cfChallenge;
+    base.reachable = r.status > 0;
+    base.note = extractNoteIfRedirected(origin, r.finalOrigin);
+    if (!r.ok) {
+      base.error = r.cfChallenge ? 'حماية Cloudflare JS Challenge' : r.error || `HTTP ${r.status}`;
+      base.stageReached = r.cfChallenge ? 'blocked' : 'unreachable';
+      return base;
+    }
+    try {
+      const json = JSON.parse(r.text);
+      const posts: any[] = Array.isArray(json?.posts) ? json.posts : [];
+      base.worksCount = posts.length;
+      base.stageReached = posts.length > 0 ? 'works' : 'home';
+      const first = posts[0];
+      if (first?.id) {
+        base.sampleWorkTitle = String(first.postTitle || first.slug || first.id);
+        const effOrigin = r.finalOrigin || origin;
+        const chRes = await safeGet(
+          `${effOrigin}/api/chapters?postId=${encodeURIComponent(String(first.id))}&skip=0&take=50&order=desc`,
+          headers,
+          timeoutMs,
+        );
+        if (chRes.ok) {
+          const chJson = JSON.parse(chRes.text);
+          const chs: any[] = Array.isArray(chJson?.post?.chapters) ? chJson.post.chapters : [];
+          base.episodesOrChaptersCount = chs.length;
+          base.lockedCount = chs.filter(
+            (c) =>
+              c?.isPermanentlyLocked === true ||
+              c?.isShortLinkLocked === true ||
+              Number(c?.price || 0) > 0 ||
+              (c?.unlockAt && new Date(c.unlockAt).getTime() > Date.now()),
+          ).length;
+          if (chs.length > 0) base.stageReached = 'items';
+        }
+      }
+      base.ok = base.worksCount > 0;
+      if ((base.lockedCount || 0) > 0) {
+        base.note = `${base.note ? `${base.note} · ` : ''}رُصد ${base.lockedCount} فصل مقفل/مدفوع`;
+      }
+    } catch {
+      base.error = 'استجابة JSON غير صالحة';
+    }
+    return base;
+  }
+
+  // 3) MangaTime tRPC API
+  if (source.adapter === 'mangatime_trpc') {
+    const input = {
+      json: {
+        query: 'solo',
+        mode: 'page',
+        tab: 'all',
+        literal: false,
+        kinds: [],
+        status: [],
+        genres: [],
+        sort: null,
+        limit: 6,
+      },
+      meta: { values: { sort: ['undefined'] }, v: 1 },
+    };
+    const r = await safeGet(`${origin}/api/trpc/search.unified?input=${encodeURIComponent(JSON.stringify(input))}`, headers, timeoutMs);
+    base.status = r.status;
+    base.latencyMs = r.latencyMs;
+    base.finalOrigin = r.finalOrigin;
+    base.cloudflareChallenge = r.cfChallenge;
+    base.reachable = r.status > 0;
+    if (!r.ok) {
+      base.error = r.cfChallenge ? 'حماية Cloudflare JS Challenge' : r.error || `HTTP ${r.status}`;
+      base.stageReached = r.cfChallenge ? 'blocked' : 'unreachable';
+      return base;
+    }
+    try {
+      const json = JSON.parse(r.text);
+      const worksObj = json?.result?.data?.json?.works;
+      const works: any[] = Array.isArray(worksObj) ? worksObj : Array.isArray(worksObj?.items) ? worksObj.items : [];
+      base.worksCount = works.length;
+      base.stageReached = works.length > 0 ? 'works' : 'home';
+      const first = works[0];
+      if (first?.slug) {
+        base.sampleWorkTitle = String(first.title || first.nameEn || first.slug);
+        base.episodesOrChaptersCount = Number(first.chapterCount || 0);
+        const seriesPayload = encodeURIComponent(JSON.stringify({ '0': { json: { slug: first.slug } } }));
+        const sRes = await safeGet(`${origin}/api/trpc/content.getSeriesBySlug?batch=1&input=${seriesPayload}`, headers, timeoutMs);
+        if (sRes.ok) {
+          const sJson = JSON.parse(sRes.text);
+          const sObj = Array.isArray(sJson) ? sJson[0]?.result?.data?.json : sJson?.result?.data?.json;
+          if (sObj?.id) {
+            const chPayload = encodeURIComponent(JSON.stringify({ '0': { json: { seriesId: sObj.id, limit: 50 } } }));
+            const chRes = await safeGet(`${origin}/api/trpc/content.getChapters?batch=1&input=${chPayload}`, headers, timeoutMs);
+            if (chRes.ok) {
+              const chJson = JSON.parse(chRes.text);
+              const chData = Array.isArray(chJson) ? chJson[0]?.result?.data?.json : chJson?.result?.data?.json;
+              const chs: any[] = Array.isArray(chData?.chapters) ? chData.chapters : [];
+              base.episodesOrChaptersCount = chs.length || base.episodesOrChaptersCount;
+              base.lockedCount = chs.filter(
+                (c) => c?.isBlocked === true || c?.isPremium === true || c?.isUnlocked === false || Number(c?.price || 0) > 0,
+              ).length;
+              if (base.episodesOrChaptersCount > 0) base.stageReached = 'items';
+              const unlocked = chs.find(
+                (c) => c?.isBlocked !== true && c?.isPremium !== true && c?.isUnlocked !== false && !(Number(c?.price || 0) > 0),
+              );
+              if (unlocked) {
+                const pPayload = encodeURIComponent(
+                  JSON.stringify({ '0': { json: { seriesSlug: first.slug, chapterNumber: Number(unlocked.number ?? unlocked.chapterNumber ?? 1) } } }),
+                );
+                const pRes = await safeGet(`${origin}/api/trpc/content.getChapterPages?batch=1&input=${pPayload}`, headers, timeoutMs);
+                if (pRes.ok) {
+                  const pJson = JSON.parse(pRes.text);
+                  const pData = Array.isArray(pJson) ? pJson[0]?.result?.data?.json : pJson?.result?.data?.json;
+                  const pages: any[] = Array.isArray(pData?.pages) ? pData.pages : [];
+                  base.samplePagesCount = pages.length;
+                  if (pages.length > 0) base.stageReached = 'servers_or_pages';
+                }
+              }
+            }
+          }
+        }
+      }
+      base.ok = base.worksCount > 0 && base.episodesOrChaptersCount > 0;
+    } catch {
+      base.error = 'استجابة JSON غير صالحة';
+    }
+    return base;
+  }
+
+  // 4) HTML Manga Sources (Olympus/FareeqX, LavaScans, 3asq, Onma, MangaTuk, custom WP)
+  const homeUrl = source.adapter === 'olympus_html' ? `${origin}/series` : `${origin}/`;
+  const r = await safeGet(homeUrl, headers, timeoutMs);
+  base.status = r.status;
+  base.latencyMs = r.latencyMs;
+  base.finalOrigin = r.finalOrigin;
+  base.cloudflareChallenge = r.cfChallenge;
+  base.reachable = r.status > 0;
+  base.note = extractNoteIfRedirected(origin, r.finalOrigin);
+  if (!r.ok) {
+    base.error = r.cfChallenge ? 'حماية Cloudflare JS Challenge' : r.error || `HTTP ${r.status}`;
+    base.stageReached = r.cfChallenge ? 'blocked' : 'unreachable';
+    return base;
+  }
+  base.stageReached = 'home';
+  const html = r.text;
+  const workLinks = uniqueMatches(
+    html,
+    /href=["'](https?:\/\/[^"']+\/(?:series|manga|comic|works|title)\/[^"'?#\/]+\/?)["']/gi,
+    40,
+  ).filter((u) => !/\/(?:page|genre|tag|author|artist|status|type)\//i.test(u));
+
+  base.worksCount = workLinks.length;
+  if (workLinks.length > 0) {
+    base.stageReached = 'works';
+    const sampleWorkUrl = workLinks[0];
+    base.sampleUrl = sampleWorkUrl;
+    const wRes = await safeGet(sampleWorkUrl, headers, timeoutMs);
+    if (wRes.ok && wRes.text) {
+      base.sampleWorkTitle = stripTags(wRes.text.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
+      const chLinks = uniqueMatches(
+        wRes.text,
+        /href=["'](https?:\/\/[^"']+\/(?:series|manga|chapter|comic)\/[^"'?#]*?(?:\d+(?:\.\d+)?)\/?)["']/gi,
+        100,
+      ).filter((u) => u !== sampleWorkUrl && !/\/(?:page|genre|tag)\//i.test(u));
+      base.episodesOrChaptersCount = chLinks.length;
+      const lockedHints = (wRes.text.match(/\b(?:locked|is-locked|premium-chapter|coin-lock|vip-chapter)\b|fa-lock|مدفوع|بعملات/gi) || []).length;
+      if (lockedHints > 0) {
+        base.lockedCount = Math.min(chLinks.length || lockedHints, lockedHints);
+      }
+      if (chLinks.length > 0) base.stageReached = 'items';
+      if (lockedHints > 0) {
+        base.note = `${base.note ? `${base.note} · ` : ''}الموقع يحتوي على فصول مقفلة/مدفوعة`;
+      }
+    }
+  }
+  base.ok = base.worksCount > 0;
+  if (!base.ok && !base.error) {
+    base.error = 'الموقع فتح ولكن لم تُستخرج أعمال مطابقة للقالب';
+  }
+  return base;
+}
+
+async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeoutMs: number): Promise<SourceDeepTestResult> {
+  const base: SourceDeepTestResult = {
+    sourceId: source.id,
+    name: source.name,
+    category: source.category,
+    adapter: source.adapter,
+    origin,
+    enabled: source.enabled,
+    preferClientInApk: source.preferClientInApk,
+    ok: false,
+    reachable: false,
+    status: 0,
+    latencyMs: 0,
+    cloudflareChallenge: false,
+    worksCount: 0,
+    episodesOrChaptersCount: 0,
+    watchServersCount: 0,
+    downloadServersCount: 0,
+    stageReached: 'unreachable',
+    checkedAtMs: Date.now(),
+  };
+
+  const headers = defaultHeadersForSource(source, origin);
+
+  // Special case: EgyDead dubbed/anime section uses POST View=1 for servers!
+  if (source.id === 'egydead') {
+    const r = await safeGet(`${origin}/series-category/anime-series-dubbed/`, headers, timeoutMs);
+    base.status = r.status;
+    base.latencyMs = r.latencyMs;
+    base.finalOrigin = r.finalOrigin;
+    base.cloudflareChallenge = r.cfChallenge;
+    base.reachable = r.status > 0;
+    base.note = extractNoteIfRedirected(origin, r.finalOrigin);
+    if (!r.ok) {
+      base.error = r.cfChallenge ? 'حماية Cloudflare JS Challenge' : r.error || `HTTP ${r.status}`;
+      base.stageReached = r.cfChallenge ? 'blocked' : 'unreachable';
+      return base;
+    }
+    base.stageReached = 'home';
+    const seasonLinks = uniqueMatches(
+      r.text,
+      /href=["'](https?:\/\/[^"']*egydead\.live\/(?:season|assembly|film|serie)\/[^"'?#]+)["']/gi,
+      48,
+    );
+    base.worksCount = seasonLinks.length;
+    if (seasonLinks.length > 0) {
+      base.stageReached = 'works';
+      base.sampleUrl = seasonLinks[0];
+      const sRes = await safeGet(seasonLinks[0], headers, timeoutMs);
+      if (sRes.ok && sRes.text) {
+        base.sampleWorkTitle = stripTags(sRes.text.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
+        const eps = uniqueMatches(
+          sRes.text,
+          /href=["'](https?:\/\/[^"']*egydead\.live\/episode\/[^"'?#]+)["']/gi,
+          100,
+        );
+        base.episodesOrChaptersCount = eps.length;
+        if (eps.length > 0) {
+          base.stageReached = 'items';
+          const epRes = await safeGet(
+            eps[0],
+            { ...headers, Referer: eps[0], 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+            timeoutMs,
+            { method: 'POST', body: 'View=1' },
+          );
+          if (epRes.ok && epRes.text) {
+            const counts = countWatchAndDownloadFromHtml(epRes.text);
+            base.watchServersCount = counts.watch;
+            base.downloadServersCount = counts.download;
+            if (counts.watch > 0 || counts.download > 0) {
+              base.stageReached = 'servers_or_pages';
+            }
+          }
+        }
+      }
+    }
+    base.ok = base.worksCount > 0 && (base.watchServersCount || 0) > 0;
+    base.note = `${base.note ? `${base.note} · ` : ''}جلب السيرفرات عبر POST View=1 (الموقع يحتوي قسم أنمي داخل موقع أفلام)`;
+    return base;
+  }
+
+  // Generic Arabic anime HTML sources (AnimeNest, RistoAnime, AnimeTna, Anime4Up, SpacePowerFan, AnimeRco, Anime3rb, etc.)
+  const r = await safeGet(`${origin}/`, headers, timeoutMs);
+  base.status = r.status;
+  base.latencyMs = r.latencyMs;
+  base.finalOrigin = r.finalOrigin;
+  base.cloudflareChallenge = r.cfChallenge;
+  base.reachable = r.status > 0;
+  base.note = extractNoteIfRedirected(origin, r.finalOrigin);
+  if (!r.ok) {
+    base.error = r.cfChallenge
+      ? 'حماية Cloudflare JS Challenge (CapacitorHttp لا ينفذ JavaScript Challenge)'
+      : r.error || `HTTP ${r.status}`;
+    base.stageReached = r.cfChallenge ? 'blocked' : 'unreachable';
+    return base;
+  }
+  base.stageReached = 'home';
+
+  const html = r.text;
+  const epLinks = uniqueMatches(
+    html,
+    /href=["'](https?:\/\/[^"']+\/(?:episode|episodes|watch|حلقة|الحلقة)[^"'?#]*\/)["']/gi,
+    40,
+  );
+  const animeLinks = uniqueMatches(
+    html,
+    /href=["'](https?:\/\/[^"']+\/(?:anime|series|show)\/[^"'?#\/]+\/?)["']/gi,
+    40,
+  );
+
+  base.worksCount = Math.max(animeLinks.length, epLinks.length);
+  base.episodesOrChaptersCount = epLinks.length;
+  if (base.worksCount > 0) base.stageReached = 'works';
+
+  let sampleEpUrl = epLinks[0] || '';
+  if (!sampleEpUrl && animeLinks.length > 0) {
+    base.sampleUrl = animeLinks[0];
+    const aRes = await safeGet(animeLinks[0], headers, timeoutMs);
+    if (aRes.ok && aRes.text) {
+      base.sampleWorkTitle = stripTags(aRes.text.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
+      const innerEps = uniqueMatches(
+        aRes.text,
+        /href=["'](https?:\/\/[^"']+\/(?:episode|episodes|watch)[^"'?#]*)["']/gi,
+        60,
+      );
+      base.episodesOrChaptersCount = innerEps.length;
+      if (innerEps.length > 0) {
+        sampleEpUrl = innerEps[0];
+        base.stageReached = 'items';
+      }
+    }
+  }
+
+  if (sampleEpUrl) {
+    base.sampleUrl = sampleEpUrl;
+    const epRes = await safeGet(sampleEpUrl, headers, timeoutMs);
+    if (epRes.ok && epRes.text) {
+      if (!base.sampleWorkTitle) {
+        base.sampleWorkTitle = stripTags(epRes.text.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
+      }
+      const counts = countWatchAndDownloadFromHtml(epRes.text);
+      base.watchServersCount = counts.watch;
+      base.downloadServersCount = counts.download;
+      if (counts.watch > 0 || counts.download > 0) {
+        base.stageReached = 'servers_or_pages';
+      }
+    }
+  }
+
+  base.ok = base.worksCount > 0;
+  if (!base.ok && !base.error) {
+    base.error = 'الموقع متاح ولكن لم تُرصد روابط أعمال/حلقات مباشرة في الرئيسية';
+  }
+  return base;
+}
+
+export async function runDeepSourcesDiagnostics(options?: {
+  sourceId?: string;
+  category?: MediaCategory | 'all';
+  includeDisabled?: boolean;
+  timeoutMs?: number;
+}): Promise<SourceDeepTestResult[]> {
+  const timeoutMs = Math.max(2500, Math.min(10000, Number(options?.timeoutMs) || 6500));
+  const catFilter =
+    options?.category === 'anime' || options?.category === 'manga' ? options.category : undefined;
+  let sources = getOrderedSources(catFilter, { includeDisabled: options?.includeDisabled ?? true });
+  if (options?.sourceId) {
+    sources = sources.filter((s) => s.id === options.sourceId);
+  }
+
+  const results: SourceDeepTestResult[] = [];
+  const concurrency = 4;
+  for (let i = 0; i < sources.length; i += concurrency) {
+    const chunk = sources.slice(i, i + concurrency);
+    const settled = await Promise.all(
+      chunk.map(async (src) => {
+        const origin = sanitizeSourceOriginUrl(src.origins[0]);
+        if (!origin) {
+          return {
+            sourceId: src.id,
+            name: src.name,
+            category: src.category,
+            adapter: src.adapter,
+            origin: src.origins[0] || '',
+            enabled: src.enabled,
+            ok: false,
+            reachable: false,
+            status: 400,
+            latencyMs: 0,
+            cloudflareChallenge: false,
+            worksCount: 0,
+            episodesOrChaptersCount: 0,
+            stageReached: 'unreachable',
+            error: 'رابط المصدر غير صالح',
+            checkedAtMs: Date.now(),
+          } satisfies SourceDeepTestResult;
+        }
+        return src.category === 'manga'
+          ? testMangaSourceDeep(src, origin, timeoutMs)
+          : testAnimeSourceDeep(src, origin, timeoutMs);
+      }),
+    );
+    results.push(...settled);
+  }
+  return results;
+}

@@ -49,6 +49,7 @@ import {
   type SourceConfig,
   type SourceHealthProbeItem,
 } from "../../sources/registry";
+import { openDiagnosticsScreen } from "../../utils/errorTelemetry";
 
 const BannerShapePreview: React.FC<{ styleId: BannerStyle; accent: "anime" | "manga" }> = ({ styleId, accent }) => {
   const accentBg = accent === "manga" ? "bg-amber-400" : "bg-[#FF1744]";
@@ -2636,12 +2637,19 @@ export const AdminPlatformTab: React.FC = () => {
               notify(`تمت إضافة "${newEntry.name}" للقائمة. اضغط "حفظ وتعميم السجل" لتفعيله للجميع.`);
             };
 
-            const handleRemoveCustomSource = (sourceId: string) => {
-              if (builtInSourceIds.has(sourceId)) return;
-              setSourcesRegistryDraft((prev: any) => ({
-                ...prev,
-                sources: (prev?.sources || []).filter((s: SourceConfig) => s.id !== sourceId),
-              }));
+            const handleRemoveSource = (sourceId: string) => {
+              setSourcesRegistryDraft((prev: any) => {
+                const prevDeleted: string[] = Array.isArray(prev?.deletedIds) ? prev.deletedIds : [];
+                const nextDeleted = builtInSourceIds.has(sourceId)
+                  ? Array.from(new Set([...prevDeleted, sourceId]))
+                  : prevDeleted;
+                return {
+                  ...prev,
+                  deletedIds: nextDeleted,
+                  sources: (prev?.sources || []).filter((s: SourceConfig) => s.id !== sourceId),
+                };
+              });
+              notify('تم حذف المصدر من المسودة. اضغط "حفظ وتعميم السجل" لتأكيد الحذف للجميع.');
             };
 
             return (
@@ -2655,7 +2663,7 @@ export const AdminPlatformTab: React.FC = () => {
                         <span>إدارة المصادر، المرايا، وقواطع الدائرة السحابية</span>
                       </h2>
                       <p className="text-xs text-zinc-400 leading-relaxed">
-                        بدّل نطاق أي موقع يتعطل أو تغير عنوانه (مثل OkAnime أو Azora أو Olympus) وفعل/رتّب الأولويات فوراً؛ يتم تعميم التعديل على جميع نسخ الويب والـ APK وخوادم Cloudflare وNode بدون إعادة بناء.
+                        أضف أو احذف أي مصدر (مدمج أو مخصص) وحدّث روابط المواقع فوراً؛ التعديلات تُحفظ في <span className="text-zinc-200 font-bold">Firestore</span> وتُطبَّق لحظياً على الويب والـ APK وخوادم السحابة <span className="text-amber-300 font-bold">ولا تعدّل ملفات الكود المصدري</span>.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -2667,6 +2675,15 @@ export const AdminPlatformTab: React.FC = () => {
                       >
                         <RefreshCw size={14} className={isTestingSources ? "animate-spin" : ""} />
                         <span>{isTestingSources ? "جاري فحص النطاقات..." : "فحص المصادر الآن"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openDiagnosticsScreen("sources")}
+                        className="min-h-[44px] px-4 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-black cursor-pointer transition flex items-center gap-2"
+                      >
+                        <Server size={14} />
+                        <span>فحص عميق + APK</span>
                       </button>
 
                       <button
@@ -2839,16 +2856,14 @@ export const AdminPlatformTab: React.FC = () => {
                               {src.enabled ? "مفعّل" : "معطّل"}
                             </button>
 
-                            {isCustom && (
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveCustomSource(src.id)}
-                                title="حذف المصدر المخصص"
-                                className="min-h-[38px] w-[38px] rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 flex items-center justify-center cursor-pointer"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSource(src.id)}
+                              title={isCustom ? "حذف المصدر المخصص" : "حذف المصدر (يمكن استعادته لاحقاً)"}
+                              className="min-h-[38px] w-[38px] rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 flex items-center justify-center cursor-pointer"
+                            >
+                              <Trash2 size={14} />
+                            </button>
                           </div>
                         </div>
 

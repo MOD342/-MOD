@@ -12,7 +12,19 @@ const THEME_META_COLORS: Record<ResolvedTheme, string> = {
 };
 
 function getSystemPreferredScheme(): 'light' | 'dark' {
-  if (typeof window === 'undefined' || !window.matchMedia) return 'dark';
+  if (typeof window === 'undefined') return 'dark';
+  try {
+    const bridge = (window as any).AndroidNativeBridge;
+    if (bridge && typeof bridge.getSystemNightMode === 'function') {
+      const nativeMode = String(bridge.getSystemNightMode() || '').trim().toLowerCase();
+      if (nativeMode === 'light' || nativeMode === 'dark') {
+        return nativeMode;
+      }
+    }
+  } catch {
+    // ignore bridge failures
+  }
+  if (!window.matchMedia) return 'dark';
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
@@ -73,18 +85,46 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, [themeMode, resolvedTheme]);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const handleChange = (e: MediaQueryListEvent) => {
-      setSystemScheme(e.matches ? 'dark' : 'light');
+    if (typeof window === 'undefined') return;
+
+    const syncFromSystem = () => {
+      setSystemScheme(getSystemPreferredScheme());
     };
-    setSystemScheme(mq.matches ? 'dark' : 'light');
-    if (mq.addEventListener) {
-      mq.addEventListener('change', handleChange);
-      return () => mq.removeEventListener('change', handleChange);
+
+    syncFromSystem();
+
+    const handleNativeEvent = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      if (detail === 'light' || detail === 'dark') {
+        setSystemScheme(detail);
+      } else {
+        syncFromSystem();
+      }
+    };
+
+    window.addEventListener('otaku:system-theme-change', handleNativeEvent as EventListener);
+    window.addEventListener('focus', syncFromSystem);
+    document.addEventListener('visibilitychange', syncFromSystem);
+
+    let cleanupMq: (() => void) | undefined;
+    if (window.matchMedia) {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const handleMqChange = () => syncFromSystem();
+      if (mq.addEventListener) {
+        mq.addEventListener('change', handleMqChange);
+        cleanupMq = () => mq.removeEventListener('change', handleMqChange);
+      } else if (mq.addListener) {
+        mq.addListener(handleMqChange);
+        cleanupMq = () => mq.removeListener(handleMqChange);
+      }
     }
-    mq.addListener(handleChange);
-    return () => mq.removeListener(handleChange);
+
+    return () => {
+      window.removeEventListener('otaku:system-theme-change', handleNativeEvent as EventListener);
+      window.removeEventListener('focus', syncFromSystem);
+      document.removeEventListener('visibilitychange', syncFromSystem);
+      cleanupMq?.();
+    };
   }, []);
 
   useEffect(() => {

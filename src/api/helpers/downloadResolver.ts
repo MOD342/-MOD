@@ -499,14 +499,15 @@ async function resolveSingleCandidateToVideo(
     if (extractInput.includes("vidmoly") && !extractInput.includes("/embed-")) {
       extractInput = extractInput.replace(/(vidmoly\.[a-z]+\/)([A-Za-z0-9_-]+)/i, "$1embed-$2");
     }
-    if (
-      (extractInput.includes("asnwish") ||
-        extractInput.includes("streamwish") ||
-        extractInput.includes("awish") ||
-        extractInput.includes("swish")) &&
-      extractInput.includes("/f/")
-    ) {
-      extractInput = extractInput.replace("/f/", "/e/");
+    if (/asnwish|streamwish|awish|swish|sfastwish|flaswish|obeywish|cdnwish|hgcloud|dhcplay/.test(extractInput)) {
+      if (extractInput.includes("/f/")) {
+        extractInput = extractInput.replace("/f/", "/e/");
+      } else if (/hgcloud|dhcplay/.test(extractInput) && !extractInput.includes("/e/")) {
+        const hm = extractInput.match(/(https?:\/\/[^/]+\/)(?:d\/)?([A-Za-z0-9_-]+?)(?:\.html)?(?:[?#]|$)/i);
+        if (hm && !/^(?:main|style|embed|api|index)$/i.test(hm[2])) {
+          extractInput = `https://asnwish.com/e/${hm[2]}`;
+        }
+      }
     }
     if (extractInput.includes("ok.ru/video/")) {
       extractInput = extractInput.replace("/video/", "/videoembed/");
@@ -515,7 +516,7 @@ async function resolveSingleCandidateToVideo(
       extractInput = extractInput.replace("/watch/", "/embed/");
     }
 
-    const extractKey = `extract_stream_v9:${extractInput}`;
+    const extractKey = `extract_stream_v10:${extractInput}`;
     let extracted = await serverCache.get<Awaited<ReturnType<typeof extractDirectStream>>>(extractKey);
     if (!extracted) {
       extracted = await extractDirectStream(extractInput);

@@ -413,6 +413,15 @@ function patchAndroidManifest() {
     content = content.replace('</application>', `${removeStartIoAutoInit}</application>`);
   }
 
+  if (!content.includes('com.startapp.sdk.adsbase.consent.ConsentActivity') && content.includes('</application>')) {
+    const removeStartIoConsentActivity = `
+        <activity
+            android:name="com.startapp.sdk.adsbase.consent.ConsentActivity"
+            tools:node="remove" />
+    `;
+    content = content.replace('</application>', `${removeStartIoConsentActivity}</application>`);
+  }
+
   fs.mkdirSync(resValuesDir, { recursive: true });
   fs.writeFileSync(
     path.join(resValuesDir, 'otaku_notif_colors.xml'),
@@ -1834,11 +1843,11 @@ public class OtakuLightweightBgService extends Service {
 function generateStartIoManagerJava(packageName, targetDir) {
   const startIoPath = path.join(targetDir, 'OtakuStartIoManager.java');
   const existing = fs.existsSync(startIoPath) ? fs.readFileSync(startIoPath, 'utf8') : '';
-  if (existing.includes('OTAKU_STARTIO_MGR_V3')) return;
+  if (existing.includes('OTAKU_STARTIO_MGR_V4')) return;
 
   const startIoJava = `package ${packageName};
 
-// OTAKU_STARTIO_MGR_V3
+// OTAKU_STARTIO_MGR_V4
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -1884,6 +1893,13 @@ public final class OtakuStartIoManager {
     private static final long INTERSTITIAL_MIN_INTERVAL_MS = 180_000L;
 
     private static volatile boolean sInitialized = false;
+    private static volatile StartAppAd sCachedInterstitial = null;
+    private static volatile boolean sInterstitialReady = false;
+    private static volatile boolean sInterstitialLoading = false;
+    private static volatile String sLastNativeError = "";
+    private static volatile String sLastInterstitialError = "";
+    private static volatile String sLastRewardedError = "";
+    private static volatile String sLastAppOpenError = "";
     private static final ConcurrentHashMap<String, NativeAdDetails> sNativeAds = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, View> sNativeProxyViews = new ConcurrentHashMap<>();
 
@@ -1959,6 +1975,68 @@ public final class OtakuStartIoManager {
         try {
             StartAppSDK.setUserConsent(appCtx, "pas", consentTs, personalized);
         } catch (Throwable ignored) {}
+
+        preloadInterstitial(activity);
+    }
+
+    public static void preloadInterstitial(final Activity activity) {
+        if (activity == null) return;
+        SharedPreferences p = prefs(activity);
+        if (!p.getBoolean(KEY_ENABLED, true) || !p.getBoolean(KEY_INTERSTITIAL_ENABLED, true)) return;
+        if (sInterstitialReady || sInterstitialLoading) return;
+        sInterstitialLoading = true;
+        activity.runOnUiThread(() -> {
+            try {
+                final StartAppAd ad = new StartAppAd(activity);
+                ad.loadAd(StartAppAd.AdMode.AUTOMATIC, new AdEventListener() {
+                    @Override
+                    public void onReceiveAd(Ad receivedAd) {
+                        sCachedInterstitial = ad;
+                        sInterstitialReady = true;
+                        sInterstitialLoading = false;
+                        sLastInterstitialError = "";
+                    }
+
+                    @Override
+                    public void onFailedToReceiveAd(Ad failedAd) {
+                        sInterstitialReady = false;
+                        sInterstitialLoading = false;
+                        sLastInterstitialError = failedAd != null && failedAd.getErrorMessage() != null
+                            ? failedAd.getErrorMessage()
+                            : "no_fill";
+                    }
+                });
+            } catch (Throwable t) {
+                sInterstitialReady = false;
+                sInterstitialLoading = false;
+                sLastInterstitialError = t.getMessage() != null ? t.getMessage() : "exception";
+            }
+        });
+    }
+
+    public static String getStatusJson(Activity activity) {
+        try {
+            JSONObject obj = new JSONObject();
+            if (activity != null) {
+                SharedPreferences p = prefs(activity);
+                obj.put("packageName", activity.getPackageName());
+                obj.put("enabled", p.getBoolean(KEY_ENABLED, true));
+                obj.put("appId", p.getString(KEY_APP_ID, DEFAULT_APP_ID));
+                obj.put("appOpenEnabled", p.getBoolean(KEY_APP_OPEN_ENABLED, true));
+                obj.put("interstitialEnabled", p.getBoolean(KEY_INTERSTITIAL_ENABLED, true));
+                obj.put("rewardedEnabled", p.getBoolean(KEY_REWARDED_ENABLED, true));
+                obj.put("bannerEnabled", p.getBoolean(KEY_BANNER_ENABLED, true));
+            }
+            obj.put("initialized", sInitialized);
+            obj.put("interstitialReady", sInterstitialReady);
+            obj.put("lastNativeError", sLastNativeError);
+            obj.put("lastInterstitialError", sLastInterstitialError);
+            obj.put("lastRewardedError", sLastRewardedError);
+            obj.put("lastAppOpenError", sLastAppOpenError);
+            return obj.toString();
+        } catch (Throwable ignored) {
+            return "{}";
+        }
     }
 
     public static boolean configure(Activity activity, String configJson) {
@@ -2026,10 +2104,15 @@ public final class OtakuStartIoManager {
 
                     @Override
                     public void onFailedToReceiveAd(Ad failedAd) {
+                        sLastAppOpenError = failedAd != null && failedAd.getErrorMessage() != null
+                            ? failedAd.getErrorMessage()
+                            : "no_fill";
                         // Do not burn the daily App-Open slot on no-fill / offline errors
                     }
                 });
-            } catch (Throwable ignored) {}
+            } catch (Throwable t) {
+                sLastAppOpenError = t.getMessage() != null ? t.getMessage() : "exception";
+            }
         });
         return true;
     }
@@ -2043,6 +2126,21 @@ public final class OtakuStartIoManager {
         if (last > 0L && (now - last) < INTERSTITIAL_MIN_INTERVAL_MS) return false;
 
         init(activity);
+        final StartAppAd cached = sCachedInterstitial;
+        if (sInterstitialReady && cached != null) {
+            sInterstitialReady = false;
+            sCachedInterstitial = null;
+            activity.runOnUiThread(() -> {
+                try {
+                    if (!activity.isFinishing() && !activity.isDestroyed() && cached.showAd()) {
+                        prefs(activity).edit().putLong(KEY_LAST_INTERSTITIAL_TS, System.currentTimeMillis()).apply();
+                    }
+                } catch (Throwable ignored) {}
+                preloadInterstitial(activity);
+            });
+            return true;
+        }
+
         activity.runOnUiThread(() -> {
             try {
                 final StartAppAd ad = new StartAppAd(activity);
@@ -2053,16 +2151,24 @@ public final class OtakuStartIoManager {
                             if (!activity.isFinishing() && !activity.isDestroyed()) {
                                 boolean shown = ad.showAd();
                                 if (shown) {
+                                    sLastInterstitialError = "";
                                     prefs(activity).edit().putLong(KEY_LAST_INTERSTITIAL_TS, System.currentTimeMillis()).apply();
                                 }
                             }
                         } catch (Throwable ignored) {}
+                        preloadInterstitial(activity);
                     }
 
                     @Override
-                    public void onFailedToReceiveAd(Ad failedAd) {}
+                    public void onFailedToReceiveAd(Ad failedAd) {
+                        sLastInterstitialError = failedAd != null && failedAd.getErrorMessage() != null
+                            ? failedAd.getErrorMessage()
+                            : "no_fill";
+                    }
                 });
-            } catch (Throwable ignored) {}
+            } catch (Throwable t) {
+                sLastInterstitialError = t.getMessage() != null ? t.getMessage() : "exception";
+            }
         });
         return true;
     }
@@ -2145,12 +2251,16 @@ public final class OtakuStartIoManager {
 
                     @Override
                     public void onFailedToReceiveAd(Ad ad) {
+                        sLastRewardedError = ad != null && ad.getErrorMessage() != null
+                            ? ad.getErrorMessage()
+                            : "no_fill";
                         if (emitted.compareAndSet(false, true)) {
                             emitJs(activity, webView, "window.__onStartIoRewardedResult && window.__onStartIoRewardedResult({status:'failed'});");
                         }
                     }
                 });
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                sLastRewardedError = t.getMessage() != null ? t.getMessage() : "exception";
                 if (emitted.compareAndSet(false, true)) {
                     emitJs(activity, webView, "window.__onStartIoRewardedResult && window.__onStartIoRewardedResult({status:'failed'});");
                 }
@@ -2167,19 +2277,21 @@ public final class OtakuStartIoManager {
         init(activity);
         activity.runOnUiThread(() -> {
             try {
-                final StartAppNativeAd nativeAd = new StartAppNativeAd(activity.getApplicationContext());
+                final StartAppNativeAd nativeAd = new StartAppNativeAd(activity);
                 NativeAdPreferences adPrefs = new NativeAdPreferences()
                     .setAdsNumber(1)
-                    .setAutoBitmapDownload(false);
+                    .setAutoBitmapDownload(true);
                 nativeAd.loadAd(adPrefs, new AdEventListener() {
                     @Override
                     public void onReceiveAd(Ad ad) {
                         try {
                             ArrayList<NativeAdDetails> list = nativeAd.getNativeAds();
                             if (list == null || list.isEmpty() || list.get(0) == null) {
+                                sLastNativeError = "empty_list";
                                 emitJs(activity, webView, "window.__onStartIoNativeAd && window.__onStartIoNativeAd(null);");
                                 return;
                             }
+                            sLastNativeError = "";
                             NativeAdDetails details = list.get(0);
                             String id = UUID.randomUUID().toString();
                             sNativeAds.put(id, details);
@@ -2194,17 +2306,22 @@ public final class OtakuStartIoManager {
                             json.put("isApp", details.isApp());
                             json.put("callToAction", details.isApp() ? "تثبيت" : "استكشف");
                             emitJs(activity, webView, "window.__onStartIoNativeAd && window.__onStartIoNativeAd(" + JSONObject.quote(json.toString()) + ");");
-                        } catch (Throwable ignored) {
+                        } catch (Throwable t) {
+                            sLastNativeError = t.getMessage() != null ? t.getMessage() : "parse_error";
                             emitJs(activity, webView, "window.__onStartIoNativeAd && window.__onStartIoNativeAd(null);");
                         }
                     }
 
                     @Override
                     public void onFailedToReceiveAd(Ad ad) {
+                        sLastNativeError = ad != null && ad.getErrorMessage() != null
+                            ? ad.getErrorMessage()
+                            : "no_fill";
                         emitJs(activity, webView, "window.__onStartIoNativeAd && window.__onStartIoNativeAd(null);");
                     }
                 });
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                sLastNativeError = t.getMessage() != null ? t.getMessage() : "exception";
                 emitJs(activity, webView, "window.__onStartIoNativeAd && window.__onStartIoNativeAd(null);");
             }
         });
@@ -2251,7 +2368,7 @@ public final class OtakuStartIoManager {
 }
 `;
   fs.writeFileSync(startIoPath, startIoJava, 'utf8');
-  console.log('✅ OtakuStartIoManager.java تم ترقيته إلى V3 (جميع أنواع إعلانات Start.io + منع نافذة الخصوصية التلقائية).');
+  console.log('✅ OtakuStartIoManager.java تم ترقيته إلى V4 (تحميل مسبق للإعلان البيني + تشخيص الحالة + منع نافذة الخصوصية).');
 }
 
 function patchMainActivityJava() {
@@ -3200,6 +3317,16 @@ public class OtakuDownloadForegroundService extends Service {
                                 raf.setLength(remoteTotal);
                             }
                             writeMp4PartMeta(metaFile, "chunks", remoteTotal, alreadyBytes, totalChunks, chunkDone, resolvedFinalUrl, effectiveMime, "downloading", "", state.displayPath);
+                        } else if (existingMeta != null
+                            && partFile.exists()
+                            && existingMeta.optLong("downloadedBytes", 0L) > 0L
+                            && Math.abs(existingMeta.optLong("totalBytes", remoteTotal) - remoteTotal) > 1048576L) {
+                            // Never silently wipe existing downloaded bytes if a mirror returned a different file size!
+                            state.downloadedBytes = existingMeta.optLong("downloadedBytes", 0L);
+                            state.totalBytes = existingMeta.optLong("totalBytes", remoteTotal);
+                            state.status = "failed";
+                            state.error = "resume_size_mismatch";
+                            return;
                         } else {
                             try (RandomAccessFile raf = new RandomAccessFile(partFile, "rw")) {
                                 raf.setLength(remoteTotal);
@@ -3413,8 +3540,17 @@ public class OtakuDownloadForegroundService extends Service {
                                     continue;
                                 }
                             } else {
-                                if (!appendMode) {
-                                    existingLen = 0L;
+                                if (!appendMode && existingLen > 0L) {
+                                    // Server returned 200 OK instead of 206 Partial Content — never silently wipe saved progress!
+                                    if (streamAttempt < 2) {
+                                        try { Thread.sleep(900L * (streamAttempt + 1)); } catch (InterruptedException ignored) {}
+                                        continue;
+                                    }
+                                    writeMp4PartMeta(metaFile, "stream", state.totalBytes, existingLen, 0, null, resolvedFinalUrl, effectiveMime, "paused", "", state.displayPath);
+                                    state.downloadedBytes = existingLen;
+                                    state.status = "failed";
+                                    state.error = "range_not_supported";
+                                    return;
                                 }
                                 if (state.totalBytes <= 0L) {
                                     String clH = streamConn.getHeaderField("Content-Length");
@@ -3428,7 +3564,7 @@ public class OtakuDownloadForegroundService extends Service {
 
                                 try (InputStream in = streamConn.getInputStream(); RandomAccessFile raf = new RandomAccessFile(partFile, "rw")) {
                                     raf.seek(existingLen);
-                                    if (!appendMode) {
+                                    if (!appendMode && existingLen == 0L) {
                                         raf.setLength(0L);
                                     }
                                     byte[] buf = new byte[32768];
@@ -4354,9 +4490,27 @@ public class OtakuDownloadForegroundService extends Service {
         `public class AndroidNativeBridge {\n${consentBlock}        @JavascriptInterface\n        public boolean configureStartIo(String configJson) {\n            return OtakuStartIoManager.configure(MainActivity.this, configJson);\n        }\n\n        @JavascriptInterface\n        public boolean showStartIoAppOpen() {\n            return OtakuStartIoManager.showAppOpenOncePerDay(MainActivity.this);\n        }\n\n        @JavascriptInterface\n        public boolean showStartIoInterstitial() {\n            return OtakuStartIoManager.showInterstitial(MainActivity.this);\n        }\n\n        @JavascriptInterface\n        public boolean showStartIoRewardedVideo() {\n            WebView wv = getBridge() != null ? getBridge().getWebView() : null;\n            return OtakuStartIoManager.showRewardedVideo(MainActivity.this, wv);\n        }\n\n        @JavascriptInterface\n        public boolean loadStartIoNativeAd() {\n            WebView wv = getBridge() != null ? getBridge().getWebView() : null;\n            return OtakuStartIoManager.loadNativeAd(MainActivity.this, wv);\n        }\n\n        @JavascriptInterface\n        public void trackStartIoNativeImpression(String adId) {\n            OtakuStartIoManager.trackNativeImpression(MainActivity.this, adId);\n        }\n\n        @JavascriptInterface\n        public void trackStartIoNativeClick(String adId) {\n            OtakuStartIoManager.trackNativeClick(MainActivity.this, adId);\n        }\n`
       );
     }
+    if (!patchedExisting.includes('getSystemNightMode()')) {
+      if (!patchedExisting.includes('import android.content.res.Configuration;')) {
+        patchedExisting = patchedExisting.replace(
+          'import android.content.SharedPreferences;',
+          'import android.content.SharedPreferences;\nimport android.content.res.Configuration;'
+        );
+      }
+      patchedExisting = patchedExisting.replace(
+        'public class AndroidNativeBridge {',
+        `public class AndroidNativeBridge {\n        @JavascriptInterface\n        public String getSystemNightMode() {\n            try {\n                int uiMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;\n                return uiMode == Configuration.UI_MODE_NIGHT_YES ? "dark" : "light";\n            } catch (Throwable ignored) {\n                return "dark";\n            }\n        }\n\n        @JavascriptInterface\n        public String getStartIoStatus() {\n            return OtakuStartIoManager.getStatusJson(MainActivity.this);\n        }\n`
+      );
+      if (!patchedExisting.includes('public void onConfigurationChanged(')) {
+        patchedExisting = patchedExisting.replace(
+          '@Override\n    public void onResume() {',
+          `private void dispatchSystemThemeEvent() {\n        try {\n            WebView wv = getBridge() != null ? getBridge().getWebView() : null;\n            if (wv == null) return;\n            int uiMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;\n            final String mode = uiMode == Configuration.UI_MODE_NIGHT_YES ? "dark" : "light";\n            runOnUiThread(() -> {\n                try {\n                    wv.evaluateJavascript("window.dispatchEvent(new CustomEvent('otaku:system-theme-change',{detail:'" + mode + "'}));", null);\n                } catch (Throwable ignored) {}\n            });\n        } catch (Throwable ignored) {}\n    }\n\n    @Override\n    public void onConfigurationChanged(Configuration newConfig) {\n        super.onConfigurationChanged(newConfig);\n        dispatchSystemThemeEvent();\n    }\n\n    @Override\n    public void onResume() {`
+        );
+      }
+    }
     if (patchedExisting !== current) {
       fs.writeFileSync(mainActivityPath, patchedExisting, 'utf8');
-      console.log('✅ MainActivity.java تم تحديثه بربط Start.io الصامت وموافقة الإعلانات المخصصة.');
+      console.log('✅ MainActivity.java تم تحديثه بربط Start.io الصامت وموافقة الإعلانات المخصصة والوضع التلقائي حسب النظام.');
     } else {
       console.log('ℹ️ MainActivity.java محدّث مسبقاً إلى MOD_NATIVE_BRIDGE_V18.');
     }
@@ -4376,6 +4530,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
@@ -4781,6 +4936,26 @@ public class MainActivity extends BridgeActivity {
         captureNotificationTapIntent(intent);
     }
 
+    private void dispatchSystemThemeEvent() {
+        try {
+            WebView wv = getBridge() != null ? getBridge().getWebView() : null;
+            if (wv == null) return;
+            int uiMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+            final String mode = uiMode == Configuration.UI_MODE_NIGHT_YES ? "dark" : "light";
+            runOnUiThread(() -> {
+                try {
+                    wv.evaluateJavascript("window.dispatchEvent(new CustomEvent('otaku:system-theme-change',{detail:'" + mode + "'}));", null);
+                } catch (Throwable ignored) {}
+            });
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        dispatchSystemThemeEvent();
+    }
+
     @Override
     public void onResume() {
         super.onResume();
@@ -4790,6 +4965,7 @@ public class MainActivity extends BridgeActivity {
                 ViewCompat.requestApplyInsets(decorView);
             }
         } catch (Throwable ignored) {}
+        dispatchSystemThemeEvent();
     }
 
     @Override
@@ -5508,6 +5684,21 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public boolean getStartIoUserConsent() {
             return OtakuStartIoManager.isPersonalizedAdsEnabled(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String getSystemNightMode() {
+            try {
+                int uiMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+                return uiMode == Configuration.UI_MODE_NIGHT_YES ? "dark" : "light";
+            } catch (Throwable ignored) {
+                return "dark";
+            }
+        }
+
+        @JavascriptInterface
+        public String getStartIoStatus() {
+            return OtakuStartIoManager.getStatusJson(MainActivity.this);
         }
 
         @JavascriptInterface

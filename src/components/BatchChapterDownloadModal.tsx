@@ -7,8 +7,12 @@ import {
   Square,
   BookOpen,
   HardDrive,
+  PlayCircle,
 } from 'lucide-react';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../firebase';
 import ViewportPortal from './ViewportPortal';
+import RewardedVideoAdModal, { type MonetizationConfig } from './RewardedVideoAdModal';
 import {
   downloadManagerService,
   formatBytes,
@@ -155,14 +159,68 @@ export default function BatchChapterDownloadModal({
     );
   };
 
-  const handleConfirm = async () => {
+  const [monetizationConfig, setMonetizationConfig] = useState<MonetizationConfig>({
+    mode: 'startio',
+    directLinkUrl: '',
+    scriptCode: '',
+    startIoEnabled: true,
+    startIoAppId: '211900287',
+    startIoRewardedEnabled: true,
+    stayTime: 30,
+    rewardCoins: 0,
+    rewardXp: 0,
+    dailyLimit: 99,
+  });
+  const [showAdGate, setShowAdGate] = useState(false);
+  const [adUnlockedBatch, setAdUnlockedBatch] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    getDoc(doc(db, 'globalSettings', 'monetization'))
+      .then((snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as any;
+          setMonetizationConfig((prev) => ({
+            ...prev,
+            ...data,
+            mode: data.mode || 'startio',
+            startIoEnabled: data.startIoEnabled !== false,
+            startIoAppId: String(data.startIoAppId || '').trim() || '211900287',
+            startIoRewardedEnabled: data.startIoRewardedEnabled !== false,
+          }));
+        }
+      })
+      .catch(() => {});
+  }, [isOpen]);
+
+  const startBatchEnqueue = async () => {
     const chosen = orderedChapters.filter((c) => selectedSet.has(c.id));
     if (chosen.length === 0) return;
 
     await requestSystemStoragePermission();
     downloadManagerService.enqueueMangaBatch(manga, chosen, chapterQuality);
+    setAdUnlockedBatch(false);
+    setShowAdGate(false);
     onClose();
     onStartDownloads();
+  };
+
+  const requiresRewardedAd =
+    selectedIds.length > 1 &&
+    !adUnlockedBatch &&
+    monetizationConfig.startIoEnabled !== false &&
+    monetizationConfig.startIoRewardedEnabled !== false;
+
+  const handleConfirm = async () => {
+    const chosen = orderedChapters.filter((c) => selectedSet.has(c.id));
+    if (chosen.length === 0) return;
+
+    if (requiresRewardedAd) {
+      setShowAdGate(true);
+      return;
+    }
+
+    await startBatchEnqueue();
   };
 
   const normalizeNumText = (val: string) =>
@@ -369,6 +427,16 @@ export default function BatchChapterDownloadModal({
                         <div className="min-w-0">
                           <div className="text-xs font-black tabular-nums truncate">
                             الفصل {ch.num}
+                            {(() => {
+                              const raw = ch.title ? String(ch.title).trim() : '';
+                              const cleaned = raw
+                                .replace(/^(?:chapter|ch\.?|الفصل)\s*\d+(?:\.\d+)?\s*(?:[:\-–—|·]\s*)?/i, '')
+                                .replace(/^[:\-–—|·]\s*/, '')
+                                .trim();
+                              return cleaned && !/^\d+(?:\.\d+)?$/.test(cleaned) && cleaned !== String(ch.num || '').trim()
+                                ? ` : ${cleaned}`
+                                : '';
+                            })()}
                           </div>
                           <div className="text-[10px] text-neutral-400 tabular-nums truncate">
                             {ch.language === 'en' ? 'إنجليزي' : 'عربي'}
@@ -412,14 +480,34 @@ export default function BatchChapterDownloadModal({
                   onClick={() => void handleConfirm()}
                   className="min-h-[48px] px-6 py-2.5 rounded-xl bg-[#FF1744] hover:bg-red-600 disabled:opacity-40 disabled:pointer-events-none text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-red-600/20 transition cursor-pointer whitespace-nowrap"
                 >
-                  <Download size={17} />
-                  <span>بدء تنزيل {selectedIds.length} فصل</span>
+                  {requiresRewardedAd ? <PlayCircle size={17} /> : <Download size={17} />}
+                  <span>
+                    {requiresRewardedAd
+                      ? `إعلان قصير وتنزيل ${selectedIds.length} فصل`
+                      : `بدء تنزيل ${selectedIds.length} فصل`}
+                  </span>
                 </button>
               </div>
             </motion.div>
           </div>
         )}
       </AnimatePresence>
+
+      <RewardedVideoAdModal
+        isOpen={showAdGate}
+        onClose={() => setShowAdGate(false)}
+        onRewardEarned={async () => {
+          setAdUnlockedBatch(true);
+          await startBatchEnqueue();
+        }}
+        monetization={monetizationConfig}
+        watchedToday={0}
+        streakStep={99}
+        streakBonusCoins={0}
+        rewardHeadline="تم فتح التنزيل المتعدد للفصول!"
+        rewardBadgeLabel={`بدء تنزيل ${selectedIds.length} فصل`}
+        closeButtonLabel="متابعة إلى مدير التنزيلات"
+      />
     </ViewportPortal>
   );
 }

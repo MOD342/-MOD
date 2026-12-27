@@ -1,6 +1,7 @@
 export const VIEW_IMPORTERS = {
   ExploreView: () => import('../views/ExploreView'),
   CommunityView: () => import('../views/CommunityView'),
+  CharactersView: () => import('../views/CharactersView'),
   MyListsView: () => import('../views/MyListsView'),
   ProfileView: () => import('../views/ProfileView'),
   AccountSecurityView: () => import('../views/AccountSecurityView'),
@@ -37,6 +38,7 @@ const ROUTE_TO_IMPORTER: Record<string, () => Promise<any>> = {
   home: VIEW_IMPORTERS.MangaHubView,
   watch: VIEW_IMPORTERS.ExploreView,
   community: VIEW_IMPORTERS.CommunityView,
+  characters: VIEW_IMPORTERS.CharactersView,
   lists: VIEW_IMPORTERS.MyListsView,
   more: VIEW_IMPORTERS.MoreView,
   profile: VIEW_IMPORTERS.ProfileView,

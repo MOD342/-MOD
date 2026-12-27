@@ -1453,7 +1453,19 @@ export default function MangaReaderView({
                       aria-label="عرض قائمة الفصول للانتقال السريع"
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-[11px] font-black text-amber-300 transition cursor-pointer shrink-0 tabular-nums"
                     >
-                      <span>الفصل {chapter?.num}</span>
+                      <span>
+                        الفصل {chapter?.num}
+                        {(() => {
+                          const raw = chapter?.title ? String(chapter.title).trim() : '';
+                          const cleaned = raw
+                            .replace(/^(?:chapter|ch\.?|الفصل)\s*\d+(?:\.\d+)?\s*(?:[:\-–—|·]\s*)?/i, '')
+                            .replace(/^[:\-–—|·]\s*/, '')
+                            .trim();
+                          return cleaned && !/^\d+(?:\.\d+)?$/.test(cleaned) && cleaned !== String(chapter?.num || '').trim()
+                            ? ` : ${cleaned}`
+                            : '';
+                        })()}
+                      </span>
                       <ChevronDown size={13} />
                     </button>
                   </div>
@@ -2164,25 +2176,30 @@ export default function MangaReaderView({
                                 ? 'bg-amber-500/15 border-amber-400/60 text-white' : 'bg-neutral-900/70 hover:bg-neutral-800/80 border-neutral-800/80 text-neutral-200'}`}
                           >
                             <div className="min-w-0">
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
                                 <span
-                                  className={`text-xs font-black tabular-nums ${
+                                  className={`text-xs font-black tabular-nums truncate ${
                                     isActive ? 'text-amber-300' : 'text-white'
                                   }`}
                                 >
                                   الفصل {ch.num}
+                                  {(() => {
+                                    const raw = ch.title ? String(ch.title).trim() : '';
+                                    const cleaned = raw
+                                      .replace(/^(?:chapter|ch\.?|الفصل)\s*\d+(?:\.\d+)?\s*(?:[:\-–—|·]\s*)?/i, '')
+                                      .replace(/^[:\-–—|·]\s*/, '')
+                                      .trim();
+                                    return cleaned && !/^\d+(?:\.\d+)?$/.test(cleaned) && cleaned !== String(ch.num || '').trim()
+                                      ? ` : ${cleaned}`
+                                      : '';
+                                  })()}
                                 </span>
                                 {ch.languageLabel && (
-                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/50 text-neutral-300">
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/50 text-neutral-300 shrink-0">
                                     {ch.languageLabel}
                                   </span>
                                 )}
                               </div>
-                              {ch.title && !String(ch.title).includes(String(ch.num)) && (
-                                <p className="text-[11px] text-neutral-400 truncate mt-0.5">
-                                  {ch.title}
-                                </p>
-                              )}
                             </div>
                             {isActive && (
                               <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-black text-amber-300 bg-amber-500/20 px-2 py-1 rounded-lg">

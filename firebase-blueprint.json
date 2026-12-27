@@ -493,6 +493,71 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["token", "platform", "userId", "systemEnabled", "updatedAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Member post in the Elite Community feed with optional linked anime/manga/manhwa, compressed R2 images, poll, and spoiler flag",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 100 },
+        "authorAvatar": { "type": "string", "maxLength": 800 },
+        "authorFrame": { "type": "string", "maxLength": 120 },
+        "authorTitle": { "type": "string", "maxLength": 120 },
+        "authorBadge": { "type": "string", "maxLength": 120 },
+        "authorRole": { "type": "string", "maxLength": 32 },
+        "category": { "type": "string", "enum": ["discussion", "review", "recommendation", "question", "theory"] },
+        "content": { "type": "string", "maxLength": 2000 },
+        "isSpoiler": { "type": "boolean" },
+        "pinned": { "type": "boolean" },
+        "linkedWork": { "type": "object" },
+        "images": { "type": "array", "maxItems": 2 },
+        "poll": { "type": "object" },
+        "likesCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "reportsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "category", "content", "isSpoiler", "pinned", "images", "likesCount", "commentsCount", "reportsCount", "createdAt", "updatedAt"]
+    },
+    "CommunityComment": {
+      "title": "CommunityComment",
+      "description": "Reply comment on a CommunityPost",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "maxLength": 128 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 100 },
+        "authorAvatar": { "type": "string", "maxLength": 800 },
+        "authorFrame": { "type": "string", "maxLength": 120 },
+        "authorBadge": { "type": "string", "maxLength": 120 },
+        "text": { "type": "string", "maxLength": 600 },
+        "isSpoiler": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorId", "authorName", "text", "isSpoiler", "createdAt"]
+    },
+    "CommunityLike": {
+      "title": "CommunityLike",
+      "description": "Per-user like marker on a CommunityPost",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "CommunityVote": {
+      "title": "CommunityVote",
+      "description": "Per-user poll vote marker on a CommunityPost",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "optionIndex": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "optionIndex", "createdAt"]
     }
   },
   "firestore": {
@@ -611,6 +676,22 @@
     "/storeOrders/{orderId}": {
       "schema": "StoreOrder",
       "description": "Paid store order requests routed to merchant/support and delivered by admins"
+    },
+    "/communityPosts/{postId}": {
+      "schema": "CommunityPost",
+      "description": "Elite Community feed posts with optional linked works, R2 images, and polls"
+    },
+    "/communityPosts/{postId}/comments/{commentId}": {
+      "schema": "CommunityComment",
+      "description": "Lazy-loaded comments on a community post"
+    },
+    "/communityPosts/{postId}/likes/{userId}": {
+      "schema": "CommunityLike",
+      "description": "Per-user like state on a community post"
+    },
+    "/communityPosts/{postId}/votes/{userId}": {
+      "schema": "CommunityVote",
+      "description": "Per-user single poll vote on a community post"
     }
   }
 }

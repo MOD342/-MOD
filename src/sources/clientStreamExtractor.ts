@@ -857,8 +857,8 @@ export async function extractClientDirectStream(
     if (/asnwish|streamwish|awish|swish|sfastwish|flaswish|obeywish|cdnwish|hgcloud|dhcplay/.test(currentUrl)) {
       let wishCode = combinedCode;
       if (currentUrl.includes('hgcloud') || currentUrl.includes('dhcplay')) {
-        const idM = currentUrl.match(/\/e\/([A-Za-z0-9_-]+)/);
-        if (idM) {
+        const idM = currentUrl.match(/https?:\/\/[^/]+\/(?:[efd]\/)?([A-Za-z0-9_-]+?)(?:\.html)?(?:[?#]|$)/i);
+        if (idM && !/^(?:main|style|embed|api|index)$/i.test(idM[1])) {
           try {
             const ar = await fetcher(`https://asnwish.com/e/${idM[1]}`, {
               headers: { ...reqHeaders, Referer: 'https://asnwish.com/' },

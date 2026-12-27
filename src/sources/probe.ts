@@ -50,17 +50,24 @@ async function probeSingleOrigin(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
+    const isMangaDex = source.adapter === 'mangadex_api';
+    const headers: Record<string, string> = isMangaDex
+      ? {
+          'User-Agent': 'OtakuHub/1.0',
+          Accept: 'application/json',
+        }
+      : {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/json,*/*;q=0.8',
+          'Accept-Language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
+          Referer: source.referer || `${origin}/`,
+        };
     const res = await fetch(targetUrl, {
       method: 'GET',
       redirect: 'follow',
       signal: controller.signal,
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        Accept: 'text/html,application/json,*/*;q=0.8',
-        'Accept-Language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
-        Referer: source.referer || `${origin}/`,
-      },
+      headers,
     });
     const latencyMs = Math.max(1, Date.now() - startedAt);
     try {
@@ -81,7 +88,7 @@ async function probeSingleOrigin(
     if (!ok) {
       if (status === 403) {
         errorText = source.preferClientInApk
-          ? 'Cloudflare 403 من السحابة (يعمل عبر APK)'
+          ? 'حماية Cloudflare 403 (قد لا يتجاوزها APK عند وجود JS Challenge)'
           : 'حماية Cloudflare 403';
       } else if (status >= 520 && status <= 526) {
         errorText = `نطاق متوقف / شهادة معطلة (${status})`;

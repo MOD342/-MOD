@@ -32,6 +32,7 @@ export interface SourcesRegistryConfig {
   updatedAtMs: number;
   updatedAtIso?: string;
   updatedByEmail?: string;
+  deletedIds?: string[];
   sources: SourceConfig[];
 }
 
@@ -57,4 +58,32 @@ export interface SourceHealthProbeItem {
   latencyMs: number;
   error?: string;
   circuitOpen: boolean;
+}
+
+export interface SourceDeepTestResult {
+  sourceId: string;
+  name: string;
+  category: MediaCategory;
+  adapter: SourceAdapterType;
+  origin: string;
+  finalOrigin?: string;
+  enabled: boolean;
+  preferClientInApk?: boolean;
+  ok: boolean;
+  reachable: boolean;
+  status: number;
+  latencyMs: number;
+  cloudflareChallenge: boolean;
+  worksCount: number;
+  episodesOrChaptersCount: number;
+  lockedCount?: number;
+  watchServersCount?: number;
+  downloadServersCount?: number;
+  samplePagesCount?: number;
+  sampleWorkTitle?: string;
+  sampleUrl?: string;
+  stageReached: 'blocked' | 'unreachable' | 'home' | 'works' | 'items' | 'servers_or_pages';
+  error?: string;
+  note?: string;
+  checkedAtMs: number;
 }

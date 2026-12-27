@@ -27,6 +27,7 @@ import { db, auth } from '../firebase';
 import { collection, getDocs, limit, query } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { isStaffEmail } from '../services/moderationService';
+import SourcesDiagnosticsPanel from '../components/SourcesDiagnosticsPanel';
 import { clientCache } from '../utils/clientCache';
 import { STORE_ITEMS } from '../data/storeItems';
 import { rawNativeFetch, isRunningInAPKOrExternalShell } from '../main';
@@ -1556,6 +1557,7 @@ export default function DiagnosticsView({
       <div className="flex gap-2 overflow-x-auto pb-2 mb-5 hide-scrollbar">
         {[
           { id: 'tests', label: `الاختبارات الشاملة (${INITIAL_TESTS.length})`, icon: ShieldCheck },
+          { id: 'sources', label: 'فحص المصادر وAPK', icon: Globe },
           { id: 'errors', label: `سجل الأخطاء الموجه (${telemetryEvents.length})`, icon: Bug },
           { id: 'ai-report', label: 'تقرير الذكاء الاصطناعي', icon: Cpu },
           { id: 'tools', label: 'أدوات الشبكة والكاش', icon: Settings },
@@ -1647,6 +1649,17 @@ export default function DiagnosticsView({
             </div>
           ))}
         </div>
+      )}
+
+      {/* TAB 1.5: Dedicated Deep Sources & APK Bypass Diagnostics */}
+      {activeTab === 'sources' && (
+        <SourcesDiagnosticsPanel
+          isStaff={Boolean(
+            auth.currentUser &&
+              (isStaffEmail(auth.currentUser.email) ||
+                ['owner', 'admin', 'moderator'].includes(userRole || '')),
+          )}
+        />
       )}
 
       {/* TAB 2: Centralized Error Telemetry Inbox */}

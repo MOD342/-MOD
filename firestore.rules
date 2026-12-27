@@ -976,5 +976,121 @@ service cloud.firestore {
       );
       allow delete: if isAdminAuth();
     }
+
+    function isValidCommunityPostCreate(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'authorAvatar', 'category', 'content', 'isSpoiler', 'pinned', 'images', 'likesCount', 'commentsCount', 'reportsCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'authorAvatar', 'authorFrame', 'authorTitle', 'authorBadge', 'authorRole', 'category', 'content', 'isSpoiler', 'pinned', 'linkedWork', 'images', 'poll', 'likesCount', 'commentsCount', 'reportsCount', 'createdAt', 'updatedAt'])
+        && data.authorId is string && data.authorId == request.auth.uid && data.authorId.size() <= 128
+        && data.authorName is string && data.authorName.size() > 0 && data.authorName.size() <= 100
+        && data.authorAvatar is string && data.authorAvatar.size() <= 800
+        && (!data.keys().hasAny(['authorFrame']) || data.authorFrame == null || (data.authorFrame is string && data.authorFrame.size() <= 120))
+        && (!data.keys().hasAny(['authorTitle']) || data.authorTitle == null || (data.authorTitle is string && data.authorTitle.size() <= 120))
+        && (!data.keys().hasAny(['authorBadge']) || data.authorBadge == null || (data.authorBadge is string && data.authorBadge.size() <= 120))
+        && (!data.keys().hasAny(['authorRole']) || data.authorRole == null || (data.authorRole is string && data.authorRole.size() <= 32))
+        && data.category is string && data.category in ['discussion', 'review', 'recommendation', 'question', 'theory']
+        && data.content is string && data.content.size() <= 2000
+        && data.isSpoiler is bool
+        && data.pinned == false
+        && (!data.keys().hasAny(['linkedWork']) || data.linkedWork == null || (
+          data.linkedWork is map
+          && data.linkedWork.keys().hasAll(['kind', 'id', 'title', 'posterUrl'])
+          && data.linkedWork.kind in ['anime', 'manga', 'manhwa', 'manhua']
+          && data.linkedWork.id is string && data.linkedWork.id.size() > 0 && data.linkedWork.id.size() <= 128
+          && data.linkedWork.title is string && data.linkedWork.title.size() <= 200
+          && data.linkedWork.posterUrl is string && data.linkedWork.posterUrl.size() <= 800
+        ))
+        && data.images is list && data.images.size() <= 2
+        && (!data.keys().hasAny(['poll']) || data.poll == null || (
+          data.poll is map
+          && data.poll.keys().hasAll(['options', 'counts'])
+          && data.poll.options is list && data.poll.options.size() >= 2 && data.poll.options.size() <= 4
+          && data.poll.counts is list && data.poll.counts.size() == data.poll.options.size()
+        ))
+        && data.likesCount == 0
+        && data.commentsCount == 0
+        && data.reportsCount == 0
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    match /communityPosts/{postId} {
+      allow read: if true;
+      allow create: if isSignedIn() && isNotBanned() && isValidId(postId) && isValidCommunityPostCreate(incoming());
+      allow update: if isSignedIn() && isValidId(postId) && isNotBanned() && (
+        isModeratorAuth()
+        || (
+          incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
+          && incoming().likesCount is int && incoming().likesCount >= 0
+          && (
+            (
+              incoming().likesCount == existing().likesCount + 1
+              && !exists(/databases/$(database)/documents/communityPosts/$(postId)/likes/$(request.auth.uid))
+              && existsAfter(/databases/$(database)/documents/communityPosts/$(postId)/likes/$(request.auth.uid))
+            )
+            || (
+              incoming().likesCount == existing().likesCount - 1
+              && exists(/databases/$(database)/documents/communityPosts/$(postId)/likes/$(request.auth.uid))
+              && !existsAfter(/databases/$(database)/documents/communityPosts/$(postId)/likes/$(request.auth.uid))
+            )
+          )
+        )
+        || (
+          incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount'])
+          && incoming().commentsCount is int && incoming().commentsCount >= 0
+          && (incoming().commentsCount == existing().commentsCount + 1 || incoming().commentsCount == existing().commentsCount - 1)
+        )
+        || (
+          incoming().diff(existing()).affectedKeys().hasOnly(['poll'])
+          && existing().poll is map
+          && incoming().poll is map
+          && incoming().poll.options == existing().poll.options
+          && incoming().poll.counts is list
+          && incoming().poll.counts.size() == existing().poll.counts.size()
+          && !exists(/databases/$(database)/documents/communityPosts/$(postId)/votes/$(request.auth.uid))
+          && existsAfter(/databases/$(database)/documents/communityPosts/$(postId)/votes/$(request.auth.uid))
+        )
+      );
+      allow delete: if isSignedIn() && (existing().authorId == request.auth.uid || isModeratorAuth());
+
+      match /likes/{userId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && isNotBanned() && userId == request.auth.uid
+          && incoming().keys().hasAll(['userId', 'createdAt'])
+          && incoming().keys().hasOnly(['userId', 'createdAt'])
+          && incoming().userId == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isSignedIn() && userId == request.auth.uid;
+      }
+
+      match /votes/{userId} {
+        allow read: if isSignedIn() && userId == request.auth.uid;
+        allow create: if isSignedIn() && isNotBanned() && userId == request.auth.uid
+          && incoming().keys().hasAll(['userId', 'optionIndex', 'createdAt'])
+          && incoming().keys().hasOnly(['userId', 'optionIndex', 'createdAt'])
+          && incoming().userId == request.auth.uid
+          && incoming().optionIndex is int && incoming().optionIndex >= 0 && incoming().optionIndex < 4
+          && incoming().createdAt == request.time;
+        allow update, delete: if isModeratorAuth();
+      }
+
+      match /comments/{commentId} {
+        allow read: if true;
+        allow create: if isSignedIn() && isNotBanned() && isValidId(commentId)
+          && incoming().keys().hasAll(['postId', 'authorId', 'authorName', 'authorAvatar', 'text', 'isSpoiler', 'createdAt'])
+          && incoming().keys().hasOnly(['postId', 'authorId', 'authorName', 'authorAvatar', 'authorFrame', 'authorBadge', 'text', 'isSpoiler', 'createdAt'])
+          && incoming().postId == postId
+          && incoming().authorId == request.auth.uid
+          && incoming().authorName is string && incoming().authorName.size() > 0 && incoming().authorName.size() <= 100
+          && incoming().authorAvatar is string && incoming().authorAvatar.size() <= 800
+          && (!incoming().keys().hasAny(['authorFrame']) || incoming().authorFrame == null || (incoming().authorFrame is string && incoming().authorFrame.size() <= 120))
+          && (!incoming().keys().hasAny(['authorBadge']) || incoming().authorBadge == null || (incoming().authorBadge is string && incoming().authorBadge.size() <= 120))
+          && incoming().text is string && incoming().text.size() > 0 && incoming().text.size() <= 600
+          && incoming().isSpoiler is bool
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isSignedIn() && (existing().authorId == request.auth.uid || isModeratorAuth());
+      }
+    }
   }
 }

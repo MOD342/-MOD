@@ -1004,8 +1004,8 @@ export async function extractDirectStream(
     ) {
       let wishCode = combinedCodeToScan;
       if (currentUrl.includes("hgcloud") || currentUrl.includes("dhcplay")) {
-        const idMatch = currentUrl.match(/\/e\/([A-Za-z0-9_-]+)/);
-        if (idMatch) {
+        const idMatch = currentUrl.match(/https?:\/\/[^/]+\/(?:[efd]\/)?([A-Za-z0-9_-]+?)(?:\.html)?(?:[?#]|$)/i);
+        if (idMatch && !/^(?:main|style|embed|api|index)$/i.test(idMatch[1])) {
           try {
             const asnResp = await fetchWithTimeout(
               `https://asnwish.com/e/${idMatch[1]}`,

@@ -7,8 +7,12 @@ import {
   Square,
   ExternalLink,
   Smartphone,
+  PlayCircle,
 } from 'lucide-react';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../firebase';
 import ViewportPortal from './ViewportPortal';
+import RewardedVideoAdModal, { type MonetizationConfig } from './RewardedVideoAdModal';
 import {
   downloadManagerService,
   type BatchAnimeInput,
@@ -142,7 +146,41 @@ export default function BatchDownloadModal({
     setSelectedNums(inRange);
   };
 
-  const handleConfirmDownload = async () => {
+  const [monetizationConfig, setMonetizationConfig] = useState<MonetizationConfig>({
+    mode: 'startio',
+    directLinkUrl: '',
+    scriptCode: '',
+    startIoEnabled: true,
+    startIoAppId: '211900287',
+    startIoRewardedEnabled: true,
+    stayTime: 30,
+    rewardCoins: 0,
+    rewardXp: 0,
+    dailyLimit: 99,
+  });
+  const [showAdGate, setShowAdGate] = useState(false);
+  const [adUnlockedBatch, setAdUnlockedBatch] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    getDoc(doc(db, 'globalSettings', 'monetization'))
+      .then((snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as any;
+          setMonetizationConfig((prev) => ({
+            ...prev,
+            ...data,
+            mode: data.mode || 'startio',
+            startIoEnabled: data.startIoEnabled !== false,
+            startIoAppId: String(data.startIoAppId || '').trim() || '211900287',
+            startIoRewardedEnabled: data.startIoRewardedEnabled !== false,
+          }));
+        }
+      })
+      .catch(() => {});
+  }, [isOpen]);
+
+  const startBatchEnqueue = async () => {
     const chosen = normalizedEpisodes.filter((e) => selectedSet.has(e.epNum));
     if (chosen.length === 0) return;
 
@@ -160,8 +198,28 @@ export default function BatchDownloadModal({
       targetMode,
     );
 
+    setAdUnlockedBatch(false);
+    setShowAdGate(false);
     onClose();
     onStartDownloads();
+  };
+
+  const requiresRewardedAd =
+    selectedNums.length > 1 &&
+    !adUnlockedBatch &&
+    monetizationConfig.startIoEnabled !== false &&
+    monetizationConfig.startIoRewardedEnabled !== false;
+
+  const handleConfirmDownload = async () => {
+    const chosen = normalizedEpisodes.filter((e) => selectedSet.has(e.epNum));
+    if (chosen.length === 0) return;
+
+    if (requiresRewardedAd) {
+      setShowAdGate(true);
+      return;
+    }
+
+    await startBatchEnqueue();
   };
 
   return (
@@ -408,9 +466,11 @@ export default function BatchDownloadModal({
                   onClick={() => void handleConfirmDownload()}
                   className="min-h-[48px] px-6 py-2.5 rounded-xl bg-[#FF1744] hover:bg-red-600 disabled:opacity-40 disabled:pointer-events-none text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-red-600/20 transition cursor-pointer whitespace-nowrap"
                 >
-                  <Download size={17} />
+                  {requiresRewardedAd ? <PlayCircle size={17} /> : <Download size={17} />}
                   <span>
-                    بدء التنزيل ({selectedNums.length})
+                    {requiresRewardedAd
+                      ? `إعلان قصير وتنزيل (${selectedNums.length})`
+                      : `بدء التنزيل (${selectedNums.length})`}
                   </span>
                 </button>
               </div>
@@ -418,6 +478,22 @@ export default function BatchDownloadModal({
           </div>
         )}
       </AnimatePresence>
+
+      <RewardedVideoAdModal
+        isOpen={showAdGate}
+        onClose={() => setShowAdGate(false)}
+        onRewardEarned={async () => {
+          setAdUnlockedBatch(true);
+          await startBatchEnqueue();
+        }}
+        monetization={monetizationConfig}
+        watchedToday={0}
+        streakStep={99}
+        streakBonusCoins={0}
+        rewardHeadline="تم فتح التنزيل المتعدد للحلقات!"
+        rewardBadgeLabel={`بدء تنزيل ${selectedNums.length} حلقة`}
+        closeButtonLabel="متابعة إلى مدير التنزيلات"
+      />
     </ViewportPortal>
   );
 }

@@ -15,6 +15,7 @@ export type {
   MediaCategory,
   SourceAdapterType,
   SourceConfig,
+  SourceDeepTestResult,
   SourceHealthProbeItem,
   SourcesRegistryConfig,
 } from './types';
@@ -28,8 +29,9 @@ export const CIRCUIT_OPEN_DURATION_MS = 8 * 60 * 1000; // 8 minutes
 export const CIRCUIT_FAILURE_THRESHOLD = 4;
 
 export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
-  version: 2,
+  version: 3,
   updatedAtMs: 1,
+  deletedIds: [],
   sources: [
     // ======================== ANIME SOURCES ========================
     {
@@ -39,7 +41,7 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       adapter: 'arabic_html',
       enabled: true,
       priority: 1,
-      origins: ['https://animee4up.com', 'https://w1.anime4up.rest'],
+      origins: ['https://animee4up.com', 'https://w1.anime4up.rest', 'https://4x.xnvnex4.shop'],
       referer: 'https://animee4up.com/',
       notes: 'المصدر العربي الأساسي الأسرع للحلقات الحديثة والأنميات',
     },
@@ -63,7 +65,7 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       priority: 3,
       origins: ['https://tv10.egydead.live'],
       referer: 'https://tv10.egydead.live/',
-      notes: 'مصدر عربي سريع للمترجم والمدبلج (Streamwish, DoodStream, VOE, Mixdrop, LuluStream)',
+      notes: 'مصدر عربي للمترجم والمدبلج (قسم أنمي داخل موقع أفلام ومسلسلات؛ جلب السيرفرات عبر POST View=1)',
     },
     {
       id: 'ristoanime',
@@ -86,17 +88,6 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       origins: ['https://animetna.com'],
       referer: 'https://animetna.com/',
       notes: 'مصدر عربي احتياطي سريع بدون تحدي Cloudflare — يفلتر تلقائياً الروابط المشفّرة أو التالفة',
-    },
-    {
-      id: 'myseed',
-      name: 'MySeed TV',
-      category: 'anime',
-      adapter: 'arabic_html',
-      enabled: true,
-      priority: 5,
-      origins: ['https://myseed.sbs', 'https://m.myseed.tv'],
-      referer: 'https://myseed.sbs/',
-      notes: 'دومين محدث myseed.sbs — سيرفرات عربية سريعة ومسلسلات كاملة',
     },
     {
       id: 'spacepowerfan',
@@ -132,19 +123,7 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       origins: ['https://anime3rb.com'],
       referer: 'https://anime3rb.com/',
       preferClientInApk: true,
-      notes: 'محمي بسحابة Cloudflare — يُفضّل استخراجه مباشرة من APK',
-    },
-    {
-      id: 'allanime',
-      name: 'AllAnime (ترجمة إنجليزية)',
-      category: 'anime',
-      adapter: 'global_html',
-      enabled: true,
-      priority: 7,
-      origins: ['https://api.allanime.day', 'https://allanime.day'],
-      referer: 'https://allanime.to/',
-      preferClientInApk: true,
-      notes: 'مكتبة احتياطية عالمية بترجمة إنجليزية — تُستدعى عند انعدام السيرفرات العربية',
+      notes: 'محمي بسحابة Cloudflare — قد يفشل على APK عند وجود JS Challenge',
     },
     {
       id: 'shahiid',
@@ -180,18 +159,6 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       preferClientInApk: true,
       notes: 'النطاق النشط witanime.vip محمي بـ Cloudflare JS Challenge — يُستخدم من APK فقط عند التفعيل',
     },
-    {
-      id: 'hianime',
-      name: 'HiAnime (متوقف)',
-      category: 'anime',
-      adapter: 'global_html',
-      enabled: false,
-      priority: 11,
-      origins: ['https://hianime.to', 'https://hianime.nz'],
-      referer: 'https://hianime.to/',
-      preferClientInApk: true,
-      notes: 'معطّل مؤقتاً بسبب انتهاء المهلة (>9 ثوانٍ)',
-    },
 
     // ======================== MANGA / MANHWA SOURCES ========================
     {
@@ -214,7 +181,7 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       priority: 2,
       origins: ['https://fareeqx.com', 'https://olympustaff.com'],
       referer: 'https://fareeqx.com/',
-      notes: 'أكبر مكتبة مانهوا عربية عبر الدومين الرسمي الجديد fareeqx.com',
+      notes: 'olympustaff.com يحوّل تلقائياً إلى fareeqx.com — بعض الفصول الحديثة مقفلة/VIP',
     },
     {
       id: 'azora',
@@ -225,7 +192,7 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       priority: 3,
       origins: ['https://azorafly.com', 'https://azoramoon.com'],
       referer: 'https://azorafly.com/',
-      notes: 'المانجا والمانهوا العربية عبر API أزورا المباشر (azorafly.com)',
+      notes: 'azoramoon.com يحوّل تلقائياً إلى azorafly.com — API مباشر، بعض الفصول الحديثة مدفوعة',
     },
     {
       id: '3asq',
@@ -269,7 +236,7 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       priority: 7,
       origins: ['https://lavascans.com'],
       referer: 'https://lavascans.com/',
-      notes: 'مصدر مانهوا عربي نشط ومفتوح بدون Cloudflare — يدعم ts_reader المباشر',
+      notes: 'مصدر مانهوا عربي نشط بدون Cloudflare — بعض الفصول الحديثة مقفلة/بعملات',
     },
     {
       id: 'mangadex',
@@ -280,41 +247,7 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       priority: 8,
       origins: ['https://api.mangadex.org'],
       referer: 'https://mangadex.org/',
-      preferClientInApk: true,
-      notes: 'واجهة MangaDex العالمية الرسمية (يتم جلب الفصول العربية فقط)',
-    },
-    {
-      id: 'weebcentral',
-      name: 'WeebCentral',
-      category: 'manga',
-      adapter: 'global_html',
-      enabled: false,
-      priority: 9,
-      origins: ['https://weebcentral.com'],
-      referer: 'https://weebcentral.com/',
-      notes: 'معطل — التطبيق يعرض الفصول العربية فقط',
-    },
-    {
-      id: 'mangapill',
-      name: 'MangaPill',
-      category: 'manga',
-      adapter: 'global_html',
-      enabled: false,
-      priority: 10,
-      origins: ['https://mangapill.com'],
-      referer: 'https://mangapill.com/',
-      notes: 'معطل — التطبيق يعرض الفصول العربية فقط',
-    },
-    {
-      id: 'mangafire',
-      name: 'MangaFire',
-      category: 'manga',
-      adapter: 'global_html',
-      enabled: false,
-      priority: 11,
-      origins: ['https://mangafire.to'],
-      referer: 'https://mangafire.to/',
-      notes: 'معطل — التطبيق يعرض الفصول العربية فقط',
+      notes: 'واجهة MangaDex الرسمية (فصول عربية فقط) — تتطلب User-Agent خاص بالتطبيق لا متصفح Chrome',
     },
     {
       id: 'dilar',
@@ -359,6 +292,7 @@ function cloneRegistry(cfg: SourcesRegistryConfig): SourcesRegistryConfig {
     updatedAtMs: cfg.updatedAtMs,
     updatedAtIso: cfg.updatedAtIso,
     updatedByEmail: cfg.updatedByEmail,
+    deletedIds: Array.isArray(cfg.deletedIds) ? [...cfg.deletedIds] : [],
     sources: cfg.sources.map((s) => ({
       ...s,
       origins: [...s.origins],
@@ -472,11 +406,20 @@ export function normalizeSourcesRegistry(raw: any): SourcesRegistryConfig {
     return defaultCopy;
   }
 
-  // Merge built-in sources with admin overrides so newly added built-in adapters never disappear
+  const deletedSet = new Set<string>(
+    Array.isArray(raw.deletedIds)
+      ? raw.deletedIds
+          .map((x: any) => String(x || '').trim().toLowerCase())
+          .filter(Boolean)
+      : [],
+  );
+
+  // Merge built-in sources with admin overrides, respecting admin deletions (deletedIds)
   const merged: SourceConfig[] = [];
   const seenIds = new Set<string>();
 
   for (const base of defaultCopy.sources) {
+    if (deletedSet.has(base.id)) continue;
     const override = normalizedIncoming.get(base.id);
     if (override) {
       merged.push({
@@ -491,8 +434,11 @@ export function normalizeSourcesRegistry(raw: any): SourcesRegistryConfig {
     seenIds.add(base.id);
   }
 
-  // Preserve custom admin-added sources
+  // Preserve custom admin-added sources (skip retired unwanted IDs unless renamed by user)
+  const retiredIds = new Set(['myseed', 'hianime', 'weebcentral', 'mangapill', 'mangafire', 'allanime']);
   for (const [id, custom] of normalizedIncoming.entries()) {
+    if (deletedSet.has(id)) continue;
+    if (retiredIds.has(id) && Number(raw.version || 0) < DEFAULT_SOURCES_REGISTRY.version) continue;
     if (!seenIds.has(id)) {
       merged.push(custom);
     }
@@ -506,6 +452,7 @@ export function normalizeSourcesRegistry(raw: any): SourcesRegistryConfig {
     updatedAtMs: Number.isFinite(updatedAtMs) && updatedAtMs > 0 ? updatedAtMs : Date.now(),
     ...(typeof raw.updatedAtIso === 'string' ? { updatedAtIso: raw.updatedAtIso } : {}),
     ...(typeof raw.updatedByEmail === 'string' ? { updatedByEmail: raw.updatedByEmail } : {}),
+    deletedIds: Array.from(deletedSet),
     sources: merged,
   };
 }

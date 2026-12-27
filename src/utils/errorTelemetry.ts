@@ -9,7 +9,7 @@ export type TelemetrySource =
 
 export type TelemetrySeverity = 'error' | 'warning' | 'info';
 
-export type DiagnosticsTabKey = 'tests' | 'errors' | 'ai-report' | 'tools';
+export type DiagnosticsTabKey = 'tests' | 'sources' | 'errors' | 'ai-report' | 'tools';
 
 export interface TelemetryEvent {
   id: string;

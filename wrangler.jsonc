@@ -42,5 +42,11 @@
   },
   "triggers": {
     "crons": ["0 */3 * * *"]
-  }
+  },
+  "kv_namespaces": [
+    {
+      "binding": "OTAKU_KV",
+      "id": "dd13dedb74b442298ee00a7c5c5432c2"
+    }
+  ]
 }

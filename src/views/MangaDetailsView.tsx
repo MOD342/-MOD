@@ -1433,11 +1433,18 @@ export default function MangaDetailsView({
                               effectiveLastReadChapter !== undefined &&
                               Number(ch.chapterNumber) === effectiveLastReadChapter;
                             const offlineId = offlineMap.get(ch.id);
-                            const cleanChapterTitle =
-                              ch.title &&
-                              !String(ch.title).trim().match(/^(?:chapter|ch\.?|الفصل)?\s*\d+(?:\.\d+)?$/i)
-                                ? String(ch.title).trim()
-                                : '';
+                            const rawChTitle = ch.title ? String(ch.title).trim() : '';
+                            const cleanChapterTitle = rawChTitle
+                              ? rawChTitle
+                                  .replace(/^(?:chapter|ch\.?|الفصل)\s*\d+(?:\.\d+)?\s*(?:[:\-–—|·]\s*)?/i, '')
+                                  .replace(/^[:\-–—|·]\s*/, '')
+                                  .trim()
+                              : '';
+                            const isJustNumber =
+                              !cleanChapterTitle ||
+                              /^\d+(?:\.\d+)?$/.test(cleanChapterTitle) ||
+                              cleanChapterTitle === String(ch.num).trim();
+                            const displayChapterTitle = isJustNumber ? '' : cleanChapterTitle;
                             return (
                               <div
                                 key={ch.id}
@@ -1459,13 +1466,14 @@ export default function MangaDetailsView({
                                   }
                                   className="flex-1 min-w-0 text-right min-h-[44px] flex flex-col justify-center cursor-pointer"
                                 >
-                                  <div className="flex items-center gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
                                     <span
                                       className={`text-sm font-black tabular-nums truncate ${
                                         isCurrentResume ? 'text-amber-300' : 'text-white'
                                       }`}
+                                      title={displayChapterTitle ? `الفصل ${ch.num} : ${displayChapterTitle}` : `الفصل ${ch.num}`}
                                     >
-                                      الفصل {ch.num}
+                                      الفصل {ch.num}{displayChapterTitle ? ` : ${displayChapterTitle}` : ''}
                                     </span>
                                     {isCurrentResume && (
                                       <span className="text-[10px] font-black text-amber-300 shrink-0">
@@ -1476,11 +1484,6 @@ export default function MangaDetailsView({
                                       <CheckCircle2 size={14} className="text-emerald-400 shrink-0" />
                                     )}
                                   </div>
-                                  {cleanChapterTitle && (
-                                    <span className="text-[11px] font-bold text-neutral-300 truncate">
-                                      {cleanChapterTitle}
-                                    </span>
-                                  )}
                                   <span className="text-[11px] text-neutral-400 truncate tabular-nums">
                                     {ch.languageLabel || 'عربي'}
                                     {Number(ch.pagesCount) > 0 ? ` · ${ch.pagesCount} صفحة` : ''}

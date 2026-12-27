@@ -808,14 +808,21 @@ async function fetchTextDirectInClient(targetUrl: string, minLen = 50, extraHead
       ? CapacitorHttp
       : (typeof window !== 'undefined' && (window as any).Capacitor?.Plugins?.CapacitorHttp) || null;
     if (nativeHttp && typeof nativeHttp.get === 'function') {
+      const isMangaDexHost = safeParsed.hostname.toLowerCase() === 'api.mangadex.org';
       const capRes = await nativeHttp.get({
         url: targetUrl,
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          'Accept': 'application/json,text/html,application/xhtml+xml,*/*;q=0.8',
-          'Accept-Language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
-          ...(extraHeaders || {}),
-        },
+        headers: isMangaDexHost
+          ? {
+              'User-Agent': 'OtakuHub/1.0',
+              Accept: 'application/json',
+              ...(extraHeaders || {}),
+            }
+          : {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+              'Accept': 'application/json,text/html,application/xhtml+xml,*/*;q=0.8',
+              'Accept-Language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
+              ...(extraHeaders || {}),
+            },
         connectTimeout: 8000,
         readTimeout: 8000
       });
@@ -884,13 +891,20 @@ const clientEdgeFetcher: EdgeSourceFetcher = async (targetUrl, init) => {
   const startedAt = Date.now();
   const method = (init?.method || 'GET').toUpperCase() as 'GET' | 'POST' | 'HEAD';
   const timeoutMs = init?.timeoutMs || 8000;
-  const reqHeaders: Record<string, string> = {
-    'User-Agent':
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-    Accept: 'application/json,text/html,application/xhtml+xml,*/*;q=0.8',
-    'Accept-Language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
-    ...(init?.headers || {}),
-  };
+  const isMangaDexHost = safeParsed.hostname.toLowerCase() === 'api.mangadex.org';
+  const reqHeaders: Record<string, string> = isMangaDexHost
+    ? {
+        'User-Agent': 'OtakuHub/1.0',
+        Accept: 'application/json',
+        ...(init?.headers || {}),
+      }
+    : {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: 'application/json,text/html,application/xhtml+xml,*/*;q=0.8',
+        'Accept-Language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
+        ...(init?.headers || {}),
+      };
 
   try {
     const nativeHttp = Capacitor.isNativePlatform()
@@ -4387,10 +4401,6 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         ? extractShahiidAnimeEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => [])
         : Promise.resolve([]);
 
-      const myseedEarlyPromise = candidateTitles.length > 0
-        ? extractMySeedEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => [])
-        : Promise.resolve([]);
-
       await Promise.race([
         runServerDiscovery(),
         new Promise<void>((resolve) => setTimeout(resolve, 6000)),
@@ -4414,17 +4424,11 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || '')
       ).length;
       if (modernClientWatchCount < 2) {
-        const [shahiidEarlyServers, msEarlyServers] = await Promise.all([
-          Promise.race([
-            shahiidEarlyPromise,
-            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernClientWatchCount === 0 ? 4500 : 1800)),
-          ]),
-          Promise.race([
-            myseedEarlyPromise,
-            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernClientWatchCount === 0 ? 4200 : 1800)),
-          ]),
+        const shahiidEarlyServers = await Promise.race([
+          shahiidEarlyPromise,
+          new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernClientWatchCount === 0 ? 4500 : 1800)),
         ]);
-        for (const srv of [...shahiidEarlyServers, ...msEarlyServers]) {
+        for (const srv of shahiidEarlyServers) {
           if (srv && srv.url && !scrapedServers.some((s) => s.url === srv.url && s.category === srv.category)) {
             scrapedServers.push(srv);
           }

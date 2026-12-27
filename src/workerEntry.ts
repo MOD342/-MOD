@@ -5,6 +5,7 @@ import {
   getAccountDeletionHtml,
   getAboutAppHtml,
 } from './api/helpers/legalPages';
+import { runDeepSourcesDiagnostics } from './sources/deepDiagnostics';
 
 import {
   EDGE_CORS_HEADERS,
@@ -88,6 +89,26 @@ export interface WorkerEnv extends EdgeFcmEnv {
   EMAIL_WEBHOOK_URL?: string;
   EMAIL_WEBHOOK_SECRET?: string;
   ANDROID_APP_SHA256?: string;
+  OTAKU_R2?: {
+    put(
+      key: string,
+      value: ArrayBuffer | Uint8Array | ReadableStream | string,
+      options?: {
+        httpMetadata?: {
+          contentType?: string;
+          cacheControl?: string;
+        };
+        customMetadata?: Record<string, string>;
+      },
+    ): Promise<any>;
+    get(key: string): Promise<{
+      body: ReadableStream;
+      httpEtag?: string;
+      size?: number;
+      httpMetadata?: { contentType?: string; cacheControl?: string };
+    } | null>;
+    delete(key: string): Promise<void>;
+  };
 }
 
 type RoleLevel = 'owner' | 'admin' | 'moderator' | 'user';
@@ -550,6 +571,7 @@ async function handleEdgeAdminRoutes(
     pathname === '/api/scheduler/status' ||
     pathname === '/api/system/factory-reset' ||
     pathname === '/api/system/sources-health' ||
+    pathname === '/api/system/sources-deep-test' ||
     pathname === '/api/system/sources-circuit/reset';
   if (!isAdminRoute) return null;
 
@@ -822,6 +844,13 @@ async function handleEdgeAdminRoutes(
         configured: Boolean(env.OTAKU_KV),
         purpose: 'ربط Cloudflare KV (Binding في wrangler.jsonc) لحفظ حالة مهام الإشعارات المجدولة.',
       },
+      {
+        key: 'OTAKU_R2',
+        group: 'security_edge',
+        importance: 'optional',
+        configured: Boolean(env.OTAKU_R2),
+        purpose: 'ربط Cloudflare R2 (Binding في wrangler.jsonc) لرفع وعرض صور منشورات المجتمع المضغوطة.',
+      },
     ];
 
     const configuredCount = secrets.filter((s) => s.configured).length;
@@ -998,6 +1027,37 @@ async function handleEdgeAdminRoutes(
         ...lastScheduledJobStatus,
         inFlight: scheduledRefreshInFlight,
       },
+      results,
+      timestamp: Date.now(),
+    });
+  }
+
+  if (pathname === '/api/system/sources-deep-test' && request.method === 'POST') {
+    const body: any = await request.json().catch(() => ({}));
+    const catParam = String(body?.category || 'all').toLowerCase();
+    const category: MediaCategory | 'all' =
+      catParam === 'anime' || catParam === 'manga' ? catParam : 'all';
+    const sourceId =
+      typeof body?.sourceId === 'string' && body.sourceId.trim()
+        ? body.sourceId.trim().toLowerCase()
+        : undefined;
+
+    await syncSourcesRegistryFromFirestoreRest(
+      env.FIREBASE_PROJECT_ID || firebaseConfig.projectId,
+      env.FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId,
+      { forceRefresh: body?.refresh === true, timeoutMs: 2500 },
+    ).catch(() => null);
+
+    const results = await runDeepSourcesDiagnostics({
+      sourceId,
+      category,
+      includeDisabled: true,
+      timeoutMs: 6500,
+    });
+
+    return jsonResponse({
+      success: true,
+      runtime: 'cloudflare-workers',
       results,
       timestamp: Date.now(),
     });
@@ -2795,6 +2855,7 @@ export default {
         pathname === '/api/scheduler/status' ||
         pathname === '/api/system/factory-reset' ||
         pathname === '/api/system/sources-health' ||
+        pathname === '/api/system/sources-deep-test' ||
         pathname === '/api/system/sources-circuit/reset'
       ) {
         const edgeAdminResp = await handleEdgeAdminRoutes(request, pathname, env);
@@ -2838,6 +2899,27 @@ export default {
 
       if (pathname === '/api/manga/image-proxy' && (method === 'GET' || method === 'HEAD')) {
         return handleEdgeMangaImageProxy(url);
+      }
+
+      if (pathname === '/api/media/upload' && method === 'POST') {
+        return handleEdgeMediaUpload(request, env);
+      }
+
+      if (pathname === '/api/media/status' && method === 'GET') {
+        return jsonResponse(
+          {
+            success: true,
+            configured: Boolean(env.OTAKU_R2),
+            maxBytes: 1_800_000,
+            allowedTypes: ['image/webp', 'image/jpeg', 'image/png'],
+          },
+          200,
+          { 'X-Skip-Edge-Cache': '1', 'Cache-Control': 'no-store' },
+        );
+      }
+
+      if (pathname.startsWith('/api/media/') && (method === 'GET' || method === 'HEAD')) {
+        return handleEdgeMediaGet(pathname, request, env);
       }
 
       const edgeAnimeResp = await handleEdgeAnimeRoutes(request, url, env);
@@ -2898,3 +2980,192 @@ export default {
     return new Response('Not Found', { status: 404 });
   },
 };
+
+function detectSafeImageFormat(bytes: Uint8Array): { mime: 'image/webp' | 'image/jpeg' | 'image/png'; ext: 'webp' | 'jpg' | 'png' } | null {
+  if (!bytes || bytes.length < 12) return null;
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { mime: 'image/jpeg', ext: 'jpg' };
+  }
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return { mime: 'image/png', ext: 'png' };
+  }
+  // WebP: RIFF....WEBP
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return { mime: 'image/webp', ext: 'webp' };
+  }
+  return null;
+}
+
+const MAX_R2_IMAGE_BYTES = 1_800_000; // 1.8MB hard ceiling after local compression
+
+async function handleEdgeMediaUpload(request: Request, env: WorkerEnv): Promise<Response> {
+  if (!env.OTAKU_R2) {
+    return jsonResponse(
+      {
+        success: false,
+        code: 'R2_NOT_CONFIGURED',
+        message: 'تخزين الصور (Cloudflare R2) غير مرتبط بعد في إعدادات النشر. يمكنك النشر الآن بدون صور أو إرفاق عمل أنمي/مانجا.',
+      },
+      503,
+      { 'X-Skip-Edge-Cache': '1', 'Cache-Control': 'no-store' },
+    );
+  }
+
+  const authHeader = request.headers.get('authorization') || '';
+  const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+  const idToken = bearerMatch ? bearerMatch[1].trim() : '';
+  if (!idToken) {
+    return jsonResponse(
+      { success: false, code: 'MISSING_AUTH_TOKEN', message: 'يرجى تسجيل الدخول لإرفاق صورة.' },
+      401,
+      { 'X-Skip-Edge-Cache': '1' },
+    );
+  }
+
+  let decoded: { uid: string };
+  try {
+    decoded = await verifyEdgeFirebaseToken(idToken, env);
+  } catch {
+    return jsonResponse(
+      { success: false, code: 'INVALID_AUTH_TOKEN', message: 'انتهت الجلسة، يرجى إعادة تسجيل الدخول.' },
+      401,
+      { 'X-Skip-Edge-Cache': '1' },
+    );
+  }
+
+  const safeUid = String(decoded.uid || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  if (!safeUid) {
+    return jsonResponse({ success: false, message: 'معرف مستخدم غير صالح.' }, 400);
+  }
+
+  let fileBytes: Uint8Array | null = null;
+  let declaredMime = '';
+  const ct = String(request.headers.get('content-type') || '').toLowerCase();
+
+  try {
+    if (ct.includes('multipart/form-data')) {
+      const form = await request.formData();
+      const entry = form.get('file') || form.get('image');
+      if (!entry || typeof entry === 'string') {
+        return jsonResponse({ success: false, message: 'لم يتم إرسال ملف صورة.' }, 400);
+      }
+      declaredMime = String(entry.type || '').toLowerCase();
+      if (entry.size > MAX_R2_IMAGE_BYTES) {
+        return jsonResponse(
+          { success: false, message: 'حجم الصورة بعد الضغط ما زال أكبر من الحد المسموح (1.8 ميجابايت).' },
+          413,
+        );
+      }
+      fileBytes = new Uint8Array(await entry.arrayBuffer());
+    } else if (ct.startsWith('image/')) {
+      declaredMime = ct.split(';')[0].trim();
+      const buf = await request.arrayBuffer();
+      if (buf.byteLength > MAX_R2_IMAGE_BYTES) {
+        return jsonResponse(
+          { success: false, message: 'حجم الصورة يتجاوز الحد المسموح (1.8 ميجابايت).' },
+          413,
+        );
+      }
+      fileBytes = new Uint8Array(buf);
+    } else {
+      return jsonResponse(
+        { success: false, code: 'UNSUPPORTED_TYPE', message: 'يُسمح فقط برفع الصور (WebP / JPEG / PNG).' },
+        415,
+      );
+    }
+  } catch {
+    return jsonResponse({ success: false, message: 'تعذر قراءة ملف الصورة المرفوع.' }, 400);
+  }
+
+  if (!fileBytes || fileBytes.length < 16) {
+    return jsonResponse({ success: false, message: 'ملف الصورة فارغ أو تالف.' }, 400);
+  }
+
+  if (declaredMime && !['image/webp', 'image/jpeg', 'image/jpg', 'image/png'].includes(declaredMime)) {
+    return jsonResponse(
+      { success: false, code: 'IMAGE_ONLY', message: 'يُسمح فقط بإرفاق صور (JPEG / PNG / WebP).' },
+      415,
+    );
+  }
+
+  const detected = detectSafeImageFormat(fileBytes);
+  if (!detected) {
+    return jsonResponse(
+      { success: false, code: 'INVALID_IMAGE_BYTES', message: 'الملف المرفوع ليس صورة صالحة (JPEG / PNG / WebP فقط).' },
+      415,
+    );
+  }
+
+  const randPart = Array.from(crypto.getRandomValues(new Uint8Array(6)))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  const key = `community/${safeUid}/${Date.now()}-${randPart}.${detected.ext}`;
+
+  await env.OTAKU_R2.put(key, fileBytes, {
+    httpMetadata: {
+      contentType: detected.mime,
+      cacheControl: 'public, max-age=31536000, immutable',
+    },
+    customMetadata: {
+      uid: safeUid,
+      uploadedAt: String(Date.now()),
+    },
+  });
+
+  return jsonResponse(
+    {
+      success: true,
+      key,
+      url: `/api/media/${key}`,
+      mimeType: detected.mime,
+      sizeBytes: fileBytes.length,
+    },
+    201,
+    { 'X-Skip-Edge-Cache': '1', 'Cache-Control': 'no-store' },
+  );
+}
+
+async function handleEdgeMediaGet(pathname: string, request: Request, env: WorkerEnv): Promise<Response> {
+  if (!env.OTAKU_R2) {
+    return new Response('Media storage not configured', { status: 503, headers: EDGE_CORS_HEADERS });
+  }
+  const rawKey = decodeURIComponent(pathname.slice('/api/media/'.length)).replace(/^\/+/, '');
+  // Strict allowlist: only community/<uid>/<timestamp>-<hex>.(webp|jpg|png)
+  if (!/^community\/[a-zA-Z0-9_-]{1,64}\/\d{10,16}-[a-f0-9]{8,24}\.(?:webp|jpg|png)$/i.test(rawKey)) {
+    return new Response('Invalid media key', { status: 400, headers: EDGE_CORS_HEADERS });
+  }
+  const obj = await env.OTAKU_R2.get(rawKey);
+  if (!obj) {
+    return new Response('Not found', { status: 404, headers: EDGE_CORS_HEADERS });
+  }
+  const ifNoneMatch = request.headers.get('if-none-match');
+  if (obj.httpEtag && ifNoneMatch && ifNoneMatch === obj.httpEtag) {
+    return new Response(null, { status: 304, headers: { ...EDGE_CORS_HEADERS, ETag: obj.httpEtag } });
+  }
+  const headers = new Headers(EDGE_CORS_HEADERS);
+  headers.set('Content-Type', obj.httpMetadata?.contentType || (rawKey.endsWith('.png') ? 'image/png' : rawKey.endsWith('.jpg') ? 'image/jpeg' : 'image/webp'));
+  headers.set('Cache-Control', obj.httpMetadata?.cacheControl || 'public, max-age=31536000, immutable');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  if (obj.httpEtag) headers.set('ETag', obj.httpEtag);
+  return new Response(request.method === 'HEAD' ? null : obj.body, { status: 200, headers });
+}

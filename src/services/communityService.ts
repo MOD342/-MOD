@@ -1,0 +1,623 @@
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  documentId,
+  getDoc,
+  getDocs,
+  increment,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  startAfter,
+  updateDoc,
+  where,
+  writeBatch,
+  type QueryDocumentSnapshot,
+} from 'firebase/firestore';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+
+export type CommunityPostCategory =
+  | 'discussion'
+  | 'review'
+  | 'recommendation'
+  | 'question'
+  | 'theory';
+
+export type LinkedWorkKind = 'anime' | 'manga' | 'manhwa' | 'manhua';
+
+export interface LinkedWork {
+  kind: LinkedWorkKind;
+  id: string;
+  title: string;
+  posterUrl: string;
+  rating?: number;
+  year?: string;
+}
+
+export interface CommunityPostImage {
+  url: string;
+  key?: string;
+  width?: number;
+  height?: number;
+}
+
+export interface CommunityPoll {
+  options: string[];
+  counts: number[];
+}
+
+export interface CommunityPost {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: string;
+  authorFrame?: string | null;
+  authorTitle?: string | null;
+  authorBadge?: string | null;
+  authorRole?: string | null;
+  category: CommunityPostCategory;
+  content: string;
+  isSpoiler: boolean;
+  pinned: boolean;
+  linkedWork?: LinkedWork | null;
+  images: CommunityPostImage[];
+  poll?: CommunityPoll | null;
+  likesCount: number;
+  commentsCount: number;
+  reportsCount: number;
+  createdAtMs: number;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export interface CommunityComment {
+  id: string;
+  postId: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: string;
+  authorFrame?: string | null;
+  authorBadge?: string | null;
+  text: string;
+  isSpoiler: boolean;
+  createdAtMs: number;
+  createdAt?: any;
+}
+
+export interface CommunityCategoryMeta {
+  id: CommunityPostCategory;
+  label: string;
+  badgeClass: string;
+  activeClass: string;
+}
+
+export const COMMUNITY_CATEGORIES: CommunityCategoryMeta[] = [
+  {
+    id: 'discussion',
+    label: 'نقاش',
+    badgeClass: 'bg-sky-500/12 text-sky-400',
+    activeClass: 'bg-sky-600 text-white',
+  },
+  {
+    id: 'review',
+    label: 'مراجعة',
+    badgeClass: 'bg-emerald-500/12 text-emerald-400',
+    activeClass: 'bg-emerald-600 text-white',
+  },
+  {
+    id: 'recommendation',
+    label: 'توصية',
+    badgeClass: 'bg-amber-500/12 text-amber-400',
+    activeClass: 'bg-amber-600 text-white',
+  },
+  {
+    id: 'question',
+    label: 'سؤال',
+    badgeClass: 'bg-purple-500/12 text-purple-400',
+    activeClass: 'bg-purple-600 text-white',
+  },
+  {
+    id: 'theory',
+    label: 'نظرية',
+    badgeClass: 'bg-rose-500/12 text-rose-400',
+    activeClass: 'bg-rose-600 text-white',
+  },
+];
+
+export const COMMUNITY_CATEGORY_MAP = Object.fromEntries(
+  COMMUNITY_CATEGORIES.map((c) => [c.id, c]),
+) as Record<CommunityPostCategory, CommunityCategoryMeta>;
+
+export const MAX_POST_CONTENT_LEN = 2000;
+export const MAX_POST_IMAGES = 2;
+export const MAX_COMMENT_LEN = 600;
+export const MAX_POLL_OPTIONS = 4;
+export const MAX_POLL_OPTION_LEN = 80;
+export const POST_COOLDOWN_MS = 12_000;
+
+export function getLinkedWorkKindLabel(kind: LinkedWorkKind): string {
+  switch (kind) {
+    case 'manhwa':
+      return 'مانهوا';
+    case 'manhua':
+      return 'مانها';
+    case 'manga':
+      return 'مانجا';
+    default:
+      return 'أنمي';
+  }
+}
+
+function toTimestampMs(val: any): number {
+  if (!val) return Date.now();
+  if (typeof val === 'number') return val;
+  if (typeof val.toMillis === 'function') return val.toMillis();
+  if (typeof val.seconds === 'number') return val.seconds * 1000;
+  const parsed = Date.parse(String(val));
+  return Number.isFinite(parsed) ? parsed : Date.now();
+}
+
+function mapDocToPost(snap: QueryDocumentSnapshot): CommunityPost {
+  const d: any = snap.data() || {};
+  const rawImages = Array.isArray(d.images) ? d.images : [];
+  const rawPoll = d.poll && Array.isArray(d.poll.options) ? d.poll : null;
+  const poll: CommunityPoll | null = rawPoll
+    ? {
+        options: rawPoll.options.slice(0, MAX_POLL_OPTIONS).map((o: any) => String(o || '').slice(0, MAX_POLL_OPTION_LEN)),
+        counts: rawPoll.options.slice(0, MAX_POLL_OPTIONS).map((_: any, i: number) => Math.max(0, Number(rawPoll.counts?.[i] || 0))),
+      }
+    : null;
+  const rawWork = d.linkedWork && typeof d.linkedWork === 'object' && d.linkedWork.id ? d.linkedWork : null;
+  const linkedWork: LinkedWork | null = rawWork
+    ? {
+        kind: (['anime', 'manga', 'manhwa', 'manhua'].includes(rawWork.kind) ? rawWork.kind : 'anime') as LinkedWorkKind,
+        id: String(rawWork.id).slice(0, 128),
+        title: String(rawWork.title || '').slice(0, 200),
+        posterUrl: String(rawWork.posterUrl || '').slice(0, 800),
+        rating: typeof rawWork.rating === 'number' && Number.isFinite(rawWork.rating) ? rawWork.rating : undefined,
+        year: rawWork.year ? String(rawWork.year).slice(0, 16) : undefined,
+      }
+    : null;
+
+  return {
+    id: snap.id,
+    authorId: String(d.authorId || ''),
+    authorName: String(d.authorName || 'عضو النخبة'),
+    authorAvatar: String(d.authorAvatar || ''),
+    authorFrame: d.authorFrame ? String(d.authorFrame) : null,
+    authorTitle: d.authorTitle ? String(d.authorTitle) : null,
+    authorBadge: d.authorBadge ? String(d.authorBadge) : null,
+    authorRole: d.authorRole ? String(d.authorRole) : null,
+    category: (COMMUNITY_CATEGORY_MAP[d.category as CommunityPostCategory]
+      ? d.category
+      : 'discussion') as CommunityPostCategory,
+    content: String(d.content || ''),
+    isSpoiler: Boolean(d.isSpoiler),
+    pinned: Boolean(d.pinned),
+    linkedWork,
+    images: rawImages
+      .slice(0, MAX_POST_IMAGES)
+      .filter((img: any) => img && typeof img.url === 'string' && (img.url.startsWith('/api/media/') || img.url.startsWith('https://')))
+      .map((img: any) => ({
+        url: String(img.url).slice(0, 800),
+        key: img.key ? String(img.key).slice(0, 200) : undefined,
+        width: typeof img.width === 'number' ? img.width : undefined,
+        height: typeof img.height === 'number' ? img.height : undefined,
+      })),
+    poll,
+    likesCount: Math.max(0, Number(d.likesCount || 0)),
+    commentsCount: Math.max(0, Number(d.commentsCount || 0)),
+    reportsCount: Math.max(0, Number(d.reportsCount || 0)),
+    createdAtMs: toTimestampMs(d.createdAt),
+    createdAt: d.createdAt,
+    updatedAt: d.updatedAt,
+  };
+}
+
+export interface R2StatusResult {
+  configured: boolean;
+  maxBytes: number;
+}
+
+export async function checkR2MediaStatus(): Promise<R2StatusResult> {
+  try {
+    const res = await fetch('/api/media/status', { cache: 'no-store' });
+    if (!res.ok) return { configured: false, maxBytes: 1_800_000 };
+    const json = await res.json().catch(() => null);
+    return {
+      configured: Boolean(json?.configured),
+      maxBytes: Number(json?.maxBytes || 1_800_000),
+    };
+  } catch {
+    return { configured: false, maxBytes: 1_800_000 };
+  }
+}
+
+export async function uploadCompressedCommunityImage(file: File): Promise<CommunityPostImage> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('يرجى تسجيل الدخول لرفع الصور.');
+  }
+  const token = await currentUser.getIdToken(false);
+  const form = new FormData();
+  form.append('file', file, file.name);
+
+  const res = await fetch('/api/media/upload', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.success || !json?.url) {
+    throw new Error(
+      json?.message ||
+        (res.status === 503
+          ? 'تخزين الصور (Cloudflare R2) غير مرتبط بعد.'
+          : 'تعذر رفع الصورة، حاول مرة أخرى.'),
+    );
+  }
+  return {
+    url: String(json.url),
+    key: json.key ? String(json.key) : undefined,
+  };
+}
+
+export async function fetchCommunityPosts(options?: {
+  category?: CommunityPostCategory | 'all';
+  pageSize?: number;
+  cursor?: QueryDocumentSnapshot | null;
+}): Promise<{
+  posts: CommunityPost[];
+  lastCursor: QueryDocumentSnapshot | null;
+  hasMore: boolean;
+}> {
+  const pageSize = Math.min(25, Math.max(5, options?.pageSize || 15));
+  const colRef = collection(db, 'communityPosts');
+  const constraints: any[] = [];
+  if (options?.category && options.category !== 'all') {
+    constraints.push(where('category', '==', options.category));
+  }
+  constraints.push(orderBy('createdAt', 'desc'), orderBy(documentId(), 'desc'));
+  if (options?.cursor) {
+    constraints.push(startAfter(options.cursor));
+  }
+  constraints.push(limit(pageSize));
+
+  try {
+    const snap = await getDocs(query(colRef, ...constraints));
+    const posts = snap.docs.map(mapDocToPost);
+    // Keep pinned posts floated to the top on the first page
+    if (!options?.cursor) {
+      posts.sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        return b.createdAtMs - a.createdAtMs;
+      });
+    }
+    return {
+      posts,
+      lastCursor: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length >= pageSize,
+    };
+  } catch (err) {
+    // Fallback without composite index on filtered queries (sort client-side from recent window)
+    if (options?.category && options.category !== 'all') {
+      try {
+        const snap = await getDocs(query(colRef, orderBy('createdAt', 'desc'), limit(40)));
+        const filtered = snap.docs
+          .map(mapDocToPost)
+          .filter((p) => p.category === options.category);
+        return { posts: filtered.slice(0, pageSize), lastCursor: null, hasMore: false };
+      } catch (innerErr) {
+        handleFirestoreError(innerErr, OperationType.LIST, 'communityPosts');
+      }
+    }
+    handleFirestoreError(err, OperationType.LIST, 'communityPosts');
+  }
+}
+
+export async function fetchUserPostInteractions(
+  postIds: string[],
+  userId?: string | null,
+): Promise<{ likedIds: Set<string>; votesByPost: Record<string, number> }> {
+  const likedIds = new Set<string>();
+  const votesByPost: Record<string, number> = {};
+  if (!userId || postIds.length === 0) return { likedIds, votesByPost };
+
+  // Check only visible batch (bounded <= 15) in parallel
+  const slice = postIds.slice(0, 20);
+  await Promise.allSettled(
+    slice.map(async (postId) => {
+      const [likeSnap, voteSnap] = await Promise.all([
+        getDoc(doc(db, 'communityPosts', postId, 'likes', userId)).catch(() => null),
+        getDoc(doc(db, 'communityPosts', postId, 'votes', userId)).catch(() => null),
+      ]);
+      if (likeSnap?.exists()) likedIds.add(postId);
+      if (voteSnap?.exists()) {
+        const idx = Number(voteSnap.data()?.optionIndex);
+        if (Number.isInteger(idx) && idx >= 0 && idx < MAX_POLL_OPTIONS) {
+          votesByPost[postId] = idx;
+        }
+      }
+    }),
+  );
+  return { likedIds, votesByPost };
+}
+
+export interface CreateCommunityPostInput {
+  authorId: string;
+  authorName: string;
+  authorAvatar: string;
+  authorFrame?: string | null;
+  authorTitle?: string | null;
+  authorBadge?: string | null;
+  authorRole?: string | null;
+  category: CommunityPostCategory;
+  content: string;
+  isSpoiler: boolean;
+  linkedWork?: LinkedWork | null;
+  images?: CommunityPostImage[];
+  pollOptions?: string[];
+}
+
+export async function createCommunityPost(input: CreateCommunityPostInput): Promise<CommunityPost> {
+  const cleanContent = input.content.trim().slice(0, MAX_POST_CONTENT_LEN);
+  const cleanImages = (input.images || []).slice(0, MAX_POST_IMAGES).map((img) => ({
+    url: String(img.url || '').slice(0, 800),
+    ...(img.key ? { key: String(img.key).slice(0, 200) } : {}),
+    ...(typeof img.width === 'number' ? { width: Math.round(img.width) } : {}),
+    ...(typeof img.height === 'number' ? { height: Math.round(img.height) } : {}),
+  }));
+  const cleanPollOpts = (input.pollOptions || [])
+    .map((o) => String(o || '').trim().slice(0, MAX_POLL_OPTION_LEN))
+    .filter(Boolean)
+    .slice(0, MAX_POLL_OPTIONS);
+  const poll: CommunityPoll | null =
+    cleanPollOpts.length >= 2
+      ? { options: cleanPollOpts, counts: cleanPollOpts.map(() => 0) }
+      : null;
+
+  if (!cleanContent && !input.linkedWork && cleanImages.length === 0 && !poll) {
+    throw new Error('اكتب نصاً أو أرفق عملاً أو صورة أو تصويتاً قبل النشر.');
+  }
+
+  const linkedWork: LinkedWork | null = input.linkedWork
+    ? {
+        kind: input.linkedWork.kind,
+        id: String(input.linkedWork.id).slice(0, 128),
+        title: String(input.linkedWork.title).slice(0, 200),
+        posterUrl: String(input.linkedWork.posterUrl || '').slice(0, 800),
+        ...(typeof input.linkedWork.rating === 'number' && Number.isFinite(input.linkedWork.rating)
+          ? { rating: Number(input.linkedWork.rating.toFixed(1)) }
+          : {}),
+        ...(input.linkedWork.year ? { year: String(input.linkedWork.year).slice(0, 16) } : {}),
+      }
+    : null;
+
+  const payload: Record<string, any> = {
+    authorId: input.authorId,
+    authorName: (input.authorName || 'عضو النخبة').slice(0, 100),
+    authorAvatar: String(input.authorAvatar || '').slice(0, 800),
+    authorFrame: input.authorFrame ? String(input.authorFrame).slice(0, 120) : null,
+    authorTitle: input.authorTitle ? String(input.authorTitle).slice(0, 120) : null,
+    authorBadge: input.authorBadge ? String(input.authorBadge).slice(0, 120) : null,
+    authorRole: input.authorRole ? String(input.authorRole).slice(0, 32) : 'user',
+    category: input.category,
+    content: cleanContent,
+    isSpoiler: Boolean(input.isSpoiler),
+    pinned: false,
+    linkedWork,
+    images: cleanImages,
+    poll,
+    likesCount: 0,
+    commentsCount: 0,
+    reportsCount: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const ref = await addDoc(collection(db, 'communityPosts'), payload);
+    return {
+      id: ref.id,
+      authorId: payload.authorId,
+      authorName: payload.authorName,
+      authorAvatar: payload.authorAvatar,
+      authorFrame: payload.authorFrame,
+      authorTitle: payload.authorTitle,
+      authorBadge: payload.authorBadge,
+      authorRole: payload.authorRole,
+      category: payload.category,
+      content: payload.content,
+      isSpoiler: payload.isSpoiler,
+      pinned: false,
+      linkedWork,
+      images: cleanImages,
+      poll,
+      likesCount: 0,
+      commentsCount: 0,
+      reportsCount: 0,
+      createdAtMs: Date.now(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, 'communityPosts');
+  }
+}
+
+export async function toggleCommunityPostLike(
+  postId: string,
+  userId: string,
+  currentlyLiked: boolean,
+): Promise<boolean> {
+  const postRef = doc(db, 'communityPosts', postId);
+  const likeRef = doc(db, 'communityPosts', postId, 'likes', userId);
+  const batch = writeBatch(db);
+  if (currentlyLiked) {
+    batch.delete(likeRef);
+    batch.update(postRef, { likesCount: increment(-1) });
+  } else {
+    batch.set(likeRef, { userId, createdAt: serverTimestamp() });
+    batch.update(postRef, { likesCount: increment(1) });
+  }
+  try {
+    await batch.commit();
+    return !currentlyLiked;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `communityPosts/${postId}/likes/${userId}`);
+  }
+}
+
+export async function voteOnCommunityPoll(
+  post: CommunityPost,
+  userId: string,
+  optionIndex: number,
+): Promise<CommunityPoll> {
+  if (!post.poll || optionIndex < 0 || optionIndex >= post.poll.options.length) {
+    throw new Error('خيار التصويت غير صالح.');
+  }
+  const postRef = doc(db, 'communityPosts', post.id);
+  const voteRef = doc(db, 'communityPosts', post.id, 'votes', userId);
+  const nextCounts = post.poll.counts.map((c, idx) => (idx === optionIndex ? c + 1 : c));
+  const nextPoll: CommunityPoll = {
+    options: post.poll.options,
+    counts: nextCounts,
+  };
+  const batch = writeBatch(db);
+  batch.set(voteRef, {
+    userId,
+    optionIndex,
+    createdAt: serverTimestamp(),
+  });
+  batch.update(postRef, { poll: nextPoll });
+  try {
+    await batch.commit();
+    return nextPoll;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `communityPosts/${post.id}/votes/${userId}`);
+  }
+}
+
+export async function fetchCommunityComments(postId: string, maxItems = 30): Promise<CommunityComment[]> {
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'communityPosts', postId, 'comments'),
+        orderBy('createdAt', 'asc'),
+        limit(maxItems),
+      ),
+    );
+    return snap.docs.map((d) => {
+      const data: any = d.data() || {};
+      return {
+        id: d.id,
+        postId,
+        authorId: String(data.authorId || ''),
+        authorName: String(data.authorName || 'عضو'),
+        authorAvatar: String(data.authorAvatar || ''),
+        authorFrame: data.authorFrame ? String(data.authorFrame) : null,
+        authorBadge: data.authorBadge ? String(data.authorBadge) : null,
+        text: String(data.text || ''),
+        isSpoiler: Boolean(data.isSpoiler),
+        createdAtMs: toTimestampMs(data.createdAt),
+        createdAt: data.createdAt,
+      };
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, `communityPosts/${postId}/comments`);
+  }
+}
+
+export async function addCommunityComment(input: {
+  postId: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: string;
+  authorFrame?: string | null;
+  authorBadge?: string | null;
+  text: string;
+  isSpoiler?: boolean;
+}): Promise<CommunityComment> {
+  const cleanText = input.text.trim().slice(0, MAX_COMMENT_LEN);
+  if (!cleanText) throw new Error('اكتب تعليقاً قبل الإرسال.');
+
+  const commentsCol = collection(db, 'communityPosts', input.postId, 'comments');
+  const newCommentRef = doc(commentsCol);
+  const postRef = doc(db, 'communityPosts', input.postId);
+
+  const payload = {
+    postId: input.postId,
+    authorId: input.authorId,
+    authorName: (input.authorName || 'عضو').slice(0, 100),
+    authorAvatar: String(input.authorAvatar || '').slice(0, 800),
+    authorFrame: input.authorFrame ? String(input.authorFrame).slice(0, 120) : null,
+    authorBadge: input.authorBadge ? String(input.authorBadge).slice(0, 120) : null,
+    text: cleanText,
+    isSpoiler: Boolean(input.isSpoiler),
+    createdAt: serverTimestamp(),
+  };
+
+  const batch = writeBatch(db);
+  batch.set(newCommentRef, payload);
+  batch.update(postRef, { commentsCount: increment(1) });
+  try {
+    await batch.commit();
+    return {
+      id: newCommentRef.id,
+      ...payload,
+      createdAtMs: Date.now(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `communityPosts/${input.postId}/comments`);
+  }
+}
+
+export async function deleteCommunityComment(postId: string, commentId: string): Promise<void> {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'communityPosts', postId, 'comments', commentId));
+  batch.update(doc(db, 'communityPosts', postId), { commentsCount: increment(-1) });
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `communityPosts/${postId}/comments/${commentId}`);
+  }
+}
+
+export async function deleteCommunityPost(postId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'communityPosts', postId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `communityPosts/${postId}`);
+  }
+}
+
+export async function toggleCommunityPostPin(postId: string, nextPinned: boolean): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'communityPosts', postId), {
+      pinned: nextPinned,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `communityPosts/${postId}`);
+  }
+}
+
+export async function reportCommunityPost(
+  postId: string,
+  reporterId: string,
+  reason: string,
+): Promise<void> {
+  try {
+    await addDoc(collection(db, 'reports'), {
+      targetType: 'communityPost',
+      contentId: postId,
+      reportedBy: reporterId,
+      reason: reason.trim().slice(0, 400) || 'محتوى مخالف',
+      status: 'pending',
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, 'reports');
+  }
+}

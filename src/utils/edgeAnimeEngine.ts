@@ -3732,7 +3732,6 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
       registerTask('shahiid', () => extractShahiidAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, backupAltEpNums));
       registerTask('anime4up', () => extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, backupAltEpNums));
       registerTask('egydead', () => extractEgyDeadSubbedEpisodeServersEdge(candidateTitles, epNum, seasonNumber, undefined, backupAltEpNums));
-      registerTask('myseed', () => extractMySeedEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber));
       tasks.push({
         name: 'global',
         run: () =>
@@ -3838,11 +3837,6 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
       ? extractShahiidAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber).catch(() => [])
       : Promise.resolve([]);
 
-  const myseedParallelPromise =
-    isSourceEnabled('myseed') && !isSourceCircuitOpen('myseed') && candidateTitles.length > 0
-      ? extractMySeedEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber).catch(() => [])
-      : Promise.resolve([]);
-
   await okProbePromise;
   const parsedOk = parseOkanimeEpisodeServersHtml(epHtml);
   const combinedServers: EdgeEpisodeServer[] = [...directSeededServers, ...parsedOk.watch, ...parsedOk.download];
@@ -3856,26 +3850,35 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
       ? extractAnimeNestEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber).catch(() => [])
       : Promise.resolve([]);
 
+  const ristoParallelPromise =
+    isSourceEnabled('ristoanime') && !isSourceCircuitOpen('ristoanime') && candidateTitles.length > 0
+      ? extractRistoAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber).catch(() => [])
+      : Promise.resolve([]);
+
   const tnaParallelPromise =
     isSourceEnabled('animetna') && !isSourceCircuitOpen('animetna') && candidateTitles.length > 0
       ? extractAnimeTnaEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber).catch(() => [])
       : Promise.resolve([]);
 
-  const [nestServers, a4uServers, egydeadServers] = await Promise.all([
+  const [nestServers, ristoServers, a4uServers, egydeadServers] = await Promise.all([
     Promise.race([
       nestParallelPromise,
-      new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 3200 : 4800)),
+      new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 4800 : 6800)),
+    ]),
+    Promise.race([
+      ristoParallelPromise,
+      new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 4800 : 6800)),
     ]),
     Promise.race([
       a4uParallelPromise,
-      new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 3200 : 5200)),
+      new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 5200 : 7500)),
     ]),
     Promise.race([
       egydeadParallelPromise,
-      new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 3200 : 5200)),
+      new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okHasModern ? 4000 : 5800)),
     ]),
   ]);
-  for (const srv of [...nestServers, ...a4uServers, ...egydeadServers]) {
+  for (const srv of [...nestServers, ...ristoServers, ...a4uServers, ...egydeadServers]) {
     combinedServers.push({
       serverName: srv.serverName,
       url: srv.url,
@@ -3889,9 +3892,9 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
     (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || ''),
   ).length;
 
-  // Merge AnimeTna + Shahiid-Anime + MySeed results whenever primary+AnimeNest+Anime4up+EgyDead returned < 2 reliable hosts
+  // Merge AnimeTna + Shahiid-Anime results whenever primary+AnimeNest+Anime4up+EgyDead returned < 2 reliable hosts
   if (modernWatchCountAfterParallel < 2) {
-    const [tnaServers, shahiidServers, msServers] = await Promise.all([
+    const [tnaServers, shahiidServers] = await Promise.all([
       Promise.race([
         tnaParallelPromise,
         new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernWatchCountAfterParallel === 0 ? 4500 : 2000)),
@@ -3900,12 +3903,8 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
         shahiidParallelPromise,
         new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernWatchCountAfterParallel === 0 ? 4500 : 1800)),
       ]),
-      Promise.race([
-        myseedParallelPromise,
-        new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernWatchCountAfterParallel === 0 ? 4200 : 1800)),
-      ]),
     ]);
-    for (const srv of [...tnaServers, ...shahiidServers, ...msServers]) {
+    for (const srv of [...tnaServers, ...shahiidServers]) {
       combinedServers.push({
         serverName: srv.serverName,
         url: srv.url,
@@ -4022,7 +4021,7 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
       }
 
       if (candidateTitles.length > prevCount || nestServers.length === 0 || a4uServers.length === 0 || egydeadServers.length === 0 || altEpTargets.length > 0) {
-        const [extraNestSettled, extraA4uSettled, extraEgyDeadSettled, extraShahiidSettled, extraMySeedSettled] = await Promise.allSettled([
+        const [extraNestSettled, extraA4uSettled, extraEgyDeadSettled, extraShahiidSettled] = await Promise.allSettled([
           isSourceEnabled('animenest') && !isSourceCircuitOpen('animenest')
             ? extractAnimeNestEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, altEpTargets)
             : Promise.resolve([]),
@@ -4035,16 +4034,12 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
           isSourceEnabled('shahiid') && !isSourceCircuitOpen('shahiid')
             ? extractShahiidAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, altEpTargets)
             : Promise.resolve([]),
-          isSourceEnabled('myseed') && !isSourceCircuitOpen('myseed') && (altEpTargets.length > 0 || candidateTitles.length > prevCount)
-            ? extractMySeedEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber)
-            : Promise.resolve([]),
         ]);
         for (const extraList of [
           extraNestSettled.status === 'fulfilled' ? extraNestSettled.value : [],
           extraA4uSettled.status === 'fulfilled' ? extraA4uSettled.value : [],
           extraEgyDeadSettled.status === 'fulfilled' ? extraEgyDeadSettled.value : [],
           extraShahiidSettled.status === 'fulfilled' ? extraShahiidSettled.value : [],
-          extraMySeedSettled.status === 'fulfilled' ? extraMySeedSettled.value : [],
         ]) {
           for (const srv of extraList) {
             combinedServers.push({
@@ -4750,8 +4745,8 @@ export async function extractEdgeDirectStream(
     if (/asnwish|streamwish|awish|swish|sfastwish|flaswish|obeywish|cdnwish|hgcloud|dhcplay/.test(currentUrl)) {
       let wishCode = combinedCode;
       if (currentUrl.includes('hgcloud') || currentUrl.includes('dhcplay')) {
-        const idM = currentUrl.match(/\/e\/([A-Za-z0-9_-]+)/);
-        if (idM) {
+        const idM = currentUrl.match(/https?:\/\/[^/]+\/(?:[efd]\/)?([A-Za-z0-9_-]+?)(?:\.html)?(?:[?#]|$)/i);
+        if (idM && !/^(?:main|style|embed|api|index)$/i.test(idM[1])) {
           try {
             const ar = await fetchEdgeTimeout(`https://asnwish.com/e/${idM[1]}`, { headers: { ...reqHeaders, Referer: 'https://asnwish.com/' } }, 3500);
             if (ar.ok) {
@@ -5161,8 +5156,15 @@ async function resolveSingleCandidateEdge(
   if (extractInput.includes('vidmoly') && !extractInput.includes('/embed-')) {
     extractInput = extractInput.replace(/(vidmoly\.[a-z]+\/)([A-Za-z0-9_-]+)/i, '$1embed-$2');
   }
-  if (/asnwish|streamwish|awish|swish/.test(extractInput) && extractInput.includes('/f/')) {
-    extractInput = extractInput.replace('/f/', '/e/');
+  if (/asnwish|streamwish|awish|swish|sfastwish|flaswish|obeywish|cdnwish|hgcloud|dhcplay/.test(extractInput)) {
+    if (extractInput.includes('/f/')) {
+      extractInput = extractInput.replace('/f/', '/e/');
+    } else if (/hgcloud|dhcplay/.test(extractInput) && !extractInput.includes('/e/')) {
+      const hm = extractInput.match(/(https?:\/\/[^/]+\/)(?:d\/)?([A-Za-z0-9_-]+?)(?:\.html)?(?:[?#]|$)/i);
+      if (hm && !/^(?:main|style|embed|api|index)$/i.test(hm[2])) {
+        extractInput = `https://asnwish.com/e/${hm[2]}`;
+      }
+    }
   }
   if (extractInput.includes('ok.ru/video/')) {
     extractInput = extractInput.replace('/video/', '/videoembed/');
