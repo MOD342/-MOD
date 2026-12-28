@@ -176,12 +176,23 @@ router.get(
 router.post(
   "/anime/servers",
   handleAsync(async (req: Request, res: Response) => {
-    const { url, animeId, episodeNum, seasonNumber, animeTitle, englishTitle, romajiTitle, okanimeSlug, sourceMode } = req.body;
+    const { url, animeId, episodeNum, seasonNumber, animeTitle, englishTitle, romajiTitle, okanimeSlug, sourceMode, onlySource } = req.body;
 
     if (!url || typeof url !== "string") {
       return res.status(400).json({
         success: false,
         message: "يرجى توفير رابط الحلقة (url) صحيح في جسم الطلب.",
+        data: [],
+      });
+    }
+
+    const cleanOnlySource = typeof onlySource === "string" ? onlySource.trim().toLowerCase() : "";
+    if (cleanOnlySource && cleanOnlySource !== "primary" && cleanOnlySource !== "all") {
+      // Express scraper bundles sources together inside getEpisodeServers; avoid running it 7× concurrently locally
+      return res.json({
+        success: false,
+        onlySource: cleanOnlySource,
+        unsupportedOnlySource: true,
         data: [],
       });
     }
@@ -202,6 +213,7 @@ router.post(
     res.json({
       success: data.length > 0,
       sourceMode: mode,
+      ...(cleanOnlySource ? { onlySource: cleanOnlySource } : {}),
       message: data.length > 0 ? "تم جلب سيرفرات المشاهدة بنجاح." : "لا تتوفر خيارات مشاهدة لهذه الحلقة حالياً.",
       data,
     });

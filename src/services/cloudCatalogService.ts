@@ -2,7 +2,7 @@ import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firest
 import { db, auth } from '../firebase';
 import { handleFirestoreError, OperationType } from '../firebaseUtils';
 import { cleanAnimeTitle, getUnifiedWorkTitle, isGarbageAnimeBadgeTitle } from '../utils/animeTitleCleaner';
-import { isDeadLegacyHostUrl } from '../utils/arabicSourcesEdge';
+import { isAnime4upVnxPlayerUrl, isDeadLegacyHostUrl } from '../utils/arabicSourcesEdge';
 import { resolveApiUrl } from '../utils/apiUrl';
 import { resolveIdMapping, upsertIdMapping, upsertIdMappingsBatch } from './idMappingService';
 
@@ -242,15 +242,7 @@ export function isExtractableWatchUrlClient(rawUrl: string): boolean {
     return false;
   }
   return (
-    lower.includes('o4zpxow') ||
-    lower.includes('nku67qv') ||
-    lower.includes('okvmwyc') ||
-    lower.includes('4g.') ||
-    lower.includes('4q.') ||
-    lower.includes('4p.') ||
-    lower.includes('4i.') ||
-    lower.includes('4u.') ||
-    lower.includes('anime4up-s') ||
+    isAnime4upVnxPlayerUrl(lower) ||
     lower.includes('player-gateway') ||
     lower.includes('drive.google') ||
     lower.includes('drive.usercontent') ||
@@ -2969,6 +2961,194 @@ export async function getEpisodeServersWithCloud(
   return ranked;
 }
 
+export const PROGRESSIVE_SERVER_SOURCES = [
+  'primary',
+  'anime4up',
+  'animenest',
+  'ristoanime',
+  'egydead',
+  'shahiid',
+  'animetna',
+] as const;
+
+export interface ProgressiveServerChunkInfo {
+  source: string;
+  addedCount: number;
+  completedSources: number;
+  totalSources: number;
+}
+
+/**
+ * Queries every anime source independently in parallel and emits merged servers
+ * immediately as each source resolves, so the user sees and plays the first server
+ * without waiting for slower sources to finish.
+ */
+export async function getEpisodeServersProgressive(
+  params: ServerLookupParams,
+  options?: {
+    forceRefresh?: boolean;
+    includeGlobal?: boolean;
+    signal?: AbortSignal;
+    onUpdate?: (mergedServers: any[], info: ProgressiveServerChunkInfo) => void;
+  },
+): Promise<any[]> {
+  const { epKey, localKey } = buildEpisodeServerKeys(params);
+  const force = options?.forceRefresh === true;
+  const mergedMap = new Map<string, any>();
+
+  const mergeAndRank = (incoming: any[]): { merged: any[]; addedCount: number } => {
+    let addedCount = 0;
+    for (const s of incoming || []) {
+      if (!s || !s.url) continue;
+      const u = String(s.url).trim();
+      if (!u || isDeadLegacyHostUrl(u)) continue;
+      const key = `${s.category === 'download' ? 'd' : 'w'}:${u}`;
+      if (!mergedMap.has(key)) {
+        mergedMap.set(key, s);
+        addedCount++;
+      }
+    }
+    const ranked = rankServersByIntelligence(Array.from(mergedMap.values()), {});
+    return { merged: ranked, addedCount };
+  };
+
+  if (!force) {
+    const localHit = ramGet<any[]>(localKey) || (await idbGet<any[]>(localKey));
+    if (localHit?.data?.length && hasReliableModernServerInList(localHit.data)) {
+      const { merged, addedCount } = mergeAndRank(localHit.data);
+      if (merged.length > 0) {
+        options?.onUpdate?.(merged, {
+          source: 'cache',
+          addedCount,
+          completedSources: 0,
+          totalSources: PROGRESSIVE_SERVER_SOURCES.length,
+        });
+        if (Date.now() < localHit.freshUntil) {
+          return merged;
+        }
+      }
+    }
+  }
+
+  const sourcesList: string[] = [...PROGRESSIVE_SERVER_SOURCES];
+  if (options?.includeGlobal) {
+    sourcesList.push('global');
+  }
+  const totalSources = sourcesList.length;
+  let completedSources = 0;
+
+  const cloudTask = !force
+    ? safeCloudGetFast('server_intelligence', epKey, 650)
+        .then((cloudDoc) => {
+          if (
+            options?.signal?.aborted ||
+            !cloudDoc ||
+            !Array.isArray(cloudDoc.servers) ||
+            cloudDoc.servers.length === 0 ||
+            Number(cloudDoc.failReports || 0) >= 3
+          ) {
+            return;
+          }
+          const rankedCloud = rankServersByIntelligence(cloudDoc.servers, cloudDoc.scores || {});
+          const { merged, addedCount } = mergeAndRank(rankedCloud);
+          if (addedCount > 0) {
+            options?.onUpdate?.(merged, {
+              source: 'cloud',
+              addedCount,
+              completedSources,
+              totalSources,
+            });
+          }
+        })
+        .catch(() => {})
+    : Promise.resolve();
+
+  const sourceTasks = sourcesList.map((src) => {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = ctrl ? setTimeout(() => ctrl.abort(), src === 'primary' ? 6500 : 10500) : null;
+    const onParentAbort = () => {
+      try { ctrl?.abort(); } catch {}
+    };
+    if (options?.signal) {
+      if (options.signal.aborted) onParentAbort();
+      else options.signal.addEventListener('abort', onParentAbort, { once: true });
+    }
+    return fetch('/api/anime/servers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...params, sourceMode: 'auto', onlySource: src }),
+      ...(ctrl ? { signal: ctrl.signal } : {}),
+    })
+      .then((res) => safeParseJsonResponse(res))
+      .then((json) => {
+        if (options?.signal?.aborted) return;
+        const list = json?.success && Array.isArray(json.data) ? json.data : [];
+        if (list.length > 0) {
+          const { merged, addedCount } = mergeAndRank(list);
+          if (addedCount > 0) {
+            options?.onUpdate?.(merged, {
+              source: src,
+              addedCount,
+              completedSources: completedSources + 1,
+              totalSources,
+            });
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (timeoutId) clearTimeout(timeoutId);
+        if (options?.signal) {
+          try { options.signal.removeEventListener('abort', onParentAbort); } catch {}
+        }
+        completedSources++;
+        if (!options?.signal?.aborted) {
+          const currentMerged = rankServersByIntelligence(Array.from(mergedMap.values()), {});
+          options?.onUpdate?.(currentMerged, {
+            source: src,
+            addedCount: 0,
+            completedSources,
+            totalSources,
+          });
+        }
+      });
+  });
+
+  await Promise.allSettled([cloudTask, ...sourceTasks]);
+
+  const finalMerged = rankServersByIntelligence(Array.from(mergedMap.values()), {});
+  if (finalMerged.length > 0 && !options?.signal?.aborted) {
+    const sanitized = sanitizeFirestoreData(finalMerged.slice(0, 60));
+    const now = Date.now();
+    const freshUntil = now + 4 * 3600 * 1000;
+    const staleUntil = now + 24 * 3600 * 1000;
+    const hash = computeContentHash(sanitized);
+    if (hasReliableModernServerInList(finalMerged)) {
+      await idbSet({
+        key: localKey,
+        data: finalMerged,
+        freshUntil,
+        staleUntil,
+        contentHash: hash,
+        updatedAt: now,
+      });
+    }
+    if (canAttemptCloudWrite() && hasReliableModernServerInList(sanitized)) {
+      void safeCloudSet('server_intelligence', epKey, {
+        epKey,
+        servers: sanitized.slice(0, 40),
+        serversCount: sanitized.length,
+        scores: {},
+        contentHash: hash,
+        freshUntil,
+        staleUntil,
+        failReports: 0,
+      });
+    }
+  }
+  return finalMerged;
+}
+
 export interface BackupServersMeta {
   sourcesChecked: number;
   sourcesWithResults: number;
@@ -3530,6 +3710,7 @@ export const cloudCatalogService = {
   cacheResolvedChapterPages,
   reportBrokenChapterPages,
   getEpisodeServersWithCloud,
+  getEpisodeServersProgressive,
   fetchBackupEpisodeServers,
   fetchBackupEpisodeServersWithMeta,
   prefetchEpisodeServers,

@@ -3284,6 +3284,7 @@ function parseOkanimeEpisodeServersHtml(html: string): {
 export async function handleEdgeAnimeServers(body: any): Promise<Response> {
   const rawInput = String(body?.url || '').trim();
   const isBackupMode = body?.sourceMode === 'backup';
+  const onlySource = typeof body?.onlySource === 'string' ? body.onlySource.trim().toLowerCase() : '';
   let animeId = body?.animeId ? String(body.animeId).trim() : '';
   const animeTitle = String(body?.animeTitle || '').trim();
   const englishTitle = String(body?.englishTitle || '').trim();
@@ -3307,7 +3308,7 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
     pushCandidateTitle(t);
   }
 
-  const serversCacheKey = `edge_srv_v5:${isBackupMode ? 'backup' : 'auto'}:${rawInput}:${animeId}:${okanimeSlugInput}:${romajiTitle || englishTitle || animeTitle}:${seasonNumber}:${epNum}`;
+  const serversCacheKey = `edge_srv_v5:${onlySource || (isBackupMode ? 'backup' : 'auto')}:${rawInput}:${animeId}:${okanimeSlugInput}:${romajiTitle || englishTitle || animeTitle}:${seasonNumber}:${epNum}`;
   const cachedServersPayload = edgeRamGet<any>(serversCacheKey);
   if (cachedServersPayload && Array.isArray(cachedServersPayload.data) && cachedServersPayload.data.length > 0) {
     return edgeJson(cachedServersPayload);
@@ -3435,6 +3436,7 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
     }
     const successBody = {
       success: true,
+      ...(onlySource ? { onlySource } : {}),
       message: 'تم جلب سيرفرات المشاهدة بنجاح.',
       data: finalServers,
     };
@@ -3443,6 +3445,57 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
     }
     return edgeJson(successBody);
   };
+
+  // Progressive single-source fast lane: return each source immediately as soon as it resolves
+  if (onlySource && !['primary', 'all'].includes(onlySource)) {
+    const mapSingle = (arr: any[]): EdgeEpisodeServer[] =>
+      (Array.isArray(arr) ? arr : []).map((s) => ({
+        serverName: s.serverName,
+        url: s.url,
+        type: (s.type === 'direct' || s.type === 'hls' ? 'direct' : 'iframe') as 'direct' | 'iframe',
+        quality: s.quality,
+        category: s.category,
+      }));
+    const singleAltEpNums: string[] = [];
+    if (seasonNumber > 1) {
+      const epVal = parseInt(epNum, 10);
+      if (Number.isFinite(epVal) && epVal > 0 && epVal <= 100) {
+        singleAltEpNums.push(String(epVal));
+      }
+    }
+    try {
+      if (onlySource === 'anime4up' && isSourceEnabled('anime4up') && !isSourceCircuitOpen('anime4up') && candidateTitles.length > 0) {
+        return finalizeAndRespond(mapSingle(await extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, singleAltEpNums).catch(() => [])));
+      }
+      if (onlySource === 'animenest' && isSourceEnabled('animenest') && !isSourceCircuitOpen('animenest') && candidateTitles.length > 0) {
+        return finalizeAndRespond(mapSingle(await extractAnimeNestEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, singleAltEpNums).catch(() => [])));
+      }
+      if (onlySource === 'ristoanime' && isSourceEnabled('ristoanime') && !isSourceCircuitOpen('ristoanime') && candidateTitles.length > 0) {
+        return finalizeAndRespond(mapSingle(await extractRistoAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, singleAltEpNums).catch(() => [])));
+      }
+      if (onlySource === 'egydead' && isSourceEnabled('egydead') && !isSourceCircuitOpen('egydead') && candidateTitles.length > 0) {
+        return finalizeAndRespond(mapSingle(await extractEgyDeadSubbedEpisodeServersEdge(candidateTitles, epNum, seasonNumber, undefined, singleAltEpNums).catch(() => [])));
+      }
+      if (onlySource === 'shahiid' && isSourceEnabled('shahiid') && !isSourceCircuitOpen('shahiid') && candidateTitles.length > 0) {
+        return finalizeAndRespond(mapSingle(await extractShahiidAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, singleAltEpNums).catch(() => [])));
+      }
+      if (onlySource === 'animetna' && isSourceEnabled('animetna') && !isSourceCircuitOpen('animetna') && candidateTitles.length > 0) {
+        return finalizeAndRespond(mapSingle(await extractAnimeTnaEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, singleAltEpNums).catch(() => [])));
+      }
+      if (onlySource === 'global' && candidateTitles.length > 0) {
+        return finalizeAndRespond(
+          mapSingle(
+            await extractGlobalAnimeEpisodeServers(candidateTitles, epNum, seasonNumber, undefined, {
+              includeApkPreferred: false,
+              alternateEpNums: singleAltEpNums,
+              timeoutMs: 5200,
+            }).catch(() => []),
+          ),
+        );
+      }
+    } catch {}
+    return edgeJson({ success: false, onlySource, data: [] });
+  }
 
   // Direct source episode prefix routing (Dubbed / Anime4up / Shahiid / MySeed)
   // Seed servers rather than returning early when only VnxPlayer (CSP-blocked iframe) or < 2 reliable embeddable hosts exist
@@ -3822,24 +3875,29 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
     }
   })();
 
+  const isPrimaryOnly = onlySource === 'primary';
   const a4uParallelPromise =
-    isSourceEnabled('anime4up') && !isSourceCircuitOpen('anime4up') && candidateTitles.length > 0
+    !isPrimaryOnly && isSourceEnabled('anime4up') && !isSourceCircuitOpen('anime4up') && candidateTitles.length > 0
       ? extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber).catch(() => [])
       : Promise.resolve([]);
 
   const egydeadParallelPromise =
-    isSourceEnabled('egydead') && !isSourceCircuitOpen('egydead') && candidateTitles.length > 0
+    !isPrimaryOnly && isSourceEnabled('egydead') && !isSourceCircuitOpen('egydead') && candidateTitles.length > 0
       ? extractEgyDeadSubbedEpisodeServersEdge(candidateTitles, epNum, seasonNumber).catch(() => [])
       : Promise.resolve([]);
 
   const shahiidParallelPromise =
-    isSourceEnabled('shahiid') && !isSourceCircuitOpen('shahiid') && candidateTitles.length > 0
+    !isPrimaryOnly && isSourceEnabled('shahiid') && !isSourceCircuitOpen('shahiid') && candidateTitles.length > 0
       ? extractShahiidAnimeEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber).catch(() => [])
       : Promise.resolve([]);
 
   await okProbePromise;
   const parsedOk = parseOkanimeEpisodeServersHtml(epHtml);
   const combinedServers: EdgeEpisodeServer[] = [...directSeededServers, ...parsedOk.watch, ...parsedOk.download];
+
+  if (isPrimaryOnly) {
+    return finalizeAndRespond(combinedServers);
+  }
 
   const okHasModern = combinedServers.some(
     (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || ''),

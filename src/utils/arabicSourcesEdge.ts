@@ -451,7 +451,7 @@ export function isAnime4upVnxPlayerUrl(url: string): boolean {
   return (
     /anime4up-s\d+/i.test(lower) ||
     /(?:o4zpxow|nku67qv|okvmwyc|w3ploi0|v6ajdt7|fbpue2d|q4m8e7f|usov6t2|uv35zbv|v2qfb0l|whkz7j5|x1jc4m8|friwduh|eyshq)\./i.test(lower) ||
-    /https?:\/\/4[a-z]\.[a-z0-9-]+\.shop\//i.test(lower)
+    /https?:\/\/4[a-z]\.[a-z0-9-]+\.(?:shop|com|net|xyz|site|online|club|vip|live|pro|top|fun|click|space)\//i.test(lower)
   );
 }
 

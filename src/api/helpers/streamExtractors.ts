@@ -10,6 +10,7 @@ import {
   checkUqloadIsDeadOrPromoEdge,
   extractGoogleDriveFileId,
   resolveGoogleDriveDirectStreamEdge,
+  isAnime4upVnxPlayerUrl,
 } from "../../utils/arabicSourcesEdge";
 
 export const STREAM_UA =
@@ -402,10 +403,7 @@ export async function extractDirectStream(
     }
 
     // Pre-fetch direct HLS + Arabic VTT extraction for VnxPlayer (Anime4up-S1/S2 CDN)
-    if (
-      /anime4up-s\d+/i.test(targetUrl) ||
-      /(?:o4zpxow|nku67qv|okvmwyc|4g\.|4q\.|4p\.|4i\.|4u\.)/i.test(targetUrl)
-    ) {
+    if (isAnime4upVnxPlayerUrl(targetUrl)) {
       try {
         const vnxOrigin = (() => {
           try {
@@ -423,12 +421,13 @@ export async function extractDirectStream(
               Accept: "text/html,application/xhtml+xml,*/*",
             },
           },
-          4000,
+          5000,
         );
         if (vnxResp.ok) {
           const vnxHtml = await vnxResp.text();
           const normalizedVnx = vnxHtml.replace(/\\\//g, "/").replace(/&amp;/g, "&");
           const cdnRaw =
+            normalizedVnx.match(/let\s+streamUrl\s*=\s*["'](https?:\/\/[^"'\s<>]+)["']/i)?.[1] ||
             normalizedVnx.match(/(https?:\/\/[^"'\s<>]+\/\?token=[^"'\s<>]+)/i)?.[1] ||
             normalizedVnx.match(/(https?:\/\/[^"'\s<>]+\.m3u8(?:\?[^"'\s<>]*)?)/i)?.[1] ||
             "";
@@ -448,15 +447,10 @@ export async function extractDirectStream(
               subtitles: subs,
             };
           }
-        } else if (vnxResp.status === 404 || vnxResp.status === 410) {
-          return { directUrl: "", type: "iframe", sources: [], isDead: true };
         }
       } catch {}
-      return {
-        directUrl: targetUrl,
-        type: "iframe",
-        sources: [{ file: targetUrl, label: "FHD", type: "iframe" }],
-      };
+      // Never return VnxPlayer as iframe: it blocks external embeds with CSP/domain-lock message
+      return { directUrl: "", type: "iframe", sources: [], isDead: true };
     }
 
     if (targetUrl.toLowerCase().includes("uqload") && !targetUrl.includes("/embed-")) {

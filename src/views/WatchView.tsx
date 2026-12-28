@@ -22,8 +22,6 @@ import {
   ChevronRight,
   Maximize2,
   Minimize2,
-  ShieldCheck,
-  ShieldAlert,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { isStaffEmail } from '../services/moderationService';
@@ -93,9 +91,9 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const [extractingStream, setExtractingStream] = useState(false);
   const [deadServerError, setDeadServerError] = useState(false);
   const [loadingServers, setLoadingServers] = useState(false);
+  const [discoveringMoreServers, setDiscoveringMoreServers] = useState(false);
   const [loadingBackupServers, setLoadingBackupServers] = useState(false);
   const [backupLoadedForEpKey, setBackupLoadedForEpKey] = useState<string | null>(null);
-  const [copiedDownloadUrl, setCopiedDownloadUrl] = useState<string | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [launchingExternalPlayer, setLaunchingExternalPlayer] = useState(false);
   const [launchingExternalDownload, setLaunchingExternalDownload] = useState(false);
@@ -109,6 +107,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   } | null>(null);
   const activeBlobUrlRef = React.useRef<string | null>(null);
   const extractAbortRef = React.useRef<AbortController | null>(null);
+  const discoveryAbortRef = React.useRef<AbortController | null>(null);
   const failedServerUrlsRef = React.useRef<Set<string>>(new Set());
   const serversRef = React.useRef<any[]>([]);
   const activeEpisodeKeyRef = React.useRef<string>('');
@@ -119,8 +118,6 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const playerStageRef = React.useRef<HTMLDivElement | null>(null);
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const hlsInstanceRef = React.useRef<any>(null);
-  // Default to false so video embed servers never fail with "Sandboxed embed is not allowed"
-  const [playerAdShield, setPlayerAdShield] = useState(false);
   const [preferDirectPlayer, setPreferDirectPlayer] = useState(true);
   const [isStageFullscreen, setIsStageFullscreen] = useState(false);
   const [iframeReloadSeed, setIframeReloadSeed] = useState(0);
@@ -271,6 +268,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         if (listHasModern) {
           clientCache.set(serversCacheKey, normalized, 2 * 60 * 60 * 1000);
         }
+        // Start playing the first reliable watch server immediately when caught; never interrupt an already-playing server
         if (!manualServerSelectedRef.current && (!initialized || (!initializedWithModern && listHasModern))) {
           initialized = true;
           if (listHasModern) initializedWithModern = true;
@@ -279,15 +277,28 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         }
       };
 
+      if (discoveryAbortRef.current) {
+        try { discoveryAbortRef.current.abort(); } catch {}
+      }
+      const discoveryCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      discoveryAbortRef.current = discoveryCtrl;
+      setDiscoveringMoreServers(true);
+
       void cloudCatalogService
-        .getEpisodeServersWithCloud(serverLookup, {
-          onData: (list) => {
-            if (isCancelled) return;
-            applyResolvedServers(list);
+        .getEpisodeServersProgressive(serverLookup, {
+          signal: discoveryCtrl?.signal,
+          onUpdate: (list, info) => {
+            if (isCancelled || activeEpisodeKeyRef.current !== epScopeKey) return;
+            if (Array.isArray(list) && list.length > 0) {
+              applyResolvedServers(list);
+            }
+            if (info.completedSources >= info.totalSources) {
+              setDiscoveringMoreServers(false);
+            }
           },
         })
         .then((finalList) => {
-          if (isCancelled) return;
+          if (isCancelled || activeEpisodeKeyRef.current !== epScopeKey) return;
           if (Array.isArray(finalList) && finalList.length > 0) {
             applyResolvedServers(finalList);
             const normalizedFinal = normalizeWatchServersList(finalList);
@@ -314,12 +325,22 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
             window.clearTimeout(watchdogTimer);
             watchdogTimer = null;
           }
-          if (!isCancelled) setLoadingServers(false);
+          if (discoveryAbortRef.current === discoveryCtrl) {
+            discoveryAbortRef.current = null;
+          }
+          if (!isCancelled) {
+            setLoadingServers(false);
+            setDiscoveringMoreServers(false);
+          }
         });
     }
 
     return () => {
       isCancelled = true;
+      if (discoveryAbortRef.current) {
+        try { discoveryAbortRef.current.abort(); } catch {}
+        discoveryAbortRef.current = null;
+      }
       if (watchdogTimer !== null) {
         window.clearTimeout(watchdogTimer);
       }
@@ -680,7 +701,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     setBackupLoadedForEpKey(null);
     const activeSeasonNumber = episode?.seasonNumber || watchSeasonNum || 1;
     const epScopeKey = `${anime?._id || 'unknown'}_s_${activeSeasonNumber}_ep_${episode?.num || episode?.id || '1'}`;
-    const serversCacheKey = `servers_v23_${epScopeKey}`;
+    const serversCacheKey = `servers_v25_${epScopeKey}`;
     clientCache.delete(serversCacheKey);
     const lookupParams = {
       url: episode.id || episode.link || '',
@@ -693,42 +714,69 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       episodeNum: episode?.num,
     };
     void cloudCatalogService.invalidateEpisodeServersCache(lookupParams);
+    if (discoveryAbortRef.current) {
+      try { discoveryAbortRef.current.abort(); } catch {}
+    }
+    const refreshCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    discoveryAbortRef.current = refreshCtrl;
     setLoadingServers(true);
+    setDiscoveringMoreServers(true);
     setActionNotice(null);
+    let refreshInitialized = false;
     const refreshWatchdog = window.setTimeout(() => {
       if (activeEpisodeKeyRef.current === epScopeKey) {
         setLoadingServers(false);
       }
     }, 9000);
     void cloudCatalogService
-      .getEpisodeServersWithCloud(lookupParams, { forceRefresh: true })
+      .getEpisodeServersProgressive(lookupParams, {
+        forceRefresh: true,
+        signal: refreshCtrl?.signal,
+        onUpdate: (list, info) => {
+          if (activeEpisodeKeyRef.current !== epScopeKey) return;
+          if (Array.isArray(list) && list.length > 0) {
+            const normalized = normalizeWatchServersList(list);
+            serversRef.current = normalized;
+            setServers(normalized);
+            setLoadingServers(false);
+            const listHasModern = normalized.some((s: any) => {
+              if (!s || s.category === 'download' || !s.url) return false;
+              if (isDeadLegacyHostUrl(String(s.url))) return false;
+              const h = `${s.serverName || ''} ${s.url || ''}`.toLowerCase();
+              return !h.includes('sibnet');
+            });
+            if (listHasModern) {
+              clientCache.set(serversCacheKey, normalized, 2 * 60 * 60 * 1000);
+            }
+            if (!refreshInitialized && !manualServerSelectedRef.current) {
+              refreshInitialized = true;
+              const firstWatch = normalized.find((s: any) => s.category !== 'download') || normalized[0];
+              if (firstWatch?.url) handleServerSelect(firstWatch.url, false, normalized);
+            }
+          }
+          if (info.completedSources >= info.totalSources) {
+            setDiscoveringMoreServers(false);
+          }
+        },
+      })
       .then((list) => {
         if (activeEpisodeKeyRef.current !== epScopeKey) return;
-        if (Array.isArray(list) && list.length > 0) {
-          const normalized = normalizeWatchServersList(list);
-          serversRef.current = normalized;
-          setServers(normalized);
-          const listHasModern = normalized.some((s: any) => {
-            if (!s || s.category === 'download' || !s.url) return false;
-            if (isDeadLegacyHostUrl(String(s.url))) return false;
-            const h = `${s.serverName || ''} ${s.url || ''}`.toLowerCase();
-            return !h.includes('sibnet');
-          });
-          if (listHasModern) {
-            clientCache.set(serversCacheKey, normalized, 2 * 60 * 60 * 1000);
+        if (!Array.isArray(list) || list.length === 0) {
+          if (!refreshInitialized) {
+            serversRef.current = [];
+            setServers([]);
           }
-          const firstWatch = normalized.find((s: any) => s.category !== 'download') || normalized[0];
-          if (firstWatch?.url) handleServerSelect(firstWatch.url, false, normalized);
-        } else {
-          serversRef.current = [];
-          setServers([]);
         }
       })
       .catch(console.error)
       .finally(() => {
         window.clearTimeout(refreshWatchdog);
+        if (discoveryAbortRef.current === refreshCtrl) {
+          discoveryAbortRef.current = null;
+        }
         if (activeEpisodeKeyRef.current === epScopeKey) {
           setLoadingServers(false);
+          setDiscoveringMoreServers(false);
         }
       });
   };
@@ -764,7 +812,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (backupInFlightEpRef.current === epScopeKey) return;
     backupInFlightEpRef.current = epScopeKey;
 
-    const serversCacheKey = `servers_v23_${epScopeKey}`;
+    const serversCacheKey = `servers_v25_${epScopeKey}`;
     const lookupParams = {
       url: episode.id || episode.link || '',
       animeId: anime?._id || anime?.malId,
@@ -916,15 +964,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
 
     const isExtractableHost =
       !keepNativeMultiIframe &&
-      (lower.includes('o4zpxow') ||
-        lower.includes('nku67qv') ||
-        lower.includes('okvmwyc') ||
-        lower.includes('4g.') ||
-        lower.includes('4q.') ||
-        lower.includes('4p.') ||
-        lower.includes('4i.') ||
-        lower.includes('4u.') ||
-        lower.includes('anime4up-s') ||
+      (isAnime4upVnxPlayerUrl(lower) ||
         lower.includes('player-gateway') ||
         lower.includes('drive.google') ||
         lower.includes('drive.usercontent') ||
@@ -978,15 +1018,9 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (shouldExtract) {
       const ctrl = new AbortController();
       extractAbortRef.current = ctrl;
-      const isInstantCleanIframeHost =
-        lower.includes('megamax') ||
-        lower.includes('share4max') ||
-        lower.includes('videa.hu') ||
-        lower.includes('sendvid') ||
-        lower.includes('mp4upload') ||
-        lower.includes('yourupload');
-      // Tight client timeout so extraction never blocks playback behind an eternal spinner
-      const extractTimeoutMs = isInstantCleanIframeHost ? 4200 : 6500;
+      // Generous timeout so direct HLS/MP4 extraction completes instead of falling back to blocked iframes
+      const extractTimeoutMs =
+        lower.includes('megamax') || lower.includes('share4max') ? 7500 : 8500;
       let didTimeout = false;
       const extractTimer = window.setTimeout(() => {
         didTimeout = true;
@@ -2230,25 +2264,20 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                         ))}
                       </video>
                     ) : (() => {
-                      const isAntiSandboxHost = /vidmoly|filemoon|dood|ds2play|d0o0d|d000d|streamtape|voe\.|mixdrop|megamax|share4max|mp4upload|lulustream|luluvid|streamwish|wishfast|embedwish|asnwish|uqload|vidoza|vtube|netu|hqq|waaw|yourupload|sibnet|ok\.ru|vk\.com|vkvideo|dailymotion|mediafire|sendvid|mega\.nz|drive\.google|fembed|vanfem|upstream|vidspeed|vidshare|sbfast|sbface|emturbovid|turbovid|rubyvid|streamruby|vidhide|earnvids|savefiles|rpmshare|playmogo|anihd|krakenfiles|4shared|vidtube|listeamed|goodstream|videa|myvi|rutube|rumble|hglink|dhcplay|filelions|smoothpre|embed\.su|vidsrc|2embed|autoembed|anime4up|witanime|vnx|myseed|spacepowerfan|morencius|player-gateway|\/embed|\/e\/|\/play|stream/i.test(
-                        String(embedUrl || ''),
-                      );
-                      const useSandbox = playerAdShield && !isAntiSandboxHost;
-                      const needsOriginReferrer = /ok\.ru|vk\.com|vkvideo/i.test(String(embedUrl || ''));
+                      const lowerEmbed = String(embedUrl || '').toLowerCase();
+                      const needsNoReferrer =
+                        lowerEmbed.includes('uqload') ||
+                        lowerEmbed.includes('sibnet') ||
+                        lowerEmbed.includes('vidmoly');
                       return (
                         <iframe
-                          key={`iframe_${embedUrl}_${useSandbox ? 'shield' : 'raw'}_${iframeReloadSeed}`}
+                          key={`iframe_${embedUrl}_${iframeReloadSeed}`}
                           src={embedUrl}
                           title={`${unifiedAnimeTitle} - ${activeServerLabel || 'المشغل'}`}
                           className="w-full h-full border-0 bg-black"
-                          referrerPolicy={needsOriginReferrer ? 'origin' : 'no-referrer'}
-                          allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                          referrerPolicy={needsNoReferrer ? 'no-referrer' : 'strict-origin-when-cross-origin'}
+                          allow="autoplay; fullscreen; encrypted-media; picture-in-picture; clipboard-write"
                           allowFullScreen
-                          sandbox={
-                            useSandbox
-                              ? 'allow-scripts allow-same-origin allow-forms allow-presentation allow-fullscreen'
-                              : undefined
-                          }
                         />
                       );
                     })()}
@@ -2324,32 +2353,6 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                       className="h-9 px-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-[10px] font-black text-purple-200 cursor-pointer transition whitespace-nowrap"
                     >
                       {controlCanPlayDirect ? 'مشغل السيرفر' : 'مشغل مباشر'}
-                    </button>
-                  )}
-                  {!controlCanPlayDirect && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPlayerAdShield((prev) => {
-                          const next = !prev;
-                          if (next) {
-                            setActionNotice('تم تفعيل الحماية — إذا رفض السيرفر العرض أعد إيقافها للتوافق الكامل.');
-                          }
-                          return next;
-                        })
-                      }
-                      aria-label={playerAdShield ? 'تعطيل الحماية' : 'تفعيل الحماية'}
-                      title={
-                        playerAdShield
-                          ? 'الحماية مفعّلة (تُعطّل تلقائياً على السيرفرات التي ترفض sandbox)'
-                          : 'التوافق الكامل مفعّل (اضغط لتفعيل الحماية اختيارياً)'
-                      }
-                      className={`h-9 px-2.5 rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer transition shrink-0 ${
-                        playerAdShield
-                          ? 'bg-emerald-950/70 border-emerald-400/40 text-emerald-300' : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-200'}`}
-                    >
-                      {playerAdShield ? <ShieldCheck size={15} /> : <ShieldAlert size={15} />}
-                      <span className="hidden sm:inline">{playerAdShield ? 'الحماية' : 'توافق كامل'}</span>
                     </button>
                   )}
                   <button
@@ -2870,20 +2873,27 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                       </div>
                     )}
 
-                    <div className={`grid gap-2.5 ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
+                    {discoveringMoreServers && (
+                      <div className="flex items-center justify-center gap-2 py-1 text-[11px] font-bold text-purple-300/90">
+                        <Loader2 size={12} className="animate-spin" />
+                        <span>جاري التقاط المزيد من السيرفرات...</span>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
                       {displayList.map((s, i) => {
                         const isActive = activeServerUrl === s.url && serverSubTab === 'watch';
                         const mainName = getCleanServerMainName(s.serverName, s.url, i);
                         const isMulti = serverSubTab === 'watch' && isMultiQualityServer(s.serverName, s.url, s.quality);
                         const cleanQuality = getCleanQualityLabel(s.quality, isMulti);
 
-                        let qualityBadgeColor = 'bg-amber-500/15 text-amber-400 border border-amber-500/30';
+                        let qualityBadgeColor = 'bg-amber-500/15 text-amber-400';
                         if (cleanQuality === 'متعدد') {
-                          qualityBadgeColor = 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35';
+                          qualityBadgeColor = 'bg-emerald-500/15 text-emerald-300';
                         } else if (cleanQuality === 'FHD') {
-                          qualityBadgeColor = 'bg-red-500/15 text-red-400 border border-red-500/30';
+                          qualityBadgeColor = 'bg-red-500/15 text-red-400';
                         } else if (cleanQuality === 'SD') {
-                          qualityBadgeColor = 'bg-blue-500/15 text-blue-400 border border-blue-500/30';
+                          qualityBadgeColor = 'bg-blue-500/15 text-blue-400';
                         }
 
                         if (serverSubTab === 'download') {
@@ -2891,111 +2901,49 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                           const keyId = `dl_${i}_${s.url}`;
                           const isThisDownloading = downloadingKey === keyId;
                           return (
-                            <div
-                              key={i}
-                              className={`w-full relative overflow-hidden rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group transition-all duration-300 ${
+                            <button
+                              key={keyId}
+                              type="button"
+                              disabled={Boolean(downloadingKey)}
+                              onClick={() => handleDirectDownload(s.url, keyId)}
+                              className={`w-full min-h-[54px] rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 text-right transition cursor-pointer disabled:opacity-60 border ${
                                 isPrimaryDirect
-                                  ? 'col-span-2 bg-gradient-to-r from-indigo-950/40 via-purple-950/30 to-[#0f0f0f] border-indigo-500/40 shadow-lg shadow-indigo-950/20' : 'bg-[#0f0f0f] border-neutral-800/80 hover:bg-[#151515] hover:border-indigo-500/50'}`}
+                                  ? 'bg-indigo-950/35 border-indigo-500/45 hover:bg-indigo-900/40'
+                                  : 'bg-[#0f0f0f] border-neutral-800/80 hover:bg-[#16161c] hover:border-indigo-500/45'
+                              }`}
                             >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <div className={`p-2.5 rounded-xl transition-colors shrink-0 ${
-                                  isPrimaryDirect
-                                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                                    : 'bg-neutral-800 text-indigo-400 group-hover:bg-indigo-600 group-hover:text-white'
-                                }`}>
-                                  <Download size={18} />
-                                </div>
-                                <div className="flex flex-col min-w-0">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="font-black text-xs sm:text-sm text-neutral-100 group-hover:text-white truncate">
-                                      {isPrimaryDirect ? 'تحميل مباشر' : mainName}
-                                    </span>
-                                    {isPrimaryDirect && (
-                                      <span className="bg-amber-500/20 text-amber-300 text-[9px] font-black px-1.5 py-0.5 rounded">
-                                        موصى به
-                                      </span>
-                                    )}
-                                  </div>
-                                  <span className="text-[10px] text-neutral-400">
-                                    {isPrimaryDirect ? 'تحميل الحلقة مباشرة بصيغة MP4' : 'تنزيل مباشر بصيغة MP4'}
-                                  </span>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-                                <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md ${qualityBadgeColor}`}>
-                                  {cleanQuality}
-                                </span>
-
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const fullUrl = s.url.startsWith('/') ? `${window.location.origin}${s.url}` : s.url;
-                                    if (navigator?.clipboard?.writeText) {
-                                      navigator.clipboard.writeText(fullUrl).then(() => {
-                                        setCopiedDownloadUrl(s.url);
-                                        setTimeout(() => setCopiedDownloadUrl(null), 2000);
-                                      }).catch(() => {});
-                                    }
-                                  }}
-                                  className="p-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition cursor-pointer"
-                                  title="نسخ الرابط"
-                                >
-                                  {copiedDownloadUrl === s.url ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
-                                </button>
-
-                                <button
-                                  type="button"
-                                  disabled={Boolean(downloadingKey)}
-                                  onClick={() => handleDirectDownload(s.url, keyId)}
-                                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-black text-xs transition shadow-md shadow-indigo-600/20 flex items-center gap-1.5 cursor-pointer"
-                                >
-                                  {isThisDownloading ? (
-                                    <>
-                                      <Loader2 size={14} className="animate-spin" />
-                                      <span>جاري التجهيز...</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Download size={14} />
-                                      <span>تنزيل</span>
-                                    </>
-                                  )}
-                                </button>
-                              </div>
-                            </div>
+                              <span className="font-black text-xs text-neutral-100 truncate min-w-0 flex items-center gap-1.5">
+                                {isThisDownloading && <Loader2 size={12} className="animate-spin text-indigo-400 shrink-0" />}
+                                <span className="truncate">{isPrimaryDirect ? 'تحميل مباشر' : mainName}</span>
+                              </span>
+                              <span className={`text-[10px] font-black uppercase px-1.5 py-0.5 rounded shrink-0 ${qualityBadgeColor}`}>
+                                {cleanQuality}
+                              </span>
+                            </button>
                           );
                         }
 
-                      return (
-                        <button
-                          key={i}
-                          type="button"
-                          onClick={() => handleServerSelect(s.url, true)}
-                          className={`w-full relative overflow-hidden rounded-xl p-3.5 flex items-center justify-between group transition-all duration-300 cursor-pointer ${
-                            isActive 
-                              ? 'bg-purple-900/15 border-purple-500 ring-1 ring-purple-500 shadow-[0_0_20px_rgba(168,85,247,0.12)]' : 'bg-[#0f0f0f] border-neutral-800/80 hover:bg-[#151515] hover:border-neutral-700'}`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className={`p-2 rounded-lg transition-colors shrink-0 ${
-                              isActive 
-                                ? 'bg-purple-500 shadow-lg shadow-purple-500/30 text-white' 
-                                : 'bg-neutral-800 text-neutral-400 group-hover:bg-neutral-700 group-hover:text-white'
-                            }`}>
-                              <Server size={16} />
-                            </div>
-                            <span className={`font-black text-xs sm:text-sm truncate transition-colors ${
-                              isActive ? 'text-white' : 'text-neutral-200 group-hover:text-white'
-                            }`}>
-                              {mainName}
+                        return (
+                          <button
+                            key={`w_${i}_${s.url}`}
+                            type="button"
+                            onClick={() => handleServerSelect(s.url, true)}
+                            className={`w-full min-h-[54px] rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 text-right transition cursor-pointer border ${
+                              isActive
+                                ? 'bg-purple-900/25 border-purple-500 ring-1 ring-purple-500/70'
+                                : 'bg-[#0f0f0f] border-neutral-800/80 hover:bg-[#16161c] hover:border-neutral-700'
+                            }`}
+                          >
+                            <span className="font-black text-xs text-neutral-100 truncate min-w-0 flex items-center gap-1.5">
+                              {isActive && extractingStream && <Loader2 size={12} className="animate-spin text-purple-400 shrink-0" />}
+                              <span className="truncate">{mainName}</span>
                             </span>
-                          </div>
-                          <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md shrink-0 ${qualityBadgeColor}`}>
-                            {cleanQuality}
-                          </span>
-                        </button>
-                      );
-                    })}
+                            <span className={`text-[10px] font-black uppercase px-1.5 py-0.5 rounded shrink-0 ${qualityBadgeColor}`}>
+                              {cleanQuality}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                     {serverSubTab === 'watch' && (
                       <div className="pt-1 flex items-center justify-between gap-2">
