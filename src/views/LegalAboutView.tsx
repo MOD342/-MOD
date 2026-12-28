@@ -239,7 +239,7 @@ export default function LegalAboutView({
       <main className="max-w-4xl mx-auto px-4 pt-5 space-y-4">
         {activeSection === 'about' && (
           <div className="space-y-4">
-            <section className="bg-gradient-to-l from-[#1a1017] via-[#101016] to-[#101016] rounded-2xl p-5 flex flex-col sm:flex-row items-center gap-4">
+            <section className="py-2 pb-5 border-b border-white/10 flex flex-col sm:flex-row items-center gap-4">
               <div className="w-16 h-16 rounded-2xl bg-black/40 p-1 shrink-0">
                 <img
                   src="./app_icon.png"
@@ -265,7 +265,7 @@ export default function LegalAboutView({
             </section>
 
             {/* Latest Release & Update Check Section */}
-            <section className="bg-[#101016] rounded-2xl p-5 space-y-4">
+            <section className="py-2 pb-5 border-b border-white/10 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 text-white font-black text-sm">
@@ -324,7 +324,7 @@ export default function LegalAboutView({
               </ul>
             </section>
 
-            <section className="bg-[#101016] rounded-2xl p-5 space-y-3">
+            <section className="py-2 pb-5 border-b border-white/10 space-y-3">
               <div className="flex items-center gap-2 text-amber-400 font-black text-sm">
                 <Scale size={17} />
                 <h2>إخلاء المسؤولية ومصادر المحتوى (DMCA)</h2>
@@ -416,7 +416,7 @@ export default function LegalAboutView({
             </section>
 
             {/* Personal Creator Signature */}
-            <section className="bg-gradient-to-l from-[#17111a] via-[#101016] to-[#101016] rounded-2xl px-5 py-4 flex items-center justify-between gap-3">
+            <section className="py-3 pb-5 border-b border-white/10 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-[#FF1744]/12 text-[#FF6B86] flex items-center justify-center shrink-0">
                   <Award size={18} />
@@ -438,7 +438,7 @@ export default function LegalAboutView({
 
         {activeSection === 'privacy' && (
           <div className="space-y-4">
-            <section className="bg-[#101016] rounded-2xl p-5 space-y-3">
+            <section className="py-2 pb-5 border-b border-white/10 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 text-emerald-400 font-black text-sm">
                   <ShieldCheck size={18} />
@@ -490,7 +490,7 @@ export default function LegalAboutView({
 
         {activeSection === 'terms' && (
           <div className="space-y-4">
-            <section className="bg-[#101016] rounded-2xl p-5 space-y-3">
+            <section className="py-2 pb-5 border-b border-white/10 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 text-purple-400 font-black text-sm">
                   <FileText size={18} />
@@ -536,7 +536,7 @@ export default function LegalAboutView({
 
         {activeSection === 'data_safety' && (
           <div className="space-y-4">
-            <section className="bg-[#101016] rounded-2xl p-5 space-y-4">
+            <section className="py-2 pb-5 border-b border-white/10 space-y-4">
               <div className="flex items-center gap-2 text-emerald-400 font-black text-sm">
                 <Lock size={18} />
                 <h2>ملخص أمان البيانات والتحكم الكامل</h2>

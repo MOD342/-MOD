@@ -5549,10 +5549,17 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               node { id name { full } }
             }
           }
-          characters(sort: [ROLE, RELEVANCE], page: 1, perPage: 16) {
+          characters(sort: [ROLE, FAVOURITES_DESC], page: 1, perPage: 24) {
             edges {
               role
-              node { id name { full } image { large } }
+              node {
+                id
+                name { full native }
+                image { large medium }
+                favourites
+                description
+                siteUrl
+              }
             }
           }
           relations {
@@ -6086,9 +6093,30 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         const characters = (m.characters?.edges || []).map((e: any) => ({
           id: e?.node?.id,
           name: e?.node?.name?.full || 'Character',
+          nativeName: e?.node?.name?.native || '',
           role: e?.role === 'MAIN' ? 'رئيسي' : 'مساند',
-          imageUrl: e?.node?.image?.large || '',
+          imageUrl: e?.node?.image?.large || e?.node?.image?.medium || '',
+          favorites: Number(e?.node?.favourites || 0),
+          about: e?.node?.description || '',
+          siteUrl: e?.node?.siteUrl || '',
         }));
+        const picSet = new Set<string>();
+        if (typeof m.bannerImage === 'string' && m.bannerImage.startsWith('http')) picSet.add(m.bannerImage);
+        const covUrl = m.coverImage?.extraLarge || m.coverImage?.large || '';
+        if (typeof covUrl === 'string' && covUrl.startsWith('http')) picSet.add(covUrl);
+        if (mapped.malId) {
+          try {
+            const pr = await fetchWithTimeout(`https://api.jikan.moe/v4/manga/${mapped.malId}/pictures`, {}, 1800);
+            const pj = pr?.ok ? await safeResponseJson(pr) : null;
+            if (Array.isArray(pj?.data)) {
+              for (const p of pj.data.slice(0, 18)) {
+                const u = p?.jpg?.large_image_url || p?.webp?.large_image_url || p?.jpg?.image_url;
+                if (typeof u === 'string' && u.startsWith('http')) picSet.add(u);
+              }
+            }
+          } catch {}
+        }
+        const pictures = Array.from(picSet);
         let adaptedAnime: any = pickBestAdaptedAnimeClient(m.relations?.edges || []);
         const related: any[] = [];
         const seenRel = new Set<number>();
@@ -6148,6 +6176,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             description: desc || 'لا توجد قصة متاحة لهذا العمل حالياً.',
             authors,
             characters,
+            pictures,
             related,
             recommendations,
             adaptedAnime,

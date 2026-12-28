@@ -488,9 +488,9 @@ export default function ProfileView({
                     imageStyle={`${equipped.avatar?.imageStyle || ''} group-hover:brightness-110 transition-all duration-300`}
                     alt="Avatar"
                     backdropClass="bg-black"
-                    fallbackBorderClass="border-4 border-black"
+                    fallbackBorderClass="border-4 border-[var(--app-canvas)]"
                   />
-                  <div className="absolute -bottom-1 -right-1 bg-gradient-to-tr from-[#9333ea] to-[#ec4899] text-white font-black text-[11px] w-7 h-7 rounded-full flex items-center justify-center border-2 border-black shadow-lg font-mono tabular-nums z-30">
+                  <div className="absolute -bottom-1 -right-1 bg-gradient-to-tr from-[#9333ea] to-[#ec4899] text-white font-black text-[11px] w-7 h-7 rounded-full flex items-center justify-center border-2 border-[var(--app-canvas)] shadow-lg font-mono tabular-nums z-30">
                     {currentLevel}
                   </div>
                 </button>
@@ -583,9 +583,9 @@ export default function ProfileView({
                   imageStyle={`${equipped.avatar?.imageStyle || ''} group-hover:brightness-110 transition-all duration-300`}
                   alt="Avatar"
                   backdropClass="bg-black"
-                  fallbackBorderClass="border-4 border-black"
+                  fallbackBorderClass="border-4 border-[var(--app-canvas)]"
                 />
-                <div className="absolute -bottom-1 -right-1 bg-gradient-to-tr from-[#9333ea] to-[#ec4899] text-white font-black text-[11px] w-7 h-7 rounded-full flex items-center justify-center border-2 border-black shadow-lg font-mono tabular-nums z-30">
+                <div className="absolute -bottom-1 -right-1 bg-gradient-to-tr from-[#9333ea] to-[#ec4899] text-white font-black text-[11px] w-7 h-7 rounded-full flex items-center justify-center border-2 border-[var(--app-canvas)] shadow-lg font-mono tabular-nums z-30">
                   {currentLevel}
                 </div>
               </button>
@@ -673,7 +673,7 @@ export default function ProfileView({
           {/* Clean Level XP Bar */}
           <div className="mt-3.5 w-full bg-[#09090d] rounded-xl p-3 relative overflow-hidden">
             {!showHistory && (
-              <div className="absolute inset-0 bg-black/90 z-30 flex items-center justify-center gap-1.5">
+              <div className="absolute inset-0 bg-[#09090d]/95 backdrop-blur-sm z-30 flex items-center justify-center gap-1.5">
                 <Lock size={13} className="text-amber-400" />
                 <span className="text-neutral-300 font-bold text-[11px]">التقدم مخفي بناءً على رغبة المستخدم</span>
               </div>
@@ -770,11 +770,11 @@ export default function ProfileView({
                       </button>
                     )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-0">
                       {onRewardsClick && (
                         <button
                           onClick={onRewardsClick}
-                          className="w-full min-h-[46px] bg-[#09090d] hover:bg-[#121218] rounded-xl px-3.5 py-2.5 flex items-center justify-between text-white cursor-pointer transition"
+                          className="w-full min-h-[48px] border-b border-white/10 hover:bg-white/[0.03] px-1 py-2.5 flex items-center justify-between text-white cursor-pointer transition"
                         >
                           <div className="flex items-center gap-2.5">
                             <Trophy size={16} className="text-amber-400 shrink-0" />
@@ -786,7 +786,7 @@ export default function ProfileView({
                       {onLevelPerksClick && (
                         <button
                           onClick={onLevelPerksClick}
-                          className="w-full min-h-[46px] bg-[#09090d] hover:bg-[#121218] rounded-xl px-3.5 py-2.5 flex items-center justify-between text-white cursor-pointer transition"
+                          className="w-full min-h-[48px] border-b border-white/10 hover:bg-white/[0.03] px-1 py-2.5 flex items-center justify-between text-white cursor-pointer transition"
                         >
                           <div className="flex items-center gap-2.5">
                             <Award size={16} className="text-purple-400 shrink-0" />
@@ -798,7 +798,7 @@ export default function ProfileView({
                       {onOpenAccountSettings && (
                         <button
                           onClick={onOpenAccountSettings}
-                          className="w-full min-h-[46px] bg-[#09090d] hover:bg-[#121218] rounded-xl px-3.5 py-2.5 flex items-center justify-between text-white cursor-pointer transition"
+                          className="w-full min-h-[48px] border-b border-white/10 hover:bg-white/[0.03] px-1 py-2.5 flex items-center justify-between text-white cursor-pointer transition"
                         >
                           <div className="flex items-center gap-2.5">
                             <Settings size={16} className="text-sky-400 shrink-0" />
@@ -810,7 +810,7 @@ export default function ProfileView({
                       {onOpenAppearance && (
                         <button
                           onClick={onOpenAppearance}
-                          className="w-full min-h-[46px] bg-[#09090d] hover:bg-[#121218] rounded-xl px-3.5 py-2.5 flex items-center justify-between text-white cursor-pointer transition"
+                          className="w-full min-h-[48px] border-b border-white/10 hover:bg-white/[0.03] px-1 py-2.5 flex items-center justify-between text-white cursor-pointer transition"
                         >
                           <div className="flex items-center gap-2.5">
                             <Paintbrush size={16} className="text-pink-400 shrink-0" />
@@ -824,7 +824,7 @@ export default function ProfileView({
                 )}
 
                 {/* Top 3 Achievements Preview */}
-                <div className="bg-[#09090d] rounded-xl p-3.5 space-y-2.5">
+                <div className="pt-2 space-y-2.5">
                   <button
                     onClick={() => setActiveTab('achievements')}
                     className="w-full flex items-center justify-between cursor-pointer text-right"
@@ -886,55 +886,55 @@ export default function ProfileView({
                 transition={{ duration: 0.16 }}
                 className="space-y-4"
               >
-                {/* Activity & Library Snapshots inside Statistics */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  <div className="bg-[#09090d] rounded-xl p-3 flex items-center justify-between">
+                {/* Activity & Library Snapshots inside Statistics (open hairline strip) */}
+                <div className="grid grid-cols-3 gap-3 pb-4 border-b border-white/10">
+                  <div className="flex items-center justify-between gap-1.5">
                     <div>
                       <span className="text-[11px] text-neutral-400 font-bold block">حلقات مشاهدة</span>
-                      <span className="text-base font-black text-white font-mono tabular-nums mt-0.5 block">
+                      <span className="text-lg font-black text-white font-mono tabular-nums mt-0.5 block">
                         {showHistory ? stats.totalEpisodesWatched : '—'}
                       </span>
                     </div>
-                    <PlayCircle size={20} className="text-sky-400 shrink-0" />
+                    <PlayCircle size={18} className="text-sky-400 shrink-0 hidden sm:block" />
                   </div>
-                  <div className="bg-[#09090d] rounded-xl p-3 flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-1.5 border-r border-white/10 pr-3">
                     <div>
                       <span className="text-[11px] text-neutral-400 font-bold block">فصول مقروءة</span>
-                      <span className="text-base font-black text-white font-mono tabular-nums mt-0.5 block">
+                      <span className="text-lg font-black text-white font-mono tabular-nums mt-0.5 block">
                         {showHistory ? mangaStats.totalChaptersRead : '—'}
                       </span>
                     </div>
-                    <BookOpen size={20} className="text-amber-400 shrink-0" />
+                    <BookOpen size={18} className="text-amber-400 shrink-0 hidden sm:block" />
                   </div>
-                  <div className="col-span-2 sm:col-span-1 bg-[#09090d] rounded-xl p-3 flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-1.5 border-r border-white/10 pr-3">
                     <div>
                       <span className="text-[11px] text-neutral-400 font-bold block">أعمال بالمكتبة</span>
-                      <span className="text-base font-black text-white font-mono tabular-nums mt-0.5 block">
+                      <span className="text-lg font-black text-white font-mono tabular-nums mt-0.5 block">
                         {showStats ? stats.totalListCount + mangaStats.totalListCount : '—'}
                       </span>
                     </div>
-                    <ListVideo size={20} className="text-emerald-400 shrink-0" />
+                    <ListVideo size={18} className="text-emerald-400 shrink-0 hidden sm:block" />
                   </div>
                 </div>
 
                 {/* Social Engagement Summary */}
-                <div className={`grid gap-2 ${display.isCoverScreen ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`}>
+                <div className={`grid gap-3 pb-4 border-b border-white/10 ${display.isCoverScreen ? 'grid-cols-2' : 'grid-cols-4'}`}>
                   {[
                     { label: 'التعليقات', val: userData?.commentsCount || 0, icon: MessageSquare, color: 'text-purple-400' },
                     { label: 'التوصيات', val: userData?.approvedRecommendationsCount || 0, icon: CheckSquare, color: 'text-amber-400' },
                     { label: 'الإعجابات', val: userData?.likesReceived || 0, icon: ThumbsUp, color: 'text-emerald-400' },
                     { label: 'سلبية', val: userData?.dislikesReceived || 0, icon: ThumbsDown, color: 'text-rose-400' },
                   ].map((s) => (
-                    <div key={s.label} className="bg-[#09090d] rounded-xl p-2.5 flex flex-col items-center justify-center text-center">
+                    <div key={s.label} className="flex flex-col items-center justify-center text-center py-1">
                       <s.icon size={15} className={`${s.color} mb-1`} />
-                      <span className="text-xs font-black text-white font-mono tabular-nums">{s.val}</span>
+                      <span className="text-sm font-black text-white font-mono tabular-nums">{s.val}</span>
                       <span className="text-[11px] text-neutral-400 font-bold mt-0.5">{s.label}</span>
                     </div>
                   ))}
                 </div>
 
                 {!showStats ? (
-                  <div className="bg-[#09090d] rounded-2xl p-8 text-center text-white">
+                  <div className="py-10 text-center text-white">
                     <Lock className="text-rose-400 mx-auto mb-2" size={22} />
                     <h3 className="font-black text-xs">الملخص الإحصائي خاص</h3>
                     <p className="text-neutral-400 text-[11px] mt-1">قام المستخدم بإخفاء تفاصيل قائمته.</p>
@@ -942,7 +942,7 @@ export default function ProfileView({
                 ) : (
                   <>
                     {/* Library Donut & Side Breakdown Bars */}
-                    <div className="bg-[#09090d] rounded-2xl p-4 space-y-4">
+                    <div className="pb-5 border-b border-white/10 space-y-4">
                       <div className="w-full flex items-center justify-between text-xs font-black text-white">
                         <span className="flex items-center gap-1.5">
                           <ListVideo size={14} className="text-sky-400" />
@@ -1021,7 +1021,7 @@ export default function ProfileView({
                     </div>
 
                     {mangaStats.totalListCount > 0 && (
-                      <div className="bg-[#09090d] rounded-2xl p-4 space-y-4">
+                      <div className="pb-5 border-b border-white/10 space-y-4">
                         <div className="w-full flex items-center justify-between text-xs font-black text-white">
                           <span className="flex items-center gap-1.5">
                             <BookOpen size={14} className="text-amber-400" />
@@ -1101,7 +1101,7 @@ export default function ProfileView({
                     )}
 
                     {/* Favorite Genres */}
-                    <div className="bg-[#09090d] rounded-2xl p-4">
+                    <div className="py-1">
                       <h4 className="text-xs font-black text-white flex items-center gap-1.5 mb-3">
                         <BarChart3 size={14} className="text-purple-400" />
                         <span>التصنيفات المفضلة</span>
@@ -1243,7 +1243,7 @@ export default function ProfileView({
                     })}
                   </div>
                 ) : (
-                  <div className="p-8 bg-[#09090d] rounded-xl text-center">
+                  <div className="py-10 text-center">
                     <p className="text-xs text-neutral-300 font-bold">لا توجد إنجازات مطابقة لهذا التصنيف حالياً.</p>
                   </div>
                 )}

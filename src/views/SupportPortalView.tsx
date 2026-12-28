@@ -468,7 +468,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
       id="support_portal_screen"
     >
       {/* Top Header Bar */}
-      <div className="bg-[#111115] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="pb-4 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-11 h-11 rounded-2xl bg-[#FF1744]/15 text-[#FF1744] flex items-center justify-center shrink-0">
             <ShieldCheck size={22} />
@@ -522,7 +522,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
 
       {/* PRIMARY OPT-IN "ادعم التطبيق" HERO CARD */}
       <section
-        className="bg-gradient-to-l from-[#1c1317] via-[#121218] to-[#111115] rounded-2xl p-4 sm:p-5 shadow-lg"
+        className="pb-5 border-b border-white/10"
         id="support_app_hero_card"
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -672,7 +672,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
             style={display.isBookPosture ? { gap: 'var(--fold-hinge-gap, 24px)' } : undefined}
           >
             {/* Create New Ticket Card */}
-            <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-6' : ''} bg-[#111115] rounded-2xl p-4 sm:p-5 space-y-4`}>
+            <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-6' : ''} py-1 space-y-4`}>
               <div className="flex items-center justify-between border-b border-white/5 pb-3">
                 <div className="flex items-center gap-2">
                   <MessageSquare size={16} className="text-[#FF1744]" />
@@ -786,7 +786,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
             </div>
 
             {/* User's Ticket History & Admin Replies */}
-            <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-6' : ''} bg-[#111115] rounded-2xl p-4 sm:p-5 space-y-4`}>
+            <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-6' : ''} py-1 space-y-4 lg:border-r lg:border-white/10 lg:pr-5`}>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/5 pb-3">
                 <div className="flex items-center gap-2">
                   <Ticket size={16} className="text-sky-400" />
@@ -941,7 +941,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
           >
             {/* Quick Wallet & Stats Bar */}
             <div className={`grid ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-3'} gap-3`}>
-              <div className="bg-[#111115] rounded-2xl p-4 flex flex-col items-center justify-center text-center">
+              <div className="py-3 border-b border-white/10 flex flex-col items-center justify-center text-center">
                 <span className="text-zinc-400 text-xs font-bold">رصيدك الحالي</span>
                 <div className="flex items-center gap-1.5 mt-1.5">
                   <Coins size={16} className="text-yellow-400" />
@@ -951,7 +951,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                 </div>
               </div>
 
-              <div className="bg-[#111115] rounded-2xl p-4 flex flex-col items-center justify-center text-center">
+              <div className="py-3 border-b border-white/10 flex flex-col items-center justify-center text-center">
                 <span className="text-zinc-400 text-xs font-bold">مشاهدات اليوم</span>
                 <div className="text-white font-mono text-lg font-black mt-1.5 tabular-nums">
                   <span className="text-yellow-400">{watchedToday}</span>
@@ -966,7 +966,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
                 </div>
               </div>
 
-              <div className="bg-[#111115] rounded-2xl p-4 flex flex-col items-center justify-center text-center">
+              <div className="py-3 border-b border-white/10 flex flex-col items-center justify-center text-center">
                 <span className="text-zinc-400 text-xs font-bold">عائد كل إعلان</span>
                 <div className="flex items-center gap-1 text-emerald-400 font-black text-base mt-1.5 tabular-nums">
                   <Zap size={15} />
@@ -982,7 +982,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
               style={display.isBookPosture ? { gap: 'var(--fold-hinge-gap, 24px)' } : undefined}
             >
               {/* Video Ad Support & Streak Milestone Card */}
-              <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-7' : ''} bg-[#111115] rounded-2xl p-5 flex flex-col justify-between gap-5`}>
+              <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-7' : ''} py-2 flex flex-col justify-between gap-5`}>
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/5 pb-3">
                     <div className="flex items-center gap-2">
@@ -1046,7 +1046,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
               </div>
 
               {/* Promo Code Redemption Box */}
-              <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-5' : ''} bg-[#111115] rounded-2xl p-5 flex flex-col justify-between gap-4`}>
+              <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'lg:col-span-5' : ''} py-2 flex flex-col justify-between gap-4 lg:border-r lg:border-white/10 lg:pr-5`}>
                 <div className="space-y-3">
                   <div className="flex items-center gap-2.5 border-b border-white/5 pb-3">
                     <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
@@ -1246,7 +1246,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
             </div>
 
             {/* Interactive Accordion FAQ */}
-            <div className="bg-[#111115] rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="py-2 space-y-3">
               <div className="flex items-center gap-2 border-b border-white/5 pb-3">
                 <HelpCircle size={16} className="text-[#FF1744]" />
                 <h3 className="text-sm font-black text-white">الأسئلة الشائعة</h3>

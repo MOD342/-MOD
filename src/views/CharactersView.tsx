@@ -296,7 +296,7 @@ export default function CharactersView({
                 ))}
               </div>
             ) : charactersList.length === 0 ? (
-              <div className="text-center py-16 m-4 bg-[#12141c] rounded-2xl border border-white/10 text-neutral-400 space-y-3">
+              <div className="text-center py-16 px-4 text-neutral-400 space-y-3">
                 <Users size={40} className="mx-auto opacity-50" />
                 <p className="text-sm font-bold text-neutral-300">
                   {tabError ? 'تعذر جلب الشخصيات حالياً' : 'لم يتم العثور على شخصيات مطابقة'}
@@ -329,9 +329,9 @@ export default function CharactersView({
                         <div
                           key={`${char.id}-${idx}`}
                           onClick={() => openCharacterScreen(char)}
-                          className="cursor-pointer group flex items-stretch bg-[#12141c] hover:bg-[#1a1a24] border border-white/10 rounded-2xl overflow-hidden transition-all shadow-sm"
+                          className="cursor-pointer group flex items-stretch py-3 px-2 border-b border-white/10 hover:bg-white/[0.03] transition-colors gap-3"
                         >
-                          <div className="theme-keep-dark w-28 sm:w-32 shrink-0 relative overflow-hidden bg-neutral-900 self-stretch">
+                          <div className="theme-keep-dark w-24 sm:w-28 aspect-[2/3] rounded-xl shrink-0 relative overflow-hidden bg-neutral-900">
                             <ContainedArtwork
                               src={char.imageUrl}
                               alt={char.name}
@@ -346,7 +346,7 @@ export default function CharactersView({
                             )}
                           </div>
 
-                          <div className="flex-1 min-w-0 p-3 flex flex-col justify-between text-right gap-2">
+                          <div className="flex-1 min-w-0 py-0.5 flex flex-col justify-between text-right gap-1.5">
                             <div>
                               <h3
                                 className="text-sm sm:text-base font-black text-white group-hover:text-purple-400 transition-colors line-clamp-2 leading-snug"
@@ -361,34 +361,39 @@ export default function CharactersView({
                               )}
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="bg-rose-500/15 text-rose-400 text-[10px] font-black px-2 py-0.5 rounded-md flex items-center gap-1">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold text-neutral-400">
+                              <span className="text-rose-400 inline-flex items-center gap-1 font-black">
                                 <Heart size={10} className="fill-current" />
                                 {favCount} معجب
                               </span>
                               {char.role && (
-                                <span className="bg-purple-600/15 text-purple-400 text-[10px] font-bold px-2 py-0.5 rounded-md">
-                                  {char.role}
-                                </span>
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-purple-400">{char.role}</span>
+                                </>
                               )}
                               {char.voiceActor?.name && (
-                                <span className="bg-[#1a1a24] text-neutral-300 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
-                                  <Mic size={10} className="text-sky-400" />
-                                  <span className="truncate max-w-[140px]">
-                                    {char.voiceActor.name}
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="inline-flex items-center gap-1 truncate max-w-[160px]">
+                                    <Mic size={10} className="text-sky-400 shrink-0" />
+                                    <span className="truncate">{char.voiceActor.name}</span>
                                   </span>
-                                </span>
+                                </>
                               )}
                               {storeHits.length > 0 && (
-                                <span className="bg-amber-500/15 text-amber-400 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
-                                  <ShoppingBag size={10} />
-                                  بالمتجر ({storeHits.length})
-                                </span>
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-amber-400 inline-flex items-center gap-1">
+                                    <ShoppingBag size={10} />
+                                    بالمتجر ({storeHits.length})
+                                  </span>
+                                </>
                               )}
                             </div>
 
                             {char.anime?.title && (
-                              <div className="pt-1.5 border-t border-white/10">
+                              <div className="pt-1">
                                 <span className="text-[11px] font-bold text-neutral-400 line-clamp-1">
                                   العمل:{' '}
                                   <strong className="text-white">

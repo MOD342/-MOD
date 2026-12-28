@@ -19,6 +19,8 @@ import {
   ArrowUpDown,
   Search,
   Share2,
+  Users,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { shareContent, buildMangaSharePayload } from '../utils/shareHelper';
 import { useAuth } from '../contexts/AuthContext';
@@ -116,7 +118,7 @@ export default function MangaDetailsView({
   } = useAutoHideOnPhoneScroll<HTMLDivElement>({ resetKey: mangaId });
 
   const [manga, setManga] = useState<any>(
-    () => clientCache.get(`client_manga_details_v12_${mangaId}`) || getWorkPreview(mangaId) || null,
+    () => clientCache.get(`client_manga_details_v13_${mangaId}`) || getWorkPreview(mangaId) || null,
   );
   const [chapters, setChapters] = useState<any[]>(() => {
     const cached = clientCache.get(`client_manga_chapters_v17_${mangaId}`);
@@ -128,12 +130,15 @@ export default function MangaDetailsView({
       : [];
   });
   const [loading, setLoading] = useState(
-    () => !clientCache.get(`client_manga_details_v12_${mangaId}`) && !getWorkPreview(mangaId),
+    () => !clientCache.get(`client_manga_details_v13_${mangaId}`) && !getWorkPreview(mangaId),
   );
   const [chaptersLoading, setChaptersLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'info' | 'chapters'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'chapters' | 'characters' | 'gallery'>('info');
+  const [extraPictures, setExtraPictures] = useState<string[]>([]);
+  const [loadingGallery, setLoadingGallery] = useState(false);
+  const fetchedGalleryKeyRef = React.useRef<string | null>(null);
   const mangaTabsRef = React.useRef<HTMLDivElement>(null);
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
 
@@ -209,7 +214,7 @@ export default function MangaDetailsView({
             setManga((prev: any) => {
               if (!prev) return prev;
               const next = { ...prev, description: translatedText };
-              clientCache.set(`client_manga_details_v12_${mangaId}`, next, 6 * 60 * 60 * 1000);
+              clientCache.set(`client_manga_details_v13_${mangaId}`, next, 6 * 60 * 60 * 1000);
               return next;
             });
           }
@@ -228,7 +233,7 @@ export default function MangaDetailsView({
     async (forceBypass = false) => {
       fetchGenRef.current += 1;
       const gen = fetchGenRef.current;
-      const detailsCacheKey = `client_manga_details_v12_${mangaId}`;
+      const detailsCacheKey = `client_manga_details_v13_${mangaId}`;
       const chaptersCacheKey = `client_manga_chapters_v17_${mangaId}`;
 
       // Clean up legacy client caches for this manga if present
@@ -243,6 +248,7 @@ export default function MangaDetailsView({
       clientCache.delete(`client_manga_details_v10_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v10_${mangaId}`);
       clientCache.delete(`client_manga_details_v11_${mangaId}`);
+      clientCache.delete(`client_manga_details_v12_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v11_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v12_${mangaId}`);
       clientCache.delete(`client_manga_chapters_v13_${mangaId}`);
@@ -355,7 +361,7 @@ export default function MangaDetailsView({
       setLoadError(true);
       return;
     }
-    const cachedDetails = clientCache.get<any>(`client_manga_details_v12_${cleanId}`);
+    const cachedDetails = clientCache.get<any>(`client_manga_details_v13_${cleanId}`);
     const cachedChapters = clientCache.get<any[]>(`client_manga_chapters_v17_${cleanId}`);
     const safeCachedChapters = Array.isArray(cachedChapters)
       ? cachedChapters.filter((c: any) => {
@@ -368,8 +374,57 @@ export default function MangaDetailsView({
     setManga(hasValidCached ? cachedDetails : preview || null);
     setLoading(!hasValidCached && !preview);
     setChapters(safeCachedChapters);
+    setExtraPictures([]);
+    fetchedGalleryKeyRef.current = null;
     void fetchAll(false);
   }, [mangaId]);
+
+  // Lazy Jikan gallery fetch when user opens Gallery tab and backend cache only had cover/banner
+  useEffect(() => {
+    if (activeTab !== 'gallery' || !manga) return;
+    const malIdNum = Number(manga.malId || 0);
+    const existingCount = Array.isArray(manga.pictures) ? manga.pictures.length : 0;
+    const key = `${mangaId}:${malIdNum}`;
+    if (existingCount >= 3 || !malIdNum || fetchedGalleryKeyRef.current === key) return;
+    fetchedGalleryKeyRef.current = key;
+    let cancelled = false;
+    setLoadingGallery(true);
+    fetch(`https://api.jikan.moe/v4/manga/${malIdNum}/pictures`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (cancelled) return;
+        const urls = Array.isArray(j?.data)
+          ? j.data
+              .slice(0, 20)
+              .map((p: any) => p?.jpg?.large_image_url || p?.webp?.large_image_url || p?.jpg?.image_url)
+              .filter((u: any): u is string => typeof u === 'string' && u.startsWith('http'))
+          : [];
+        if (urls.length > 0) setExtraPictures(urls);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingGallery(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, manga, mangaId]);
+
+  const mangaCharacters = useMemo(() => {
+    return Array.isArray(manga?.characters) ? manga.characters : [];
+  }, [manga?.characters]);
+
+  const galleryImages = useMemo(() => {
+    const set = new Set<string>();
+    const add = (u?: unknown) => {
+      if (typeof u === 'string' && (u.startsWith('http') || u.startsWith('/'))) set.add(u);
+    };
+    if (Array.isArray(manga?.pictures)) manga.pictures.forEach(add);
+    extraPictures.forEach(add);
+    add(manga?.bannerUrl);
+    add(manga?.posterUrl);
+    return Array.from(set);
+  }, [manga?.pictures, manga?.bannerUrl, manga?.posterUrl, extraPictures]);
 
   useEffect(() => {
     void loadUserState();
@@ -876,17 +931,19 @@ export default function MangaDetailsView({
           const tabsBar = (
             <div
               ref={mangaTabsRef}
-              className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0f0f13]"
+              className="flex gap-1.5 p-1 rounded-xl bg-[#0f0f13] overflow-x-auto hide-scrollbar"
             >
               {[
                 { id: 'info', label: 'البيانات' },
                 { id: 'chapters', label: `الفصول (${chapters.length})` },
+                { id: 'characters', label: `الشخصيات (${mangaCharacters.length})` },
+                { id: 'gallery', label: 'الصور' },
               ].map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setActiveTab(t.id as any)}
-                  className={`min-h-[44px] px-3 rounded-lg text-xs font-black transition cursor-pointer tabular-nums whitespace-nowrap ${
+                  className={`flex-1 min-w-fit min-h-[42px] px-3 rounded-lg text-xs font-black transition cursor-pointer tabular-nums whitespace-nowrap ${
                     activeTab === t.id
                       ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-black shadow-md shadow-amber-500/15'
                       : 'text-neutral-400 hover:text-white'
@@ -1059,7 +1116,7 @@ export default function MangaDetailsView({
                               initialMediaKind: 'manga',
                             })
                           }
-                          className="min-h-[32px] text-[11px] bg-black/60 hover:border-amber-400/60 hover:text-amber-300 px-3 py-1 rounded-full text-neutral-200 font-bold transition cursor-pointer"
+                          className="min-h-[32px] text-[11px] bg-white/[0.06] hover:bg-amber-500/15 hover:text-amber-300 px-3 py-1 rounded-lg text-neutral-200 font-bold transition cursor-pointer"
                         >
                           {translateGenreToArabic(g)}
                         </button>
@@ -1068,20 +1125,20 @@ export default function MangaDetailsView({
                   )}
                 </div>
 
-                {/* App Community Score + Work Details */}
-                <div className="lg:col-span-4 flex flex-col gap-4">
-                  <div className="bg-[#0f0f13] rounded-2xl p-4 sm:p-5 space-y-3">
+                {/* App Community Score + Work Details (open, borderless) */}
+                <div className="lg:col-span-4 flex flex-col gap-5 pt-4 lg:pt-0 border-t lg:border-t-0 lg:border-r border-white/10 lg:pr-5">
+                  <div className="space-y-2.5 pb-4 border-b border-white/10">
                     <h2 className="text-sm font-black text-white">تقييم القراء</h2>
                     <div className="flex items-center gap-4">
-                      <div className="min-w-[76px] p-3 rounded-xl bg-black/50 text-center">
-                        <div className="text-2xl font-black text-yellow-400 tabular-nums">
+                      <div className="min-w-[60px] text-center">
+                        <div className="text-3xl font-black text-yellow-400 tabular-nums leading-none">
                           {appRating.score || '?'}
                         </div>
-                        <div className="text-[11px] text-neutral-400 tabular-nums">
+                        <div className="text-[10px] text-neutral-400 tabular-nums mt-1">
                           من {appRating.count} تقييم
                         </div>
                       </div>
-                      <div className="flex-1 space-y-2">
+                      <div className="flex-1 space-y-1.5">
                         <div
                           className="flex items-center flex-wrap gap-0.5"
                           onMouseLeave={() => setHoverRating(0)}
@@ -1095,7 +1152,7 @@ export default function MangaDetailsView({
                                 type="button"
                                 onMouseEnter={() => setHoverRating(val)}
                                 onClick={() => void handleRate(val)}
-                                className="min-w-[26px] min-h-[36px] flex items-center justify-center cursor-pointer"
+                                className="min-w-[26px] min-h-[34px] flex items-center justify-center cursor-pointer"
                                 aria-label={`تقييم ${val} من 10`}
                               >
                                 <Star
@@ -1137,13 +1194,13 @@ export default function MangaDetailsView({
 
                     if (mangaMetaEntries.length === 0) return null;
                     return (
-                      <div className="bg-[#0f0f13] rounded-2xl p-4 sm:p-5 space-y-2.5">
-                        <h4 className="text-xs font-bold text-neutral-300">تفاصيل العمل</h4>
-                        <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 pt-1 border-t border-white/5">
+                      <div className="space-y-2.5">
+                        <h4 className="text-xs sm:text-sm font-black text-white">تفاصيل العمل</h4>
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
                           {mangaMetaEntries.map((item) => (
                             <div
                               key={item.label}
-                              className={`flex flex-col gap-0.5 min-w-0 ${item.fullWidth ? 'col-span-2 pt-1 border-t border-white/5' : ''}`}
+                              className={`flex flex-col gap-0.5 min-w-0 ${item.fullWidth ? 'col-span-2 pt-2 border-t border-white/10' : ''}`}
                             >
                               <span className="text-[10px] font-bold text-neutral-500">{item.label}</span>
                               <span className={`text-xs font-bold text-neutral-200 tabular-nums ${item.fullWidth ? 'leading-relaxed' : 'truncate'}`}>
@@ -1258,6 +1315,114 @@ export default function MangaDetailsView({
             </div>
           )}
 
+          {/* Characters Tab */}
+          {activeTab === 'characters' && (
+            <div className="space-y-3 pb-8">
+              {mangaCharacters.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-0">
+                  {mangaCharacters.map((char: any, idx: number) => (
+                    <button
+                      key={`${char.id || char.name}-${idx}`}
+                      type="button"
+                      onClick={() =>
+                        onNavigate?.('character_details', {
+                          character: {
+                            ...char,
+                            appearances: [
+                              {
+                                id: String(manga._id || mangaId),
+                                mediaType: 'MANGA' as const,
+                                title: getUnifiedWorkTitle(manga, 'مانجا'),
+                                posterUrl: manga.posterUrl || '',
+                                rating: Number(manga.rating || 0),
+                                format: manga.mediaFormat || 'MANGA',
+                                year: manga.releaseYear || null,
+                                role: char.role || '',
+                              },
+                            ],
+                          },
+                        })
+                      }
+                      className="py-2.5 border-b border-white/10 hover:bg-white/[0.03] flex items-center gap-3 group transition-colors cursor-pointer text-right w-full"
+                    >
+                      <div className="w-12 h-16 rounded-lg overflow-hidden bg-neutral-900 shrink-0 flex items-center justify-center">
+                        {char.imageUrl ? (
+                          <ContainedArtwork
+                            src={char.imageUrl}
+                            alt={char.name}
+                            loading="lazy"
+                            className="w-full h-full"
+                          />
+                        ) : (
+                          <Users size={18} className="text-neutral-500" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <h4 className="text-xs sm:text-sm font-black text-white group-hover:text-amber-400 transition-colors truncate" dir="auto">
+                          {char.name}
+                        </h4>
+                        <div className="flex items-center gap-2 text-[11px] font-bold">
+                          <span className="text-amber-400">{char.role || 'شخصية'}</span>
+                          {typeof char.favorites === 'number' && char.favorites > 0 && (
+                            <span className="text-rose-400 inline-flex items-center gap-0.5 tabular-nums">
+                              · <Heart size={10} className="fill-current" /> {char.favorites.toLocaleString()}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-center py-12 space-y-2 text-neutral-400">
+                  <Users size={28} className="mx-auto opacity-50" />
+                  <p className="text-xs font-bold">لا توجد بيانات شخصيات متاحة لهذا العمل حالياً.</p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Gallery Tab */}
+          {activeTab === 'gallery' && (
+            <div className="space-y-4 pb-8">
+              {loadingGallery && galleryImages.length <= 1 ? (
+                <div className="flex flex-col items-center justify-center py-14 gap-2">
+                  <Loader2 className="animate-spin text-amber-400" size={22} />
+                  <p className="text-xs text-neutral-400 font-bold">جاري تحميل صور العمل...</p>
+                </div>
+              ) : galleryImages.length === 0 ? (
+                <div className="text-center py-12 space-y-2 text-neutral-400">
+                  <ImageIcon size={28} className="mx-auto opacity-50" />
+                  <p className="text-xs font-bold">لا توجد صور متوفرة لهذا العمل حالياً.</p>
+                </div>
+              ) : (
+                <div className={`grid gap-2.5 ${display.isCoverScreen ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4'}`}>
+                  {galleryImages.map((picUrl, idx) => (
+                    <button
+                      key={`${picUrl}-${idx}`}
+                      type="button"
+                      onClick={() =>
+                        setLightboxImage({
+                          src: picUrl,
+                          caption: `${getUnifiedWorkTitle(manga, 'مانجا')} (${idx + 1})`,
+                        })
+                      }
+                      className="theme-keep-dark aspect-[3/4] rounded-xl overflow-hidden bg-neutral-900 cursor-zoom-in relative group"
+                    >
+                      <ContainedArtwork
+                        src={picUrl}
+                        alt={`${getUnifiedWorkTitle(manga, 'مانجا')} - ${idx + 1}`}
+                        loading="lazy"
+                        className="w-full h-full"
+                        imgClassName="group-hover:scale-105 transition-transform duration-300"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Chapters Tab */}
           {activeTab === 'chapters' && (
             <div className="space-y-3">
@@ -1312,7 +1477,7 @@ export default function MangaDetailsView({
                   ))}
                 </div>
               ) : displayedChapters.length === 0 ? (
-                <div className="bg-[#0f0f13] rounded-2xl p-8 text-center space-y-3">
+                <div className="py-12 px-4 text-center space-y-3">
                   <p className="text-xs text-neutral-400 font-bold">
                     {chapterQuery.trim()
                       ? 'لا توجد فصول مطابقة لبحثك حالياً.'
@@ -1733,6 +1898,8 @@ export default function MangaDetailsView({
           src={lightboxImage?.src || null}
           alt={getUnifiedWorkTitle(manga, 'مانجا')}
           caption={lightboxImage?.caption}
+          downloadable
+          downloadFileName={getUnifiedWorkTitle(manga, 'manga')}
           onClose={() => setLightboxImage(null)}
         />
       </div>

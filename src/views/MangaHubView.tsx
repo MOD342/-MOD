@@ -925,7 +925,7 @@ export default function MangaHubView({
             </div>
           </div>
         ) : fetchError && trending.length === 0 && latest.length === 0 ? (
-          <div className="max-w-7xl mx-auto text-center py-16 m-4 mt-20 lg:mt-6 bg-neutral-900/45 rounded-2xl space-y-3">
+          <div className="max-w-7xl mx-auto text-center py-16 px-4 mt-20 lg:mt-6 space-y-3">
             <AlertCircle className="mx-auto text-rose-500" size={36} />
             <div className="space-y-1">
               <h3 className="text-sm font-black text-white">تعذر تحميل مكتبة القراءة حالياً</h3>
@@ -1573,7 +1573,7 @@ export default function MangaHubView({
                       ))}
                     </div>
                   ) : recentChapters.length === 0 ? (
-                    <div className="mx-3.5 md:mx-6 p-8 rounded-2xl bg-neutral-900/45 text-center space-y-3">
+                    <div className="px-4 py-10 text-center space-y-3">
                       <p className="text-xs font-bold text-neutral-300">
                         لا توجد فصول عربية متاحة حالياً في هذا التبويب
                       </p>
@@ -1729,7 +1729,7 @@ export default function MangaHubView({
                     </div>
                   )
                 ) : filteredLatest.length === 0 ? (
-                  <div className="mx-3.5 md:mx-6 p-8 rounded-2xl bg-neutral-900/45 text-center space-y-3">
+                  <div className="px-4 py-10 text-center space-y-3">
                     <p className="text-xs font-bold text-neutral-300">
                       لا توجد أعمال متاحة حالياً في هذا القسم
                     </p>

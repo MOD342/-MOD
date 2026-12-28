@@ -2512,7 +2512,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           {activeTab === 'comments' && (
              <div className="w-full">
                {userLevel < MIN_COMMENT_LEVEL ? (
-                 <div className="bg-neutral-900/30 rounded-2xl p-8 text-center flex flex-col items-center">
+                 <div className="py-10 text-center flex flex-col items-center">
                     <Lock size={44} className="text-neutral-700 mb-3" />
                     <h3 className="text-white font-bold mb-1.5">غرفة الدردشة مقفلة</h3>
                     <p className="text-neutral-500 text-xs mb-4 max-w-sm leading-relaxed">
@@ -2523,7 +2523,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                     </span>
                  </div>
                ) : (
-                 <div className="bg-neutral-950/60 rounded-2xl p-4 flex flex-col h-[500px]">
+                 <div className="py-2 flex flex-col h-[500px]">
                     {/* Chat Header */}
                     <div className="flex items-center justify-between border-b border-neutral-900 pb-3 mb-3 shrink-0">
                        <div className="flex items-center gap-2">

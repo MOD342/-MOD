@@ -201,10 +201,9 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: Math.min(idx, 10) * 0.03 }}
                 key={item.level}
-                className={`relative rounded-2xl p-4 sm:p-5 transition-all ${
-                  isUnlocked
-                    ? 'bg-[#111118] border-blue-500/30 shadow-lg' : isNext
-                    ? 'bg-[#12121b] border-amber-500/40' : 'bg-[#0c0c12] opacity-75'}`}
+                className={`relative py-4 border-b border-white/10 transition-all ${
+                  isUnlocked ? '' : isNext ? '' : 'opacity-70'
+                }`}
               >
                 {/* Level Node on Timeline */}
                 <div

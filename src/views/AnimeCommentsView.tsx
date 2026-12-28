@@ -402,7 +402,7 @@ export default function AnimeCommentsView({
                 <Loader2 className="animate-spin text-neutral-500" size={20} />
               </div>
             ) : mainComments.length === 0 ? (
-              <div className="text-center py-12 text-neutral-400 font-bold bg-[#141418] text-xs rounded-2xl">
+              <div className="text-center py-14 text-neutral-400 font-bold text-xs">
                 كن أول من يعلق ويبدأ النقاش حول هذا العمل
               </div>
             ) : (

@@ -714,8 +714,8 @@ export default function DownloadsView({
 
         {/* Grouped Works List */}
         {groupedWorks.length === 0 ? (
-          <div className="bg-[#0f0f13] rounded-2xl p-10 text-center flex flex-col items-center gap-3">
-            <div className="w-14 h-14 rounded-2xl bg-neutral-900 flex items-center justify-center text-neutral-400">
+          <div className="py-14 px-4 text-center flex flex-col items-center gap-3">
+            <div className="w-14 h-14 rounded-2xl bg-white/[0.04] flex items-center justify-center text-neutral-400">
               <Download size={26} />
             </div>
             <h2 className="text-base font-black text-white">
@@ -778,7 +778,7 @@ export default function DownloadsView({
               return (
                 <section
                   key={group.groupKey}
-                  className="bg-[#0f0f13] rounded-2xl overflow-hidden"
+                  className="pb-4 border-b border-white/10"
                 >
                   {/* Series / Work Group Header */}
                   <div className="p-3.5 sm:p-4 space-y-2.5">

@@ -482,11 +482,11 @@ export default function CharacterDetailsView({
               <Mic size={16} className="text-cyan-400" />
               <span>مؤدو الصوت (Seiyuu)</span>
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-0">
               {voiceActorsList.slice(0, 8).map((va, idx) => (
                 <div
                   key={`${va.id || va.name}-${idx}`}
-                  className="flex items-center gap-3 bg-[#12141c] rounded-2xl p-2.5 border border-white/10"
+                  className="flex items-center gap-3 py-2.5 border-b border-white/10"
                 >
                   <img
                     src={va.imageUrl || FALLBACK_POSTER_DATA_URL}
@@ -517,7 +517,7 @@ export default function CharacterDetailsView({
               <Play size={16} className="text-purple-400" />
               <span>الأعمال التي ظهرت بها ({appearancesList.length})</span>
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-0">
               {visibleAppearances.map((work, idx) => {
                 const isManga = work.mediaType === 'MANGA';
                 const clickable = isManga ? Boolean(onMangaClick) : Boolean(onAnimeClick);
@@ -532,7 +532,7 @@ export default function CharacterDetailsView({
                       if (isManga) onMangaClick?.(String(work.id));
                       else onAnimeClick?.(String(work.id));
                     }}
-                    className={`w-full flex items-center justify-between gap-3 rounded-2xl p-2.5 border border-white/10 transition text-right bg-[#12141c] hover:bg-[#1a1a24] ${
+                    className={`w-full flex items-center justify-between gap-3 py-2.5 border-b border-white/10 transition text-right hover:bg-white/[0.03] ${
                       clickable ? 'cursor-pointer' : 'cursor-default opacity-80'
                     }`}
                   >
@@ -540,7 +540,7 @@ export default function CharacterDetailsView({
                       <img
                         src={work.posterUrl || FALLBACK_POSTER_DATA_URL}
                         alt={work.title || 'عمل'}
-                        className="w-11 h-16 rounded-xl object-cover shrink-0"
+                        className="w-11 h-16 rounded-lg object-cover shrink-0"
                         referrerPolicy="no-referrer"
                       />
                       <div className="min-w-0">
@@ -562,11 +562,11 @@ export default function CharacterDetailsView({
                     </div>
                     {clickable && (
                       <span
-                        className={`px-2.5 py-1.5 rounded-xl text-white text-[11px] font-black flex items-center gap-1 shrink-0 ${
-                          isManga ? 'bg-cyan-600' : 'bg-purple-600'
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black flex items-center gap-1 shrink-0 ${
+                          isManga ? 'text-cyan-400 hover:bg-cyan-500/10' : 'text-purple-400 hover:bg-purple-500/10'
                         }`}
                       >
-                        {isManga ? <BookOpen size={11} /> : <Play size={11} className="fill-current" />}
+                        {isManga ? <BookOpen size={12} /> : <Play size={12} className="fill-current" />}
                         <span>{isManga ? 'اقرأ' : 'شاهد'}</span>
                       </span>
                     )}
@@ -601,7 +601,7 @@ export default function CharacterDetailsView({
               <ShoppingBag size={16} className="text-amber-400" />
               <span>عناصرها المتوفرة في المتجر ({storeMatches.length})</span>
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-0">
               {storeMatches.map((item) => {
                 const rarityMeta = RARITY_META[item.rarity || 'common'];
                 return (
@@ -609,7 +609,7 @@ export default function CharacterDetailsView({
                     key={item.id}
                     type="button"
                     onClick={() => onOpenStoreItem?.(item.name, item.type)}
-                    className="flex items-center gap-3 bg-[#12141c] hover:bg-[#1a1a24] border border-white/10 rounded-2xl p-2.5 text-right transition cursor-pointer group"
+                    className="flex items-center gap-3 py-2.5 border-b border-white/10 hover:bg-white/[0.03] text-right transition cursor-pointer group"
                   >
                     <div className="w-12 h-12 rounded-xl overflow-hidden bg-neutral-900 shrink-0 flex items-center justify-center">
                       {item.img ? (

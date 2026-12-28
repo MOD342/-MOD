@@ -1860,7 +1860,7 @@ export default function OtakuArenaHubView({
                 </div>
 
                 {/* الغرف الحية النشطة حالياً (تُصفّى تلقائياً كل 10 دقائق) */}
-                <div className="lg:col-span-5 bg-[#101018] rounded-3xl p-4 space-y-3">
+                <div className="lg:col-span-5 py-2 space-y-3 border-t lg:border-t-0 lg:border-r border-white/10 pt-4 lg:pt-0 lg:pr-5">
                   <div className="flex gap-2">
                     <input
                       type="text"
@@ -1911,7 +1911,7 @@ export default function OtakuArenaHubView({
             )}
 
             {/* 3. شريط التحدي الفوري للأعضاء (غرفة حية أو تحدي شبح مسجّل دون انتظار!) */}
-            <div className="bg-[#101018] rounded-3xl p-4 space-y-3">
+            <div className="py-2 border-t border-white/10 pt-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs sm:text-sm font-black text-white flex items-center gap-2">
                   <UserPlus size={16} className="text-[#FF1744]" />
@@ -2048,7 +2048,7 @@ export default function OtakuArenaHubView({
             </div>
 
             {/* 2. المسار الزمني غير المتداخل (أسبوعي -> شهري -> موسمي) */}
-            <div className="bg-[#101018] rounded-3xl p-4 space-y-3">
+            <div className="py-2 border-b border-white/10 pb-4 space-y-3">
               <h3 className="text-xs sm:text-sm font-black text-white flex items-center gap-2">
                 <Layers size={16} className="text-[#FF1744]" />
                 <span>خريطة البطولات المتتالية (صفر تداخل)</span>
@@ -2072,7 +2072,7 @@ export default function OtakuArenaHubView({
             </div>
 
             {/* 3. شجرة الكأس البصرية المضيئة (Visual Colosseum Bracket) */}
-            <div className="bg-[#101018] rounded-3xl p-4 space-y-4">
+            <div className="py-2 border-b border-white/10 pb-4 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs sm:text-sm font-black text-white flex items-center gap-2">
                   <Trophy size={16} className="text-yellow-400" />
@@ -2171,7 +2171,7 @@ export default function OtakuArenaHubView({
             </div>
 
             {/* 4. صراع المعسكرات الأربعة البصري */}
-            <div className="bg-[#101018] rounded-3xl p-4 space-y-3">
+            <div className="py-2 space-y-3">
               <h3 className="text-xs sm:text-sm font-black text-white flex items-center gap-2">
                 <Shield size={16} className="text-[#FF1744]" />
                 <span>حرب المعسكرات الأربعة (اختر رايتك القتالية)</span>
@@ -2453,7 +2453,7 @@ export default function OtakuArenaHubView({
            ===================================================================== */}
         {activeTab === 'leaderboard' && (
           <div className="space-y-4">
-            <div className="bg-[#101018] rounded-3xl p-3.5 space-y-3">
+            <div className="pb-3 border-b border-white/10 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-black text-white flex items-center gap-1.5">
                   <Crown size={15} className="text-amber-400" />
@@ -2600,7 +2600,7 @@ export default function OtakuArenaHubView({
             )}
 
             {/* بقية المتصدرين */}
-            <div className="bg-[#101018] rounded-3xl divide-y divide-white/5 overflow-hidden">
+            <div className="divide-y divide-white/[0.08]">
               {sortedLeaders.slice(3, 25).map((u, idx) => {
                 const gameScoreVal =
                   selectedLeaderGameId !== 'all'

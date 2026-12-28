@@ -355,7 +355,7 @@ export default function ProfileAppearanceView({
         {activeTab === 'appearance' && (
           <div className="space-y-4">
             {/* Avatar Alignment */}
-            <section className="bg-[#101016] rounded-2xl p-4 space-y-3">
+            <section className="py-2 pb-5 border-b border-white/10 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-black text-white">موقع الصورة الشخصية</h2>
                 <span className="text-[11px] text-neutral-400">يتكيف تلقائياً مع حجم الشاشة</span>
@@ -381,7 +381,7 @@ export default function ProfileAppearanceView({
             </section>
 
             {/* Avatars */}
-            <section className="bg-[#101016] rounded-2xl p-4 space-y-3">
+            <section className="py-2 pb-5 border-b border-white/10 space-y-3">
               <h2 className="text-sm font-black text-white">الصور الرمزية ({ownedAvatars.length})</h2>
               <div className="flex gap-2.5 overflow-x-auto pb-1 hide-scrollbar snap-x snap-mandatory">
                 <button
@@ -414,7 +414,7 @@ export default function ProfileAppearanceView({
             </section>
 
             {/* Frames (with automatic frame-driven shape) */}
-            <section className="bg-[#101016] rounded-2xl p-4 space-y-3">
+            <section className="py-2 pb-5 border-b border-white/10 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-black text-white flex items-center gap-1.5">
                   <ShieldCheck size={16} className="text-amber-400" />
@@ -454,7 +454,7 @@ export default function ProfileAppearanceView({
             </section>
 
             {/* Cinematic Covers */}
-            <section className="bg-[#101016] rounded-2xl p-4 space-y-3">
+            <section className="py-2 pb-5 border-b border-white/10 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-black text-white">أغلفة الخلفية السينمائية ({ownedBanners.length})</h2>
               </div>
@@ -492,7 +492,7 @@ export default function ProfileAppearanceView({
         {/* Tab 2: Titles & Icon-Only Badges */}
         {activeTab === 'badges' && (
           <div className="space-y-4">
-            <section className="bg-[#101016] rounded-2xl p-4 space-y-3">
+            <section className="py-2 pb-5 border-b border-white/10 space-y-3">
               <h2 className="text-sm font-black text-white flex items-center gap-1.5">
                 <Trophy size={16} className="text-purple-400" />
                 <span>الألقاب المفتوحة ({unlockedTitles.length})</span>
@@ -539,7 +539,7 @@ export default function ProfileAppearanceView({
               </div>
             </section>
 
-            <section className="bg-[#101016] rounded-2xl p-4 space-y-3">
+            <section className="py-2 pb-5 border-b border-white/10 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-black text-white flex items-center gap-1.5">
                   <Award size={16} className="text-amber-400" />
@@ -604,7 +604,7 @@ export default function ProfileAppearanceView({
 
         {/* Tab 3: Comment Cards */}
         {activeTab === 'cards' && (
-          <section className="bg-[#101016] rounded-2xl p-4 space-y-3">
+          <section className="py-2 space-y-3">
             <h2 className="text-sm font-black text-white flex items-center gap-1.5">
               <MessageSquare size={16} className="text-sky-400" />
               <span>بطاقات التعليق ({ownedCommentCards.length})</span>

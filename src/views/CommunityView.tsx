@@ -316,9 +316,9 @@ export default function CommunityView({
         <div
           key={`${anime._id}-${idx}`}
           onClick={() => onAnimeClick?.(String(anime._id))}
-          className="cursor-pointer group flex items-stretch bg-[#12141c] hover:bg-[#1a1a24] border border-white/5 rounded-2xl overflow-hidden transition-all shadow-sm"
+          className="cursor-pointer group flex items-stretch py-3 px-2 border-b border-white/10 hover:bg-white/[0.03] transition-colors gap-3"
         >
-          <div className="w-28 sm:w-32 shrink-0 relative overflow-hidden bg-neutral-900 self-stretch">
+          <div className="w-24 sm:w-28 aspect-[2/3] rounded-xl shrink-0 relative overflow-hidden bg-neutral-900">
             <img
               src={anime.posterUrl}
               alt={cleanTitle}
@@ -596,7 +596,7 @@ export default function CommunityView({
                     key={spotlightAnime._id}
                     initial={{ opacity: 0, scale: 0.98 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    className="relative rounded-2xl overflow-hidden bg-[#12141c] border border-white/10 shadow-sm"
+                    className="relative py-2 border-b border-white/10"
                   >
                     <div className="relative z-10 flex items-stretch gap-3 p-3 sm:p-4">
                       <div
@@ -729,7 +729,7 @@ export default function CommunityView({
                     ))}
                   </div>
                 ) : moodAnimeList.length === 0 ? (
-                  <div className="text-center py-14 m-4 bg-[#12141c] border border-white/10 rounded-2xl space-y-3">
+                  <div className="text-center py-14 px-4 space-y-3">
                     <AlertCircle
                       className={`mx-auto ${tabError ? 'text-rose-500' : 'text-neutral-400'}`}
                       size={34}
@@ -805,7 +805,7 @@ export default function CommunityView({
                     ))}
                   </div>
                 ) : fameAnimeList.length === 0 ? (
-                  <div className="text-center py-14 m-4 bg-[#12141c] border border-white/10 rounded-2xl space-y-3">
+                  <div className="text-center py-14 px-4 space-y-3">
                     <AlertCircle
                       className={`mx-auto ${tabError ? 'text-rose-500' : 'text-neutral-400'}`}
                       size={34}

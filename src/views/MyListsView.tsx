@@ -1148,7 +1148,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
                 })}
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center py-16 m-4 px-4 text-center rounded-2xl bg-neutral-900/20 space-y-3">
+              <div className="flex flex-col items-center justify-center py-16 px-4 text-center space-y-3">
                 {fetchError ? (
                   <AlertCircle size={36} className="text-rose-400" />
                 ) : (

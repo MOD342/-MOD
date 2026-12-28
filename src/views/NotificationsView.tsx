@@ -316,14 +316,14 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
             <Loader2 className="animate-spin text-zinc-400" size={22} />
           </div>
         ) : filteredNotifications.length === 0 ? (
-          <div className="py-20 text-center flex flex-col items-center justify-center rounded-2xl bg-zinc-950/40">
-            <div className="w-12 h-12 rounded-2xl bg-zinc-900/80 flex items-center justify-center text-zinc-500 mb-3">
+          <div className="py-20 text-center flex flex-col items-center justify-center">
+            <div className="w-12 h-12 rounded-2xl bg-white/[0.04] flex items-center justify-center text-zinc-500 mb-3">
               <Bell size={20} />
             </div>
             <p className="text-sm font-bold text-zinc-400">لا توجد إشعارات</p>
           </div>
         ) : (
-          <div className="space-y-2.5">
+          <div className="divide-y divide-white/[0.08]">
             <AnimatePresence mode="popLayout" initial={false}>
               {filteredNotifications.map((n, idx) => {
                 const isGlobal = (n as any).isGlobal;
@@ -339,16 +339,12 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
                     exit={{ opacity: 0, x: -20 }}
                     transition={{ duration: 0.18 }}
                     onClick={() => handleNotificationClick(n)}
-                    className={`relative p-4 rounded-2xl transition-all cursor-pointer flex items-start gap-3.5 group overflow-hidden ${
+                    className={`relative py-3.5 px-2 transition-colors cursor-pointer flex items-start gap-3.5 group ${
                       isUnread
-                        ? 'bg-[#131122] border-purple-400/55 shadow-[0_0_24px_-6px_rgba(168,85,247,0.45)] hover:border-purple-400/80' : 'bg-zinc-950/65 opacity-75 hover:opacity-95 hover:bg-zinc-900/55'}`}
+                        ? 'bg-purple-500/[0.06] hover:bg-purple-500/[0.1]'
+                        : 'opacity-80 hover:opacity-100 hover:bg-white/[0.025]'
+                    }`}
                   >
-                    {isUnread && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-y-2 right-0 w-1 rounded-l-full bg-gradient-to-b from-rose-500 via-purple-400 to-fuchsia-500 shadow-[0_0_10px_rgba(168,85,247,0.9)]"
-                      />
-                    )}
 
                     {/* Thumbnail or Icon */}
                     <div

@@ -673,7 +673,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         const hasValidEpisodes = isUpcoming || (cachedEps.length > 0 && cachedMaxEp <= cachedEps.length + 5);
         const hasSections =
           !cached ||
-          Boolean(cached.isDubbed) ||
           isUpcoming ||
           (Array.isArray(cached.characters) &&
             cached.characters.length > 0 &&
@@ -1042,15 +1041,12 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     if (!key) return;
 
     const needsCharacters =
-      !anime.isDubbed &&
       currentCharCount <= 25 &&
       !(currentCharCount > 0 && enrichedCharactersKeysRef.current.has(key));
     const needsRelations =
-      !anime.isDubbed &&
       currentRelCount <= 2 &&
       !enrichedSectionsKeysRef.current.has(key);
     const needsRecommendations =
-      !anime.isDubbed &&
       currentRecsCount === 0 &&
       !enrichedSectionsKeysRef.current.has(key);
 
@@ -1068,7 +1064,16 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         const malNum = Number(anime.malId || (/^\d+$/.test(String(anime._id || '')) ? anime._id : 0));
         const rawAl = Number(anime.anilistId || 0);
         const safeAlNum = rawAl > 0 && rawAl !== malNum ? rawAl : 0;
-        const searchName = getUnifiedWorkTitle(anime, '');
+        const rawSearchName = getUnifiedWorkTitle(anime, '');
+        const searchName = (
+          anime.englishTitle ||
+          anime.romajiTitle ||
+          rawSearchName
+            .replace(/(?:مدبلج(?:\s+للعربية|\s+عربي)?|مترجم|دبلجة|arabic\s*dub|dubbed|\(dub\)|\[dub\])/gi, '')
+            .replace(/(?:الموسم|الجزء|season|part)\s*\d+/gi, '')
+            .replace(/\s{2,}/g, ' ')
+            .trim()
+        ).trim();
         const charSelection = `{
           edges {
             role
@@ -2775,8 +2780,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               )}
             </div>
 
-            {/* Balanced Details + User Rating row with matched heights */}
-            <div className={`grid gap-4 items-stretch ${display.isBookPosture || display.isWideOrUnfolded ? 'grid-cols-1 md:grid-cols-12' : 'grid-cols-1'}`} style={display.isBookPosture ? { columnGap: 'calc(var(--fold-hinge-gap, 0px) + 1rem)' } : undefined}>
+            {/* Balanced Details + User Rating row directly on page canvas */}
+            <div className={`grid gap-6 items-start pb-5 border-b border-white/10 ${display.isBookPosture || display.isWideOrUnfolded ? 'grid-cols-1 md:grid-cols-12' : 'grid-cols-1'}`} style={display.isBookPosture ? { columnGap: 'calc(var(--fold-hinge-gap, 0px) + 1.5rem)' } : undefined}>
               {(() => {
                 const parsedYearMeta =
                   Number(anime.releaseYear || 0) ||
@@ -2818,14 +2823,15 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   { label: 'الاستوديو', value: anime.studio && anime.studio !== 'Studio' ? anime.studio : undefined },
                   { label: 'سنة العرض', value: anime.releaseYear && String(anime.releaseYear) !== 'غير معروف' ? String(anime.releaseYear) : undefined },
                   { label: 'الموسم', value: anime.season },
+                  { label: 'الصوت / النسخة', value: anime.isDubbed ? 'مدبلج للعربية' : undefined },
                   { label: 'مدة الحلقة', value: anime.duration },
                   { label: 'المصدر', value: anime.source },
                 ].filter((m) => m.value && String(m.value).trim().length > 0);
                 if (metaEntries.length === 0) return null;
                 return (
-                  <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'md:col-span-7 lg:col-span-8' : ''} bg-[#1E1E1E] p-4 rounded-2xl space-y-2.5 flex flex-col justify-between`}>
-                    <h4 className="text-xs font-bold text-neutral-300">تفاصيل العمل</h4>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-3 pt-2 border-t border-white/5 flex-1">
+                  <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'md:col-span-7 lg:col-span-8' : ''} py-1 space-y-2.5 flex flex-col`}>
+                    <h4 className="text-xs sm:text-sm font-black text-white">تفاصيل العمل</h4>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-3 pt-1">
                       {metaEntries.map((item) => (
                         <div
                           key={item.label}
@@ -2842,10 +2848,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 );
               })()}
 
-              <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'md:col-span-5 lg:col-span-4' : ''} bg-[#1E1E1E] p-4 rounded-2xl flex flex-col justify-center gap-3`}>
-                <h3 className="text-white font-bold flex items-center gap-2 text-sm"><Star size={16} className="text-yellow-500"/> تقييم المستخدمين</h3>
+              <div className={`${display.isBookPosture || display.isWideOrUnfolded ? 'md:col-span-5 lg:col-span-4 md:border-r md:border-white/10 md:pr-5' : 'pt-4 border-t border-white/10'} flex flex-col justify-center gap-2.5`}>
+                <h3 className="text-white font-black flex items-center gap-2 text-xs sm:text-sm"><Star size={15} className="text-yellow-500"/> تقييم المستخدمين</h3>
                 <div className="flex gap-4 items-center">
-                  <div className="flex flex-col items-center justify-center p-3 rounded-xl bg-[#121212] min-w-[78px]">
+                  <div className="flex flex-col items-center justify-center min-w-[64px]">
                      <span className="text-3xl font-black text-yellow-500 leading-none tabular-nums">{appRating.score || '?'}</span>
                      <span className="text-[10px] font-bold text-neutral-500 mt-1 tabular-nums">من {appRating.count} تقييم</span>
                   </div>
@@ -3212,13 +3218,13 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6';
 
               return (
-                <div className="bg-[#1E1E1E] p-3.5 rounded-2xl space-y-3">
+                <div className="py-2 pb-5 border-b border-white/10 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-white font-bold flex items-center gap-2 text-sm">
+                    <h3 className="text-white font-black flex items-center gap-2 text-sm sm:text-base">
                       <List size={16} className="text-[#FF1744]" /> المواسم والأجزاء المرتبطة
                     </h3>
                     {isRelationsLoading && (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-neutral-300 bg-[#121212] px-2.5 py-1 rounded-lg">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-neutral-400">
                         <Loader2 size={12} className="animate-spin text-[#FF1744]" />
                         <span>{rawCombined.length === 0 ? 'جاري التحميل...' : 'جاري التحديث...'}</span>
                       </span>
@@ -3348,10 +3354,10 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               });
 
               return (
-                <div className="bg-[#1E1E1E] p-3.5 rounded-2xl space-y-3">
+                <div className="py-2 space-y-3">
                   <div className="flex justify-between items-center gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <h3 className="text-white font-bold flex items-center gap-2 text-sm">
+                      <h3 className="text-white font-black flex items-center gap-2 text-sm sm:text-base">
                         <Lightbulb size={16} className="text-[#FF1744]" /> أعمال مقترحة
                       </h3>
                       {isRecsLoading && (
@@ -3367,9 +3373,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                         if (!user) return signIn();
                         setShowAddRecModal(true);
                       }}
-                      className="text-[11px] bg-[#121212] hover:border-[#FF1744] text-white font-bold px-3 py-1.5 rounded-lg transition flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                      className="text-xs text-[#FF1744] hover:text-rose-400 font-black px-2 py-1.5 transition flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      <Plus size={12} className="text-[#FF1744]" /> أضف توصية
+                      <Plus size={14} /> أضف توصية
                     </button>
                   </div>
 
@@ -3430,7 +3436,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                       ))}
                     </div>
                   ) : (
-                    <div className="text-center py-6 text-neutral-500 font-bold text-xs bg-neutral-900/50 rounded-xl">
+                    <div className="text-center py-8 text-neutral-500 font-bold text-xs">
                       لا توجد توصيات حتى الآن. كن أول من يضيف توصية!
                     </div>
                   )}
@@ -3444,13 +3450,18 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         {activeTab === 'characters' && (
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
             {loadingCharacters && (!anime.characters || anime.characters.length === 0) ? (
-              <div className="flex flex-col items-center justify-center py-12 gap-2 bg-[#1E1E1E] rounded-2xl">
+              <div className="flex flex-col items-center justify-center py-12 gap-2">
                 <Loader2 className="animate-spin text-[#FF1744]" size={22} />
                 <p className="text-xs text-neutral-400 font-bold">جاري تحميل الشخصيات...</p>
               </div>
             ) : anime.characters && anime.characters.length > 0 ? (
               <div className="space-y-3">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {anime.isDubbed && (
+                  <p className="text-[11px] font-bold text-amber-400 pb-2 border-b border-white/10">
+                    ملاحظة: بيانات الشخصيات ومؤدي الأصوات المعروضة تعود للنسخة اليابانية الأصلية من العمل.
+                  </p>
+                )}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-0">
                   {anime.characters.slice(0, visibleCharactersLimit).map((char: any, idx: number) => (
                     <button
                       key={`${char.id}-${idx}`}
@@ -3470,31 +3481,31 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                           },
                         })
                       }
-                      className="cv-row bg-[#121212] hover:bg-[#17171d] flex justify-between items-stretch rounded-xl overflow-hidden shadow-sm min-h-16 relative group hover:border-[#FF1744] transition-colors cursor-pointer text-right w-full"
+                      className="cv-row py-2.5 border-b border-white/10 hover:bg-white/[0.03] flex justify-between items-stretch min-h-16 relative group transition-colors cursor-pointer text-right w-full"
                     >
-                      <div className="flex gap-2 w-1/2 overflow-hidden">
+                      <div className="flex gap-2.5 w-1/2 overflow-hidden">
                          <ContainedArtwork
                            src={char.imageUrl || FALLBACK_POSTER_DATA_URL}
                            alt={char.name}
                            loading="lazy"
-                           className="w-12 h-16 shrink-0"
+                           className="w-12 h-16 rounded-lg shrink-0"
                          />
-                         <div className="flex flex-col py-1.5 justify-between min-w-0 pr-1">
-                            <h4 className="text-[10px] md:text-[11px] font-bold text-white group-hover:text-[#FF1744] transition-colors truncate">{char.name}</h4>
-                            <span className="text-[9px] text-[#FF1744] font-bold">{char.role}</span>
+                         <div className="flex flex-col py-1 justify-between min-w-0 pr-0.5">
+                            <h4 className="text-[11px] md:text-xs font-bold text-white group-hover:text-[#FF1744] transition-colors truncate">{char.name}</h4>
+                            <span className="text-[10px] text-[#FF1744] font-bold">{char.role}</span>
                          </div>
                       </div>
                       {char.voiceActor && (
-                        <div className="flex gap-2 w-1/2 justify-end text-left bg-neutral-900/40 pl-1 overflow-hidden">
-                           <div className="flex flex-col py-1.5 justify-between items-end min-w-0">
-                              <h4 className="text-[10px] md:text-[11px] font-bold text-neutral-200 truncate w-full text-left">{char.voiceActor.name}</h4>
-                              <span className="text-[8px] text-neutral-500 font-bold">مؤدي ياباني</span>
+                        <div className="flex gap-2.5 w-1/2 justify-end text-left pl-0.5 overflow-hidden">
+                           <div className="flex flex-col py-1 justify-between items-end min-w-0">
+                              <h4 className="text-[11px] md:text-xs font-bold text-neutral-200 truncate w-full text-left">{char.voiceActor.name}</h4>
+                              <span className="text-[9px] text-neutral-500 font-bold">مؤدي ياباني</span>
                            </div>
                            <ContainedArtwork
                              src={char.voiceActor.imageUrl || FALLBACK_POSTER_DATA_URL}
                              alt={char.voiceActor.name}
                              loading="lazy"
-                             className="w-12 h-16 shrink-0"
+                             className="w-12 h-16 rounded-lg shrink-0"
                            />
                         </div>
                       )}
@@ -3502,11 +3513,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   ))}
                 </div>
                 {anime.characters.length > visibleCharactersLimit && (
-                  <div className="flex items-center justify-center gap-2 pt-1">
+                  <div className="flex items-center justify-center gap-2 pt-2">
                     <button
                       type="button"
                       onClick={() => setVisibleCharactersLimit((prev) => prev + 30)}
-                      className="min-h-[42px] px-4 rounded-xl bg-[#1E1E1E] hover:bg-neutral-800 text-xs font-black text-white transition cursor-pointer"
+                      className="min-h-[40px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-xs font-black text-white transition cursor-pointer"
                     >
                       عرض المزيد (+{Math.min(30, anime.characters.length - visibleCharactersLimit)})
                     </button>
@@ -3514,7 +3525,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                       <button
                         type="button"
                         onClick={() => setVisibleCharactersLimit(anime.characters.length)}
-                        className="min-h-[42px] px-4 rounded-xl bg-[#FF1744]/15 hover:bg-[#FF1744]/25 text-xs font-black text-[#FF1744] transition cursor-pointer"
+                        className="min-h-[40px] px-4 rounded-xl bg-[#FF1744]/15 hover:bg-[#FF1744]/25 text-xs font-black text-[#FF1744] transition cursor-pointer"
                       >
                         عرض الكل ({anime.characters.length})
                       </button>
@@ -3523,7 +3534,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 )}
               </div>
             ) : (
-              <div className="text-center py-6 text-neutral-500 text-xs font-bold bg-[#1E1E1E] rounded-2xl">لا توجد تفاصيل عن الشخصيات حالياً.</div>
+              <div className="text-center py-8 text-neutral-500 text-xs font-bold">لا توجد تفاصيل عن الشخصيات حالياً.</div>
             )}
           </motion.div>
         )}

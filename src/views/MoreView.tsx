@@ -327,7 +327,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
         onPointerDown={() => preloadViewChunk('history')}
         onMouseEnter={() => preloadViewChunk('history')}
         onClick={() => onNavigate('history')}
-        className="w-full min-h-[60px] bg-[#111115] hover:bg-[#16161d] hover:border-[#FF1744]/40 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-right transition-colors active:scale-[0.99] cursor-pointer"
+        className="w-full min-h-[60px] border-b border-white/10 hover:bg-white/[0.03] px-1 py-3 flex items-center justify-between gap-3 text-right transition-colors active:scale-[0.99] cursor-pointer"
       >
         <div className="flex items-center gap-3 min-w-0">
           <MoreTileEmojiArt id="history" className="w-10 h-10 shrink-0" />
@@ -362,8 +362,8 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
           if (visibleItems.length === 0) return null;
 
           return (
-            <div key={catIdx} className="bg-[#111115] rounded-2xl p-3 space-y-2.5 h-full">
-              <h4 className="text-xs font-bold text-neutral-300 px-1 pb-1.5 border-b border-white/[0.06] select-none">
+            <div key={catIdx} className="space-y-3 h-full pb-2">
+              <h4 className="text-xs font-black text-neutral-300 px-1 pb-1.5 border-b border-white/[0.08] select-none">
                 {cat.title}
               </h4>
 

@@ -1177,7 +1177,7 @@ export default function AccountSecurityView({
             {/* Ads Privacy & Personalization */}
             <section
               id="settings_ads_privacy_section"
-              className="bg-[#101016] rounded-2xl p-4 sm:p-5 space-y-3.5"
+              className="py-2 pb-5 border-b border-white/10 space-y-3.5"
             >
               <div className="flex items-center gap-2 border-b border-white/[0.06] pb-3">
                 <ShieldCheck size={17} className="text-sky-400 shrink-0" />
@@ -1228,7 +1228,7 @@ export default function AccountSecurityView({
 
             {/* Unified Legal & About Card */}
             {onOpenLegal && (
-              <section className="bg-[#101016] rounded-2xl p-4 sm:p-5">
+              <section className="py-2 pb-5 border-b border-white/10">
                 <button
                   type="button"
                   onClick={() => onOpenLegal('about')}
@@ -1314,7 +1314,7 @@ export default function AccountSecurityView({
               {/* Identity Form */}
               <form
                 onSubmit={handleUpdateIdentity}
-                className="bg-[#101016] rounded-2xl p-4 sm:p-5 space-y-4"
+                className="py-2 pb-5 border-b border-white/10 space-y-4"
               >
                 <div className="flex items-center gap-2 border-b border-white/[0.06] pb-3">
                   <User size={17} className="text-purple-400 shrink-0" />
@@ -1374,7 +1374,7 @@ export default function AccountSecurityView({
               </form>
 
               {/* Email & Password Security */}
-              <section className="bg-[#101016] rounded-2xl p-4 sm:p-5 space-y-4">
+              <section className="py-2 pb-5 border-b border-white/10 space-y-4">
                 <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
                   <div className="flex items-center gap-2">
                     <Mail size={17} className="text-sky-400 shrink-0" />
@@ -1552,7 +1552,7 @@ export default function AccountSecurityView({
               </section>
 
               {/* Collapsible Privacy Toggles */}
-              <section className="bg-[#101016] rounded-2xl overflow-hidden">
+              <section className="py-2 pb-5 border-b border-white/10">
                 <button
                   type="button"
                   onClick={() => setPrivacySectionOpen((prev) => !prev)}
@@ -1624,7 +1624,7 @@ export default function AccountSecurityView({
               </section>
 
               {/* Collapsible Session & Danger Zone */}
-              <section className="bg-[#101016] rounded-2xl overflow-hidden">
+              <section className="py-2 pb-5 border-b border-white/10">
                 <button
                   type="button"
                   onClick={() => setSessionSectionOpen((prev) => !prev)}

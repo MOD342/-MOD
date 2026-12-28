@@ -1579,7 +1579,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
             onNavigate={onNavigate}
           />
         ) : userLevel < 5 && !canBypassLevelLock && activeTab !== 'inventory' ? (
-          <section className="rounded-2xl bg-[#101015] p-8 text-center space-y-4">
+          <section className="py-10 text-center space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-400 flex items-center justify-center mx-auto">
               <Lock size={22} />
             </div>
@@ -1817,7 +1817,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
 
             {/* Booster Active Balance Strip */}
             {activeTab === 'booster' && (
-              <section className="rounded-2xl bg-[#101015] px-4 py-3 flex items-center justify-between flex-wrap gap-3">
+              <section className="py-2 pb-3 border-b border-white/10 flex items-center justify-between flex-wrap gap-3">
                 <span className="text-xs text-neutral-300 font-semibold">
                   رصيدك من العناصر النشطة
                 </span>
@@ -1838,12 +1838,12 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
 
             {/* Main Item Grid */}
             {activeTab === 'seasonal' && loadingSeasonal && filteredItems.length === 0 ? (
-              <div className="py-16 text-center rounded-2xl bg-[#101015] space-y-2.5">
+              <div className="py-16 text-center space-y-2.5">
                 <RefreshCw size={20} className="animate-spin text-neutral-400 mx-auto" />
                 <p className="text-xs text-neutral-400">جاري تحميل عناصر الموسم...</p>
               </div>
             ) : filteredItems.length === 0 ? (
-              <div className="py-14 px-4 text-center rounded-2xl bg-[#101015] space-y-3">
+              <div className="py-14 px-4 text-center space-y-3">
                 <p className="text-sm font-bold text-neutral-300">
                   {activeTab === 'seasonal' && seasonalError
                     ? 'تعذر جلب عروض الموسم حالياً'

@@ -308,14 +308,23 @@ html[data-resolved-theme="dark"] :is(
 
 html[data-resolved-theme="dark"] :is(
   header.sticky,
+  header.shrink-0,
   div.sticky,
+  div.lg\:sticky,
   aside[aria-label]
 ):is(
-  .bg-black\/90, .bg-black\/95, .bg-\[\#060608\]\/90, .bg-\[\#06060a\]\/95, .bg-\[\#07070b\]\/90,
-  .bg-\[\#07070b\]\/95, .bg-\[\#09090b\]\/80, .bg-\[\#09090b\]\/95, .bg-\[\#0a0a0f\]\/90,
-  .bg-\[\#0d0d11\]\/95, .bg-\[\#07070b\]\/\[0\.97\], .bg-\[\#12141c\]\/95, .bg-neutral-950\/90, .bg-zinc-950\/90, .bg-neutral-900\/95, .bg-zinc-900\/95
+  .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-black\/92, .bg-black\/95, .bg-black\/\[0\.97\],
+  .bg-\[\#060608\]\/90, .bg-\[\#060608\]\/92, .bg-\[\#06060a\]\/95, .bg-\[\#07070b\]\/90,
+  .bg-\[\#07070b\]\/92, .bg-\[\#07070b\]\/95, .bg-\[\#07070b\]\/\[0\.97\],
+  .bg-\[\#09090b\]\/80, .bg-\[\#09090b\]\/90, .bg-\[\#09090b\]\/95, .bg-\[\#0a0a0f\]\/90,
+  .bg-\[\#0d0d11\]\/95, .bg-\[\#12141c\]\/95, .bg-neutral-950\/90, .bg-zinc-950\/90,
+  .bg-neutral-900\/95, .bg-zinc-900\/95, .lg\:bg-\[\#07070b\]\/90
 ):not(.theme-keep-dark) {
   background-color: rgba(12, 14, 22, 0.92) !important;
+}
+
+html[data-resolved-theme="dark"] .stroke-\[\#14141b\] {
+  stroke: #1c2334 !important;
 }
 
 html[data-resolved-theme="dark"] .app-bottom-dock {
@@ -392,14 +401,23 @@ html[data-resolved-theme="amoled"] :is(
 
 html[data-resolved-theme="amoled"] :is(
   header.sticky,
+  header.shrink-0,
   div.sticky,
+  div.lg\:sticky,
   aside[aria-label]
 ):is(
-  .bg-black\/90, .bg-black\/95, .bg-\[\#060608\]\/90, .bg-\[\#06060a\]\/95, .bg-\[\#07070b\]\/90,
-  .bg-\[\#07070b\]\/95, .bg-\[\#09090b\]\/80, .bg-\[\#09090b\]\/95, .bg-\[\#0a0a0f\]\/90,
-  .bg-\[\#0d0d11\]\/95, .bg-\[\#07070b\]\/\[0\.97\], .bg-\[\#12141c\]\/95, .bg-neutral-950\/90, .bg-zinc-950\/90, .bg-neutral-900\/95, .bg-zinc-900\/95
+  .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-black\/92, .bg-black\/95, .bg-black\/\[0\.97\],
+  .bg-\[\#060608\]\/90, .bg-\[\#060608\]\/92, .bg-\[\#06060a\]\/95, .bg-\[\#07070b\]\/90,
+  .bg-\[\#07070b\]\/92, .bg-\[\#07070b\]\/95, .bg-\[\#07070b\]\/\[0\.97\],
+  .bg-\[\#09090b\]\/80, .bg-\[\#09090b\]\/90, .bg-\[\#09090b\]\/95, .bg-\[\#0a0a0f\]\/90,
+  .bg-\[\#0d0d11\]\/95, .bg-\[\#12141c\]\/95, .bg-neutral-950\/90, .bg-zinc-950\/90,
+  .bg-neutral-900\/95, .bg-zinc-900\/95, .lg\:bg-\[\#07070b\]\/90
 ):not(.theme-keep-dark) {
   background-color: rgba(0, 0, 0, 0.94) !important;
+}
+
+html[data-resolved-theme="amoled"] .stroke-\[\#14141b\] {
+  stroke: #18181f !important;
 }
 
 html[data-resolved-theme="amoled"] .app-bottom-dock {
@@ -462,7 +480,7 @@ html[data-resolved-theme="light"] :is(
   .bg-neutral-900, .bg-zinc-900, .bg-slate-900
 ):not(.theme-keep-dark):not(.theme-keep-dark *) {
   background-color: #ffffff !important;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.045);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.025);
 }
 
 /* Nested #121212 chips/boxes inside white #1E1E1E / #141925 cards get soft cool surface so they stand apart */
@@ -490,10 +508,13 @@ html[data-resolved-theme="light"] :is(
 
 /* Semi-transparent Dark Card & Input Surfaces (excl. modals & poster overlays) -> Clean White/Slate */
 html[data-resolved-theme="light"] :is(
-  .bg-\[\#030305\]\/95, .bg-\[\#060608\]\/90, .bg-\[\#06060a\]\/95, .bg-\[\#07070b\]\/90,
-  .bg-\[\#07070b\]\/95, .bg-\[\#09090b\]\/80, .bg-\[\#09090b\]\/95, .bg-\[\#0a0a0c\]\/85,
-  .bg-\[\#0a0a0f\]\/90, .bg-\[\#0a0d14\]\/95, .bg-\[\#0d0d11\]\/95, .bg-\[\#0e121c\]\/95,
-  .bg-\[\#0f0f13\]\/90, .bg-\[\#0f0f13\]\/95, .bg-\[\#111116\]\/95, .bg-\[\#121215\]\/95, .bg-\[\#12161E\]\/95,
+  .bg-\[\#030305\]\/95, .bg-\[\#060608\]\/90, .bg-\[\#060608\]\/92, .bg-\[\#06060a\]\/95,
+  .bg-\[\#07070b\]\/90, .bg-\[\#07070b\]\/92, .bg-\[\#07070b\]\/95, .bg-\[\#07070b\]\/\[0\.97\],
+  .bg-\[\#09090b\]\/80, .bg-\[\#09090b\]\/90, .bg-\[\#09090b\]\/95, .bg-\[\#09090d\]\/95,
+  .bg-\[\#0a0a0c\]\/85, .bg-\[\#0a0a0f\]\/90, .bg-\[\#0a0d14\]\/95, .bg-\[\#0d0d11\]\/95,
+  .bg-\[\#0e121c\]\/95, .bg-\[\#0f0f13\]\/90, .bg-\[\#0f0f13\]\/95, .bg-\[\#111116\]\/95,
+  .bg-\[\#121215\]\/95, .bg-\[\#12141c\]\/90, .bg-\[\#12141c\]\/95, .bg-\[\#12161E\]\/95,
+  .bg-\[\#17171b\], .bg-\[\#17171b\]\/90, .bg-\[\#17171b\]\/88,
   .bg-neutral-950\/95, .bg-neutral-950\/90, .bg-neutral-950\/80, .bg-neutral-950\/75, .bg-neutral-950\/60, .bg-neutral-950\/50,
   .bg-zinc-950\/95, .bg-zinc-950\/90, .bg-zinc-950\/80, .bg-zinc-950\/70, .bg-zinc-950\/60, .bg-zinc-950\/50, .bg-zinc-950\/40,
   .bg-neutral-900\/95, .bg-neutral-900\/90, .bg-neutral-900\/85, .bg-neutral-900\/80, .bg-neutral-900\/75, .bg-neutral-900\/70, .bg-neutral-900\/60,
@@ -514,14 +535,24 @@ html[data-resolved-theme="light"] :is(
 /* Sticky Headers, Navigation Side Rail & Mobile Floating Bottom Dock -> Frosted Daylight Glass */
 html[data-resolved-theme="light"] :is(
   header.sticky,
+  header.shrink-0,
   div.sticky,
+  div.lg\:sticky,
   aside[aria-label]
 ):is(
-  .bg-black\/90, .bg-black\/95, .bg-black\/85, .bg-black\/80,
-  .bg-\[\#060608\]\/90, .bg-\[\#07070b\]\/95, .bg-\[\#07070b\]\/\[0\.97\], .bg-\[\#12141c\]\/95
+  .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-black\/92, .bg-black\/95, .bg-black\/\[0\.97\],
+  .bg-\[\#060608\]\/90, .bg-\[\#060608\]\/92, .bg-\[\#06060a\]\/95, .bg-\[\#07070b\]\/90,
+  .bg-\[\#07070b\]\/92, .bg-\[\#07070b\]\/95, .bg-\[\#07070b\]\/\[0\.97\],
+  .bg-\[\#09090b\]\/80, .bg-\[\#09090b\]\/90, .bg-\[\#09090b\]\/95, .bg-\[\#0a0a0f\]\/90,
+  .bg-\[\#0d0d11\]\/95, .bg-\[\#12141c\]\/95, .bg-neutral-950\/90, .bg-zinc-950\/90,
+  .bg-neutral-900\/95, .bg-zinc-900\/95, .lg\:bg-\[\#07070b\]\/90
 ):not(.theme-keep-dark) {
   background-color: rgba(255, 255, 255, 0.94) !important;
-  box-shadow: 0 8px 30px rgba(15, 23, 42, 0.09);
+  box-shadow: 0 8px 30px rgba(15, 23, 42, 0.08);
+}
+
+html[data-resolved-theme="light"] .stroke-\[\#14141b\] {
+  stroke: #e2e8f0 !important;
 }
 
 html[data-resolved-theme="light"] .app-bottom-dock {
@@ -589,8 +620,15 @@ html[data-resolved-theme="light"] :is(
   .hover\:bg-\[\#1e1e2b\]:hover,
   .hover\:bg-white\/5:hover,
   .hover\:bg-white\/10:hover,
+  .hover\:bg-white\/15:hover,
+  .hover\:bg-white\/\[0\.025\]:hover,
+  .hover\:bg-white\/\[0\.03\]:hover,
+  .hover\:bg-white\/\[0\.04\]:hover,
+  .hover\:bg-white\/\[0\.05\]:hover,
+  .hover\:bg-white\/\[0\.06\]:hover,
   .hover\:bg-white\/\[0\.08\]:hover,
-  .hover\:bg-white\/\[0\.09\]:hover
+  .hover\:bg-white\/\[0\.09\]:hover,
+  .hover\:bg-white\/\[0\.1\]:hover
 ):not(.theme-keep-dark):not(.theme-keep-dark *):not([class*="bg-[#FF1744]"]) {
   background-color: #e2e8f0 !important;
 }
@@ -682,8 +720,8 @@ html[data-resolved-theme="light"] :is(
   border-color: rgba(15, 23, 42, 0.08) !important;
 }
 
-html[data-resolved-theme="light"] :is(.divide-neutral-800\/60, .divide-white\/5, .divide-white\/8):not(.theme-keep-dark):not(.theme-keep-dark *) > :not(:first-child) {
-  border-color: rgba(15, 23, 42, 0.07) !important;
+html[data-resolved-theme="light"] :is(.divide-neutral-800\/60, .divide-white\/5, .divide-white\/8, .divide-white\/10, .divide-white\/\[0\.08\]):not(.theme-keep-dark):not(.theme-keep-dark *) > :not(:first-child) {
+  border-color: rgba(15, 23, 42, 0.08) !important;
 }
 
 /* Primary Typography in Light Mode (safeguards saturated action buttons & artwork overlays) */
@@ -695,6 +733,26 @@ html[data-resolved-theme="light"] :is(.text-white, .text-white\/95, .text-white\
 html[data-resolved-theme="light"] :is([class~="bg-[#FF1744]"], [class~="bg-rose-700"], [class~="bg-rose-600"], [class~="bg-rose-500"], [class~="bg-red-700"], [class~="bg-red-600"], [class~="bg-red-500"], [class~="bg-purple-600"], [class~="bg-purple-500"], [class~="bg-violet-600"], [class~="bg-fuchsia-600"], [class~="bg-pink-600"], [class~="bg-sky-600"], [class~="bg-sky-500"], [class~="bg-cyan-600"], [class~="bg-cyan-500"], [class~="bg-teal-600"], [class~="bg-teal-500"], [class~="bg-emerald-600"], [class~="bg-emerald-500"], [class~="bg-green-600"], [class~="bg-blue-600"], [class~="bg-blue-500"], [class~="bg-indigo-600"], [class~="bg-indigo-500"], [class~="bg-amber-600"], [class~="bg-amber-500"], [class~="bg-orange-600"], [class~="bg-neutral-600"], [class~="bg-[#133878]"], [class~="bg-[#1a4b9c]"], [class~="bg-[#b03d17]"], [class~="bg-[#d84e20]"], [class*="from-[#FF1744]"], [class*="from-purple-600"], [class*="from-blue-600"], [class*="from-rose-600"], [class*="from-rose-500"], [class*="from-red-600"], [class*="from-emerald-600"], [class*="from-cyan-500"], [class*="from-sky-500"], [class*="from-amber-500"], [class*="bg-black/"], [class*="from-black"]) :is(.text-white, .text-white\/95, .text-white\/90, .text-white\/85, .text-white\/80, .text-zinc-100, .text-neutral-100),
 html[data-resolved-theme="light"] :is([class~="bg-[#FF1744]"], [class~="bg-rose-700"], [class~="bg-rose-600"], [class~="bg-rose-500"], [class~="bg-red-700"], [class~="bg-red-600"], [class~="bg-red-500"], [class~="bg-purple-600"], [class~="bg-purple-500"], [class~="bg-violet-600"], [class~="bg-fuchsia-600"], [class~="bg-pink-600"], [class~="bg-sky-600"], [class~="bg-sky-500"], [class~="bg-cyan-600"], [class~="bg-cyan-500"], [class~="bg-teal-600"], [class~="bg-teal-500"], [class~="bg-emerald-600"], [class~="bg-emerald-500"], [class~="bg-green-600"], [class~="bg-blue-600"], [class~="bg-blue-500"], [class~="bg-indigo-600"], [class~="bg-indigo-500"], [class~="bg-amber-600"], [class~="bg-amber-500"], [class~="bg-orange-600"], [class~="bg-neutral-600"], [class~="bg-[#133878]"], [class~="bg-[#1a4b9c]"], [class~="bg-[#b03d17]"], [class~="bg-[#d84e20]"], [class*="from-[#FF1744]"], [class*="from-purple-600"], [class*="from-blue-600"], [class*="from-rose-600"], [class*="from-rose-500"], [class*="from-red-600"], [class*="from-emerald-600"], [class*="from-cyan-500"], [class*="from-sky-500"], [class*="from-amber-500"], [class*="bg-black/"]).text-white {
   color: #ffffff !important;
+}
+
+/* Fix white-on-light trap: low-opacity bg-black/10..60 chips are converted to light slate (#0f172a/5%) in Light Mode, so keep their text dark & readable */
+html[data-resolved-theme="light"] :is(
+  .bg-black\/10, .bg-black\/20, .bg-black\/30, .bg-black\/40, .bg-black\/50, .bg-black\/60
+):not(.theme-keep-dark):not(.theme-keep-dark *):not(.fixed.inset-0):not([class*="from-black"]),
+html[data-resolved-theme="light"] :is(
+  .bg-black\/10, .bg-black\/20, .bg-black\/30, .bg-black\/40, .bg-black\/50, .bg-black\/60
+):not(.theme-keep-dark):not(.theme-keep-dark *):not(.fixed.inset-0):not([class*="from-black"]) :is(.text-white, .text-white\/95, .text-white\/90, .text-white\/85, .text-white\/80, .text-zinc-100, .text-neutral-100, .text-neutral-200, .text-zinc-200) {
+  color: #0f172a !important;
+}
+html[data-resolved-theme="light"] :is(
+  .bg-black\/10, .bg-black\/20, .bg-black\/30, .bg-black\/40, .bg-black\/50, .bg-black\/60
+):not(.theme-keep-dark):not(.theme-keep-dark *):not(.fixed.inset-0):not([class*="from-black"]) :is(.text-neutral-300, .text-zinc-300, .text-slate-300) {
+  color: #334155 !important;
+}
+html[data-resolved-theme="light"] :is(
+  .bg-black\/10, .bg-black\/20, .bg-black\/30, .bg-black\/40, .bg-black\/50, .bg-black\/60
+):not(.theme-keep-dark):not(.theme-keep-dark *):not(.fixed.inset-0):not([class*="from-black"]) :is(.text-neutral-400, .text-zinc-400, .text-slate-400, .text-neutral-500, .text-zinc-500) {
+  color: #475569 !important;
 }
 
 /* Secondary & Muted Typography in Light Mode */

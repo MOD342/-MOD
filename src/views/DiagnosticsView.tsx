@@ -1699,7 +1699,7 @@ export default function DiagnosticsView({
           </div>
 
           {filteredEvents.length === 0 ? (
-            <div className="bg-zinc-900/60 rounded-2xl p-8 text-center space-y-2">
+            <div className="py-10 text-center space-y-2">
               <CheckCircle2 size={32} className="text-emerald-500 mx-auto" />
               <h3 className="text-sm font-bold text-zinc-200">لا توجد أخطاء مسجلة في هذه الفئة</h3>
               <p className="text-xs text-zinc-400">
@@ -1771,7 +1771,7 @@ export default function DiagnosticsView({
           )}
 
           {!aiReport ? (
-            <div className="bg-zinc-900 rounded-2xl p-8 text-center space-y-4">
+            <div className="py-10 text-center space-y-4">
               <div className="w-14 h-14 rounded-2xl bg-purple-500/15 flex items-center justify-center text-purple-400 mx-auto">
                 <Sparkles size={28} />
               </div>
@@ -1793,7 +1793,7 @@ export default function DiagnosticsView({
           ) : (
             <div className="space-y-4">
               {/* Top Report Summary */}
-              <div className="bg-zinc-900 rounded-2xl p-5 space-y-4">
+              <div className="py-3 pb-5 border-b border-white/10 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
                   <div className="flex items-center gap-3">
                     <div
@@ -1915,7 +1915,7 @@ export default function DiagnosticsView({
       {activeTab === 'tools' && (
         <div className="space-y-5">
           {/* Custom API Host Config */}
-          <div className="bg-zinc-900 rounded-2xl p-5 shadow-md" id="custom_api_settings_box">
+          <div className="py-3 pb-5 border-b border-white/10" id="custom_api_settings_box">
             <h3 className="text-sm font-bold text-zinc-200 mb-2 flex items-center gap-2">
               <Settings size={16} className="text-rose-500" />
               <span>ربط خادم API خارجي (مفيد عند نشر الواجهة الثابتة على Vercel أو APK)</span>
@@ -1961,7 +1961,7 @@ export default function DiagnosticsView({
 
           {/* Cache & Scheduler */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="bg-zinc-900 rounded-2xl p-5">
+            <div className="py-3 pb-5 border-b border-white/10">
               <div className="flex items-center justify-between mb-3 border-b border-zinc-800 pb-3">
                 <div className="flex items-center gap-2">
                   <Layers size={18} className="text-rose-500" />
@@ -1996,7 +1996,7 @@ export default function DiagnosticsView({
               </div>
             </div>
 
-            <div className="bg-zinc-900 rounded-2xl p-5">
+            <div className="py-3 pb-5 border-b border-white/10">
               <div className="flex items-center justify-between mb-3 border-b border-zinc-800 pb-3">
                 <div className="flex items-center gap-2">
                   <Clock size={18} className="text-emerald-500" />
@@ -2037,7 +2037,7 @@ export default function DiagnosticsView({
           </div>
 
           {/* Raw Route Tester */}
-          <div className="bg-zinc-900 rounded-2xl p-5" id="manual_endpoint_test_panel">
+          <div className="py-3" id="manual_endpoint_test_panel">
             <h3 className="text-sm font-bold text-zinc-200 mb-3 flex items-center gap-2">
               <Search size={16} className="text-rose-500" />
               <span>مختبر المسارات الخام (Raw Request Tester)</span>

@@ -1201,7 +1201,7 @@ export const mangaService = {
     const rawId = decodeURIComponent(String(idOrQuery || "").trim());
     if (!rawId) return null;
 
-    const cacheKey = `manga_details_v6_${rawId}`;
+    const cacheKey = `manga_details_v7_${rawId}`;
     if (!bypassCache) {
       const cached = await serverCache.get<any>(cacheKey, false);
       if (cached) return cached;
@@ -1452,17 +1452,22 @@ export const mangaService = {
           }
         }
       }
-      characters(sort: [ROLE, RELEVANCE], page: 1, perPage: 18) {
+      characters(sort: [ROLE, FAVOURITES_DESC], page: 1, perPage: 24) {
         edges {
           role
           node {
             id
             name {
               full
+              native
             }
             image {
               large
+              medium
             }
+            favourites
+            description
+            siteUrl
           }
         }
       }
@@ -1754,9 +1759,34 @@ export const mangaService = {
     const characters = (media.characters?.edges || []).map((e: any) => ({
       id: e?.node?.id,
       name: e?.node?.name?.full || "Character",
+      nativeName: e?.node?.name?.native || "",
       role: e?.role === "MAIN" ? "رئيسي" : "مساند",
-      imageUrl: e?.node?.image?.large || "",
+      imageUrl: e?.node?.image?.large || e?.node?.image?.medium || "",
+      favorites: Number(e?.node?.favourites || 0),
+      about: e?.node?.description || "",
+      siteUrl: e?.node?.siteUrl || "",
     }));
+
+    const picSet = new Set<string>();
+    const addPic = (u?: string | null) => {
+      if (typeof u === "string" && /^https?:\/\//i.test(u.trim())) {
+        picSet.add(buildImageProxyUrl(u.trim()));
+      }
+    };
+    addPic(media.bannerImage);
+    addPic(media.coverImage?.extraLarge || media.coverImage?.large);
+    if (mapped.malId) {
+      const jikanPics = await Promise.race([
+        fetchJsonSafe(`https://api.jikan.moe/v4/manga/${mapped.malId}/pictures`, 1800).catch(() => null),
+        new Promise<null>((r) => setTimeout(() => r(null), 1500)),
+      ]);
+      if (Array.isArray(jikanPics?.data)) {
+        for (const p of jikanPics.data.slice(0, 18)) {
+          addPic(p?.jpg?.large_image_url || p?.webp?.large_image_url || p?.jpg?.image_url);
+        }
+      }
+    }
+    const pictures = Array.from(picSet);
 
     let adaptedAnime: any = pickBestAdaptedAnime(media.relations?.edges || []);
     const related: any[] = [];
@@ -1821,6 +1851,7 @@ export const mangaService = {
       description: description || "لا توجد قصة متاحة لهذا العمل حالياً.",
       authors,
       characters,
+      pictures,
       related,
       recommendations,
       adaptedAnime,

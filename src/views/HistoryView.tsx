@@ -262,7 +262,7 @@ export default function HistoryView({
 
         {/* قائمة السجل */}
         {filteredEntries.length === 0 ? (
-          <div className="bg-[#111115] rounded-2xl py-16 px-4 text-center space-y-3">
+          <div className="py-16 px-4 text-center space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-white/5 mx-auto flex items-center justify-center text-neutral-400">
               <History size={24} />
             </div>
@@ -272,7 +272,7 @@ export default function HistoryView({
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-0">
             {filteredEntries.map((entry) => {
               if (entry.kind === 'anime') {
                 const item = entry.data;
@@ -280,7 +280,7 @@ export default function HistoryView({
                 return (
                   <article
                     key={entry.key}
-                    className="bg-[#111115] rounded-2xl p-3 flex gap-3 transition-colors"
+                    className="py-3 border-b border-white/10 flex gap-3 transition-colors"
                   >
                     <button
                       type="button"
@@ -350,7 +350,7 @@ export default function HistoryView({
               return (
                 <article
                   key={entry.key}
-                  className="bg-[#111115] rounded-2xl p-3 flex gap-3 transition-colors"
+                  className="py-3 border-b border-white/10 flex gap-3 transition-colors"
                 >
                   <button
                     type="button"
