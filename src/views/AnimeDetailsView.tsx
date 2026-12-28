@@ -22,7 +22,7 @@ import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
 import { preloadViewChunk } from '../utils/viewPreloader';
 import { cleanAnimeTitle, getUnifiedWorkTitle, isGarbageAnimeBadgeTitle } from '../utils/animeTitleCleaner';
-import CharacterDetailsModal, { type CharacterPreviewInput } from '../components/CharacterDetailsModal';
+import { downloadImageInApp } from '../utils/imageDownloadHelper';
 import ContainedArtwork from '../components/ContainedArtwork';
 import { shareContent, buildAnimeSharePayload } from '../utils/shareHelper';
 
@@ -393,7 +393,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   const [creatingCustomList, setCreatingCustomList] = useState(false);
   const [isLoadingLists, setIsLoadingLists] = useState(false);
   const [activeTab, setActiveTab] = useState<'story' | 'episodes' | 'characters' | 'photos' | 'recommendations'>('story');
-  const [selectedCharacter, setSelectedCharacter] = useState<CharacterPreviewInput | null>(null);
+  const [photoDownloadFeedback, setPhotoDownloadFeedback] = useState<string | null>(null);
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
   const [visibleCharactersLimit, setVisibleCharactersLimit] = useState(30);
 
@@ -1541,19 +1541,12 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   const handleDownloadImage = async (url: string) => {
     try {
       setDownloadingPhoto(true);
-      const response = await fetch(url);
-      const blob = await response.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = `${animeDisplayTitle || anime?.title || 'anime'}-image.jpg`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(blobUrl);
-    } catch (error) {
-      console.error('Download failed, fallback to direct open', error);
-      void openExternalUrl(url);
+      setPhotoDownloadFeedback(null);
+      const result = await downloadImageInApp(url, `${animeDisplayTitle || anime?.title || 'anime'}-image`);
+      setPhotoDownloadFeedback(
+        result.ok ? result.locationLabel || 'تم تنزيل الصورة بنجاح' : result.error || 'تعذر تنزيل الصورة حالياً.'
+      );
+      window.setTimeout(() => setPhotoDownloadFeedback(null), 3200);
     } finally {
       setDownloadingPhoto(false);
     }
@@ -2720,8 +2713,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         {/* Tab Content */}
         {activeTab === 'story' && (
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-            {/* Story card spans full width so short synopses never leave an empty vertical gap */}
-            <div className="bg-[#1E1E1E] p-4 rounded-2xl space-y-3">
+            {/* Borderless synopsis so the story reads directly on the page surface */}
+            <div className="py-2 space-y-2.5 border-b border-white/10">
               <div className="flex items-center justify-between">
                 <h3 className="text-white font-bold flex items-center gap-2 text-sm sm:text-base"><Info size={16} className="text-[#FF1744]"/> قصة الأنمي</h3>
               </div>
@@ -3463,15 +3456,17 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                       key={`${char.id}-${idx}`}
                       type="button"
                       onClick={() =>
-                        setSelectedCharacter({
-                          ...char,
-                          anime: {
-                            id: anime._id || anime.malId,
-                            title: getUnifiedWorkTitle(anime),
-                            posterUrl: anime.posterUrl || anime.thumbnailUrl,
-                            rating: anime.rating,
-                            type: anime.type,
-                            year: anime.releaseYear || anime.year || null,
+                        onNavigate?.('character_details', {
+                          character: {
+                            ...char,
+                            anime: {
+                              id: anime._id || anime.malId,
+                              title: getUnifiedWorkTitle(anime),
+                              posterUrl: anime.posterUrl || anime.thumbnailUrl,
+                              rating: anime.rating,
+                              type: anime.type,
+                              year: anime.releaseYear || anime.year || null,
+                            },
                           },
                         })
                       }
@@ -3834,7 +3829,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 />
               </div>
 
-              <div className="flex gap-2 w-full justify-center">
+              <div className="flex flex-col items-center gap-2 w-full justify-center">
                 <button
                   type="button"
                   onClick={() => handleDownloadImage(selectedPhoto)}
@@ -3847,6 +3842,17 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   )}
                   <span>تنزيل الصورة بأقصى دقة جودة</span>
                 </button>
+                {photoDownloadFeedback && (
+                  <p
+                    className={`text-xs font-bold px-3 py-1.5 rounded-lg ${
+                      photoDownloadFeedback.includes('تعذر')
+                        ? 'bg-rose-500/20 text-rose-300'
+                        : 'bg-emerald-500/20 text-emerald-300'
+                    }`}
+                  >
+                    {photoDownloadFeedback}
+                  </p>
+                )}
               </div>
             </div>
           </motion.div>
@@ -4424,24 +4430,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           }}
         />
       )}
-      <CharacterDetailsModal
-        character={selectedCharacter}
-        onClose={() => setSelectedCharacter(null)}
-        onAnimeClick={(targetId) => onAnimeClick?.(targetId)}
-        onMangaClick={(targetId) => onMangaClick?.(targetId)}
-        onOpenStoreItem={(searchQuery, itemType) => {
-          onNavigate?.('store', {
-            initialSearch: searchQuery,
-            initialTab:
-              itemType === 'avatar' ||
-              itemType === 'banner' ||
-              itemType === 'frame' ||
-              itemType === 'comment_card'
-                ? itemType
-                : 'avatar',
-          });
-        }}
-      />
     </motion.div>
     </PullToRefresh>
   );

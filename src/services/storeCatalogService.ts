@@ -321,7 +321,141 @@ export function getCustomStoreItems(): StoreItem[] {
   return memoryCustomItems;
 }
 
-export function getAllKnownStoreItems(seasonalItems: StoreItem[] = []): StoreItem[] {
+const PURCHASED_SNAPSHOT_PREFIX = 'otaku_purchased_snapshots_v1_';
+
+interface StoredItemSnapshot {
+  id: string;
+  name: string;
+  desc?: string;
+  type: StoreItem['type'];
+  price: number;
+  minLevel?: number;
+  rarity?: StoreItem['rarity'];
+  valuationGrade?: StoreItem['valuationGrade'];
+  img?: string;
+  imageStyle?: string;
+  color?: string;
+  bg?: string;
+  border?: string;
+  iconName?: string;
+  frameGradient?: string;
+  frameGlow?: string;
+  avatarShape?: StoreItem['avatarShape'];
+  commentCardStyle?: string;
+  commentCardBadge?: string;
+  commentCardDecor?: string;
+  commentCardAccent?: string;
+  commentCardKind?: StoreItem['commentCardKind'];
+  animeOrigin?: string;
+  popularityIndex?: number;
+  animeScore?: number;
+  favoritesCount?: number;
+  marketDemand?: string;
+}
+
+export function getEquivalentStoreItemIds(rawId?: string | null): string[] {
+  const id = String(rawId || '').trim();
+  if (!id) return [];
+  const ids = new Set<string>([id]);
+  if (id.startsWith('season_av_')) {
+    ids.add(`av_ani_${id.slice('season_av_'.length)}`);
+  } else if (id.startsWith('av_ani_')) {
+    ids.add(`season_av_${id.slice('av_ani_'.length)}`);
+  } else if (id.startsWith('season_ban_')) {
+    ids.add(`ban_ani_${id.slice('season_ban_'.length)}`);
+  } else if (id.startsWith('ban_ani_')) {
+    ids.add(`season_ban_${id.slice('ban_ani_'.length)}`);
+  }
+  return Array.from(ids);
+}
+
+export function isStoreItemOwned(
+  itemOrId: StoreItem | string | null | undefined,
+  purchasedItems?: string[] | null
+): boolean {
+  if (!itemOrId || !Array.isArray(purchasedItems) || purchasedItems.length === 0) {
+    return false;
+  }
+  const id = typeof itemOrId === 'string' ? itemOrId : itemOrId.id;
+  if (!id) return false;
+  const ownedSet = new Set(purchasedItems);
+  const candidates = getEquivalentStoreItemIds(id);
+  return candidates.some((candidate) => ownedSet.has(candidate));
+}
+
+export function savePurchasedItemSnapshot(
+  uid: string | null | undefined,
+  item: StoreItem | null | undefined
+): void {
+  if (!uid || !item || !item.id || item.type === 'booster') return;
+  try {
+    const key = `${PURCHASED_SNAPSHOT_PREFIX}${uid}`;
+    const raw = localStorage.getItem(key);
+    const list: StoredItemSnapshot[] = raw ? JSON.parse(raw) : [];
+    const filtered = Array.isArray(list) ? list.filter((s) => s && s.id !== item.id) : [];
+    const snapshot: StoredItemSnapshot = {
+      id: item.id,
+      name: item.name,
+      desc: item.desc,
+      type: item.type,
+      price: item.price,
+      minLevel: item.minLevel,
+      rarity: item.rarity,
+      valuationGrade: item.valuationGrade,
+      img: item.img,
+      imageStyle: item.imageStyle,
+      color: item.color,
+      bg: item.bg,
+      border: item.border,
+      iconName: item.iconName,
+      frameGradient: item.frameGradient,
+      frameGlow: item.frameGlow,
+      avatarShape: item.avatarShape,
+      commentCardStyle: item.commentCardStyle,
+      commentCardBadge: item.commentCardBadge,
+      commentCardDecor: item.commentCardDecor,
+      commentCardAccent: item.commentCardAccent,
+      commentCardKind: item.commentCardKind,
+      animeOrigin: item.animeOrigin,
+      popularityIndex: item.popularityIndex,
+      animeScore: item.animeScore,
+      favoritesCount: item.favoritesCount,
+      marketDemand: item.marketDemand,
+    };
+    filtered.unshift(snapshot);
+    localStorage.setItem(key, JSON.stringify(filtered.slice(0, 180)));
+  } catch {}
+}
+
+export function getPurchasedItemSnapshots(uid?: string | null): StoreItem[] {
+  if (!uid) return [];
+  try {
+    const raw = localStorage.getItem(`${PURCHASED_SNAPSHOT_PREFIX}${uid}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((s) => s && typeof s.id === 'string' && typeof s.name === 'string' && s.type)
+      .map((s: StoredItemSnapshot) => ({
+        ...s,
+        desc: s.desc || 'عنصر محفوظ في حقيبتك',
+        rarity: s.rarity || 'common',
+        icon: s.iconName && STORE_ICON_MAP[s.iconName] ? STORE_ICON_MAP[s.iconName] : Sparkles,
+        popularityIndex: Number(s.popularityIndex || 0),
+        animeScore: Number(s.animeScore || 0),
+        favoritesCount: Number(s.favoritesCount || 0),
+        valuationGrade: s.valuationGrade || 'A',
+        marketDemand: (s.marketDemand || 'مستقر') as StoreItem['marketDemand'],
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function getAllKnownStoreItems(
+  seasonalItems: StoreItem[] = [],
+  extraSnapshots: StoreItem[] = []
+): StoreItem[] {
   ensureStoreCatalogSubscribed();
   const map = new Map<string, StoreItem>(memoryItemMap);
   const canonicalImgs = new Set<string>();
@@ -342,6 +476,13 @@ export function getAllKnownStoreItems(seasonalItems: StoreItem[] = []): StoreIte
     if (imgKey) canonicalImgs.add(imgKey);
     map.set(item.id, item);
   });
+  extraSnapshots.forEach((item) => {
+    const equivIds = getEquivalentStoreItemIds(item.id);
+    if (equivIds.some((eqId) => map.has(eqId))) {
+      return;
+    }
+    map.set(item.id, item);
+  });
   return Array.from(map.values());
 }
 
@@ -351,20 +492,15 @@ export function resolveStoreItemById(
 ): StoreItem | undefined {
   if (!id) return undefined;
   ensureStoreCatalogSubscribed();
+  const equivIds = getEquivalentStoreItemIds(id);
+
   if (extraItems && extraItems.length > 0) {
-    const hit = extraItems.find((i) => i.id === id);
+    const hit = extraItems.find((i) => equivIds.includes(i.id));
     if (hit) return hit;
   }
-  const direct = memoryItemMap.get(id);
-  if (direct) return direct;
-
-  // Backward compatibility for previously purchased seasonal SKUs merged into canonical items
-  if (id.startsWith('season_ban_')) {
-    const canonical = memoryItemMap.get(`ban_ani_${id.slice('season_ban_'.length)}`);
-    if (canonical) return canonical;
-  } else if (id.startsWith('season_av_')) {
-    const canonical = memoryItemMap.get(`av_ani_${id.slice('season_av_'.length)}`);
-    if (canonical) return canonical;
+  for (const candidateId of equivIds) {
+    const direct = memoryItemMap.get(candidateId);
+    if (direct) return direct;
   }
 
   // Re-check seasonal cache in case it updated after module init
@@ -372,7 +508,7 @@ export function resolveStoreItemById(
     const cachedSeasonal = clientCache.get<any>('client_store_seasonal_v2');
     if (cachedSeasonal) {
       const evaluated = evaluateSeasonalStoreItems(cachedSeasonal);
-      const hit = evaluated.find((i) => i.id === id);
+      const hit = evaluated.find((i) => equivIds.includes(i.id));
       if (hit) {
         memoryItemMap.set(hit.id, hit);
         return hit;

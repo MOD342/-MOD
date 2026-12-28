@@ -52,6 +52,7 @@ import {
 const ExploreView = lazyWithRetry(VIEW_IMPORTERS.ExploreView, 'ExploreView');
 const CommunityView = lazyWithRetry(VIEW_IMPORTERS.CommunityView, 'CommunityView');
 const CharactersView = lazyWithRetry(VIEW_IMPORTERS.CharactersView, 'CharactersView');
+const CharacterDetailsView = lazyWithRetry(VIEW_IMPORTERS.CharacterDetailsView, 'CharacterDetailsView');
 const MyListsView = lazyWithRetry(VIEW_IMPORTERS.MyListsView, 'MyListsView');
 const ProfileView = lazyWithRetry(VIEW_IMPORTERS.ProfileView, 'ProfileView');
 const AccountSecurityView = lazyWithRetry(VIEW_IMPORTERS.AccountSecurityView, 'AccountSecurityView');
@@ -1323,6 +1324,27 @@ export default function App() {
             onAnimeClick={(id) => navigateTo('anime_details', { id })}
             onMangaClick={(id) => navigateTo('manga_details', { id })}
             onNavigate={navigateTo}
+          />
+        );
+      case 'character_details':
+        return (
+          <CharacterDetailsView
+            character={entry.props?.character || null}
+            onBack={goBack}
+            onAnimeClick={(id) => navigateTo('anime_details', { id })}
+            onMangaClick={(id) => navigateTo('manga_details', { id })}
+            onOpenStoreItem={(searchQuery, itemType) => {
+              navigateTo('store', {
+                initialSearch: searchQuery,
+                initialTab:
+                  itemType === 'avatar' ||
+                  itemType === 'banner' ||
+                  itemType === 'frame' ||
+                  itemType === 'comment_card'
+                    ? itemType
+                    : 'avatar',
+              });
+            }}
           />
         );
       case 'lists':

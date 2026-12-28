@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Users,
   Search,
+  SlidersHorizontal,
+  Check,
   X,
   Heart,
   Mic,
@@ -14,11 +16,9 @@ import { clientCache } from '../utils/clientCache';
 import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
 import ContainedArtwork from '../components/ContainedArtwork';
+import ViewportPortal from '../components/ViewportPortal';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
-import CharacterDetailsModal, {
-  matchCharacterStoreItems,
-  type CharacterPreviewInput,
-} from '../components/CharacterDetailsModal';
+import { matchCharacterStoreItems } from '../components/CharacterDetailsModal';
 import { getAllKnownStoreItems, useStoreCatalog } from '../services/storeCatalogService';
 import {
   useGlobalLayoutMode,
@@ -33,19 +33,14 @@ interface CharactersViewProps {
   onNavigate?: (viewName: string, props?: any) => void;
 }
 
-const QUICK_PICKS = [
-  { label: 'لوفي', query: 'Monkey D. Luffy' },
-  { label: 'غوجو', query: 'Satoru Gojo' },
-  { label: 'ليفي', query: 'Levi' },
-  { label: 'جين وو', query: 'Sung Jin-Woo' },
-  { label: 'كيلوا', query: 'Killua' },
-  { label: 'غوتس', query: 'Guts' },
+const CHAR_FILTER_OPTIONS = [
+  { id: 'all' as const, label: 'الأكثر شعبية' },
+  { id: 'manga' as const, label: 'شخصيات المانجا' },
+  { id: 'main' as const, label: 'أبطال رئيسيون' },
 ];
 
 export default function CharactersView({
   onBack,
-  onAnimeClick,
-  onMangaClick,
   onNavigate,
 }: CharactersViewProps) {
   const [layoutMode, cycleLayoutMode] = useGlobalLayoutMode();
@@ -61,16 +56,28 @@ export default function CharactersView({
   const [charPage, setCharPage] = useState<number>(1);
   const [hasMoreChars, setHasMoreChars] = useState<boolean>(false);
   const [charFilter, setCharFilter] = useState<'all' | 'manga' | 'main'>('all');
+  const [filterOpen, setFilterOpen] = useState<boolean>(false);
+  const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [characterSearch, setCharacterSearch] = useState<string>('');
   const [debouncedCharSearch, setDebouncedCharSearch] = useState<string>('');
-  const [selectedCharacter, setSelectedCharacter] = useState<CharacterPreviewInput | null>(null);
   const charsLoadMoreRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const {
     anchorRef: headerRef,
     isAutoHideActive: autoHideHeader,
     isVisible: showHeader,
-  } = useAutoHideOnPhoneScroll<HTMLDivElement>({ resetKey: charFilter });
+  } = useAutoHideOnPhoneScroll<HTMLDivElement>({
+    resetKey: charFilter,
+    forceVisible: searchOpen || filterOpen,
+  });
+
+  useEffect(() => {
+    if (searchOpen) {
+      const t = window.setTimeout(() => searchInputRef.current?.focus(), 60);
+      return () => window.clearTimeout(t);
+    }
+  }, [searchOpen]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -164,13 +171,25 @@ export default function CharactersView({
     return () => obs.disconnect();
   }, [hasMoreChars, loadingCharacters, loadingMoreChars, charPage, debouncedCharSearch, charFilter]);
 
+  const openCharacterScreen = (char: any) => {
+    onNavigate?.('character_details', { character: char });
+  };
+
+  const closeSearchMode = () => {
+    setSearchOpen(false);
+    setCharacterSearch('');
+  };
+
+  const activeFilterLabel =
+    CHAR_FILTER_OPTIONS.find((opt) => opt.id === charFilter)?.label || 'تصفية';
+
   return (
     <PullToRefresh onRefresh={() => loadCharacters(true, 1, false)}>
       <div className="min-h-screen bg-[#060608] text-white font-sans pb-28 select-none" dir="rtl">
         <div
           ref={headerRef}
           style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-          className={`sticky top-0 z-30 bg-[#060608]/90 backdrop-blur-md border-b border-white/10 px-4 pb-3 ${
+          className={`sticky top-0 z-30 bg-[#060608]/92 backdrop-blur-md border-b border-white/10 px-3 sm:px-4 ${
             autoHideHeader
               ? `transition-[transform,opacity] duration-200 will-change-transform ${
                   showHeader
@@ -180,95 +199,83 @@ export default function CharactersView({
               : ''
           }`}
         >
-          <div className="max-w-7xl mx-auto space-y-2.5 pt-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                {onBack && (
-                  <button
-                    type="button"
-                    onClick={onBack}
-                    aria-label="رجوع"
-                    className="w-10 h-10 rounded-xl bg-[#1a1a24] hover:bg-purple-600/15 flex items-center justify-center text-white transition cursor-pointer shrink-0"
-                  >
-                    <ArrowRight size={18} />
-                  </button>
-                )}
-                <div className="w-9 h-9 rounded-xl bg-purple-600/15 flex items-center justify-center text-purple-500 shrink-0">
-                  <Users size={18} />
+          <div className="max-w-7xl mx-auto h-14 flex items-center gap-2">
+            {searchOpen ? (
+              <>
+                <button
+                  type="button"
+                  onClick={closeSearchMode}
+                  aria-label="إغلاق البحث"
+                  className="w-10 h-10 rounded-xl bg-[#1a1a24] hover:bg-purple-600/15 flex items-center justify-center text-white transition cursor-pointer shrink-0"
+                >
+                  <ArrowRight size={18} />
+                </button>
+                <div className="relative flex-1 min-w-0">
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={characterSearch}
+                    onChange={(e) => setCharacterSearch(e.target.value)}
+                    placeholder="ابحث عن شخصية..."
+                    className="w-full h-10 bg-[#1a1a24] border border-white/10 focus:border-purple-500 rounded-xl pr-3.5 pl-9 text-sm text-white placeholder:text-neutral-400 focus:outline-none transition"
+                  />
+                  {characterSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setCharacterSearch('')}
+                      aria-label="مسح البحث"
+                      className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
+                    >
+                      <X size={16} />
+                    </button>
+                  )}
                 </div>
-                <div className="min-w-0">
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  {onBack && (
+                    <button
+                      type="button"
+                      onClick={onBack}
+                      aria-label="رجوع"
+                      className="w-10 h-10 rounded-xl bg-[#1a1a24] hover:bg-purple-600/15 flex items-center justify-center text-white transition cursor-pointer shrink-0"
+                    >
+                      <ArrowRight size={18} />
+                    </button>
+                  )}
                   <h1 className="text-base md:text-lg font-black tracking-tight text-white truncate">
                     الشخصيات
                   </h1>
                 </div>
-              </div>
 
-              <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
-            </div>
-
-            <div className="relative">
-              <input
-                type="text"
-                value={characterSearch}
-                onChange={(e) => setCharacterSearch(e.target.value)}
-                placeholder="ابحث بالعربية أو الإنجليزية (لوفي، غوجو، Levi)..."
-                className="w-full bg-[#1a1a24] border border-white/10 focus:border-purple-500 rounded-xl py-2.5 pr-10 pl-9 text-xs sm:text-sm text-white placeholder:text-neutral-400 focus:outline-none transition"
-              />
-              <Search
-                size={16}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none"
-              />
-              {characterSearch && (
-                <button
-                  type="button"
-                  onClick={() => setCharacterSearch('')}
-                  aria-label="مسح البحث"
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
-                >
-                  <X size={15} />
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-              {(
-                [
-                  { id: 'all', label: 'الأكثر شعبية' },
-                  { id: 'manga', label: 'شخصيات المانجا' },
-                  { id: 'main', label: 'أبطال رئيسيون' },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setCharFilter(f.id)}
-                  className={`min-h-[36px] px-3.5 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer shrink-0 border ${
-                    charFilter === f.id
-                      ? 'bg-purple-600 border-purple-600 text-white shadow-sm'
-                      : 'bg-[#12141c] border-white/10 text-neutral-300 hover:border-purple-500/40 hover:text-white'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-
-            {!characterSearch && (
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                <span className="text-[11px] font-bold text-neutral-400 shrink-0 pl-1">
-                  اقتراحات:
-                </span>
-                {QUICK_PICKS.map((pick) => (
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
-                    key={pick.query}
                     type="button"
-                    onClick={() => setCharacterSearch(pick.query)}
-                    className="min-h-[30px] px-2.5 rounded-lg bg-[#1a1a24] border border-white/10 hover:border-purple-500/50 text-[11px] font-bold text-neutral-300 hover:text-purple-400 whitespace-nowrap transition cursor-pointer shrink-0"
+                    onClick={() => setFilterOpen(true)}
+                    aria-label={`تصفية: ${activeFilterLabel}`}
+                    className={`h-10 px-3 rounded-xl flex items-center gap-1.5 text-xs font-black transition cursor-pointer border ${
+                      charFilter !== 'all'
+                        ? 'bg-purple-600 border-purple-600 text-white'
+                        : 'bg-[#1a1a24] border-white/10 text-neutral-200 hover:border-purple-500/40'
+                    }`}
                   >
-                    {pick.label}
+                    <SlidersHorizontal size={15} />
+                    <span>تصفية</span>
                   </button>
-                ))}
-              </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setSearchOpen(true)}
+                    aria-label="بحث"
+                    className="w-10 h-10 rounded-xl bg-[#1a1a24] border border-white/10 hover:border-purple-500/40 flex items-center justify-center text-neutral-200 hover:text-white transition cursor-pointer"
+                  >
+                    <Search size={17} />
+                  </button>
+
+                  <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -321,7 +328,7 @@ export default function CharactersView({
                       return (
                         <div
                           key={`${char.id}-${idx}`}
-                          onClick={() => setSelectedCharacter(char)}
+                          onClick={() => openCharacterScreen(char)}
                           className="cursor-pointer group flex items-stretch bg-[#12141c] hover:bg-[#1a1a24] border border-white/10 rounded-2xl overflow-hidden transition-all shadow-sm"
                         >
                           <div className="theme-keep-dark w-28 sm:w-32 shrink-0 relative overflow-hidden bg-neutral-900 self-stretch">
@@ -398,7 +405,7 @@ export default function CharactersView({
                     return (
                       <div
                         key={`${char.id}-${idx}`}
-                        onClick={() => setSelectedCharacter(char)}
+                        onClick={() => openCharacterScreen(char)}
                         className="theme-keep-dark cursor-pointer group relative aspect-[2/3] w-full bg-neutral-900 border-[0.5px] border-white/10 overflow-hidden"
                       >
                         <ContainedArtwork
@@ -478,24 +485,57 @@ export default function CharactersView({
           </div>
         </div>
 
-        <CharacterDetailsModal
-          character={selectedCharacter}
-          onClose={() => setSelectedCharacter(null)}
-          onAnimeClick={(targetId) => onAnimeClick?.(targetId)}
-          onMangaClick={(targetId) => onMangaClick?.(targetId)}
-          onOpenStoreItem={(searchQuery, itemType) => {
-            onNavigate?.('store', {
-              initialSearch: searchQuery,
-              initialTab:
-                itemType === 'avatar' ||
-                itemType === 'banner' ||
-                itemType === 'frame' ||
-                itemType === 'comment_card'
-                  ? itemType
-                  : 'avatar',
-            });
-          }}
-        />
+        {/* Clean Filter Sheet */}
+        {filterOpen && (
+          <ViewportPortal>
+            <div
+              onClick={() => setFilterOpen(false)}
+              className="fixed inset-0 z-[120] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                dir="rtl"
+                className="w-full sm:max-w-sm bg-[#12141c] border-t sm:border border-white/10 rounded-t-3xl sm:rounded-3xl p-4 pb-6 space-y-3 shadow-2xl"
+              >
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-black text-white">تصفية الشخصيات</h2>
+                  <button
+                    type="button"
+                    onClick={() => setFilterOpen(false)}
+                    aria-label="إغلاق"
+                    className="w-8 h-8 rounded-full bg-white/[0.06] flex items-center justify-center text-neutral-300 hover:text-white cursor-pointer"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  {CHAR_FILTER_OPTIONS.map((opt) => {
+                    const active = charFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setCharFilter(opt.id);
+                          setFilterOpen(false);
+                        }}
+                        className={`w-full h-11 px-4 rounded-xl flex items-center justify-between text-xs font-black transition cursor-pointer ${
+                          active
+                            ? 'bg-purple-600 text-white'
+                            : 'bg-[#1a1a24] text-neutral-200 hover:bg-purple-600/15'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        {active && <Check size={16} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </ViewportPortal>
+        )}
       </div>
     </PullToRefresh>
   );

@@ -551,6 +551,18 @@ service cloud.firestore {
       allow create: if isSignedIn();
       allow update, delete: if isOwner(userId) || isAdminAuth();
     }
+
+    match /users/{userId}/following/{targetUserId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isNotBanned() && isValidId(targetUserId)
+        && targetUserId != request.auth.uid
+        && incoming().keys().hasAll(['targetUserId', 'createdAt'])
+        && incoming().keys().hasOnly(['targetUserId', 'createdAt'])
+        && incoming().targetUserId == targetUserId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isOwner(userId);
+    }
     
     match /bannedUsers/{userId} {
       allow read: if true;
@@ -979,7 +991,7 @@ service cloud.firestore {
 
     function isValidCommunityPostCreate(data) {
       return data.keys().hasAll(['authorId', 'authorName', 'authorAvatar', 'category', 'content', 'isSpoiler', 'pinned', 'images', 'likesCount', 'commentsCount', 'reportsCount', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['authorId', 'authorName', 'authorAvatar', 'authorFrame', 'authorTitle', 'authorBadge', 'authorRole', 'category', 'content', 'isSpoiler', 'pinned', 'linkedWork', 'images', 'poll', 'likesCount', 'commentsCount', 'reportsCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'authorAvatar', 'authorFrame', 'authorTitle', 'authorBadge', 'authorRole', 'category', 'content', 'isSpoiler', 'pinned', 'linkedWork', 'images', 'poll', 'likesCount', 'dislikesCount', 'commentsCount', 'reportsCount', 'createdAt', 'updatedAt'])
         && data.authorId is string && data.authorId == request.auth.uid && data.authorId.size() <= 128
         && data.authorName is string && data.authorName.size() > 0 && data.authorName.size() <= 100
         && data.authorAvatar is string && data.authorAvatar.size() <= 800
@@ -1007,6 +1019,7 @@ service cloud.firestore {
           && data.poll.counts is list && data.poll.counts.size() == data.poll.options.size()
         ))
         && data.likesCount == 0
+        && (!data.keys().hasAny(['dislikesCount']) || data.dislikesCount == 0)
         && data.commentsCount == 0
         && data.reportsCount == 0
         && data.createdAt == request.time
@@ -1018,6 +1031,14 @@ service cloud.firestore {
       allow create: if isSignedIn() && isNotBanned() && isValidId(postId) && isValidCommunityPostCreate(incoming());
       allow update: if isSignedIn() && isValidId(postId) && isNotBanned() && (
         isModeratorAuth()
+        || (
+          existing().authorId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'category', 'isSpoiler', 'updatedAt'])
+          && incoming().content is string && incoming().content.size() <= 2000
+          && incoming().category is string && incoming().category in ['discussion', 'review', 'recommendation', 'question', 'theory']
+          && incoming().isSpoiler is bool
+          && incoming().updatedAt == request.time
+        )
         || (
           incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
           && incoming().likesCount is int && incoming().likesCount >= 0
@@ -1031,6 +1052,49 @@ service cloud.firestore {
               incoming().likesCount == existing().likesCount - 1
               && exists(/databases/$(database)/documents/communityPosts/$(postId)/likes/$(request.auth.uid))
               && !existsAfter(/databases/$(database)/documents/communityPosts/$(postId)/likes/$(request.auth.uid))
+            )
+          )
+        )
+        || (
+          incoming().diff(existing()).affectedKeys().hasOnly(['dislikesCount'])
+          && incoming().dislikesCount is int && incoming().dislikesCount >= 0
+          && (
+            (
+              ((!existing().keys().hasAny(['dislikesCount']) && incoming().dislikesCount == 1)
+                || (existing().keys().hasAny(['dislikesCount']) && incoming().dislikesCount == existing().dislikesCount + 1))
+              && !exists(/databases/$(database)/documents/communityPosts/$(postId)/dislikes/$(request.auth.uid))
+              && existsAfter(/databases/$(database)/documents/communityPosts/$(postId)/dislikes/$(request.auth.uid))
+            )
+            || (
+              existing().keys().hasAny(['dislikesCount'])
+              && incoming().dislikesCount == existing().dislikesCount - 1
+              && exists(/databases/$(database)/documents/communityPosts/$(postId)/dislikes/$(request.auth.uid))
+              && !existsAfter(/databases/$(database)/documents/communityPosts/$(postId)/dislikes/$(request.auth.uid))
+            )
+          )
+        )
+        || (
+          incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'dislikesCount'])
+          && incoming().likesCount is int && incoming().likesCount >= 0
+          && incoming().dislikesCount is int && incoming().dislikesCount >= 0
+          && (
+            (
+              incoming().likesCount == existing().likesCount + 1
+              && existing().keys().hasAny(['dislikesCount'])
+              && incoming().dislikesCount == existing().dislikesCount - 1
+              && !exists(/databases/$(database)/documents/communityPosts/$(postId)/likes/$(request.auth.uid))
+              && existsAfter(/databases/$(database)/documents/communityPosts/$(postId)/likes/$(request.auth.uid))
+              && exists(/databases/$(database)/documents/communityPosts/$(postId)/dislikes/$(request.auth.uid))
+              && !existsAfter(/databases/$(database)/documents/communityPosts/$(postId)/dislikes/$(request.auth.uid))
+            )
+            || (
+              incoming().likesCount == existing().likesCount - 1
+              && ((!existing().keys().hasAny(['dislikesCount']) && incoming().dislikesCount == 1)
+                || (existing().keys().hasAny(['dislikesCount']) && incoming().dislikesCount == existing().dislikesCount + 1))
+              && exists(/databases/$(database)/documents/communityPosts/$(postId)/likes/$(request.auth.uid))
+              && !existsAfter(/databases/$(database)/documents/communityPosts/$(postId)/likes/$(request.auth.uid))
+              && !exists(/databases/$(database)/documents/communityPosts/$(postId)/dislikes/$(request.auth.uid))
+              && existsAfter(/databases/$(database)/documents/communityPosts/$(postId)/dislikes/$(request.auth.uid))
             )
           )
         )
@@ -1053,6 +1117,17 @@ service cloud.firestore {
       allow delete: if isSignedIn() && (existing().authorId == request.auth.uid || isModeratorAuth());
 
       match /likes/{userId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && isNotBanned() && userId == request.auth.uid
+          && incoming().keys().hasAll(['userId', 'createdAt'])
+          && incoming().keys().hasOnly(['userId', 'createdAt'])
+          && incoming().userId == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isSignedIn() && userId == request.auth.uid;
+      }
+
+      match /dislikes/{userId} {
         allow read: if isSignedIn();
         allow create: if isSignedIn() && isNotBanned() && userId == request.auth.uid
           && incoming().keys().hasAll(['userId', 'createdAt'])

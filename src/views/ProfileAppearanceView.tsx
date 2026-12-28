@@ -17,6 +17,7 @@ import { db } from '../firebase';
 import { doc, updateDoc } from 'firebase/firestore';
 import {
   cleanTitleName,
+  evaluateSeasonalStoreItems,
   getAvatarShapeClass,
   getAvatarSizeClass,
   getBadgeRequirementDesc,
@@ -25,9 +26,12 @@ import {
 } from '../data/storeItems';
 import {
   getAllKnownStoreItems,
+  getPurchasedItemSnapshots,
   hasActiveAdTrial,
+  isStoreItemOwned,
   useStoreCatalog,
 } from '../services/storeCatalogService';
+import { clientCache } from '../utils/clientCache';
 import { CommentCardDecorLayer } from '../components/CommentCardVisual';
 import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
 import FrameArtworkLayer from '../components/FrameArtworkLayer';
@@ -48,27 +52,30 @@ export default function ProfileAppearanceView({
   const { resolveItem, customItems } = useStoreCatalog();
 
   const allCatalog = useMemo(() => {
-    return getAllKnownStoreItems();
-  }, [customItems]);
+    const cachedSeasonal = clientCache.get<any>('client_store_seasonal_v2');
+    const seasonal = cachedSeasonal ? evaluateSeasonalStoreItems(cachedSeasonal) : [];
+    const snapshots = getPurchasedItemSnapshots(user?.id);
+    return getAllKnownStoreItems(seasonal, snapshots);
+  }, [customItems, user?.id, userData?.purchasedItems?.length]);
 
   const equipped = useMemo(() => {
     return {
-      banner: resolveItem(userData?.equippedBanner),
-      avatar: resolveItem(userData?.equippedAvatar),
-      frame: resolveItem(userData?.equippedFrame),
-      aura: resolveItem(userData?.equippedAura),
-      commentCard: resolveItem(userData?.equippedCommentCard),
-      title: resolveItem(userData?.equippedTitle),
-      badge: resolveItem(userData?.equippedBadge),
+      banner: resolveItem(userData?.equippedBanner, allCatalog),
+      avatar: resolveItem(userData?.equippedAvatar, allCatalog),
+      frame: resolveItem(userData?.equippedFrame, allCatalog),
+      aura: resolveItem(userData?.equippedAura, allCatalog),
+      commentCard: resolveItem(userData?.equippedCommentCard, allCatalog),
+      title: resolveItem(userData?.equippedTitle, allCatalog),
+      badge: resolveItem(userData?.equippedBadge, allCatalog),
     };
-  }, [userData, resolveItem]);
+  }, [userData, resolveItem, allCatalog]);
 
   const ownedItems = useMemo(() => {
     const purchasedIds: string[] = Array.isArray(userData?.purchasedItems)
       ? userData.purchasedItems
       : [];
     return allCatalog.filter(
-      (i) => purchasedIds.includes(i.id) || hasActiveAdTrial(userData, i.id)
+      (i) => isStoreItemOwned(i, purchasedIds) || hasActiveAdTrial(userData, i.id)
     );
   }, [userData, allCatalog]);
 

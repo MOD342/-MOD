@@ -18,6 +18,7 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { resolveMediaAssetUrl } from '../utils/imageDownloadHelper';
 
 export type CommunityPostCategory =
   | 'discussion'
@@ -66,6 +67,7 @@ export interface CommunityPost {
   images: CommunityPostImage[];
   poll?: CommunityPoll | null;
   likesCount: number;
+  dislikesCount: number;
   commentsCount: number;
   reportsCount: number;
   createdAtMs: number;
@@ -202,14 +204,15 @@ function mapDocToPost(snap: QueryDocumentSnapshot): CommunityPost {
       .slice(0, MAX_POST_IMAGES)
       .map((img: any) => {
         const key = img && typeof img.key === 'string' ? String(img.key).trim().slice(0, 200) : '';
-        const derivedUrl = key
+        const rawUrl = key
           ? `/api/media/${key.replace(/^\/+/, '')}`
           : img && typeof img.url === 'string'
             ? String(img.url).trim().slice(0, 800)
             : '';
-        if (!derivedUrl || (!derivedUrl.startsWith('/api/media/') && !derivedUrl.startsWith('https://'))) {
+        if (!rawUrl || (!rawUrl.startsWith('/api/media/') && !rawUrl.startsWith('https://'))) {
           return null;
         }
+        const derivedUrl = rawUrl.startsWith('/api/media/') ? resolveMediaAssetUrl(rawUrl) : rawUrl;
         return {
           url: derivedUrl,
           ...(key ? { key } : {}),
@@ -220,6 +223,7 @@ function mapDocToPost(snap: QueryDocumentSnapshot): CommunityPost {
       .filter((x): x is CommunityPostImage => x !== null),
     poll,
     likesCount: Math.max(0, Number(d.likesCount || 0)),
+    dislikesCount: Math.max(0, Number(d.dislikesCount || 0)),
     commentsCount: Math.max(0, Number(d.commentsCount || 0)),
     reportsCount: Math.max(0, Number(d.reportsCount || 0)),
     createdAtMs: toTimestampMs(d.createdAt),
@@ -235,7 +239,7 @@ export interface R2StatusResult {
 
 export async function checkR2MediaStatus(): Promise<R2StatusResult> {
   try {
-    const res = await fetch('/api/media/status', { cache: 'no-store' });
+    const res = await fetch(resolveMediaAssetUrl('/api/media/status'), { cache: 'no-store' });
     if (!res.ok) return { configured: false, maxBytes: 1_800_000 };
     const json = await res.json().catch(() => null);
     return {
@@ -256,7 +260,7 @@ export async function uploadCompressedCommunityImage(file: File): Promise<Commun
   const form = new FormData();
   form.append('file', file, file.name);
 
-  const res = await fetch('/api/media/upload', {
+  const res = await fetch(resolveMediaAssetUrl('/api/media/upload'), {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
     body: form,
@@ -270,8 +274,9 @@ export async function uploadCompressedCommunityImage(file: File): Promise<Commun
           : 'تعذر رفع الصورة، حاول مرة أخرى.'),
     );
   }
+  const rawUrl = String(json.url);
   return {
-    url: String(json.url),
+    url: rawUrl.startsWith('/api/media/') ? resolveMediaAssetUrl(rawUrl) : rawUrl,
     key: json.key ? String(json.key) : undefined,
   };
 }
@@ -332,20 +337,27 @@ export async function fetchCommunityPosts(options?: {
 export async function fetchUserPostInteractions(
   postIds: string[],
   userId?: string | null,
-): Promise<{ likedIds: Set<string>; votesByPost: Record<string, number> }> {
+): Promise<{
+  likedIds: Set<string>;
+  dislikedIds: Set<string>;
+  votesByPost: Record<string, number>;
+}> {
   const likedIds = new Set<string>();
+  const dislikedIds = new Set<string>();
   const votesByPost: Record<string, number> = {};
-  if (!userId || postIds.length === 0) return { likedIds, votesByPost };
+  if (!userId || postIds.length === 0) return { likedIds, dislikedIds, votesByPost };
 
-  // Check only visible batch (bounded <= 15) in parallel
+  // Check only visible batch (bounded <= 20) in parallel
   const slice = postIds.slice(0, 20);
   await Promise.allSettled(
     slice.map(async (postId) => {
-      const [likeSnap, voteSnap] = await Promise.all([
+      const [likeSnap, dislikeSnap, voteSnap] = await Promise.all([
         getDoc(doc(db, 'communityPosts', postId, 'likes', userId)).catch(() => null),
+        getDoc(doc(db, 'communityPosts', postId, 'dislikes', userId)).catch(() => null),
         getDoc(doc(db, 'communityPosts', postId, 'votes', userId)).catch(() => null),
       ]);
       if (likeSnap?.exists()) likedIds.add(postId);
+      if (dislikeSnap?.exists()) dislikedIds.add(postId);
       if (voteSnap?.exists()) {
         const idx = Number(voteSnap.data()?.optionIndex);
         if (Number.isInteger(idx) && idx >= 0 && idx < MAX_POLL_OPTIONS) {
@@ -354,7 +366,7 @@ export async function fetchUserPostInteractions(
       }
     }),
   );
-  return { likedIds, votesByPost };
+  return { likedIds, dislikedIds, votesByPost };
 }
 
 export interface CreateCommunityPostInput {
@@ -422,6 +434,7 @@ export async function createCommunityPost(input: CreateCommunityPostInput): Prom
     images: cleanImages,
     poll,
     likesCount: 0,
+    dislikesCount: 0,
     commentsCount: 0,
     reportsCount: 0,
     createdAt: serverTimestamp(),
@@ -446,12 +459,13 @@ export async function createCommunityPost(input: CreateCommunityPostInput): Prom
       linkedWork,
       images: cleanImages.map((img) => ({
         key: img.key,
-        url: `/api/media/${img.key}`,
+        url: resolveMediaAssetUrl(`/api/media/${img.key}`),
         ...(typeof img.width === 'number' ? { width: img.width } : {}),
         ...(typeof img.height === 'number' ? { height: img.height } : {}),
       })),
       poll,
       likesCount: 0,
+      dislikesCount: 0,
       commentsCount: 0,
       reportsCount: 0,
       createdAtMs: Date.now(),
@@ -615,6 +629,99 @@ export async function toggleCommunityPostPin(postId: string, nextPinned: boolean
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `communityPosts/${postId}`);
+  }
+}
+
+export async function setCommunityPostReaction(
+  postId: string,
+  userId: string,
+  prevReaction: 'like' | 'dislike' | null,
+  nextReaction: 'like' | 'dislike' | null,
+): Promise<void> {
+  if (prevReaction === nextReaction) return;
+  const postRef = doc(db, 'communityPosts', postId);
+  const likeRef = doc(db, 'communityPosts', postId, 'likes', userId);
+  const dislikeRef = doc(db, 'communityPosts', postId, 'dislikes', userId);
+  const batch = writeBatch(db);
+  const updates: Record<string, any> = {};
+
+  if (prevReaction === 'like') {
+    batch.delete(likeRef);
+    updates.likesCount = increment(-1);
+  } else if (prevReaction === 'dislike') {
+    batch.delete(dislikeRef);
+    updates.dislikesCount = increment(-1);
+  }
+
+  if (nextReaction === 'like') {
+    batch.set(likeRef, { userId, createdAt: serverTimestamp() });
+    updates.likesCount = increment(1);
+  } else if (nextReaction === 'dislike') {
+    batch.set(dislikeRef, { userId, createdAt: serverTimestamp() });
+    updates.dislikesCount = increment(1);
+  }
+
+  batch.update(postRef, updates);
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `communityPosts/${postId}`);
+  }
+}
+
+export async function updateCommunityPost(
+  postId: string,
+  input: { content: string; category: CommunityPostCategory; isSpoiler: boolean },
+): Promise<void> {
+  const cleanContent = input.content.trim().slice(0, MAX_POST_CONTENT_LEN);
+  try {
+    await updateDoc(doc(db, 'communityPosts', postId), {
+      content: cleanContent,
+      category: input.category,
+      isSpoiler: Boolean(input.isSpoiler),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `communityPosts/${postId}`);
+  }
+}
+
+export async function fetchUserFollowingSet(
+  userId: string,
+  authorIds: string[],
+): Promise<Set<string>> {
+  const result = new Set<string>();
+  const unique = Array.from(new Set(authorIds.filter((id) => id && id !== userId))).slice(0, 20);
+  if (!userId || unique.length === 0) return result;
+  await Promise.allSettled(
+    unique.map(async (targetId) => {
+      const snap = await getDoc(doc(db, 'users', userId, 'following', targetId)).catch(() => null);
+      if (snap?.exists()) result.add(targetId);
+    }),
+  );
+  return result;
+}
+
+export async function toggleFollowUser(
+  userId: string,
+  targetUserId: string,
+  currentlyFollowing: boolean,
+): Promise<boolean> {
+  if (!userId || !targetUserId || userId === targetUserId) return currentlyFollowing;
+  const ref = doc(db, 'users', userId, 'following', targetUserId);
+  try {
+    if (currentlyFollowing) {
+      await deleteDoc(ref);
+      return false;
+    }
+    const { setDoc } = await import('firebase/firestore');
+    await setDoc(ref, {
+      targetUserId,
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${userId}/following/${targetUserId}`);
   }
 }
 

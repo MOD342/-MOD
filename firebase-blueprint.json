@@ -514,6 +514,7 @@
         "images": { "type": "array", "maxItems": 2 },
         "poll": { "type": "object" },
         "likesCount": { "type": "number" },
+        "dislikesCount": { "type": "number" },
         "commentsCount": { "type": "number" },
         "reportsCount": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -558,6 +559,26 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "optionIndex", "createdAt"]
+    },
+    "CommunityDislike": {
+      "title": "CommunityDislike",
+      "description": "Per-user dislike marker on a CommunityPost",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "UserFollowing": {
+      "title": "UserFollowing",
+      "description": "Follow marker stored inside the follower user's subcollection",
+      "type": "object",
+      "properties": {
+        "targetUserId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetUserId", "createdAt"]
     }
   },
   "firestore": {
@@ -689,9 +710,17 @@
       "schema": "CommunityLike",
       "description": "Per-user like state on a community post"
     },
+    "/communityPosts/{postId}/dislikes/{userId}": {
+      "schema": "CommunityDislike",
+      "description": "Per-user dislike state on a community post"
+    },
     "/communityPosts/{postId}/votes/{userId}": {
       "schema": "CommunityVote",
       "description": "Per-user single poll vote on a community post"
+    },
+    "/users/{userId}/following/{targetUserId}": {
+      "schema": "UserFollowing",
+      "description": "Users followed by userId"
     }
   }
 }

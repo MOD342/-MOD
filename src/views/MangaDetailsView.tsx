@@ -1005,7 +1005,7 @@ export default function MangaDetailsView({
           {activeTab === 'info' && (
             <div className="space-y-5">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                <div className="lg:col-span-8 bg-[#0f0f13] rounded-2xl p-4 sm:p-5 space-y-3">
+                <div className="lg:col-span-8 py-2 space-y-2.5 border-b border-white/10 lg:border-b-0">
                   <h2 className="text-sm font-black text-white">القصة</h2>
                   {(() => {
                     const rawDesc = cleanMangaDescription(manga.description);

@@ -55,6 +55,10 @@ import {
 import {
   useStoreCatalog,
   getAllKnownStoreItems,
+  getEquivalentStoreItemIds,
+  isStoreItemOwned,
+  savePurchasedItemSnapshot,
+  getPurchasedItemSnapshots,
   isUserVipActive,
   hasActiveAdTrial,
   isAdTrialEligibleItem,
@@ -163,7 +167,20 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
   const [accessFilter, setAccessFilter] = useState<'all' | 'vip' | 'paid'>('all');
   const [directOrderItem, setDirectOrderItem] = useState<StoreItem | null>(null);
   const [purchasing, setPurchasing] = useState<string | null>(null);
+  const [justPurchasedIds, setJustPurchasedIds] = useState<string[]>([]);
   const isPurchasingRef = useRef(false);
+
+  const effectivePurchasedItems = useMemo(() => {
+    const merged = new Set<string>(purchasedItems);
+    justPurchasedIds.forEach((id) => merged.add(id));
+    return Array.from(merged);
+  }, [purchasedItems, justPurchasedIds]);
+
+  const [snapshotVersion, setSnapshotVersion] = useState(0);
+  const purchasedSnapshots = useMemo(
+    () => getPurchasedItemSnapshots(user?.id),
+    [user?.id, snapshotVersion, purchasedItems.length]
+  );
 
   // Seasonal Dynamic Store State (hydrate synchronously from clientCache to avoid loading flicker)
   const [seasonalItems, setSeasonalItems] = useState<StoreItem[]>(() => {
@@ -333,10 +350,23 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
     fetchSeasonalStore(false);
   }, [fetchSeasonalStore]);
 
-  // Combined catalog (base + seasonal + dynamic custom catalog, excluding legacy aura)
+  // Combined catalog (base + seasonal + dynamic custom catalog + saved owned snapshots, excluding legacy aura)
   const allCatalogItems = useMemo(() => {
-    return getAllKnownStoreItems(seasonalItems).filter((item) => item.type !== 'aura');
-  }, [seasonalItems, customItems]);
+    return getAllKnownStoreItems(seasonalItems, purchasedSnapshots).filter((item) => item.type !== 'aura');
+  }, [seasonalItems, customItems, purchasedSnapshots]);
+
+  // Back up owned items locally so retired seasonal SKUs never disappear from the user's bag
+  useEffect(() => {
+    if (!user?.id || effectivePurchasedItems.length === 0 || allCatalogItems.length === 0) return;
+    const ownedMatches = allCatalogItems.filter(
+      (item) =>
+        item.type !== 'booster' &&
+        item.type !== 'title' &&
+        item.type !== 'badge' &&
+        isStoreItemOwned(item, effectivePurchasedItems)
+    );
+    ownedMatches.forEach((item) => savePurchasedItemSnapshot(user.id, item));
+  }, [user?.id, effectivePurchasedItems, allCatalogItems]);
 
   // Publicly browseable items (excludes unlisted custom items tagged 'exclusive_gift')
   const publicBrowseItems = useMemo(() => {
@@ -371,15 +401,15 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
     setDisplayLimit(40);
   }, [activeTab, seasonalSubFilter, commentCardFilter, inventorySubTab, searchQuery, sortBy]);
 
-  // Check ownership, unlock, or active 24h ad-trial status
+  // Check ownership, unlock, or active 24h ad-trial status (alias-aware for seasonal <-> canonical IDs)
   const isItemOwnedOrUnlocked = useCallback(
     (item: StoreItem): boolean => {
       if (item.type === 'title') return isTitleUnlocked(item, userData);
       if (item.type === 'badge') return isBadgeUnlocked(item.id, userData);
       if (item.type === 'booster') return false;
-      return purchasedItems.includes(item.id);
+      return isStoreItemOwned(item, effectivePurchasedItems);
     },
-    [userData, purchasedItems]
+    [userData, effectivePurchasedItems]
   );
 
   const isItemTrialActive = useCallback(
@@ -398,23 +428,25 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
   );
 
   const hasAnyInventoryOrTrial = useMemo(() => {
-    if (purchasedItems.length > 0) return true;
+    if (effectivePurchasedItems.length > 0) return true;
     const trials = userData?.adTrialItems;
     if (!trials || typeof trials !== 'object') return false;
     const now = Date.now();
     return Object.values(trials).some((exp) => Number(exp) > now);
-  }, [purchasedItems, userData]);
+  }, [effectivePurchasedItems, userData]);
 
   const isItemEquipped = useCallback(
     (item: StoreItem): boolean => {
-      return [
+      const equivIds = getEquivalentStoreItemIds(item.id);
+      const equippedIds = [
         equippedAvatarId,
         equippedBannerId,
         equippedFrameId,
         equippedCommentCardId,
         equippedTitleId,
         equippedBadgeId,
-      ].includes(item.id);
+      ].filter(Boolean) as string[];
+      return equippedIds.some((eq) => equivIds.includes(eq));
     },
     [
       equippedAvatarId,
@@ -620,7 +652,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
     }
     const { price: effectivePrice } = getEffectivePrice(item);
     if (!user || coins < effectivePrice || isPurchasingRef.current) return;
-    if (item.type !== 'booster' && purchasedItems.includes(item.id)) return;
+    if (item.type !== 'booster' && isStoreItemOwned(item, effectivePurchasedItems)) return;
     if (item.vipOnly && !isVip && !isStaffGiftPrivileged) {
       setActiveTab('offers');
       showToast('error', 'هذا العنصر مخصص لأعضاء VIP — يمكنك الترقية من هنا.');
@@ -657,6 +689,9 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
       } else {
         updates.purchasedItems = arrayUnion(item.id);
         await updateDoc(doc(db, 'users', user.id), updates);
+        setJustPurchasedIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]));
+        savePurchasedItemSnapshot(user.id, item);
+        setSnapshotVersion((v) => v + 1);
         setPreviewItem(item);
         showToast('success', `تم شراء "${item.name}" بنجاح`);
       }
@@ -742,7 +777,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
     if (isStaffGiftPrivileged) {
       setGiftMode('admin_free');
     } else if (
-      purchasedItems.includes(item.id) &&
+      isStoreItemOwned(item, effectivePurchasedItems) &&
       item.type !== 'title' &&
       item.type !== 'badge'
     ) {
@@ -797,7 +832,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
     const { price: effectivePrice } = getEffectivePrice(giftModalItem);
     const recipientOwned: string[] = selectedRecipient.purchasedItems || [];
 
-    if (recipientOwned.includes(giftModalItem.id)) {
+    if (isStoreItemOwned(giftModalItem, recipientOwned)) {
       showToast('error', 'هذا العضو يمتلك هذا العنصر بالفعل.');
       return;
     }
@@ -813,7 +848,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
         ? 'admin_free'
         : giftMode === 'transfer_owned' &&
             !isExclusiveLocked &&
-            purchasedItems.includes(giftModalItem.id) &&
+            isStoreItemOwned(giftModalItem, effectivePurchasedItems) &&
             giftModalItem.type !== 'title' &&
             giftModalItem.type !== 'badge'
           ? 'transfer_owned'
@@ -848,11 +883,12 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
       const recipientRef = doc(db, 'users', selectedRecipient.id);
 
       if (activeMode === 'transfer_owned') {
+        const equivIds = getEquivalentStoreItemIds(giftModalItem.id);
         const senderUpdates: Record<string, any> = {
-          purchasedItems: arrayRemove(giftModalItem.id),
+          purchasedItems: arrayRemove(...equivIds),
         };
         const equipKey = getEquipFieldKey(giftModalItem.type);
-        if (equipKey && userData?.[equipKey] === giftModalItem.id) {
+        if (equipKey && userData?.[equipKey] && equivIds.includes(userData[equipKey])) {
           senderUpdates[equipKey] = null;
         }
         batch.update(senderRef, senderUpdates);
@@ -882,8 +918,12 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
 
       await batch.commit();
 
-      if (activeMode === 'transfer_owned' && previewItem?.id === giftModalItem.id) {
-        setPreviewItem(null);
+      if (activeMode === 'transfer_owned') {
+        const equivIds = getEquivalentStoreItemIds(giftModalItem.id);
+        setJustPurchasedIds((prev) => prev.filter((id) => !equivIds.includes(id)));
+        if (previewItem && equivIds.includes(previewItem.id)) {
+          setPreviewItem(null);
+        }
       }
 
       await notificationsService.createUserNotification(selectedRecipient.id, {
@@ -1569,7 +1609,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                   className="min-h-[42px] px-5 rounded-xl bg-white text-black hover:bg-neutral-200 text-xs font-bold inline-flex items-center gap-2 transition cursor-pointer"
                 >
                   <Gift size={15} />
-                  <span>فتح حقيبتي واستخدام الهدايا ({purchasedItems.length})</span>
+                  <span>فتح حقيبتي واستخدام الهدايا ({effectivePurchasedItems.length})</span>
                 </button>
               </div>
             )}
@@ -2331,7 +2371,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
 
               {/* Mode Selector (Staff Free Grant / Transfer Owned Bag Item / Coin Purchase Gift) */}
               {(isStaffGiftPrivileged ||
-                (purchasedItems.includes(giftModalItem.id) &&
+                (isStoreItemOwned(giftModalItem, effectivePurchasedItems) &&
                   giftModalItem.type !== 'title' &&
                   giftModalItem.type !== 'badge')) && (
                 <div className="flex flex-wrap gap-1.5">
@@ -2345,7 +2385,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                       منح إداري مجاني
                     </button>
                   )}
-                  {purchasedItems.includes(giftModalItem.id) &&
+                  {isStoreItemOwned(giftModalItem, effectivePurchasedItems) &&
                     !giftModalItem.vipOnly &&
                     !giftModalItem.realPriceLabel &&
                     giftModalItem.type !== 'title' &&
