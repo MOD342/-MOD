@@ -200,13 +200,24 @@ function mapDocToPost(snap: QueryDocumentSnapshot): CommunityPost {
     linkedWork,
     images: rawImages
       .slice(0, MAX_POST_IMAGES)
-      .filter((img: any) => img && typeof img.url === 'string' && (img.url.startsWith('/api/media/') || img.url.startsWith('https://')))
-      .map((img: any) => ({
-        url: String(img.url).slice(0, 800),
-        key: img.key ? String(img.key).slice(0, 200) : undefined,
-        width: typeof img.width === 'number' ? img.width : undefined,
-        height: typeof img.height === 'number' ? img.height : undefined,
-      })),
+      .map((img: any) => {
+        const key = img && typeof img.key === 'string' ? String(img.key).trim().slice(0, 200) : '';
+        const derivedUrl = key
+          ? `/api/media/${key.replace(/^\/+/, '')}`
+          : img && typeof img.url === 'string'
+            ? String(img.url).trim().slice(0, 800)
+            : '';
+        if (!derivedUrl || (!derivedUrl.startsWith('/api/media/') && !derivedUrl.startsWith('https://'))) {
+          return null;
+        }
+        return {
+          url: derivedUrl,
+          ...(key ? { key } : {}),
+          ...(typeof img.width === 'number' ? { width: img.width } : {}),
+          ...(typeof img.height === 'number' ? { height: img.height } : {}),
+        };
+      })
+      .filter((x): x is CommunityPostImage => x !== null),
     poll,
     likesCount: Math.max(0, Number(d.likesCount || 0)),
     commentsCount: Math.max(0, Number(d.commentsCount || 0)),
@@ -365,8 +376,7 @@ export interface CreateCommunityPostInput {
 export async function createCommunityPost(input: CreateCommunityPostInput): Promise<CommunityPost> {
   const cleanContent = input.content.trim().slice(0, MAX_POST_CONTENT_LEN);
   const cleanImages = (input.images || []).slice(0, MAX_POST_IMAGES).map((img) => ({
-    url: String(img.url || '').slice(0, 800),
-    ...(img.key ? { key: String(img.key).slice(0, 200) } : {}),
+    key: String(img.key || img.url.replace(/^\/api\/media\//, '')).replace(/^\/+/, '').slice(0, 200),
     ...(typeof img.width === 'number' ? { width: Math.round(img.width) } : {}),
     ...(typeof img.height === 'number' ? { height: Math.round(img.height) } : {}),
   }));
@@ -434,7 +444,12 @@ export async function createCommunityPost(input: CreateCommunityPostInput): Prom
       isSpoiler: payload.isSpoiler,
       pinned: false,
       linkedWork,
-      images: cleanImages,
+      images: cleanImages.map((img) => ({
+        key: img.key,
+        url: `/api/media/${img.key}`,
+        ...(typeof img.width === 'number' ? { width: img.width } : {}),
+        ...(typeof img.height === 'number' ? { height: img.height } : {}),
+      })),
       poll,
       likesCount: 0,
       commentsCount: 0,

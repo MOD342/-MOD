@@ -933,7 +933,7 @@ const clientEdgeFetcher: EdgeSourceFetcher = async (targetUrl, init) => {
         }
       }
       const ok = status >= 200 && status < 400;
-      if (knownSourceId) {
+      if (knownSourceId && !init?.skipCircuitTrip) {
         if (ok) recordSourceSuccess(knownSourceId, safeParsed.origin, Date.now() - startedAt);
         else if (status >= 500 || status === 403 || status === 429) {
           recordSourceFailure(knownSourceId, safeParsed.origin, status);
@@ -948,7 +948,7 @@ const clientEdgeFetcher: EdgeSourceFetcher = async (targetUrl, init) => {
       };
     }
   } catch (err) {
-    if (knownSourceId) recordSourceFailure(knownSourceId, safeParsed.origin, err);
+    if (knownSourceId && !init?.skipCircuitTrip) recordSourceFailure(knownSourceId, safeParsed.origin, err);
   }
 
   if (method === 'GET') {
@@ -972,7 +972,7 @@ const clientEdgeFetcher: EdgeSourceFetcher = async (targetUrl, init) => {
     });
     clearTimeout(timer);
     const text = method === 'HEAD' ? '' : await res.text().catch(() => '');
-    if (knownSourceId) {
+    if (knownSourceId && !init?.skipCircuitTrip) {
       if (res.ok) recordSourceSuccess(knownSourceId, safeParsed.origin, Date.now() - startedAt);
       else if (res.status >= 500 || res.status === 403 || res.status === 429) {
         recordSourceFailure(knownSourceId, safeParsed.origin, res.status);
@@ -980,7 +980,7 @@ const clientEdgeFetcher: EdgeSourceFetcher = async (targetUrl, init) => {
     }
     return { ok: res.ok, status: res.status, url: res.url || safeParsed.toString(), text };
   } catch (err) {
-    if (knownSourceId) recordSourceFailure(knownSourceId, safeParsed.origin, err);
+    if (knownSourceId && !init?.skipCircuitTrip) recordSourceFailure(knownSourceId, safeParsed.origin, err);
     return { ok: false, status: 502, url: safeParsed.toString(), text: '' };
   }
 };

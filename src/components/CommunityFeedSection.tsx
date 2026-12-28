@@ -402,22 +402,6 @@ export default function CommunityFeedSection({
         </div>
       </div>
 
-      {/* شريط دعوة سريع للمشاركة */}
-      <button
-        type="button"
-        onClick={handleOpenComposer}
-        className="w-full flex items-center gap-3 p-3 rounded-2xl bg-[#12141c] hover:bg-[#1a1a24] border border-white/10 transition cursor-pointer text-right"
-      >
-        <div className="w-9 h-9 rounded-xl bg-purple-600 text-white flex items-center justify-center shrink-0">
-          <Plus size={18} />
-        </div>
-        <span className="text-xs sm:text-sm font-bold text-neutral-300 flex-1">
-          {user
-            ? 'شارك نقاشاً، مراجعة، أو أرفق أنمي/مانجا مع صورة مضغوطة...'
-            : 'سجّل دخولك للنشر والمشاركة مع أعضاء المجتمع...'}
-        </span>
-      </button>
-
       {/* المحتوى */}
       {loading ? (
         <div className="space-y-3">

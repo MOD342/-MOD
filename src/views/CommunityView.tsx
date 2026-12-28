@@ -447,7 +447,7 @@ export default function CommunityView({
         <div
           ref={communityHeaderRef}
           style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-          className={`sticky top-0 z-30 bg-[#12141c]/95 backdrop-blur-md border-b border-white/10 px-4 pb-2.5 ${
+          className={`sticky top-0 z-30 bg-[#060608]/90 backdrop-blur-md border-b border-white/10 px-4 pb-2.5 ${
             autoHideCommunityHeader
               ? `transition-[transform,opacity] duration-200 will-change-transform ${
                   showCommunityHeader

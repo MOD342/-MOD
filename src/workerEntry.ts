@@ -107,7 +107,12 @@ export interface WorkerEnv extends EdgeFcmEnv {
       size?: number;
       httpMetadata?: { contentType?: string; cacheControl?: string };
     } | null>;
-    delete(key: string): Promise<void>;
+    delete(keys: string | string[]): Promise<void>;
+    list(options?: { prefix?: string; limit?: number; cursor?: string }): Promise<{
+      objects: Array<{ key: string; size: number; uploaded: Date }>;
+      truncated: boolean;
+      cursor?: string;
+    }>;
   };
 }
 
@@ -689,8 +694,36 @@ async function handleEdgeAdminRoutes(
       success: true,
       adminAuth: ctx,
       cacheStats: getEdgeCacheStats(),
+      r2Storage: lastScheduledJobStatus.r2Storage,
       schedulerJobs: [],
     });
+  }
+
+  if (pathname === '/api/admin/r2-status' && request.method === 'GET') {
+    if (ROLE_WEIGHT[ctx.role] < ROLE_WEIGHT.admin) {
+      return jsonResponse({ success: false, code: 'INSUFFICIENT_ROLE', message: 'متاح للمدير أو المالك فقط.' }, 403);
+    }
+    const refresh = new URL(request.url).searchParams.get('refresh') === '1';
+    if (!refresh && env.OTAKU_KV) {
+      const raw = await env.OTAKU_KV.get('r2_storage_status').catch(() => null);
+      if (raw) {
+        try {
+          return jsonResponse({ success: true, cached: true, status: JSON.parse(raw) });
+        } catch {
+          // fall through to live audit
+        }
+      }
+    }
+    const status = await enforceR2StorageCap(env, { dryRun: true });
+    return jsonResponse({ success: true, cached: false, status });
+  }
+
+  if (pathname === '/api/admin/r2-cleanup' && request.method === 'POST') {
+    if (ROLE_WEIGHT[ctx.role] < ROLE_WEIGHT.admin) {
+      return jsonResponse({ success: false, code: 'INSUFFICIENT_ROLE', message: 'متاح للمدير أو المالك فقط.' }, 403);
+    }
+    const status = await enforceR2StorageCap(env, { dryRun: false });
+    return jsonResponse({ success: true, status });
   }
 
   if (pathname === '/api/admin/secrets-status' && request.method === 'GET') {
@@ -2349,6 +2382,15 @@ type EdgeScheduledJobStatus = {
     degraded: number;
     error: string | null;
   };
+  r2Storage: {
+    ok: boolean;
+    totalBytes: number;
+    limitBytes: number;
+    objectCount: number;
+    deletedCount: number;
+    deletedBytes: number;
+    error: string | null;
+  };
   error: string | null;
 };
 
@@ -2375,12 +2417,25 @@ let lastScheduledJobStatus: EdgeScheduledJobStatus = {
     ok: false,
     total: 0,
     up: 0,
-    down: 0,
+    down: numberOrZero(0),
     degraded: 0,
+    error: null,
+  },
+  r2Storage: {
+    ok: false,
+    totalBytes: 0,
+    limitBytes: 6 * 1024 * 1024 * 1024,
+    objectCount: 0,
+    deletedCount: 0,
+    deletedBytes: 0,
     error: null,
   },
   error: null,
 };
+
+function numberOrZero(v: number): number {
+  return Number.isFinite(v) ? v : 0;
+}
 
 async function putCanonicalEdgeCacheIfCacheable(
   cfCache: any,
@@ -2443,6 +2498,15 @@ async function runEdgeScheduledMaintenance(env: WorkerEnv): Promise<void> {
     up: 0,
     down: 0,
     degraded: 0,
+    error: null,
+  };
+  const r2StorageStatus: EdgeScheduledJobStatus['r2Storage'] = {
+    ok: false,
+    totalBytes: 0,
+    limitBytes: R2_MAX_STORAGE_BYTES,
+    objectCount: 0,
+    deletedCount: 0,
+    deletedBytes: 0,
     error: null,
   };
   let topError: string | null = null;
@@ -2537,7 +2601,23 @@ async function runEdgeScheduledMaintenance(env: WorkerEnv): Promise<void> {
       }
     })();
 
-    await Promise.all([pushTask, warmTask, probeTask]);
+    // 4. Periodic R2 storage cap monitoring & oldest-file pruning (6 GB ceiling)
+    const r2Task = (async () => {
+      try {
+        const res = await enforceR2StorageCap(env, { dryRun: false });
+        r2StorageStatus.ok = res.ok;
+        r2StorageStatus.totalBytes = res.remainingBytes;
+        r2StorageStatus.limitBytes = res.limitBytes;
+        r2StorageStatus.objectCount = res.remainingObjects;
+        r2StorageStatus.deletedCount = res.deletedCount;
+        r2StorageStatus.deletedBytes = res.deletedBytes;
+        r2StorageStatus.error = res.error;
+      } catch (err: any) {
+        r2StorageStatus.error = err?.message || String(err);
+      }
+    })();
+
+    await Promise.all([pushTask, warmTask, probeTask, r2Task]);
   } catch (err: any) {
     topError = err?.message || String(err);
     console.warn('[ScheduledMaintenance] unexpected error:', err);
@@ -2549,12 +2629,13 @@ async function runEdgeScheduledMaintenance(env: WorkerEnv): Promise<void> {
       startedAt,
       finishedAt: new Date(finishedMs).toISOString(),
       durationMs: Math.max(0, finishedMs - startedMs),
-      ok: !topError && (cacheWarmStatus.ok || sourcesProbeStatus.ok || pushCronStatus.ok),
+      ok: !topError && (cacheWarmStatus.ok || sourcesProbeStatus.ok || pushCronStatus.ok || r2StorageStatus.ok),
       inFlight: false,
       skippedOverlap: false,
       pushCron: pushCronStatus,
       cacheWarm: cacheWarmStatus,
       sourcesProbe: sourcesProbeStatus,
+      r2Storage: r2StorageStatus,
       error: topError,
     };
     console.log(
@@ -2570,6 +2651,8 @@ async function runEdgeScheduledMaintenance(env: WorkerEnv): Promise<void> {
         sourcesUp: sourcesProbeStatus.up,
         sourcesDown: sourcesProbeStatus.down,
         pushOk: pushCronStatus.ok,
+        r2UsedMB: Math.round(r2StorageStatus.totalBytes / (1024 * 1024)),
+        r2Deleted: r2StorageStatus.deletedCount,
       }),
     );
   }
@@ -3017,6 +3100,134 @@ function detectSafeImageFormat(bytes: Uint8Array): { mime: 'image/webp' | 'image
 }
 
 const MAX_R2_IMAGE_BYTES = 1_800_000; // 1.8MB hard ceiling after local compression
+const R2_MAX_STORAGE_BYTES = 6 * 1024 * 1024 * 1024; // 6 GiB auto-prune ceiling (under 10 GB free tier)
+const R2_CLEANUP_BATCH_LIMIT = 500;
+const R2_LIST_MAX_PAGES = 50;
+
+interface R2StorageAuditResult {
+  ok: boolean;
+  configured: boolean;
+  totalBytes: number;
+  remainingBytes: number;
+  limitBytes: number;
+  objectCount: number;
+  remainingObjects: number;
+  deletedCount: number;
+  deletedBytes: number;
+  truncatedScan: boolean;
+  checkedAt: string;
+  error: string | null;
+}
+
+async function enforceR2StorageCap(
+  env: WorkerEnv,
+  options?: { dryRun?: boolean; maxBytes?: number },
+): Promise<R2StorageAuditResult> {
+  const limitBytes = options?.maxBytes && options.maxBytes > 0 ? options.maxBytes : R2_MAX_STORAGE_BYTES;
+  const checkedAt = new Date().toISOString();
+  if (!env.OTAKU_R2) {
+    return {
+      ok: false,
+      configured: false,
+      totalBytes: 0,
+      remainingBytes: 0,
+      limitBytes,
+      objectCount: 0,
+      remainingObjects: 0,
+      deletedCount: 0,
+      deletedBytes: 0,
+      truncatedScan: false,
+      checkedAt,
+      error: 'OTAKU_R2 is not bound',
+    };
+  }
+
+  const objects: Array<{ key: string; size: number; uploadedMs: number }> = [];
+  let cursor: string | undefined;
+  let totalBytes = 0;
+  let truncatedScan = false;
+
+  try {
+    for (let page = 0; page < R2_LIST_MAX_PAGES; page++) {
+      const listing = await env.OTAKU_R2.list({
+        prefix: 'community/',
+        limit: 1000,
+        ...(cursor ? { cursor } : {}),
+      });
+      for (const obj of listing.objects || []) {
+        const size = Math.max(0, Number(obj.size || 0));
+        const uploadedMs = obj.uploaded instanceof Date ? obj.uploaded.getTime() : Date.parse(String(obj.uploaded || '')) || 0;
+        totalBytes += size;
+        objects.push({ key: obj.key, size, uploadedMs });
+      }
+      if (!listing.truncated || !listing.cursor) break;
+      if (page === R2_LIST_MAX_PAGES - 1) truncatedScan = true;
+      cursor = listing.cursor;
+    }
+
+    let deletedCount = 0;
+    let deletedBytes = 0;
+    let remainingBytes = totalBytes;
+
+    if (!options?.dryRun && totalBytes > limitBytes) {
+      // Delete oldest images first until consumption is safely at or below 6 GiB
+      objects.sort((a, b) => a.uploadedMs - b.uploadedMs);
+      const keysToDelete: string[] = [];
+      for (const item of objects) {
+        if (remainingBytes <= limitBytes || keysToDelete.length >= R2_CLEANUP_BATCH_LIMIT) break;
+        keysToDelete.push(item.key);
+        remainingBytes -= item.size;
+        deletedBytes += item.size;
+      }
+
+      if (keysToDelete.length > 0) {
+        try {
+          await env.OTAKU_R2.delete(keysToDelete);
+        } catch {
+          for (const key of keysToDelete) {
+            await env.OTAKU_R2.delete(key).catch(() => null);
+          }
+        }
+        deletedCount = keysToDelete.length;
+      }
+    }
+
+    const result: R2StorageAuditResult = {
+      ok: true,
+      configured: true,
+      totalBytes,
+      remainingBytes: Math.max(0, remainingBytes),
+      limitBytes,
+      objectCount: objects.length,
+      remainingObjects: Math.max(0, objects.length - deletedCount),
+      deletedCount,
+      deletedBytes,
+      truncatedScan,
+      checkedAt,
+      error: null,
+    };
+
+    if (env.OTAKU_KV) {
+      await env.OTAKU_KV.put('r2_storage_status', JSON.stringify(result), { expirationTtl: 86400 }).catch(() => null);
+    }
+    return result;
+  } catch (err: any) {
+    return {
+      ok: false,
+      configured: true,
+      totalBytes,
+      remainingBytes: totalBytes,
+      limitBytes,
+      objectCount: objects.length,
+      remainingObjects: objects.length,
+      deletedCount: 0,
+      deletedBytes: 0,
+      truncatedScan,
+      checkedAt,
+      error: err?.message || String(err),
+    };
+  }
+}
 
 async function handleEdgeMediaUpload(request: Request, env: WorkerEnv): Promise<Response> {
   if (!env.OTAKU_R2) {
@@ -3149,7 +3360,12 @@ async function handleEdgeMediaGet(pathname: string, request: Request, env: Worke
   if (!env.OTAKU_R2) {
     return new Response('Media storage not configured', { status: 503, headers: EDGE_CORS_HEADERS });
   }
-  const rawKey = decodeURIComponent(pathname.slice('/api/media/'.length)).replace(/^\/+/, '');
+  let rawKey = '';
+  try {
+    rawKey = decodeURIComponent(pathname.slice('/api/media/'.length)).replace(/^\/+/, '');
+  } catch {
+    return new Response('Invalid media key', { status: 400, headers: EDGE_CORS_HEADERS });
+  }
   // Strict allowlist: only community/<uid>/<timestamp>-<hex>.(webp|jpg|png)
   if (!/^community\/[a-zA-Z0-9_-]{1,64}\/\d{10,16}-[a-f0-9]{8,24}\.(?:webp|jpg|png)$/i.test(rawKey)) {
     return new Response('Invalid media key', { status: 400, headers: EDGE_CORS_HEADERS });

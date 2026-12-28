@@ -82,6 +82,7 @@ export interface EdgeSourceFetchInit {
   body?: string;
   timeoutMs?: number;
   redirect?: 'follow' | 'manual' | 'error';
+  skipCircuitTrip?: boolean;
 }
 
 export interface EdgeSourceFetchResponse {
@@ -283,10 +284,12 @@ async function defaultEdgeFetcher(
       });
     } catch {}
     const text = init.method === 'HEAD' ? '' : await resp.text();
-    if (resp.ok) {
-      recordSourceSuccess(sourceId, safe.origin, Date.now() - startedAt);
-    } else if (resp.status >= 500 || resp.status === 403 || resp.status === 429) {
-      recordSourceFailure(sourceId, safe.origin, resp.status);
+    if (!init.skipCircuitTrip) {
+      if (resp.ok) {
+        recordSourceSuccess(sourceId, safe.origin, Date.now() - startedAt);
+      } else if (resp.status >= 500 || resp.status === 403 || resp.status === 429) {
+        recordSourceFailure(sourceId, safe.origin, resp.status);
+      }
     }
     return {
       ok: resp.ok,
@@ -297,7 +300,9 @@ async function defaultEdgeFetcher(
     };
   } catch (err) {
     clearTimeout(edgeTimerId);
-    recordSourceFailure(sourceId, safe.origin, err);
+    if (!init.skipCircuitTrip) {
+      recordSourceFailure(sourceId, safe.origin, err);
+    }
     throw err;
   }
 }
@@ -1622,111 +1627,119 @@ export async function extractAnime4upEpisodeServersEdge(
     if (watchItems.length === 0 && downloadItems.length === 0) return [];
 
     const baseEpUrl = epPageUrl.split('?')[0];
-    const [watchResolved, dlResolved] = await Promise.all([
-      Promise.allSettled(
-        watchItems.slice(0, 20).map(async ({ watchId, label }) => {
-          const postRes = await fetcher(`${baseEpUrl}?a4sl_media=1`, {
-            method: 'POST',
-            headers: {
-              Accept: 'application/json, text/plain, */*',
-              Referer: baseEpUrl,
-              'X-Requested-With': 'XMLHttpRequest',
-              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-            },
-            body: new URLSearchParams({ ep: episodeId, kind: 'watch', id: watchId }).toString(),
-            timeoutMs: 4200,
-          });
-          if (!postRes.ok || !postRes.text) return null;
-          let payload: { play?: string } | null = null;
+    const tasks: Array<() => Promise<EdgeSourceServer | null>> = [
+      ...watchItems.slice(0, 32).map(({ watchId, label }) => async () => {
+        const postRes = await fetcher(`${baseEpUrl}?a4sl_media=1`, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json, text/plain, */*',
+            Referer: baseEpUrl,
+            'X-Requested-With': 'XMLHttpRequest',
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          },
+          body: new URLSearchParams({ ep: episodeId, kind: 'watch', id: watchId }).toString(),
+          timeoutMs: 4200,
+          skipCircuitTrip: true,
+        });
+        if (!postRes.ok || !postRes.text) return null;
+        let payload: { play?: string } | null = null;
+        try {
+          payload = JSON.parse(postRes.text);
+        } catch {
+          return null;
+        }
+        let playUrl = String(payload?.play || '').replace(/\\\//g, '/').trim();
+        if (playUrl.startsWith('//')) playUrl = `https:${playUrl}`;
+        if (!playUrl || !parseSafeEdgePublicUrl(playUrl)) return null;
+        if (isAdShortenerUrl(playUrl) || isDeadLegacyHostUrl(playUrl)) return null;
+
+        const cleanedHint = label
+          .replace(/\b(?:FHD|HD|SD|1080p|720p|480p|360p)\b/gi, '')
+          .replace(/متعدد\s*الجودات/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const serverName = normalizeArabicHostName(cleanedHint, playUrl);
+        const quality: EdgeSourceServerQuality = isMultiQualityWatchHost(serverName, playUrl)
+          ? 'multi'
+          : mapHostQualityEdge(label);
+
+        return {
+          serverName,
+          url: playUrl,
+          type: 'iframe',
+          quality,
+          category: 'watch',
+          source: 'anime4up',
+        } as EdgeSourceServer;
+      }),
+      ...downloadItems.slice(0, 28).map(({ downloadId, label, qualityText }) => async () => {
+        const postRes = await fetcher(`${baseEpUrl}?a4sl_media=1`, {
+          method: 'POST',
+          redirect: 'manual',
+          headers: {
+            Accept: '*/*',
+            Referer: baseEpUrl,
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          },
+          body: new URLSearchParams({ ep: episodeId, kind: 'download', id: downloadId }).toString(),
+          timeoutMs: 4200,
+          skipCircuitTrip: true,
+        });
+        let dlUrl = String(postRes.headers?.location || '').trim();
+        if (!dlUrl && postRes.url && !/animee?4up\./i.test(postRes.url)) {
+          dlUrl = postRes.url.trim();
+        }
+        if (!dlUrl && postRes.text) {
           try {
-            payload = JSON.parse(postRes.text);
+            const json = JSON.parse(postRes.text);
+            dlUrl = String(json?.url || json?.download || json?.play || '').replace(/\\\//g, '/').trim();
           } catch {
-            return null;
+            const hrefM = postRes.text.match(/https?:\/\/[^\s"'<>]+/i);
+            if (hrefM && !/animee?4up\./i.test(hrefM[0])) dlUrl = hrefM[0];
           }
-          let playUrl = String(payload?.play || '').replace(/\\\//g, '/').trim();
-          if (playUrl.startsWith('//')) playUrl = `https:${playUrl}`;
-          if (!playUrl || !parseSafeEdgePublicUrl(playUrl)) return null;
-          if (isAdShortenerUrl(playUrl) || isDeadLegacyHostUrl(playUrl)) return null;
+        }
+        if (dlUrl.startsWith('//')) dlUrl = `https:${dlUrl}`;
+        if (!dlUrl || !parseSafeEdgePublicUrl(dlUrl)) return null;
+        if (/animee?4up\./i.test(dlUrl)) return null;
+        if (isAdShortenerUrl(dlUrl) || isDeadLegacyHostUrl(dlUrl)) return null;
 
-          const cleanedHint = label
-            .replace(/\b(?:FHD|HD|SD|1080p|720p|480p|360p)\b/gi, '')
-            .replace(/متعدد\s*الجودات/g, '')
-            .replace(/\s+/g, ' ')
-            .trim();
-          const serverName = normalizeArabicHostName(cleanedHint, playUrl);
-          const quality: EdgeSourceServerQuality = isMultiQualityWatchHost(serverName, playUrl)
-            ? 'multi'
-            : mapHostQualityEdge(label);
+        const cleanedHint = label
+          .replace(/\b(?:FHD|HD|SD|1080p|720p|480p|360p)\b/gi, '')
+          .replace(/متعدد\s*الجودات/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const serverName = normalizeArabicHostName(cleanedHint, dlUrl);
+        const quality: EdgeSourceServerQuality = isMultiQualityWatchHost(serverName, dlUrl)
+          ? 'multi'
+          : mapHostQualityEdge(`${qualityText} ${label}`);
 
-          return {
-            serverName,
-            url: playUrl,
-            type: 'iframe',
-            quality,
-            category: 'watch',
-            source: 'anime4up',
-          } as EdgeSourceServer;
-        }),
-      ),
-      Promise.allSettled(
-        downloadItems.slice(0, 24).map(async ({ downloadId, label, qualityText }) => {
-          const postRes = await fetcher(`${baseEpUrl}?a4sl_media=1`, {
-            method: 'POST',
-            redirect: 'manual',
-            headers: {
-              Accept: '*/*',
-              Referer: baseEpUrl,
-              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-            },
-            body: new URLSearchParams({ ep: episodeId, kind: 'download', id: downloadId }).toString(),
-            timeoutMs: 4200,
-          });
-          let dlUrl = String(postRes.headers?.location || '').trim();
-          if (!dlUrl && postRes.url && !/animee?4up\./i.test(postRes.url)) {
-            dlUrl = postRes.url.trim();
-          }
-          if (!dlUrl && postRes.text) {
-            try {
-              const json = JSON.parse(postRes.text);
-              dlUrl = String(json?.url || json?.download || json?.play || '').replace(/\\\//g, '/').trim();
-            } catch {
-              const hrefM = postRes.text.match(/https?:\/\/[^\s"'<>]+/i);
-              if (hrefM && !/animee?4up\./i.test(hrefM[0])) dlUrl = hrefM[0];
-            }
-          }
-          if (dlUrl.startsWith('//')) dlUrl = `https:${dlUrl}`;
-          if (!dlUrl || !parseSafeEdgePublicUrl(dlUrl)) return null;
-          if (/animee?4up\./i.test(dlUrl)) return null;
-          if (isAdShortenerUrl(dlUrl) || isDeadLegacyHostUrl(dlUrl)) return null;
-
-          const cleanedHint = label
-            .replace(/\b(?:FHD|HD|SD|1080p|720p|480p|360p)\b/gi, '')
-            .replace(/متعدد\s*الجودات/g, '')
-            .replace(/\s+/g, ' ')
-            .trim();
-          const serverName = normalizeArabicHostName(cleanedHint, dlUrl);
-          const quality: EdgeSourceServerQuality = isMultiQualityWatchHost(serverName, dlUrl)
-            ? 'multi'
-            : mapHostQualityEdge(`${qualityText} ${label}`);
-
-          return {
-            serverName,
-            url: dlUrl,
-            type: /\.(?:mp4|mkv)(?:$|[?#])/i.test(dlUrl) ? 'direct' : 'iframe',
-            quality,
-            category: 'download',
-            source: 'anime4up',
-          } as EdgeSourceServer;
-        }),
-      ),
-    ]);
+        return {
+          serverName,
+          url: dlUrl,
+          type: /\.(?:mp4|mkv)(?:$|[?#])/i.test(dlUrl) ? 'direct' : 'iframe',
+          quality,
+          category: 'download',
+          source: 'anime4up',
+        } as EdgeSourceServer;
+      }),
+    ];
 
     const out: EdgeSourceServer[] = [];
-    for (const r of [...watchResolved, ...dlResolved]) {
-      if (r.status === 'fulfilled' && r.value) {
-        out.push(r.value);
+    const MAX_CONCURRENCY = 6;
+    let nextIdx = 0;
+    const worker = async () => {
+      while (nextIdx < tasks.length) {
+        const idx = nextIdx++;
+        try {
+          const item = await tasks[idx]();
+          if (item) out.push(item);
+        } catch {
+          // Ignore individual server item failures so they don't abort the batch.
+        }
       }
-    }
+    };
+    const poolSize = Math.min(MAX_CONCURRENCY, tasks.length);
+    await Promise.all(Array.from({ length: poolSize }, () => worker()));
     return normalizeArabicServerList(out);
   } catch {
     return [];

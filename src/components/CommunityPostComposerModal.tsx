@@ -29,7 +29,6 @@ import {
 } from '../services/communityService';
 import {
   compressCommunityImage,
-  formatImageSize,
   type CompressedImageResult,
 } from '../utils/imageCompression';
 import CommunityWorkPickerModal from './CommunityWorkPickerModal';
@@ -253,7 +252,7 @@ export default function CommunityPostComposerModal({
                 className="w-full resize-none bg-[#1a1a24] border border-white/10 focus:border-purple-500 rounded-2xl p-3 text-sm text-white placeholder:text-neutral-400 focus:outline-none leading-relaxed"
               />
               <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400 px-1">
-                <span>يُسمح فقط بإرفاق الصور المضغوطة (JPG / PNG / WebP)</span>
+                <span>يُسمح فقط بإرفاق الصور (JPG / PNG / WebP)</span>
                 <span dir="ltr">
                   {content.length}/{MAX_POST_CONTENT_LEN}
                 </span>
@@ -322,12 +321,6 @@ export default function CommunityPostComposerModal({
                     >
                       <X size={14} />
                     </button>
-                    <div
-                      dir="ltr"
-                      className="absolute bottom-1.5 right-1.5 bg-black/80 text-emerald-400 text-[10px] font-black px-2 py-0.5 rounded-lg"
-                    >
-                      {formatImageSize(img.originalBytes)} → {formatImageSize(img.compressedBytes)}
-                    </div>
                   </div>
                 ))}
               </div>

@@ -48,5 +48,11 @@
       "binding": "OTAKU_KV",
       "id": "dd13dedb74b442298ee00a7c5c5432c2"
     }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "OTAKU_R2",
+      "bucket_name": "otakuhub-media"
+    }
   ]
 }

@@ -170,7 +170,7 @@ export default function CharactersView({
         <div
           ref={headerRef}
           style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-          className={`sticky top-0 z-30 bg-[#12141c]/95 backdrop-blur-md border-b border-white/10 px-4 pb-3 ${
+          className={`sticky top-0 z-30 bg-[#060608]/90 backdrop-blur-md border-b border-white/10 px-4 pb-3 ${
             autoHideHeader
               ? `transition-[transform,opacity] duration-200 will-change-transform ${
                   showHeader
@@ -242,27 +242,34 @@ export default function CharactersView({
                   key={f.id}
                   type="button"
                   onClick={() => setCharFilter(f.id)}
-                  className={`min-h-[36px] px-3.5 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer shrink-0 ${
+                  className={`min-h-[36px] px-3.5 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer shrink-0 border ${
                     charFilter === f.id
-                      ? 'bg-purple-600 text-white shadow-sm'
-                      : 'bg-[#1a1a24] text-neutral-300 hover:text-white'
+                      ? 'bg-purple-600 border-purple-600 text-white shadow-sm'
+                      : 'bg-[#12141c] border-white/10 text-neutral-300 hover:border-purple-500/40 hover:text-white'
                   }`}
                 >
                   {f.label}
                 </button>
               ))}
-              {!characterSearch &&
-                QUICK_PICKS.map((pick) => (
+            </div>
+
+            {!characterSearch && (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[11px] font-bold text-neutral-400 shrink-0 pl-1">
+                  اقتراحات:
+                </span>
+                {QUICK_PICKS.map((pick) => (
                   <button
                     key={pick.query}
                     type="button"
                     onClick={() => setCharacterSearch(pick.query)}
-                    className="min-h-[36px] px-3 rounded-xl bg-[#1a1a24] hover:bg-purple-600/15 text-xs font-bold text-neutral-300 hover:text-purple-500 whitespace-nowrap transition cursor-pointer shrink-0"
+                    className="min-h-[30px] px-2.5 rounded-lg bg-[#1a1a24] border border-white/10 hover:border-purple-500/50 text-[11px] font-bold text-neutral-300 hover:text-purple-400 whitespace-nowrap transition cursor-pointer shrink-0"
                   >
                     {pick.label}
                   </button>
                 ))}
-            </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -315,9 +322,9 @@ export default function CharactersView({
                         <div
                           key={`${char.id}-${idx}`}
                           onClick={() => setSelectedCharacter(char)}
-                          className="cursor-pointer group flex items-stretch bg-[#12141c] hover:bg-[#1a1a24] border border-white/5 rounded-2xl overflow-hidden transition-all shadow-sm"
+                          className="cursor-pointer group flex items-stretch bg-[#12141c] hover:bg-[#1a1a24] border border-white/10 rounded-2xl overflow-hidden transition-all shadow-sm"
                         >
-                          <div className="w-28 sm:w-32 shrink-0 relative overflow-hidden bg-neutral-900 self-stretch">
+                          <div className="theme-keep-dark w-28 sm:w-32 shrink-0 relative overflow-hidden bg-neutral-900 self-stretch">
                             <ContainedArtwork
                               src={char.imageUrl}
                               alt={char.name}
@@ -335,7 +342,7 @@ export default function CharactersView({
                           <div className="flex-1 min-w-0 p-3 flex flex-col justify-between text-right gap-2">
                             <div>
                               <h3
-                                className="text-sm sm:text-base font-black text-white group-hover:text-purple-500 transition-colors line-clamp-2 leading-snug"
+                                className="text-sm sm:text-base font-black text-white group-hover:text-purple-400 transition-colors line-clamp-2 leading-snug"
                                 dir="auto"
                               >
                                 {char.name}
@@ -348,25 +355,25 @@ export default function CharactersView({
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="bg-rose-500/15 text-rose-500 text-[10px] font-black px-2 py-0.5 rounded-md flex items-center gap-1">
-                                <Heart size={10} className="fill-rose-500" />
+                              <span className="bg-rose-500/15 text-rose-400 text-[10px] font-black px-2 py-0.5 rounded-md flex items-center gap-1">
+                                <Heart size={10} className="fill-current" />
                                 {favCount} معجب
                               </span>
                               {char.role && (
-                                <span className="bg-purple-600/15 text-purple-500 text-[10px] font-bold px-2 py-0.5 rounded-md">
+                                <span className="bg-purple-600/15 text-purple-400 text-[10px] font-bold px-2 py-0.5 rounded-md">
                                   {char.role}
                                 </span>
                               )}
                               {char.voiceActor?.name && (
                                 <span className="bg-[#1a1a24] text-neutral-300 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
-                                  <Mic size={10} className="text-sky-500" />
+                                  <Mic size={10} className="text-sky-400" />
                                   <span className="truncate max-w-[140px]">
                                     {char.voiceActor.name}
                                   </span>
                                 </span>
                               )}
                               {storeHits.length > 0 && (
-                                <span className="bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+                                <span className="bg-amber-500/15 text-amber-400 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
                                   <ShoppingBag size={10} />
                                   بالمتجر ({storeHits.length})
                                 </span>
@@ -392,7 +399,7 @@ export default function CharactersView({
                       <div
                         key={`${char.id}-${idx}`}
                         onClick={() => setSelectedCharacter(char)}
-                        className="theme-keep-dark cursor-pointer group relative aspect-[2/3] w-full bg-neutral-900 border-[0.5px] border-black/40 overflow-hidden"
+                        className="theme-keep-dark cursor-pointer group relative aspect-[2/3] w-full bg-neutral-900 border-[0.5px] border-white/10 overflow-hidden"
                       >
                         <ContainedArtwork
                           src={char.imageUrl}
