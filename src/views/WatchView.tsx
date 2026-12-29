@@ -1547,16 +1547,57 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     return score;
   };
 
-  const buildRankedExternalServers = (mode: 'play' | 'download') => {
+  const getQualityMatchScoreForExternal = (
+    rawQuality: string | undefined,
+    selectedQuality: 'auto' | 'FHD' | 'HD' | 'SD',
+  ): number => {
+    if (selectedQuality === 'auto') return 0;
+    const up = String(rawQuality || '').toUpperCase();
+    const tier =
+      up.includes('1080') || up.includes('FHD') || up.includes('FULL')
+        ? 'FHD'
+        : up.includes('480') || up.includes('360') || up.includes('SD') || up.includes('LOW')
+          ? 'SD'
+          : up.includes('720') || up.includes('HD')
+            ? 'HD'
+            : null;
+    if (!tier) return 80;
+    if (tier === selectedQuality) return 1000;
+    if (selectedQuality === 'FHD') return tier === 'HD' ? 450 : 200;
+    if (selectedQuality === 'HD') return tier === 'FHD' ? 480 : 440;
+    return tier === 'HD' ? 450 : 200;
+  };
+
+  const buildRankedExternalServers = (
+    mode: 'play' | 'download',
+    selectedQuality: 'auto' | 'FHD' | 'HD' | 'SD' = 'auto',
+  ) => {
     const primary = servers.filter((s) =>
       mode === 'download' ? s.category === 'download' : s.category !== 'download',
     );
     const secondary = servers.filter((s) =>
       mode === 'download' ? s.category !== 'download' : s.category === 'download',
     );
-    const sortFn = (a: any, b: any) =>
-      scoreServerForExternal(b.url, b.serverName, mode) - scoreServerForExternal(a.url, a.serverName, mode);
-    const ordered = [...primary.sort(sortFn), ...secondary.sort(sortFn)];
+    const sortFn = (a: any, b: any) => {
+      const qDiff =
+        getQualityMatchScoreForExternal(b.quality, selectedQuality) -
+        getQualityMatchScoreForExternal(a.quality, selectedQuality);
+      if (qDiff !== 0) return qDiff;
+      return scoreServerForExternal(b.url, b.serverName, mode) - scoreServerForExternal(a.url, a.serverName, mode);
+    };
+    const ordered =
+      selectedQuality !== 'auto'
+        ? [...servers].sort((a, b) => {
+            const qDiff =
+              getQualityMatchScoreForExternal(b.quality, selectedQuality) -
+              getQualityMatchScoreForExternal(a.quality, selectedQuality);
+            if (qDiff !== 0) return qDiff;
+            const catA = mode === 'download' ? (a.category === 'download' ? 1 : 0) : (a.category !== 'download' ? 1 : 0);
+            const catB = mode === 'download' ? (b.category === 'download' ? 1 : 0) : (b.category !== 'download' ? 1 : 0);
+            if (catB !== catA) return catB - catA;
+            return scoreServerForExternal(b.url, b.serverName, mode) - scoreServerForExternal(a.url, a.serverName, mode);
+          })
+        : [...primary.sort(sortFn), ...secondary.sort(sortFn)];
     const seen = new Set<string>();
     const unique: typeof ordered = [];
     for (const s of ordered) {
@@ -1572,9 +1613,12 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (launchingExternalPlayer) return;
     setQualityPickerMode(null);
     setActionNotice(null);
+    try {
+      localStorage.setItem('otakuhub_preferred_download_quality_v1', selectedQuality);
+    } catch {}
 
     // Strictly scan all episode servers independently — never follow the currently selected iframe server
-    const rankedServers = buildRankedExternalServers('play');
+    const rankedServers = buildRankedExternalServers('play', selectedQuality);
     const candidates = rankedServers.map((s) => String(s.url)).filter(Boolean);
 
     if (candidates.length === 0) {
@@ -1604,23 +1648,26 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       const data = await resp.json();
       const epTitle = `${unifiedAnimeTitle} - ${episode?.title || `الحلقة ${episode?.num || 1}`}`;
       if (data?.success && data?.streamUrl) {
-        if (selectedQuality !== 'auto' && data.resolvedQuality && data.resolvedQuality !== selectedQuality) {
+        if (
+          selectedQuality !== 'auto' &&
+          (data.usedFallbackQuality || (data.resolvedQuality && data.resolvedQuality !== selectedQuality))
+        ) {
           setActionNotice(`تم التشغيل بأقرب جودة متوفرة (${data.resolvedQuality}).`);
         }
         const targetUrl = resolveAbsoluteApiUrlForExternalIntent(data.streamUrl);
         await openExternalPlayer(targetUrl, epTitle, data.mimeType || 'video/*');
       } else {
-        const directFallback = candidates.find((u) => /\.(mp4|m3u8|mkv)(\?|$)/i.test(u));
+        const directFallback = rankedServers.find((s) => /\.(mp4|m3u8|mkv)(\?|$)/i.test(String(s.url || '')))?.url;
         if (directFallback) {
-          await openExternalPlayer(resolveAbsoluteApiUrlForExternalIntent(directFallback), epTitle, 'video/*');
+          await openExternalPlayer(resolveAbsoluteApiUrlForExternalIntent(String(directFallback)), epTitle, 'video/*');
         } else {
           setActionNotice('تعذر استخراج رابط تشغيل خارجي مباشر من السيرفرات المتاحة.');
         }
       }
     } catch {
-      const directFallback = candidates.find((u) => /\.(mp4|m3u8|mkv)(\?|$)/i.test(u));
+      const directFallback = rankedServers.find((s) => /\.(mp4|m3u8|mkv)(\?|$)/i.test(String(s.url || '')))?.url;
       if (directFallback) {
-        await openExternalPlayer(resolveAbsoluteApiUrlForExternalIntent(directFallback), unifiedAnimeTitle, 'video/*');
+        await openExternalPlayer(resolveAbsoluteApiUrlForExternalIntent(String(directFallback)), unifiedAnimeTitle, 'video/*');
       } else {
         setActionNotice('تعذر فتح المشغل الخارجي، يرجى المحاولة مجدداً.');
       }
@@ -1633,9 +1680,12 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     if (launchingExternalDownload) return;
     setQualityPickerMode(null);
     setActionNotice(null);
+    try {
+      localStorage.setItem('otakuhub_preferred_download_quality_v1', selectedQuality);
+    } catch {}
 
     // Strictly scan all download & watch servers independently — never follow the currently selected iframe server
-    const rankedServers = buildRankedExternalServers('download');
+    const rankedServers = buildRankedExternalServers('download', selectedQuality);
     const candidates = rankedServers.map((s) => String(s.url)).filter(Boolean);
 
     if (candidates.length === 0) {
@@ -1668,7 +1718,10 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         setActionNotice(data?.message || 'تعذر تجهيز رابط التنزيل الخارجي، يرجى المحاولة مجدداً.');
         return;
       }
-      if (data.usedFallbackQuality && data.resolvedQuality) {
+      if (
+        selectedQuality !== 'auto' &&
+        (data.usedFallbackQuality || (data.resolvedQuality && data.resolvedQuality !== selectedQuality))
+      ) {
         setActionNotice(`تم التوجيه بأقرب جودة متوفرة (${data.resolvedQuality}).`);
       }
       const filename = data.filename || `Anime-Ep-${episode?.num || 1}.mp4`;
@@ -1722,6 +1775,16 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       return;
     }
 
+    const qUp = String(choice.quality || '').toUpperCase();
+    const specificPreferredQuality: 'auto' | 'FHD' | 'HD' | 'SD' =
+      qUp.includes('1080') || qUp.includes('FHD')
+        ? 'FHD'
+        : qUp.includes('480') || qUp.includes('360') || qUp.includes('SD')
+          ? 'SD'
+          : qUp.includes('720') || qUp.includes('HD')
+            ? 'HD'
+            : 'auto';
+
     setDownloadingKey(choice.keyId);
     setLaunchingExternalDownload(true);
     try {
@@ -1731,6 +1794,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         body: JSON.stringify({
           url: choice.url,
           fallbackUrls: [],
+          serverCandidates: [{ url: choice.url, quality: choice.quality, serverName: choice.label }],
+          preferredQuality: specificPreferredQuality,
           title: anime?.englishTitle || anime?.title || 'Anime',
           ep: episode?.num || 1,
           preferExternal: true,
@@ -1759,6 +1824,13 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
 
   const handleQueueCurrentEpisode = () => {
     if (!episode) return;
+    let savedQuality: 'auto' | 'FHD' | 'HD' | 'SD' = 'auto';
+    try {
+      const raw = localStorage.getItem('otakuhub_preferred_download_quality_v1');
+      if (raw === 'auto' || raw === 'FHD' || raw === 'HD' || raw === 'SD') {
+        savedQuality = raw;
+      }
+    } catch {}
     void requestSystemStoragePermission();
     downloadManagerService.enqueueBatch(
       {
@@ -1779,7 +1851,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
           seasonNumber: watchSeasonNum,
         },
       ],
-      'auto',
+      savedQuality,
       'internal',
     );
     if (onOpenDownloads) {

@@ -93,7 +93,7 @@ const getClientOnmaOrigin = () => getPrimarySourceOrigin('onma', 'https://onma.m
 function inferClientKnownSourceId(hostname: string): string {
   const h = (hostname || '').toLowerCase();
   if (h.includes('okanime')) return 'okanime';
-  if (h.includes('animee4up') || h.includes('anime4up')) return 'anime4up';
+  if (h.includes('animee4up') || h.includes('anime4up') || h.includes('yxqyziq') || h.includes('xnvnex4')) return 'anime4up';
   if (h.includes('shahiid')) return 'shahiid';
   if (h.includes('myseed')) return 'myseed';
   if (h.includes('animerco')) return 'animerco';
@@ -4802,30 +4802,42 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         }
       }
       if (bodyObj?.url && !candidatesRaw.some((c) => c.url === bodyObj.url)) {
-        candidatesRaw.unshift({ url: String(bodyObj.url), quality: prefQuality });
+        candidatesRaw.unshift({ url: String(bodyObj.url) });
       }
       if (Array.isArray(bodyObj?.fallbackUrls)) {
         for (const u of bodyObj.fallbackUrls) {
           if (typeof u === 'string' && u && !candidatesRaw.some((c) => c.url === u)) {
-            candidatesRaw.push({ url: u, quality: 'HD' });
+            candidatesRaw.push({ url: u });
           }
         }
       }
 
       const normTier = (q?: string) => {
         const up = String(q || '').toUpperCase();
-        if (up.includes('1080') || up.includes('FHD')) return 'FHD';
-        if (up.includes('480') || up.includes('SD')) return 'SD';
+        if (up.includes('1080') || up.includes('FHD') || up.includes('FULL')) return 'FHD';
+        if (up.includes('480') || up.includes('360') || up.includes('SD') || up.includes('LOW')) return 'SD';
         if (up.includes('720') || up.includes('HD')) return 'HD';
         return 'AUTO';
       };
 
-      const scoreCandQuality = (q?: string) => {
-        if (prefQuality === 'AUTO') return 1;
-        return normTier(q) === normTier(prefQuality) ? 10 : 0;
+      const reqTier = normTier(prefQuality);
+      const scoreTierMatch = (tier: string): number => {
+        if (reqTier === 'AUTO') {
+          if (tier === 'FHD') return 120;
+          if (tier === 'HD') return 90;
+          if (tier === 'SD') return 50;
+          return 40;
+        }
+        if (tier === 'AUTO') return 80;
+        if (tier === reqTier) return 1000;
+        if (reqTier === 'FHD') return tier === 'HD' ? 450 : 200;
+        if (reqTier === 'HD') return tier === 'FHD' ? 480 : 440;
+        return tier === 'HD' ? 450 : 200;
       };
 
-      const sortedCands = [...candidatesRaw].sort((a, b) => scoreCandQuality(b.quality) - scoreCandQuality(a.quality));
+      const sortedCands = [...candidatesRaw].sort(
+        (a, b) => scoreTierMatch(normTier(b.quality)) - scoreTierMatch(normTier(a.quality)),
+      );
 
       const tryExtractDirectClient = async (
         targetUrl: string,
@@ -4837,11 +4849,10 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           });
           if (extracted.isDead || extracted.type === 'iframe') return null;
           const mediaSources = (extracted.sources || []).filter((s) => s.type === 'mp4' || s.type === 'hls');
-          const picked =
-            mediaSources.find((s) => prefQuality === 'FHD' && /1080|fhd|full/i.test(s.label)) ||
-            mediaSources.find((s) => prefQuality === 'SD' && /480|360|sd/i.test(s.label)) ||
-            mediaSources.find((s) => prefQuality === 'HD' && /720|hd/i.test(s.label)) ||
-            mediaSources[0];
+          const rankedSources = [...mediaSources].sort(
+            (a, b) => scoreTierMatch(normTier(b.label)) - scoreTierMatch(normTier(a.label)),
+          );
+          const picked = rankedSources[0];
           const finalUrl = picked?.file || extracted.directUrl;
           if (!finalUrl || !finalUrl.startsWith('http')) return null;
           const isHls = picked?.type === 'hls' || extracted.type === 'hls' || /\.m3u8(?:$|[?#])/i.test(finalUrl);
@@ -4857,18 +4868,18 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         }
       };
 
-      const reqTier = normTier(prefQuality);
       let fallbackResult: {
         extracted: NonNullable<Awaited<ReturnType<typeof tryExtractDirectClient>>>;
         cand: { url: string; quality?: string; serverName?: string };
         actualTier: string;
+        score: number;
       } | null = null;
 
-      for (const cand of sortedCands.slice(0, 8)) {
+      for (const cand of sortedCands.slice(0, 10)) {
         const extracted = await tryExtractDirectClient(cand.url);
         if (extracted?.directUrl) {
           const labelTier = normTier(extracted.actualLabel);
-          const actualTier = labelTier !== 'AUTO' ? labelTier : normTier(cand.quality || 'HD');
+          const actualTier = labelTier !== 'AUTO' ? labelTier : normTier(cand.quality);
           if (reqTier === 'AUTO' || actualTier === reqTier) {
             return createSimulatedResponse({
               success: true,
@@ -4877,14 +4888,15 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               externalDirectMime: extracted.mime,
               externalHeaders: extracted.refererHint ? { Referer: extracted.refererHint } : undefined,
               mode: extracted.mode,
-              resolvedQuality: actualTier === 'AUTO' ? '720p' : actualTier,
+              resolvedQuality: actualTier === 'AUTO' ? 'HD' : actualTier,
               usedFallbackQuality: false,
               serverName: cand.serverName || 'Direct',
               filename: `${rawTitle} - EP ${rawEp}.mp4`,
             });
           }
-          if (!fallbackResult) {
-            fallbackResult = { extracted, cand, actualTier };
+          const score = scoreTierMatch(actualTier);
+          if (!fallbackResult || score > fallbackResult.score) {
+            fallbackResult = { extracted, cand, actualTier, score };
           }
         }
       }
@@ -4898,7 +4910,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           externalDirectMime: extracted.mime,
           externalHeaders: extracted.refererHint ? { Referer: extracted.refererHint } : undefined,
           mode: extracted.mode,
-          resolvedQuality: actualTier === 'AUTO' ? '720p' : actualTier,
+          resolvedQuality: actualTier === 'AUTO' ? 'HD' : actualTier,
           usedFallbackQuality: reqTier !== 'AUTO' && reqTier !== actualTier,
           serverName: cand.serverName || 'Direct',
           filename: `${rawTitle} - EP ${rawEp}.mp4`,

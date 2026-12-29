@@ -786,6 +786,21 @@ class DownloadManagerService {
       const existing = existingIdx >= 0 ? nextItems[existingIdx] : null;
 
       if (existing && (existing.status === 'downloading' || existing.status === 'resolving' || existing.status === 'queued')) {
+        if (
+          existing.status === 'queued' &&
+          (existing.downloadedBytes || 0) === 0 &&
+          (existing.requestedQuality !== requestedQuality || existing.targetMode !== targetMode)
+        ) {
+          const updatedQueued: DownloadQueueItem = {
+            ...existing,
+            requestedQuality,
+            targetMode,
+          };
+          nextItems[existingIdx] = updatedQueued;
+          this.preResolvedCache.delete(existing.id);
+          added.push(updatedQueued);
+          continue;
+        }
         added.push(existing);
         continue;
       }
@@ -1956,7 +1971,23 @@ class DownloadManagerService {
         String(s?.serverName || '').trim().toLowerCase() === preferredSrvNorm;
       const dlServers = servers.filter((s) => s.category === 'download');
       const watchServers = servers.filter((s) => s.category !== 'download');
-      const baseOrdered = [...dlServers, ...watchServers];
+      const reqQualityTier = normalizeQualityCode(item.requestedQuality);
+      const scoreQualityPref = (s: any): number => {
+        if (!reqQualityTier) return 0;
+        const sTier = normalizeQualityCode(s?.quality);
+        if (!sTier) return 80;
+        if (sTier === reqQualityTier) return 1000;
+        if (reqQualityTier === 'FHD') return sTier === 'HD' ? 450 : 200;
+        if (reqQualityTier === 'HD') return sTier === 'FHD' ? 480 : 440;
+        return sTier === 'HD' ? 450 : 200;
+      };
+      const baseOrdered = reqQualityTier
+        ? [...dlServers, ...watchServers].sort((a, b) => {
+            const diff = scoreQualityPref(b) - scoreQualityPref(a);
+            if (diff !== 0) return diff;
+            return (b.category === 'download' ? 1 : 0) - (a.category === 'download' ? 1 : 0);
+          })
+        : [...dlServers, ...watchServers];
       // When resuming a partial download, put the exact same server first so refreshed signed links continue the same file!
       const orderedServers =
         preferredSrvNorm && (item.downloadedBytes || 0) > 0
@@ -1996,13 +2027,15 @@ class DownloadManagerService {
       };
 
       let resolvedJson = await callResolve(item.requestedQuality);
+      let fellBackToAuto = false;
       if (!resolvedJson?.success && item.requestedQuality !== 'auto' && !signal.aborted) {
+        fellBackToAuto = true;
         resolvedJson = await callResolve('auto');
       }
-      return { resolvedJson, orderedServers };
+      return { resolvedJson, orderedServers, fellBackToAuto };
     };
 
-    let { resolvedJson, orderedServers } = await tryResolveWithServers(rawServers);
+    let { resolvedJson, orderedServers, fellBackToAuto } = await tryResolveWithServers(rawServers);
 
     // If cached servers failed to yield a working download URL, purge cache & re-fetch live servers once
     if ((!resolvedJson?.success || !resolvedJson?.downloadUrl) && usedCache && !signal.aborted) {
@@ -2010,7 +2043,7 @@ class DownloadManagerService {
       try {
         const freshServers = await fetchLiveServers();
         if (freshServers.length > 0) {
-          ({ resolvedJson, orderedServers } = await tryResolveWithServers(freshServers));
+          ({ resolvedJson, orderedServers, fellBackToAuto } = await tryResolveWithServers(freshServers));
         }
       } catch {}
     }
@@ -2035,6 +2068,7 @@ class DownloadManagerService {
       normalizeQualityCode(orderedServers[0]?.quality) ||
       'HD';
     const usedFallbackQuality =
+      fellBackToAuto ||
       Boolean(resolvedJson.usedFallbackQuality) ||
       Boolean(reqTier && actualTier !== reqTier);
 
@@ -2104,15 +2138,33 @@ class DownloadManagerService {
           : preferredQuality === 'SD'
           ? 480
           : 0;
-      variants.sort((a, b) => {
-        if (targetHeight > 0 && a.height > 0 && b.height > 0) {
+      const hasHeights = variants.every((v) => v.height > 0);
+      let chosen = variants[0];
+      if (targetHeight > 0 && hasHeights) {
+        variants.sort((a, b) => {
           const distA = Math.abs(a.height - targetHeight);
           const distB = Math.abs(b.height - targetHeight);
           if (distA !== distB) return distA - distB;
-        }
-        return b.bw - a.bw;
-      });
-      const chosen = variants[0];
+          return b.bw - a.bw;
+        });
+        chosen = variants[0];
+      } else if (preferredQuality === 'SD') {
+        variants.sort((a, b) => a.bw - b.bw);
+        chosen = variants[0];
+      } else if (preferredQuality === 'HD' && variants.length >= 3) {
+        variants.sort((a, b) => a.bw - b.bw);
+        chosen = variants[Math.floor(variants.length / 2)];
+      } else {
+        variants.sort((a, b) => {
+          if (targetHeight > 0 && a.height > 0 && b.height > 0) {
+            const distA = Math.abs(a.height - targetHeight);
+            const distB = Math.abs(b.height - targetHeight);
+            if (distA !== distB) return distA - distB;
+          }
+          return b.bw - a.bw;
+        });
+        chosen = variants[0];
+      }
       selectedBandwidth = chosen.bw;
       mediaUrl = resolvePlaylistRef(chosen.uri, playlistUrl);
       const varResp = await fetchWithTimeout(

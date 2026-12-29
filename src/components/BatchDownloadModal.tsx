@@ -72,7 +72,15 @@ export default function BatchDownloadModal({
   const [selectedNums, setSelectedNums] = useState<number[]>(() =>
     normalizedEpisodes.slice(0, Math.min(5, normalizedEpisodes.length)).map((e) => e.epNum),
   );
-  const [qualityPref, setQualityPref] = useState<DownloadQualityPref>('auto');
+  const [qualityPref, setQualityPref] = useState<DownloadQualityPref>(() => {
+    try {
+      const saved = localStorage.getItem('otakuhub_preferred_download_quality_v1');
+      if (saved === 'auto' || saved === 'FHD' || saved === 'HD' || saved === 'SD') {
+        return saved;
+      }
+    } catch {}
+    return 'auto';
+  });
   const [targetMode, setTargetMode] = useState<DownloadTargetMode>('internal');
   const [rangeStart, setRangeStart] = useState<string>(() =>
     normalizedEpisodes[0] ? String(normalizedEpisodes[0].epNum) : '1',
@@ -189,6 +197,9 @@ export default function BatchDownloadModal({
     if (chosen.length === 0) return;
 
     await requestSystemStoragePermission();
+    try {
+      localStorage.setItem('otakuhub_preferred_download_quality_v1', qualityPref);
+    } catch {}
     downloadManagerService.enqueueBatch(
       anime,
       chosen.map((e) => ({

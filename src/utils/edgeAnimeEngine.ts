@@ -110,7 +110,7 @@ const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
 function inferEdgeKnownSourceId(hostname: string): string {
   const h = (hostname || '').toLowerCase();
   if (h.includes('okanime')) return 'okanime';
-  if (h.includes('animee4up') || h.includes('anime4up')) return 'anime4up';
+  if (h.includes('animee4up') || h.includes('anime4up') || h.includes('yxqyziq') || h.includes('xnvnex4')) return 'anime4up';
   if (h.includes('animenest')) return 'animenest';
   if (h.includes('animetna')) return 'animetna';
   if (h.includes('ristoanime')) return 'ristoanime';
@@ -5272,11 +5272,13 @@ async function resolveSingleCandidateEdge(
 
   candidateUrls.sort((a, b) => scoreQualityMatch(b.qTier, preferredQuality) - scoreQualityMatch(a.qTier, preferredQuality));
   let hlsFallback: EdgeResolvedTarget | undefined;
+  let hlsFallbackScore = -1;
   let bestMp4: { target: EdgeResolvedTarget; score: number } | undefined;
 
   for (const cand of candidateUrls) {
     if (cand.isHls) {
-      if (!hlsFallback) {
+      const candScore = scoreQualityMatch(cand.qTier, preferredQuality);
+      if (!hlsFallback || candScore > hlsFallbackScore) {
         const hlsProbe = await probePlayableStream(cand.streamUrl, {
           referer: cand.referer,
           modeHint: 'hls',
@@ -5295,6 +5297,7 @@ async function resolveSingleCandidateEdge(
             publicNoReferer: Boolean(hlsProbe.publicNoReferer),
             mimeType: 'application/vnd.apple.mpegurl',
           };
+          hlsFallbackScore = candScore;
         }
       }
       continue;
@@ -5480,8 +5483,24 @@ async function resolveBestDownloadEdge(
     }
   }
 
-  const publicExternal = firstPubMp4 || firstPubHls;
-  const primary = preferPublicExternal ? publicExternal || firstMp4 || firstHls : firstMp4 || firstHls;
+  const pickBest = (
+    mp4: EdgeResolvedTarget | null,
+    hls: EdgeResolvedTarget | null,
+  ): EdgeResolvedTarget | null => {
+    if (!mp4) return hls;
+    if (!hls) return mp4;
+    if (
+      preferredQuality !== 'auto' &&
+      hls.resolvedQuality === preferredQuality &&
+      mp4.resolvedQuality !== preferredQuality
+    ) {
+      return hls;
+    }
+    return mp4;
+  };
+  const publicExternal = pickBest(firstPubMp4, firstPubHls);
+  const bestOverall = pickBest(firstMp4, firstHls);
+  const primary = preferPublicExternal ? publicExternal || bestOverall : bestOverall;
   return { primary, publicExternal };
 }
 

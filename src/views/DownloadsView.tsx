@@ -81,7 +81,7 @@ interface WorkGroup {
   totalBytes: number;
   downloadedBytes: number;
   avgProgress: number;
-  latestUpdatedAt: number;
+  latestCreatedAt: number;
 }
 
 function parseNumericOrder(val?: string | number): number {
@@ -220,14 +220,14 @@ export default function DownloadsView({
           totalBytes: 0,
           downloadedBytes: 0,
           avgProgress: 0,
-          latestUpdatedAt: item.updatedAt || item.createdAt || 0,
+          latestCreatedAt: item.createdAt || 0,
         };
         map.set(groupKey, group);
       }
 
       if (!group.posterUrl && item.posterUrl) group.posterUrl = item.posterUrl;
       group.items.push(item);
-      group.latestUpdatedAt = Math.max(group.latestUpdatedAt, item.updatedAt || item.createdAt || 0);
+      group.latestCreatedAt = Math.max(group.latestCreatedAt, item.createdAt || 0);
 
       if (item.status === 'queued' || item.status === 'resolving' || item.status === 'downloading') {
         group.activeCount++;
@@ -271,7 +271,10 @@ export default function DownloadsView({
     groups.sort((a, b) => {
       if (a.activeCount > 0 && b.activeCount === 0) return -1;
       if (b.activeCount > 0 && a.activeCount === 0) return 1;
-      return b.latestUpdatedAt - a.latestUpdatedAt;
+      if (b.latestCreatedAt !== a.latestCreatedAt) {
+        return b.latestCreatedAt - a.latestCreatedAt;
+      }
+      return a.groupKey.localeCompare(b.groupKey);
     });
 
     return groups;

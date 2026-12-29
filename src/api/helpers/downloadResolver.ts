@@ -560,11 +560,13 @@ async function resolveSingleCandidateToVideo(
   );
 
   let hlsFallback: ResolvedDownloadTarget | undefined;
+  let hlsFallbackScore = -1;
   let bestVerifiedMp4: { target: ResolvedDownloadTarget; score: number } | null = null;
 
   for (const cand of candidateUrlsToTry) {
     if (cand.isHls) {
-      if (!hlsFallback) {
+      const candScore = scoreQualityMatch(cand.qualityTier, preferredQuality);
+      if (!hlsFallback || candScore > hlsFallbackScore) {
         const hlsProbe = await probePlayableStream(cand.streamUrl, {
           referer: cand.referer,
           timeoutMs: 3600,
@@ -583,6 +585,7 @@ async function resolveSingleCandidateToVideo(
             publicNoReferer: Boolean(hlsProbe.publicNoReferer),
             mimeType: "application/vnd.apple.mpegurl",
           };
+          hlsFallbackScore = candScore;
         }
       }
       continue;
@@ -811,10 +814,26 @@ export async function resolveBestDownloadTarget(
     }
   }
 
-  const publicExternal = firstPublicMp4 || firstPublicHls;
+  const pickBest = (
+    mp4: ResolvedDownloadTarget | null,
+    hls: ResolvedDownloadTarget | null,
+  ): ResolvedDownloadTarget | null => {
+    if (!mp4) return hls;
+    if (!hls) return mp4;
+    if (
+      preferredQuality !== "auto" &&
+      hls.resolvedQuality === preferredQuality &&
+      mp4.resolvedQuality !== preferredQuality
+    ) {
+      return hls;
+    }
+    return mp4;
+  };
+  const publicExternal = pickBest(firstPublicMp4, firstPublicHls);
+  const bestOverall = pickBest(firstMp4, firstHlsFallback);
   const primary = preferPublicExternal
-    ? (publicExternal || firstMp4 || firstHlsFallback)
-    : (firstMp4 || firstHlsFallback);
+    ? (publicExternal || bestOverall)
+    : bestOverall;
 
   return { primary, publicExternal };
 }

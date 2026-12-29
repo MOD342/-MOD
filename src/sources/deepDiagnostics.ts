@@ -155,24 +155,56 @@ function countWatchAndDownloadFromHtml(html: string): { watch: number; download:
   const watchUrls = new Set<string>();
   const dlUrls = new Set<string>();
 
-  for (const m of html.matchAll(/<iframe\b[^>]*src=["'](https?:\/\/[^"']+)["']/gi)) {
-    const u = m[1];
-    if (/googletagmanager|facebook\.com|ads|recaptcha|cloudflare/i.test(u)) continue;
+  const normalized = html.replace(/\\"/g, '"').replace(/\\u0026/gi, '&').replace(/\\\//g, '/');
+  const normUrl = (raw: string): string => {
+    const clean = String(raw || '').trim();
+    if (!clean) return '';
+    if (clean.startsWith('//')) return `https:${clean}`;
+    return clean;
+  };
+
+  for (const m of normalized.matchAll(/<(?:iframe|source)\b[^>]*src=["']((?:https?:)?\/\/[^"']+)["']/gi)) {
+    const u = normUrl(m[1]);
+    if (!u || /googletagmanager|facebook\.com|disqus|ads|recaptcha|cloudflare/i.test(u)) continue;
     watchUrls.add(u);
   }
-  for (const m of html.matchAll(/data-(?:embed|link|url|src|server|video)=["'](https?:\/\/[^"']+)["']/gi)) {
-    const u = m[1];
+  for (const m of normalized.matchAll(/data-(?:embed|link|url|src|server|video)=["']((?:https?:)?\/\/[^"']+)["']/gi)) {
+    const u = normUrl(m[1]);
+    if (!u || /^https?:\/\/[0-9a-f]{32,}\/?$/i.test(u)) continue;
     if (/googletagmanager|facebook\.com|ads|gravatar|wp-content/i.test(u)) continue;
     watchUrls.add(u);
   }
-  for (const m of html.matchAll(/<a\b[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]{0,160}?)<\/a>/gi)) {
-    const u = m[1];
-    const label = stripTags(m[2]);
+  // Next.js RSC JSON servers (e.g. AnimeNest: "name":"...","embedUrl":"https://...")
+  for (const m of normalized.matchAll(/"embedUrl"\s*:\s*"(https?:\/\/[^"]+)"/gi)) {
+    const u = normUrl(m[1]);
+    if (u && !/googletagmanager|recaptcha|cloudflare/i.test(u)) watchUrls.add(u);
+  }
+  // Direct inline player JS stream sources (e.g. Anime3rb)
+  for (const m of normalized.matchAll(/(?:file|src|url)\s*:\s*["'](https?:\/\/[^"']+\.(?:mp4|m3u8)[^"']*)["']/gi)) {
+    const u = normUrl(m[1]);
+    if (u) watchUrls.add(u);
+  }
+  // Shahiid AJAX server buttons (data-serv="..." data-post="..." data-server-id="...")
+  let shahiidBtns = 0;
+  for (const m of normalized.matchAll(/\bdata-serv=["']([^"']+)["'][^>]*\bdata-post=["']([^"']+)["']/gi)) {
+    shahiidBtns++;
+    watchUrls.add(`ajax-serv:${m[1]}:${m[2]}`);
+  }
+  if (shahiidBtns === 0) {
+    for (const m of normalized.matchAll(/\bdata-post=["']([^"']+)["'][^>]*\bdata-serv=["']([^"']+)["']/gi)) {
+      watchUrls.add(`ajax-serv:${m[2]}:${m[1]}`);
+    }
+  }
+  // Download & watch anchor tags (including aria-label="تحميل من ...")
+  for (const m of normalized.matchAll(/<a\b([^>]*href=["'](https?:\/\/[^"']+)["'][^>]*)>([\s\S]{0,160}?)<\/a>/gi)) {
+    const attrs = m[1] || '';
+    const u = m[2];
+    const label = `${stripTags(m[3])} ${attrs.match(/aria-label=["']([^"']+)["']/i)?.[1] || ''}`;
     if (
-      /(?:mediafire|mega\.nz|4shared|gofile|pixeldrain|hexupload|krakenfiles|hgcloud|dhcplay|mp4upload|sendvid|uqload|filelions|vidhide|mixdrop|voe\.sx)/i.test(
+      /(?:mediafire|mega\.nz|4shared|gofile|pixeldrain|hexupload|krakenfiles|hgcloud|dhcplay|mp4upload|sendvid|uqload|filelions|vidhide|mixdrop|voe\.sx|megamax\.me\/d\/|workupload|vikingfile)/i.test(
         u,
       ) &&
-      (/تحميل|download|جودة|1080|720|480|360|fhd|hd|sd/i.test(label) || /\/download\//i.test(u))
+      (/تحميل|download|جودة|1080|720|480|360|fhd|hd|sd/i.test(label) || /\/download\/|\/d\//i.test(u))
     ) {
       dlUrls.add(u);
     } else if (/videa\.hu|ok\.ru|vk\.com|vkvideo|vidmoly|streamwish|doodstream|d0o0d|ds2play|luluvid|lulustream/i.test(u)) {
@@ -404,7 +436,66 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
     return base;
   }
 
-  // 4) HTML Manga Sources (Olympus/FareeqX, LavaScans, 3asq, Onma, MangaTuk, custom WP)
+  // 3b) MangaTuk Public REST Catalog API
+  if (source.adapter === 'mangatuk_api') {
+    const apiBase = 'https://api.mangatuk.com/api/catalog';
+    const apiHeaders: Record<string, string> = {
+      Accept: 'application/json',
+      Origin: origin,
+      Referer: `${origin}/`,
+      'User-Agent': BROWSER_UA,
+    };
+    const r = await fetchStep(`${apiBase}/search?q=solo&limit=6&mature=exclude`, apiHeaders, timeoutMs);
+    base.status = r.status;
+    base.latencyMs = r.latencyMs;
+    base.finalOrigin = r.finalOrigin;
+    base.cloudflareChallenge = r.cfChallenge;
+    base.reachable = r.status > 0;
+    if (!r.ok) {
+      base.error = r.cfChallenge ? 'حماية Cloudflare JS Challenge' : r.error || `HTTP ${r.status}`;
+      base.stageReached = r.cfChallenge ? 'blocked' : 'unreachable';
+      return base;
+    }
+    try {
+      const json = JSON.parse(r.text);
+      const list: any[] = Array.isArray(json?.data) ? json.data.filter((s: any) => s && !s.isMature) : [];
+      base.worksCount = list.length;
+      base.stageReached = list.length > 0 ? 'works' : 'home';
+      const first = list[0];
+      if (first?.slug) {
+        base.sampleWorkTitle = String(first.title || first.slug);
+        const sRes = await fetchStep(`${apiBase}/series/by-slug/${encodeURIComponent(String(first.slug))}`, apiHeaders, timeoutMs);
+        if (sRes.ok) {
+          const sJson = JSON.parse(sRes.text);
+          const chs: any[] = Array.isArray(sJson?.chapters) ? sJson.chapters.filter((c: any) => c && !c.deletedAt) : [];
+          base.episodesOrChaptersCount = chs.length;
+          base.lockedCount = chs.filter((c) => c.locked === true || Number(c.coinValue || 0) > 0).length;
+          if (chs.length > 0) base.stageReached = 'items';
+          const unlocked = chs.find((c) => c.locked !== true && !(Number(c.coinValue || 0) > 0) && c.isAdult !== true && c.slug);
+          if (unlocked?.slug) {
+            const pRes = await fetchStep(
+              `${apiBase}/chapters/by-slug/${encodeURIComponent(String(first.slug))}/${encodeURIComponent(String(unlocked.slug))}`,
+              apiHeaders,
+              timeoutMs,
+            );
+            if (pRes.ok) {
+              const pJson = JSON.parse(pRes.text);
+              const pages: any[] = Array.isArray(pJson?.pages) ? pJson.pages : [];
+              base.samplePagesCount = pages.length;
+              if (pages.length > 0) base.stageReached = 'servers_or_pages';
+            }
+          }
+        }
+      }
+      base.ok = base.worksCount > 0 && base.episodesOrChaptersCount > 0;
+      base.note = 'REST API (api.mangatuk.com/api/catalog)';
+    } catch {
+      base.error = 'استجابة JSON غير صالحة من API مانجاتك';
+    }
+    return base;
+  }
+
+  // 4) HTML Manga Sources (Olympus/FareeqX, LavaScans, 3asq, Onma, custom WP)
   const homeUrl = source.adapter === 'olympus_html' ? `${origin}/series` : `${origin}/`;
   const r = await fetchStep(homeUrl, headers, timeoutMs);
   base.status = r.status;
@@ -592,6 +683,13 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
     }
   };
 
+  const decodePath = (p: string): string => {
+    try {
+      return decodeURIComponent(p);
+    } catch {
+      return p;
+    }
+  };
   const epSet = new Set<string>();
   const animeSet = new Set<string>();
   for (const m of html.matchAll(/href=["']([^"'#]+)["']/gi)) {
@@ -599,10 +697,17 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
     if (!raw || /^(?:javascript|mailto|tel|data):/i.test(raw)) continue;
     const abs = toAbsUrl(raw);
     if (!abs || !isSameSite(abs)) continue;
-    const pathPart = abs.replace(/^https?:\/\/[^/]+/i, '').split('?')[0];
-    if (/\/(?:episode|episodes|watch|حلقة|الحلقة)(?:\/|-|_|\b)/i.test(pathPart) || /\/anime\/[^/]+\/episode\/\d+/i.test(pathPart)) {
+    const pathPart = decodePath(abs.replace(/^https?:\/\/[^/]+/i, '').split('?')[0]);
+    if (/\/(?:page|genre|tag|category|list|filtering|time|contactus|dmca|privacy-policy|wp-content)\//i.test(pathPart)) {
+      continue;
+    }
+    if (
+      /\/(?:episode|episodes|watch|حلقة|الحلقة)(?:\/|-|_|\b)/i.test(pathPart) ||
+      /(?:الحلقة|حلقة)[-\s]*\d+/i.test(pathPart) ||
+      /\/anime\/[^/]+\/episode\/\d+/i.test(pathPart)
+    ) {
       epSet.add(abs);
-    } else if (/\/(?:anime|series|show)\/[^/]+\/?$/i.test(pathPart) && !/\/(?:page|genre|tag|category|list)\//i.test(pathPart)) {
+    } else if (/\/(?:anime|series|show)\/[^/]+\/?$/i.test(pathPart)) {
       animeSet.add(abs);
     }
   }
@@ -623,8 +728,13 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
       for (const m of aRes.text.matchAll(/href=["']([^"'#]+)["']/gi)) {
         const abs = toAbsUrl(m[1]);
         if (!abs || !isSameSite(abs)) continue;
-        const p = abs.replace(/^https?:\/\/[^/]+/i, '').split('?')[0];
-        if (/\/(?:episode|episodes|watch|حلقة|الحلقة)(?:\/|-|_|\b)/i.test(p) || /\/anime\/[^/]+\/episode\/\d+/i.test(p)) {
+        const p = decodePath(abs.replace(/^https?:\/\/[^/]+/i, '').split('?')[0]);
+        if (/\/(?:page|genre|tag|category|list|filtering|wp-content)\//i.test(p)) continue;
+        if (
+          /\/(?:episode|episodes|watch|حلقة|الحلقة)(?:\/|-|_|\b)/i.test(p) ||
+          /(?:الحلقة|حلقة)[-\s]*\d+/i.test(p) ||
+          /\/anime\/[^/]+\/episode\/\d+/i.test(p)
+        ) {
           innerSet.add(abs);
         }
       }

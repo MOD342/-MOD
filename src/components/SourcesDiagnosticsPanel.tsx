@@ -246,7 +246,7 @@ export default function SourcesDiagnosticsPanel({
   const [directDeepResults, setDirectDeepResults] = useState<Record<string, SourceDeepTestResult>>({});
   const [directError, setDirectError] = useState<string | null>(null);
 
-  const [apkTargetUrl, setApkTargetUrl] = useState<string>('https://animee4up.com');
+  const [apkTargetUrl, setApkTargetUrl] = useState<string>('https://4v.yxqyziq.shop');
   const [apkTestingId, setApkTestingId] = useState<string | null>(null);
   const [apkCustomResult, setApkCustomResult] = useState<ApkDirectProbeResult | null>(null);
 
@@ -803,7 +803,7 @@ export default function SourcesDiagnosticsPanel({
               dir="ltr"
               value={apkTargetUrl}
               onChange={(e) => setApkTargetUrl(e.target.value)}
-              placeholder="https://animee4up.com"
+              placeholder="https://4v.yxqyziq.shop"
               className="flex-1 min-h-[40px] px-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-100 focus:outline-none focus:border-sky-500/60"
             />
             <button
