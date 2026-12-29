@@ -98,6 +98,12 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const [launchingExternalPlayer, setLaunchingExternalPlayer] = useState(false);
   const [launchingExternalDownload, setLaunchingExternalDownload] = useState(false);
   const [qualityPickerMode, setQualityPickerMode] = useState<'play' | 'download' | null>(null);
+  const [downloadChoiceServer, setDownloadChoiceServer] = useState<{
+    url: string;
+    keyId: string;
+    label: string;
+    quality: string;
+  } | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [downloadFeedback, setDownloadFeedback] = useState<{
     type: 'error' | 'success';
@@ -1519,47 +1525,57 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     setQualityPickerMode(mode);
   };
 
+  const scoreServerForExternal = (url: string, serverName?: string, mode: 'play' | 'download' = 'play'): number => {
+    const low = `${String(url || '')} ${String(serverName || '')}`.toLowerCase();
+    let score = 0;
+    if (low.startsWith('/api/anime/download')) score += mode === 'download' ? 120 : 20;
+    if (/\.(mp4|m3u8|mkv)(\?|$)/i.test(low)) score += 95;
+    if (low.includes('mp4upload')) score += 85;
+    if (low.includes('ok.ru') || low.includes('odnoklassniki')) score += 80;
+    if (low.includes('vk.com') || low.includes('vkvideo')) score += 78;
+    if (low.includes('pixeldrain') || low.includes('gofile') || low.includes('mediafire') || low.includes('drive.google')) {
+      score += mode === 'download' ? 88 : 50;
+    }
+    if (low.includes('megamax')) score += 72;
+    if (low.includes('vidmoly') || low.includes('uqload') || low.includes('sibnet')) score += 68;
+    if (low.includes('dailymotion') || low.includes('videa')) score += 62;
+    if (low.includes('streamwish') || low.includes('filemoon') || low.includes('mixdrop') || low.includes('sendvid') || low.includes('dood')) {
+      score += 55;
+    }
+    if (low.includes('streamtape')) score += 45;
+    if (low.includes('mega.nz')) score += mode === 'download' ? 35 : -20;
+    return score;
+  };
+
+  const buildRankedExternalServers = (mode: 'play' | 'download') => {
+    const primary = servers.filter((s) =>
+      mode === 'download' ? s.category === 'download' : s.category !== 'download',
+    );
+    const secondary = servers.filter((s) =>
+      mode === 'download' ? s.category !== 'download' : s.category === 'download',
+    );
+    const sortFn = (a: any, b: any) =>
+      scoreServerForExternal(b.url, b.serverName, mode) - scoreServerForExternal(a.url, a.serverName, mode);
+    const ordered = [...primary.sort(sortFn), ...secondary.sort(sortFn)];
+    const seen = new Set<string>();
+    const unique: typeof ordered = [];
+    for (const s of ordered) {
+      const u = String(s?.url || '').trim();
+      if (!u || seen.has(u)) continue;
+      seen.add(u);
+      unique.push(s);
+    }
+    return unique;
+  };
+
   const handleLaunchExternalPlayer = async (selectedQuality: 'auto' | 'FHD' | 'HD' | 'SD' = 'auto') => {
     if (launchingExternalPlayer) return;
     setQualityPickerMode(null);
     setActionNotice(null);
 
-    if (extractedStream?.sources && extractedStream.sources.length > 0) {
-      const directMp4Sources = extractedStream.sources.filter(
-        (src) => src.file && src.type !== 'iframe' && src.type !== 'hls',
-      );
-      const exactMatch =
-        selectedQuality === 'auto'
-          ? directMp4Sources[0]
-          : directMp4Sources.find((src) => matchQualityTierFromLabel(src.label) === selectedQuality);
-      if (exactMatch?.file) {
-        const absUrl = resolveAbsoluteApiUrlForExternalIntent(exactMatch.file);
-        const epTitle = `${unifiedAnimeTitle} - ${episode?.title || `الحلقة ${episode?.num || 1}`}`;
-        const ok = await openExternalPlayer(absUrl, epTitle, 'video/*');
-        if (!ok) {
-          setActionNotice('تعذر فتح المشغل الخارجي على هذا الجهاز.');
-        }
-        return;
-      }
-    }
-
-    if (selectedQuality === 'auto' && extractedStream?.url && extractedStream.type === 'direct') {
-      const absUrl = resolveAbsoluteApiUrlForExternalIntent(extractedStream.url);
-      const epTitle = `${unifiedAnimeTitle} - ${episode?.title || `الحلقة ${episode?.num || 1}`}`;
-      const ok = await openExternalPlayer(absUrl, epTitle, 'video/*');
-      if (!ok) {
-        setActionNotice('تعذر فتح المشغل الخارجي على هذا الجهاز.');
-      }
-      return;
-    }
-
-    const candidates = Array.from(
-      new Set([
-        ...(activeServerUrl ? [activeServerUrl] : []),
-        ...servers.filter((s) => s.category !== 'download').map((s) => s.url),
-        ...servers.filter((s) => s.category === 'download').map((s) => s.url),
-      ]),
-    ).filter(Boolean);
+    // Strictly scan all episode servers independently — never follow the currently selected iframe server
+    const rankedServers = buildRankedExternalServers('play');
+    const candidates = rankedServers.map((s) => String(s.url)).filter(Boolean);
 
     if (candidates.length === 0) {
       setActionNotice('لا تتوفر روابط تشغيل حالياً.');
@@ -1574,7 +1590,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         body: JSON.stringify({
           url: candidates[0],
           fallbackUrls: candidates.slice(1),
-          serverCandidates: servers.map((s) => ({
+          serverCandidates: rankedServers.map((s) => ({
             url: s.url,
             quality: s.quality,
             serverName: s.serverName,
@@ -1593,14 +1609,18 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         }
         const targetUrl = resolveAbsoluteApiUrlForExternalIntent(data.streamUrl);
         await openExternalPlayer(targetUrl, epTitle, data.mimeType || 'video/*');
-      } else if (resolvedIframeUrl || activeServerUrl) {
-        await openExternalPlayer((resolvedIframeUrl || activeServerUrl)!, epTitle, 'video/*');
       } else {
-        setActionNotice('تعذر تجهيز رابط التشغيل الخارجي، يرجى تجربة سيرفر آخر.');
+        const directFallback = candidates.find((u) => /\.(mp4|m3u8|mkv)(\?|$)/i.test(u));
+        if (directFallback) {
+          await openExternalPlayer(resolveAbsoluteApiUrlForExternalIntent(directFallback), epTitle, 'video/*');
+        } else {
+          setActionNotice('تعذر استخراج رابط تشغيل خارجي مباشر من السيرفرات المتاحة.');
+        }
       }
     } catch {
-      if (resolvedIframeUrl || activeServerUrl) {
-        await openExternalPlayer((resolvedIframeUrl || activeServerUrl)!, unifiedAnimeTitle, 'video/*');
+      const directFallback = candidates.find((u) => /\.(mp4|m3u8|mkv)(\?|$)/i.test(u));
+      if (directFallback) {
+        await openExternalPlayer(resolveAbsoluteApiUrlForExternalIntent(directFallback), unifiedAnimeTitle, 'video/*');
       } else {
         setActionNotice('تعذر فتح المشغل الخارجي، يرجى المحاولة مجدداً.');
       }
@@ -1614,42 +1634,9 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     setQualityPickerMode(null);
     setActionNotice(null);
 
-    const epTitle = `${unifiedAnimeTitle} - ${episode?.title || `الحلقة ${episode?.num || 1}`}`;
-    const safeFileName = `${(anime?.englishTitle || anime?.title || 'Anime').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-') || 'Anime'}-Ep-${episode?.num || 1}.mp4`;
-
-    // Instant reuse: if the active player already resolved a direct MP4 URL (same link that enables download in external players), use it immediately!
-    if (extractedStream?.sources && extractedStream.sources.length > 0) {
-      const directMp4Sources = extractedStream.sources.filter(
-        (src) => src.file && src.type !== 'iframe' && src.type !== 'hls',
-      );
-      const exactMatch =
-        selectedQuality === 'auto'
-          ? directMp4Sources[0]
-          : directMp4Sources.find((src) => matchQualityTierFromLabel(src.label) === selectedQuality);
-      if (exactMatch?.file) {
-        const absUrl = resolveAbsoluteApiUrlForExternalIntent(exactMatch.file);
-        const dlLoc = resolveDownloadFolderLocation({
-          itemType: 'episode',
-          workTitle: unifiedAnimeTitle,
-          englishTitle: anime?.englishTitle,
-          romajiTitle: anime?.romajiTitle,
-        });
-        void requestSystemStoragePermission();
-        await openDownloadManager(absUrl, safeFileName, 'video/mp4', dlLoc.relativeDir);
-        setActionNotice(`بدأ تجهيز التنزيل المباشر (${epTitle}).`);
-        return;
-      }
-    }
-
-    const dlCandidates = servers.filter((s) => s.category === 'download').map((s) => s.url);
-    const watchCandidates = servers.filter((s) => s.category !== 'download').map((s) => s.url);
-    const candidates = Array.from(
-      new Set([
-        ...dlCandidates,
-        ...(activeServerUrl ? [activeServerUrl] : []),
-        ...watchCandidates,
-      ]),
-    ).filter(Boolean);
+    // Strictly scan all download & watch servers independently — never follow the currently selected iframe server
+    const rankedServers = buildRankedExternalServers('download');
+    const candidates = rankedServers.map((s) => String(s.url)).filter(Boolean);
 
     if (candidates.length === 0) {
       setActionNotice('لا تتوفر روابط تنزيل لهذه الحلقة حالياً.');
@@ -1664,7 +1651,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         body: JSON.stringify({
           url: candidates[0],
           fallbackUrls: candidates.slice(1),
-          serverCandidates: servers.map((s) => ({
+          serverCandidates: rankedServers.map((s) => ({
             url: s.url,
             quality: s.quality,
             serverName: s.serverName,
@@ -1705,6 +1692,67 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       });
       setActionNotice('تعذر بدء التنزيل الخارجي، يرجى المحاولة مرة أخرى.');
     } finally {
+      setLaunchingExternalDownload(false);
+    }
+  };
+
+  const handleDownloadSpecificServerExternally = async (choice: {
+    url: string;
+    keyId: string;
+    label: string;
+    quality: string;
+  }) => {
+    setDownloadChoiceServer(null);
+    if (launchingExternalDownload || downloadingKey) return;
+    setDownloadFeedback(null);
+    setActionNotice(null);
+
+    const safeFileName = `${(anime?.englishTitle || anime?.title || 'Anime').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-') || 'Anime'}-Ep-${episode?.num || 1}.mp4`;
+    const dlLoc = resolveDownloadFolderLocation({
+      itemType: 'episode',
+      workTitle: unifiedAnimeTitle,
+      englishTitle: anime?.englishTitle,
+      romajiTitle: anime?.romajiTitle,
+    });
+
+    if (choice.url.startsWith('/api/anime/download') || /\.(mp4|mkv|webm)(\?|$)/i.test(choice.url)) {
+      void requestSystemStoragePermission();
+      const targetUrl = resolveAbsoluteApiUrlForExternalIntent(choice.url);
+      await openDownloadManager(targetUrl, safeFileName, 'video/mp4', dlLoc.relativeDir);
+      return;
+    }
+
+    setDownloadingKey(choice.keyId);
+    setLaunchingExternalDownload(true);
+    try {
+      const resp = await fetch(resolveApiUrl('/api/anime/resolve-download'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: choice.url,
+          fallbackUrls: [],
+          title: anime?.englishTitle || anime?.title || 'Anime',
+          ep: episode?.num || 1,
+          preferExternal: true,
+        }),
+      });
+      const data = await resp.json();
+      if (data?.success && (data?.externalDirectUrl || data?.downloadUrl)) {
+        const filename = data.filename || safeFileName;
+        const targetUrl =
+          (data.externalDirectUrl as string | null) ||
+          resolveAbsoluteApiUrlForExternalIntent(data.downloadUrl);
+        void requestSystemStoragePermission();
+        await openDownloadManager(targetUrl, filename, data.externalDirectMime || 'video/mp4', dlLoc.relativeDir);
+      } else {
+        void requestSystemStoragePermission();
+        await openDownloadManager(resolveAbsoluteApiUrlForExternalIntent(choice.url), safeFileName, 'video/mp4', dlLoc.relativeDir);
+      }
+    } catch {
+      void requestSystemStoragePermission();
+      await openDownloadManager(resolveAbsoluteApiUrlForExternalIntent(choice.url), safeFileName, 'video/mp4', dlLoc.relativeDir);
+    } finally {
+      setDownloadingKey(null);
       setLaunchingExternalDownload(false);
     }
   };
@@ -1885,6 +1933,14 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       if (!detail) return;
       const { action } = detail;
 
+      if (downloadChoiceServer !== null) {
+        if (action === 'back') {
+          ev.preventDefault();
+          setDownloadChoiceServer(null);
+        }
+        return;
+      }
+
       if (qualityPickerMode !== null) {
         if (action === 'back') {
           ev.preventDefault();
@@ -1922,6 +1978,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       window.removeEventListener(REMOTE_ACTION_EVENT, onRemoteAction as EventListener);
     };
   }, [
+    downloadChoiceServer,
     qualityPickerMode,
     handleSafeBack,
     nextEpisode,
@@ -2905,7 +2962,14 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                               key={keyId}
                               type="button"
                               disabled={Boolean(downloadingKey)}
-                              onClick={() => handleDirectDownload(s.url, keyId)}
+                              onClick={() =>
+                                setDownloadChoiceServer({
+                                  url: s.url,
+                                  keyId,
+                                  label: isPrimaryDirect ? 'تحميل مباشر' : mainName,
+                                  quality: cleanQuality,
+                                })
+                              }
                               className={`w-full min-h-[54px] rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 text-right transition cursor-pointer disabled:opacity-60 border ${
                                 isPrimaryDirect
                                   ? 'bg-indigo-950/35 border-indigo-500/45 hover:bg-indigo-900/40'
@@ -3094,6 +3158,85 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                   </button>
                 );
               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Download Server Choice Modal: In-App vs External */}
+      {downloadChoiceServer && (
+        <div
+          className="fixed inset-0 z-[105] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          dir="rtl"
+          onClick={() => setDownloadChoiceServer(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full sm:max-w-md bg-[#101014] border-t border-neutral-800 rounded-t-2xl sm:rounded-2xl p-4 sm:p-5 shadow-2xl space-y-4"
+            style={{ paddingBottom: 'calc(1rem + var(--safe-bottom, 0px))' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/35 text-indigo-300 flex items-center justify-center shrink-0">
+                  <Download size={18} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-black text-white truncate">
+                    طريقة تنزيل الحلقة
+                  </h3>
+                  <p className="text-[11px] text-neutral-400 font-bold mt-0.5 truncate">
+                    {downloadChoiceServer.label} • {downloadChoiceServer.quality}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDownloadChoiceServer(null)}
+                aria-label="إغلاق"
+                className="w-9 h-9 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center transition cursor-pointer shrink-0"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const chosen = downloadChoiceServer;
+                  setDownloadChoiceServer(null);
+                  void handleDirectDownload(chosen.url, chosen.keyId);
+                }}
+                className="w-full min-h-[58px] px-4 py-3 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/45 flex items-center gap-3 text-right transition cursor-pointer"
+              >
+                <div className="w-9 h-9 rounded-lg bg-indigo-500/20 text-indigo-300 flex items-center justify-center shrink-0">
+                  <Download size={18} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs sm:text-sm font-black text-white">تنزيل داخل التطبيق</p>
+                  <p className="text-[11px] text-neutral-400 font-medium mt-0.5">
+                    يُحفظ عبر مدير التنزيلات المدمج مع دعم الخلفية
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleDownloadSpecificServerExternally(downloadChoiceServer)}
+                className="w-full min-h-[58px] px-4 py-3 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/40 flex items-center gap-3 text-right transition cursor-pointer"
+              >
+                <div className="w-9 h-9 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
+                  <ExternalLink size={18} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs sm:text-sm font-black text-white">تنزيل خارجي</p>
+                  <p className="text-[11px] text-neutral-400 font-medium mt-0.5">
+                    إرسال الرابط مباشرة إلى مدير تنزيلات خارجي أو المتصفح
+                  </p>
+                </div>
+              </button>
             </div>
           </div>
         </div>

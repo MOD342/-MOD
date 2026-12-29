@@ -4642,15 +4642,18 @@ public class MainActivity extends BridgeActivity {
 
     // Aggressive popunder, redirect, push-spam, and betting networks used by third-party video embed players
     private static final String[] ALWAYS_BLOCKED_POPUNDER_HOSTS = new String[] {
-        "popads.net", "popcash.net", "exoclick.com", "exosrv.com", "realsrv.com",
-        "magsrv.com", "onclickalgo.com", "onclickads.net", "onclkds.com", "onclickmax.com",
-        "onclickperformance.com", "pushwhy.com", "trafficjunky.net", "trafficjunky.com",
-        "juicyads.com", "tsyndicate.com", "adtng.com", "clickadu.com", "clickaine.com",
-        "hilltopads.net", "hilltopads.com", "richads.com", "adspyglass.com", "plugrush.com",
-        "bidvertiser.com", "galaksion.com", "evadav.com", "pushhouse.com", "pushame.com",
-        "notix.io", "acscdn.com", "alwingulla.com", "in-page-push.com", "a-ads.com",
-        "ad-maven.com", "admaven.com", "dolohen.com", "zfgloaded.com", "whoursie.com",
-        "propu.sh", "deloton.com", "onmarshtompor.com", "zeroredirect.com", "adcash.com",
+        "popads.net", "popcash.net", "popunder.net", "popmyads.com", "exoclick.com", "exoclick.net",
+        "exosrv.com", "realsrv.com", "realsrv.net", "magsrv.com", "onclickalgo.com", "onclickads.net",
+        "onclkds.com", "onclickmax.com", "onclickperformance.com", "pushwhy.com", "pushwelcome.com",
+        "push-notifications.top", "trafficjunky.net", "trafficjunky.com", "trafficstars.com",
+        "trafficfactory.biz", "juicyads.com", "tsyndicate.com", "syndicate.re", "adtng.com",
+        "clickadu.com", "clickaine.com", "clickstar.me", "hilltopads.net", "hilltopads.com",
+        "richads.com", "adspyglass.com", "plugrush.com", "bidvertiser.com", "galaksion.com",
+        "evadav.com", "pushhouse.com", "pushame.com", "notix.io", "acscdn.com", "alwingulla.com",
+        "in-page-push.com", "a-ads.com", "ad-maven.com", "admaven.com", "dolohen.com",
+        "zfgloaded.com", "whoursie.com", "propu.sh", "deloton.com", "onmarshtompor.com",
+        "zeroredirect.com", "adcash.com", "wpadmngr.com", "highcpmrevenuegate.com",
+        "topcreativeformat.com", "effectivecpmrate.com", "jads.co", "bidgear.com",
         "ouo.io", "shorte.st", "shrinkme.io", "linkvertise.com",
         "bet365.com", "1xbet.com", "melbet.com", "mostbet.com", "parimatch.com", "batery.in"
     };
@@ -4659,9 +4662,13 @@ public class MainActivity extends BridgeActivity {
     // so our own app-origin sponsor frames (AdScriptRunner) and native Start.io SDK remain unaffected.
     private static final String[] EMBED_ONLY_BLOCKED_AD_HOSTS = new String[] {
         "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
-        "adsterra.com", "highperformanceformat.com", "effectivegatecpm.com", "profitablecpmrate.com",
-        "effectivecpm.com", "highcpmgate.com", "revenuecpmgate.com", "cloudatacdn.com",
-        "propellerads.com", "monetag.com", "adskeeper.com", "mgid.com", "taboola.com", "outbrain.com"
+        "imasdk.googleapis.com", "adsterra.com", "highperformanceformat.com", "effectivegatecpm.com",
+        "profitablecpmrate.com", "effectivecpm.com", "highcpmgate.com", "revenuecpmgate.com",
+        "cloudatacdn.com", "propellerads.com", "monetag.com", "adskeeper.com", "mgid.com",
+        "taboola.com", "outbrain.com", "outbrainimg.com", "bidswitch.net", "creativecdn.com",
+        "smartadserver.com", "openx.net", "rubiconproject.com", "pubmatic.com", "criteo.com",
+        "adform.net", "adsrvr.org", "adnxs.com", "yieldmo.com", "zedo.com", "vidstat.net",
+        "histats.com", "an.yandex.ru", "mc.yandex.ru"
     };
 
     private static String extractHostLowerNative(String rawUrl) {

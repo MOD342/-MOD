@@ -47,7 +47,7 @@ export function detectRealCloudflareChallenge(
   );
 }
 
-interface HttpResult {
+export interface DeepHttpResult {
   ok: boolean;
   status: number;
   url: string;
@@ -58,12 +58,25 @@ interface HttpResult {
   error?: string;
 }
 
+export type DeepHttpFetcher = (
+  url: string,
+  headers: Record<string, string>,
+  timeoutMs: number,
+  init?: { method?: 'GET' | 'POST'; body?: string },
+) => Promise<DeepHttpResult>;
+
+type HttpResult = DeepHttpResult;
+
 async function safeGet(
   url: string,
   headers: Record<string, string>,
   timeoutMs: number,
   init?: { method?: 'GET' | 'POST'; body?: string },
+  customFetcher?: DeepHttpFetcher,
 ): Promise<HttpResult> {
+  if (customFetcher) {
+    return customFetcher(url, headers, timeoutMs, init);
+  }
   const startedAt = Date.now();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -176,7 +189,14 @@ function extractNoteIfRedirected(origin: string, finalOrigin: string): string | 
   return undefined;
 }
 
-async function testMangaSourceDeep(source: SourceConfig, origin: string, timeoutMs: number): Promise<SourceDeepTestResult> {
+async function testMangaSourceDeep(source: SourceConfig, origin: string, timeoutMs: number, customFetcher?: DeepHttpFetcher): Promise<SourceDeepTestResult> {
+  const fetchStep = (
+    u: string,
+    hdrs: Record<string, string>,
+    tMs: number,
+    init?: { method?: 'GET' | 'POST'; body?: string },
+  ) => safeGet(u, hdrs, tMs, init, customFetcher);
+
   const base: SourceDeepTestResult = {
     sourceId: source.id,
     name: source.name,
@@ -202,7 +222,7 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
 
   // 1) MangaDex official API (strictly Arabic chapters + OtakuHub/1.0 UA)
   if (source.adapter === 'mangadex_api') {
-    const r = await safeGet(`${origin}/manga?limit=5&availableTranslatedLanguage[]=ar&order[latestUploadedChapter]=desc`, headers, timeoutMs);
+    const r = await fetchStep(`${origin}/manga?limit=5&availableTranslatedLanguage[]=ar&order[latestUploadedChapter]=desc`, headers, timeoutMs);
     base.status = r.status;
     base.latencyMs = r.latencyMs;
     base.finalOrigin = r.finalOrigin;
@@ -222,7 +242,7 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
       if (first?.id) {
         const titleObj = first.attributes?.title || {};
         base.sampleWorkTitle = String(titleObj['ja-ro'] || titleObj.en || Object.values(titleObj)[0] || first.id);
-        const feedRes = await safeGet(
+        const feedRes = await fetchStep(
           `${origin}/manga/${encodeURIComponent(first.id)}/feed?limit=50&translatedLanguage[]=ar&order[chapter]=desc`,
           headers,
           timeoutMs,
@@ -233,7 +253,7 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
           base.episodesOrChaptersCount = chs.length;
           base.stageReached = chs.length > 0 ? 'items' : 'works';
           if (chs[0]?.id) {
-            const pRes = await safeGet(`${origin}/at-home/server/${encodeURIComponent(chs[0].id)}`, headers, timeoutMs);
+            const pRes = await fetchStep(`${origin}/at-home/server/${encodeURIComponent(chs[0].id)}`, headers, timeoutMs);
             if (pRes.ok) {
               const pJson = JSON.parse(pRes.text);
               const imgs: any[] = Array.isArray(pJson?.chapter?.data) ? pJson.chapter.data : [];
@@ -253,7 +273,7 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
 
   // 2) Azora JSON API
   if (source.adapter === 'azora_api') {
-    const r = await safeGet(`${origin}/api/query?perPage=5`, headers, timeoutMs);
+    const r = await fetchStep(`${origin}/api/query?perPage=5`, headers, timeoutMs);
     base.status = r.status;
     base.latencyMs = r.latencyMs;
     base.finalOrigin = r.finalOrigin;
@@ -274,7 +294,7 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
       if (first?.id) {
         base.sampleWorkTitle = String(first.postTitle || first.slug || first.id);
         const effOrigin = r.finalOrigin || origin;
-        const chRes = await safeGet(
+        const chRes = await fetchStep(
           `${effOrigin}/api/chapters?postId=${encodeURIComponent(String(first.id))}&skip=0&take=50&order=desc`,
           headers,
           timeoutMs,
@@ -319,7 +339,7 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
       },
       meta: { values: { sort: ['undefined'] }, v: 1 },
     };
-    const r = await safeGet(`${origin}/api/trpc/search.unified?input=${encodeURIComponent(JSON.stringify(input))}`, headers, timeoutMs);
+    const r = await fetchStep(`${origin}/api/trpc/search.unified?input=${encodeURIComponent(JSON.stringify(input))}`, headers, timeoutMs);
     base.status = r.status;
     base.latencyMs = r.latencyMs;
     base.finalOrigin = r.finalOrigin;
@@ -341,13 +361,13 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
         base.sampleWorkTitle = String(first.title || first.nameEn || first.slug);
         base.episodesOrChaptersCount = Number(first.chapterCount || 0);
         const seriesPayload = encodeURIComponent(JSON.stringify({ '0': { json: { slug: first.slug } } }));
-        const sRes = await safeGet(`${origin}/api/trpc/content.getSeriesBySlug?batch=1&input=${seriesPayload}`, headers, timeoutMs);
+        const sRes = await fetchStep(`${origin}/api/trpc/content.getSeriesBySlug?batch=1&input=${seriesPayload}`, headers, timeoutMs);
         if (sRes.ok) {
           const sJson = JSON.parse(sRes.text);
           const sObj = Array.isArray(sJson) ? sJson[0]?.result?.data?.json : sJson?.result?.data?.json;
           if (sObj?.id) {
             const chPayload = encodeURIComponent(JSON.stringify({ '0': { json: { seriesId: sObj.id, limit: 50 } } }));
-            const chRes = await safeGet(`${origin}/api/trpc/content.getChapters?batch=1&input=${chPayload}`, headers, timeoutMs);
+            const chRes = await fetchStep(`${origin}/api/trpc/content.getChapters?batch=1&input=${chPayload}`, headers, timeoutMs);
             if (chRes.ok) {
               const chJson = JSON.parse(chRes.text);
               const chData = Array.isArray(chJson) ? chJson[0]?.result?.data?.json : chJson?.result?.data?.json;
@@ -364,7 +384,7 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
                 const pPayload = encodeURIComponent(
                   JSON.stringify({ '0': { json: { seriesSlug: first.slug, chapterNumber: Number(unlocked.number ?? unlocked.chapterNumber ?? 1) } } }),
                 );
-                const pRes = await safeGet(`${origin}/api/trpc/content.getChapterPages?batch=1&input=${pPayload}`, headers, timeoutMs);
+                const pRes = await fetchStep(`${origin}/api/trpc/content.getChapterPages?batch=1&input=${pPayload}`, headers, timeoutMs);
                 if (pRes.ok) {
                   const pJson = JSON.parse(pRes.text);
                   const pData = Array.isArray(pJson) ? pJson[0]?.result?.data?.json : pJson?.result?.data?.json;
@@ -386,7 +406,7 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
 
   // 4) HTML Manga Sources (Olympus/FareeqX, LavaScans, 3asq, Onma, MangaTuk, custom WP)
   const homeUrl = source.adapter === 'olympus_html' ? `${origin}/series` : `${origin}/`;
-  const r = await safeGet(homeUrl, headers, timeoutMs);
+  const r = await fetchStep(homeUrl, headers, timeoutMs);
   base.status = r.status;
   base.latencyMs = r.latencyMs;
   base.finalOrigin = r.finalOrigin;
@@ -411,7 +431,7 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
     base.stageReached = 'works';
     const sampleWorkUrl = workLinks[0];
     base.sampleUrl = sampleWorkUrl;
-    const wRes = await safeGet(sampleWorkUrl, headers, timeoutMs);
+    const wRes = await fetchStep(sampleWorkUrl, headers, timeoutMs);
     if (wRes.ok && wRes.text) {
       base.sampleWorkTitle = stripTags(wRes.text.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
       const chLinks = uniqueMatches(
@@ -437,7 +457,14 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
   return base;
 }
 
-async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeoutMs: number): Promise<SourceDeepTestResult> {
+async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeoutMs: number, customFetcher?: DeepHttpFetcher): Promise<SourceDeepTestResult> {
+  const fetchStep = (
+    u: string,
+    hdrs: Record<string, string>,
+    tMs: number,
+    init?: { method?: 'GET' | 'POST'; body?: string },
+  ) => safeGet(u, hdrs, tMs, init, customFetcher);
+
   const base: SourceDeepTestResult = {
     sourceId: source.id,
     name: source.name,
@@ -463,7 +490,7 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
 
   // Special case: EgyDead dubbed/anime section uses POST View=1 for servers!
   if (source.id === 'egydead') {
-    const r = await safeGet(`${origin}/series-category/anime-series-dubbed/`, headers, timeoutMs);
+    const r = await fetchStep(`${origin}/series-category/anime-series-dubbed/`, headers, timeoutMs);
     base.status = r.status;
     base.latencyMs = r.latencyMs;
     base.finalOrigin = r.finalOrigin;
@@ -485,7 +512,7 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
     if (seasonLinks.length > 0) {
       base.stageReached = 'works';
       base.sampleUrl = seasonLinks[0];
-      const sRes = await safeGet(seasonLinks[0], headers, timeoutMs);
+      const sRes = await fetchStep(seasonLinks[0], headers, timeoutMs);
       if (sRes.ok && sRes.text) {
         base.sampleWorkTitle = stripTags(sRes.text.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
         const eps = uniqueMatches(
@@ -496,7 +523,7 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
         base.episodesOrChaptersCount = eps.length;
         if (eps.length > 0) {
           base.stageReached = 'items';
-          const epRes = await safeGet(
+          const epRes = await fetchStep(
             eps[0],
             { ...headers, Referer: eps[0], 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
             timeoutMs,
@@ -519,7 +546,7 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
   }
 
   // Generic Arabic anime HTML sources (AnimeNest, RistoAnime, AnimeTna, Anime4Up, SpacePowerFan, AnimeRco, Anime3rb, etc.)
-  const r = await safeGet(`${origin}/`, headers, timeoutMs);
+  const r = await fetchStep(`${origin}/`, headers, timeoutMs);
   base.status = r.status;
   base.latencyMs = r.latencyMs;
   base.finalOrigin = r.finalOrigin;
@@ -536,16 +563,51 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
   base.stageReached = 'home';
 
   const html = r.text;
-  const epLinks = uniqueMatches(
-    html,
-    /href=["'](https?:\/\/[^"']+\/(?:episode|episodes|watch|حلقة|الحلقة)[^"'?#]*\/)["']/gi,
-    40,
-  );
-  const animeLinks = uniqueMatches(
-    html,
-    /href=["'](https?:\/\/[^"']+\/(?:anime|series|show)\/[^"'?#\/]+\/?)["']/gi,
-    40,
-  );
+  const resolvedBase = r.finalOrigin || origin;
+  const toAbsUrl = (rawHref: string): string => {
+    const clean = String(rawHref || '').trim();
+    if (!clean) return '';
+    if (/^https?:\/\//i.test(clean)) return clean;
+    if (clean.startsWith('//')) return `https:${clean}`;
+    try {
+      return new URL(clean, resolvedBase).toString();
+    } catch {
+      return '';
+    }
+  };
+  const baseHost = (() => {
+    try {
+      return new URL(resolvedBase).hostname.replace(/^www\./i, '').toLowerCase();
+    } catch {
+      return '';
+    }
+  })();
+  const isSameSite = (u: string): boolean => {
+    if (!baseHost) return true;
+    try {
+      const h = new URL(u).hostname.replace(/^www\./i, '').toLowerCase();
+      return h === baseHost || h.endsWith(`.${baseHost}`) || baseHost.endsWith(`.${h}`);
+    } catch {
+      return false;
+    }
+  };
+
+  const epSet = new Set<string>();
+  const animeSet = new Set<string>();
+  for (const m of html.matchAll(/href=["']([^"'#]+)["']/gi)) {
+    const raw = m[1];
+    if (!raw || /^(?:javascript|mailto|tel|data):/i.test(raw)) continue;
+    const abs = toAbsUrl(raw);
+    if (!abs || !isSameSite(abs)) continue;
+    const pathPart = abs.replace(/^https?:\/\/[^/]+/i, '').split('?')[0];
+    if (/\/(?:episode|episodes|watch|حلقة|الحلقة)(?:\/|-|_|\b)/i.test(pathPart) || /\/anime\/[^/]+\/episode\/\d+/i.test(pathPart)) {
+      epSet.add(abs);
+    } else if (/\/(?:anime|series|show)\/[^/]+\/?$/i.test(pathPart) && !/\/(?:page|genre|tag|category|list)\//i.test(pathPart)) {
+      animeSet.add(abs);
+    }
+  }
+  const epLinks = Array.from(epSet).slice(0, 40);
+  const animeLinks = Array.from(animeSet).slice(0, 40);
 
   base.worksCount = Math.max(animeLinks.length, epLinks.length);
   base.episodesOrChaptersCount = epLinks.length;
@@ -554,14 +616,19 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
   let sampleEpUrl = epLinks[0] || '';
   if (!sampleEpUrl && animeLinks.length > 0) {
     base.sampleUrl = animeLinks[0];
-    const aRes = await safeGet(animeLinks[0], headers, timeoutMs);
+    const aRes = await fetchStep(animeLinks[0], headers, timeoutMs);
     if (aRes.ok && aRes.text) {
       base.sampleWorkTitle = stripTags(aRes.text.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
-      const innerEps = uniqueMatches(
-        aRes.text,
-        /href=["'](https?:\/\/[^"']+\/(?:episode|episodes|watch)[^"'?#]*)["']/gi,
-        60,
-      );
+      const innerSet = new Set<string>();
+      for (const m of aRes.text.matchAll(/href=["']([^"'#]+)["']/gi)) {
+        const abs = toAbsUrl(m[1]);
+        if (!abs || !isSameSite(abs)) continue;
+        const p = abs.replace(/^https?:\/\/[^/]+/i, '').split('?')[0];
+        if (/\/(?:episode|episodes|watch|حلقة|الحلقة)(?:\/|-|_|\b)/i.test(p) || /\/anime\/[^/]+\/episode\/\d+/i.test(p)) {
+          innerSet.add(abs);
+        }
+      }
+      const innerEps = Array.from(innerSet).slice(0, 60);
       base.episodesOrChaptersCount = innerEps.length;
       if (innerEps.length > 0) {
         sampleEpUrl = innerEps[0];
@@ -572,7 +639,7 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
 
   if (sampleEpUrl) {
     base.sampleUrl = sampleEpUrl;
-    const epRes = await safeGet(sampleEpUrl, headers, timeoutMs);
+    const epRes = await fetchStep(sampleEpUrl, headers, timeoutMs);
     if (epRes.ok && epRes.text) {
       if (!base.sampleWorkTitle) {
         base.sampleWorkTitle = stripTags(epRes.text.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
@@ -598,6 +665,7 @@ export async function runDeepSourcesDiagnostics(options?: {
   category?: MediaCategory | 'all';
   includeDisabled?: boolean;
   timeoutMs?: number;
+  fetcher?: DeepHttpFetcher;
 }): Promise<SourceDeepTestResult[]> {
   const timeoutMs = Math.max(2500, Math.min(10000, Number(options?.timeoutMs) || 6500));
   const catFilter =
@@ -608,7 +676,7 @@ export async function runDeepSourcesDiagnostics(options?: {
   }
 
   const results: SourceDeepTestResult[] = [];
-  const concurrency = 4;
+  const concurrency = options?.fetcher ? 2 : 4;
   for (let i = 0; i < sources.length; i += concurrency) {
     const chunk = sources.slice(i, i + concurrency);
     const settled = await Promise.all(
@@ -635,8 +703,8 @@ export async function runDeepSourcesDiagnostics(options?: {
           } satisfies SourceDeepTestResult;
         }
         return src.category === 'manga'
-          ? testMangaSourceDeep(src, origin, timeoutMs)
-          : testAnimeSourceDeep(src, origin, timeoutMs);
+          ? testMangaSourceDeep(src, origin, timeoutMs, options?.fetcher)
+          : testAnimeSourceDeep(src, origin, timeoutMs, options?.fetcher);
       }),
     );
     results.push(...settled);

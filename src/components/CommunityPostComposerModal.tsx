@@ -55,6 +55,85 @@ interface CommunityPostComposerModalProps {
   };
 }
 
+interface TemplateDraft {
+  title: string;
+  body: string;
+  extra: string;
+  pros: string;
+  cons: string;
+  rating: number | null;
+}
+
+const EMPTY_TEMPLATE_DRAFT: TemplateDraft = {
+  title: '',
+  body: '',
+  extra: '',
+  pros: '',
+  cons: '',
+  rating: null,
+};
+
+const CATEGORY_TEMPLATE_META: Record<
+  CommunityPostCategory,
+  { badge: string; hint: string; requireWork?: boolean; autoSpoiler?: boolean }
+> = {
+  discussion: {
+    badge: 'قالب النقاش',
+    hint: 'طرح منظم يسهّل تفاعل الأعضاء في التعليقات.',
+  },
+  review: {
+    badge: 'قالب المراجعة',
+    hint: 'اربط العمل وحدد تقييمك وإيجابياته وسلبياته.',
+    requireWork: true,
+  },
+  recommendation: {
+    badge: 'قالب التوصية',
+    hint: 'اربط العمل ووضح لمن يناسبه ولماذا تنصح به.',
+    requireWork: true,
+  },
+  question: {
+    badge: 'قالب السؤال',
+    hint: 'اكتب سؤالك بوضوح مع أي تفاصيل تساعد على الإجابة.',
+  },
+  theory: {
+    badge: 'قالب النظرية',
+    hint: 'قسّم نظريتك والأدلة الداعمة لها. تم تفعيل تحذير الحرق تلقائياً.',
+    autoSpoiler: true,
+  },
+};
+
+function composeTemplateContent(category: CommunityPostCategory, d: TemplateDraft): string {
+  const parts: string[] = [];
+  const t = d.title.trim();
+  const b = d.body.trim();
+  const ex = d.extra.trim();
+  const pros = d.pros.trim();
+  const cons = d.cons.trim();
+
+  if (category === 'discussion') {
+    if (t) parts.push(`📌 ${t}`);
+    if (b) parts.push(b);
+    if (ex) parts.push(`💬 سؤال للنقاش:\n${ex}`);
+  } else if (category === 'review') {
+    if (d.rating !== null) parts.push(`⭐ التقييم: ${d.rating}/10`);
+    if (pros) parts.push(`✅ الإيجابيات:\n${pros}`);
+    if (cons) parts.push(`⚠️ السلبيات:\n${cons}`);
+    if (b) parts.push(`📝 الخلاصة:\n${b}`);
+  } else if (category === 'recommendation') {
+    if (ex) parts.push(`🎯 لمن يناسبه:\n${ex}`);
+    if (b) parts.push(`✨ سبب التوصية:\n${b}`);
+  } else if (category === 'question') {
+    if (t) parts.push(`❓ ${t}`);
+    if (b) parts.push(`🔎 التفاصيل:\n${b}`);
+  } else if (category === 'theory') {
+    if (t) parts.push(`🧠 نظرية: ${t}`);
+    if (b) parts.push(b);
+    if (ex) parts.push(`🔍 الأدلة والتلميحات:\n${ex}`);
+  }
+
+  return parts.join('\n\n').slice(0, MAX_POST_CONTENT_LEN);
+}
+
 export default function CommunityPostComposerModal({
   open,
   onClose,
@@ -62,7 +141,7 @@ export default function CommunityPostComposerModal({
   currentUser,
 }: CommunityPostComposerModalProps) {
   const [category, setCategory] = useState<CommunityPostCategory>('discussion');
-  const [content, setContent] = useState('');
+  const [draft, setDraft] = useState<TemplateDraft>(EMPTY_TEMPLATE_DRAFT);
   const [isSpoiler, setIsSpoiler] = useState(false);
   const [linkedWork, setLinkedWork] = useState<LinkedWork | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -95,15 +174,28 @@ export default function CommunityPostComposerModal({
 
   if (!open) return null;
 
+  const templateMeta = CATEGORY_TEMPLATE_META[category];
+  const compiledContent = composeTemplateContent(category, draft);
+
+  const handleCategoryChange = (nextCategory: CommunityPostCategory) => {
+    setCategory(nextCategory);
+    setError('');
+    setMentionToken(null);
+    if (CATEGORY_TEMPLATE_META[nextCategory].autoSpoiler) {
+      setIsSpoiler(true);
+    }
+  };
+
   const resetAndClose = () => {
     images.forEach((img) => URL.revokeObjectURL(img.previewUrl));
     setImages([]);
-    setContent('');
+    setDraft(EMPTY_TEMPLATE_DRAFT);
     setLinkedWork(null);
     setIsSpoiler(false);
     setShowPoll(false);
     setPollOptions(['', '']);
     setCategory('discussion');
+    setMentionToken(null);
     setError('');
     onClose();
   };
@@ -155,8 +247,57 @@ export default function CommunityPostComposerModal({
       setError('أدخل خيارين على الأقل للتصويت أو ألغِ التصويت.');
       return;
     }
-    if (!content.trim() && !linkedWork && images.length === 0 && cleanPoll.length < 2) {
-      setError('اكتب نصاً أو أرفق عملاً أو صورة أو تصويتاً قبل النشر.');
+
+    if (category === 'discussion') {
+      if (!draft.title.trim()) {
+        setError('اكتب عنوان النقاش أولاً.');
+        return;
+      }
+      if (!draft.body.trim()) {
+        setError('اكتب رأيك أو طرحك للنقاش.');
+        return;
+      }
+    } else if (category === 'review') {
+      if (!linkedWork) {
+        setError('اختر العمل الذي تريد مراجعته أولاً.');
+        return;
+      }
+      if (draft.rating === null) {
+        setError('حدد تقييمك للعمل من 1 إلى 10.');
+        return;
+      }
+      if (!draft.body.trim()) {
+        setError('اكتب خلاصة المراجعة قبل النشر.');
+        return;
+      }
+    } else if (category === 'recommendation') {
+      if (!linkedWork) {
+        setError('اختر العمل الذي تريد التوصية به أولاً.');
+        return;
+      }
+      if (!draft.body.trim()) {
+        setError('وضح سبب توصيتك بهذا العمل.');
+        return;
+      }
+    } else if (category === 'question') {
+      if (!draft.title.trim()) {
+        setError('اكتب سؤالك المباشر أولاً.');
+        return;
+      }
+    } else if (category === 'theory') {
+      if (!draft.title.trim()) {
+        setError('اكتب عنوان النظرية أولاً.');
+        return;
+      }
+      if (!draft.body.trim()) {
+        setError('اكتب نص النظرية قبل النشر.');
+        return;
+      }
+    }
+
+    const finalContent = composeTemplateContent(category, draft);
+    if (!finalContent.trim() && !linkedWork && images.length === 0 && cleanPoll.length < 2) {
+      setError('أكمل حقول القالب قبل النشر.');
       return;
     }
 
@@ -189,7 +330,7 @@ export default function CommunityPostComposerModal({
         authorBadge: currentUser.badge,
         authorRole: currentUser.role,
         category,
-        content,
+        content: finalContent,
         isSpoiler,
         linkedWork,
         images: uploadedImages,
@@ -207,6 +348,28 @@ export default function CommunityPostComposerModal({
       setSubmitting(false);
     }
   };
+
+  const primaryFieldLabel =
+    category === 'review'
+      ? 'الخلاصة النهائية *'
+      : category === 'recommendation'
+      ? 'لماذا أنصح بهذا العمل؟ *'
+      : category === 'question'
+      ? 'تفاصيل إضافية (اختياري)'
+      : category === 'theory'
+      ? 'نص النظرية *'
+      : 'رأيك وطرحك *';
+
+  const primaryPlaceholder =
+    category === 'review'
+      ? 'لخّص انطباعك النهائي... اكتب @ للإشارة إلى عضو'
+      : category === 'recommendation'
+      ? 'اشرح بإيجاز ما يميّز العمل بدون حرق... اكتب @ للإشارة'
+      : category === 'question'
+      ? 'أضف سياقاً أو الحلقة/الفصل المعني... اكتب @ للإشارة'
+      : category === 'theory'
+      ? 'اشرح نظريتك بوضوح وتسلسل... اكتب @ للإشارة'
+      : 'شارك وجهة نظرك وحجتك... اكتب @ للإشارة إلى عضو';
 
   return (
     <>
@@ -234,69 +397,219 @@ export default function CommunityPostComposerModal({
 
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
             {/* التصنيف */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-              {COMMUNITY_CATEGORIES.map((cat) => {
-                const active = category === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setCategory(cat.id)}
-                    className={`min-h-[34px] px-3 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer shrink-0 ${
-                      active
-                        ? `${cat.activeClass} shadow-sm`
-                        : 'bg-[#1a1a24] text-neutral-300 hover:text-white'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                );
-              })}
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {COMMUNITY_CATEGORIES.map((cat) => {
+                  const active = category === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => handleCategoryChange(cat.id)}
+                      className={`min-h-[34px] px-3 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer shrink-0 ${
+                        active
+                          ? `${cat.activeClass} shadow-sm`
+                          : 'bg-[#1a1a24] text-neutral-300 hover:text-white'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#181b26] border border-white/5 text-[11px] font-bold text-neutral-300">
+                <span>{templateMeta.hint}</span>
+                <span className="text-purple-400 font-black shrink-0">{templateMeta.badge}</span>
+              </div>
             </div>
 
-            {/* نص المنشور */}
-            <div className="space-y-1.5 relative">
-              <MentionAutocompletePopup
-                queryText={mentionToken ? mentionToken.query : null}
-                excludeUid={currentUser.uid}
-                positionClassName="top-full mt-1 right-0 left-0"
-                onSelect={(candidate: MentionUserCandidate) => {
-                  if (!mentionToken) return;
-                  const { nextText, nextCursor } = applyMentionSelection(content, mentionToken, candidate);
-                  explicitMentionsRef.current[candidate.handle.toLowerCase()] = candidate.uid;
-                  explicitMentionsRef.current[candidate.displayName.toLowerCase()] = candidate.uid;
-                  setContent(nextText.slice(0, MAX_POST_CONTENT_LEN));
-                  setMentionToken(null);
-                  requestAnimationFrame(() => {
-                    textareaRef.current?.focus();
-                    textareaRef.current?.setSelectionRange(nextCursor, nextCursor);
-                  });
-                }}
-              />
-              <textarea
-                ref={textareaRef}
-                value={content}
-                onChange={(e) => {
-                  const val = e.target.value.slice(0, MAX_POST_CONTENT_LEN);
-                  setContent(val);
-                  setMentionToken(detectActiveMention(val, e.target.selectionStart));
-                }}
-                onClick={(e) =>
-                  setMentionToken(detectActiveMention(content, e.currentTarget.selectionStart))
-                }
-                onKeyUp={(e) =>
-                  setMentionToken(detectActiveMention(content, e.currentTarget.selectionStart))
-                }
-                onBlur={() => setTimeout(() => setMentionToken(null), 160)}
-                rows={4}
-                dir="auto"
-                placeholder="شارك رأيك أو اكتب @ للإشارة إلى عضو..."
-                className="w-full resize-none bg-[#1a1a24] border border-white/10 focus:border-purple-500 rounded-2xl p-3 text-sm text-white placeholder:text-neutral-400 focus:outline-none leading-relaxed"
-              />
+            {/* حقول القالب المنظمة حسب نوع المنشور */}
+            <div className="space-y-3">
+              {templateMeta.requireWork && !linkedWork && (
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(true)}
+                  className="w-full min-h-[46px] px-3.5 rounded-2xl bg-purple-600/15 hover:bg-purple-600/25 border border-dashed border-purple-500/60 text-purple-200 text-xs font-black flex items-center justify-center gap-2 transition cursor-pointer"
+                >
+                  <Sparkles size={15} className="text-purple-400" />
+                  <span>
+                    {category === 'review'
+                      ? 'اختر العمل الذي تريد مراجعته (مطلوب) *'
+                      : 'اختر العمل الذي تريد التوصية به (مطلوب) *'}
+                  </span>
+                </button>
+              )}
+
+              {(category === 'discussion' || category === 'question' || category === 'theory') && (
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-black text-neutral-300 px-1">
+                    {category === 'question'
+                      ? 'السؤال المباشر *'
+                      : category === 'theory'
+                      ? 'عنوان النظرية *'
+                      : 'عنوان النقاش *'}
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.title}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value.slice(0, 140) }))}
+                    dir="auto"
+                    placeholder={
+                      category === 'question'
+                        ? 'مثال: ما أفضل ترتيب لمشاهدة سلسلة Fate؟'
+                        : category === 'theory'
+                        ? 'مثال: سر القوة الحقيقية في المشهد الأخير'
+                        : 'مثال: هل تحولت النهاية إلى نقطة قوة أم ضعف؟'
+                    }
+                    className="w-full bg-[#1a1a24] border border-white/10 focus:border-purple-500 rounded-2xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {category === 'review' && (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between px-1">
+                      <label className="text-[11px] font-black text-neutral-300">التقييم من 10 *</label>
+                      {draft.rating !== null && (
+                        <span className="text-xs font-black text-amber-400 flex items-center gap-1">
+                          <Star size={12} className="fill-current" />
+                          {draft.rating}/10
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
+                      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => {
+                        const active = draft.rating === num;
+                        return (
+                          <button
+                            key={num}
+                            type="button"
+                            onClick={() => setDraft((prev) => ({ ...prev, rating: num }))}
+                            className={`h-9 rounded-xl text-xs font-black transition cursor-pointer border ${
+                              active
+                                ? 'bg-amber-500 border-amber-400 text-neutral-950 shadow-sm'
+                                : 'bg-[#1a1a24] border-white/10 text-neutral-300 hover:border-amber-500/50 hover:text-white'
+                            }`}
+                          >
+                            {num}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label className="block text-[11px] font-black text-emerald-400 px-1">الإيجابيات</label>
+                      <textarea
+                        value={draft.pros}
+                        onChange={(e) => setDraft((prev) => ({ ...prev, pros: e.target.value.slice(0, 600) }))}
+                        rows={3}
+                        dir="auto"
+                        placeholder="مثال: الإخراج، تطور الشخصيات، الموسيقى..."
+                        className="w-full resize-none bg-[#1a1a24] border border-white/10 focus:border-emerald-500 rounded-2xl p-3 text-xs text-white placeholder:text-neutral-500 focus:outline-none leading-relaxed"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[11px] font-black text-rose-400 px-1">السلبيات</label>
+                      <textarea
+                        value={draft.cons}
+                        onChange={(e) => setDraft((prev) => ({ ...prev, cons: e.target.value.slice(0, 600) }))}
+                        rows={3}
+                        dir="auto"
+                        placeholder="مثال: بطء البداية، حشو بعض الحلقات..."
+                        className="w-full resize-none bg-[#1a1a24] border border-white/10 focus:border-rose-500 rounded-2xl p-3 text-xs text-white placeholder:text-neutral-500 focus:outline-none leading-relaxed"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {category === 'recommendation' && (
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-black text-neutral-300 px-1">لمن يناسبه؟ / الأجواء</label>
+                  <input
+                    type="text"
+                    value={draft.extra}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, extra: e.target.value.slice(0, 180) }))}
+                    dir="auto"
+                    placeholder="مثال: محبي الغموض النفسي والإيقاع السريع"
+                    className="w-full bg-[#1a1a24] border border-white/10 focus:border-purple-500 rounded-2xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {/* الحقل الأساسي مع دعم @mention */}
+              <div className="space-y-1.5 relative">
+                <label className="block text-[11px] font-black text-neutral-300 px-1">
+                  {primaryFieldLabel}
+                </label>
+                <MentionAutocompletePopup
+                  queryText={mentionToken ? mentionToken.query : null}
+                  excludeUid={currentUser.uid}
+                  positionClassName="top-full mt-1 right-0 left-0"
+                  onSelect={(candidate: MentionUserCandidate) => {
+                    if (!mentionToken) return;
+                    const { nextText, nextCursor } = applyMentionSelection(draft.body, mentionToken, candidate);
+                    explicitMentionsRef.current[candidate.handle.toLowerCase()] = candidate.uid;
+                    explicitMentionsRef.current[candidate.displayName.toLowerCase()] = candidate.uid;
+                    setDraft((prev) => ({ ...prev, body: nextText.slice(0, MAX_POST_CONTENT_LEN) }));
+                    setMentionToken(null);
+                    requestAnimationFrame(() => {
+                      textareaRef.current?.focus();
+                      textareaRef.current?.setSelectionRange(nextCursor, nextCursor);
+                    });
+                  }}
+                />
+                <textarea
+                  ref={textareaRef}
+                  value={draft.body}
+                  onChange={(e) => {
+                    const val = e.target.value.slice(0, MAX_POST_CONTENT_LEN);
+                    setDraft((prev) => ({ ...prev, body: val }));
+                    setMentionToken(detectActiveMention(val, e.target.selectionStart));
+                  }}
+                  onClick={(e) =>
+                    setMentionToken(detectActiveMention(draft.body, e.currentTarget.selectionStart))
+                  }
+                  onKeyUp={(e) =>
+                    setMentionToken(detectActiveMention(draft.body, e.currentTarget.selectionStart))
+                  }
+                  onBlur={() => setTimeout(() => setMentionToken(null), 160)}
+                  rows={category === 'review' ? 3 : 4}
+                  dir="auto"
+                  placeholder={primaryPlaceholder}
+                  className="w-full resize-none bg-[#1a1a24] border border-white/10 focus:border-purple-500 rounded-2xl p-3 text-sm text-white placeholder:text-neutral-500 focus:outline-none leading-relaxed"
+                />
+              </div>
+
+              {(category === 'discussion' || category === 'theory') && (
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-black text-neutral-300 px-1">
+                    {category === 'theory'
+                      ? 'الأدلة أو التلميحات (اختياري)'
+                      : 'سؤال للأعضاء في التعليقات (اختياري)'}
+                  </label>
+                  <textarea
+                    value={draft.extra}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, extra: e.target.value.slice(0, 500) }))}
+                    rows={2}
+                    dir="auto"
+                    placeholder={
+                      category === 'theory'
+                        ? 'اذكر المشاهد أو الحوارات التي تدعم نظريتك...'
+                        : 'مثال: برأيكم من الشخصية التي تستحق الفوز؟'
+                    }
+                    className="w-full resize-none bg-[#1a1a24] border border-white/10 focus:border-purple-500 rounded-2xl p-3 text-xs text-white placeholder:text-neutral-500 focus:outline-none leading-relaxed"
+                  />
+                </div>
+              )}
+
               <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400 px-1">
                 <span>اكتب @ للإشارة لعضو · الصور (JPG / PNG / WebP)</span>
                 <span dir="ltr">
-                  {content.length}/{MAX_POST_CONTENT_LEN}
+                  {compiledContent.length}/{MAX_POST_CONTENT_LEN}
                 </span>
               </div>
             </div>

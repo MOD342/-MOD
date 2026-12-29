@@ -4174,7 +4174,7 @@ export async function fetchAnimeNestRecentEpisodesEdge(
         timeoutMs: 5200,
       });
       if (!res?.ok || !res.text) {
-        recordSourceFailure('animenest', `recent HTTP ${res?.status || 0}`, origin);
+        recordSourceFailure('animenest', origin, `recent HTTP ${res?.status || 0}`);
         continue;
       }
 
@@ -4234,9 +4234,9 @@ export async function fetchAnimeNestRecentEpisodesEdge(
         recordSourceSuccess('animenest', origin);
         return out;
       }
-      recordSourceFailure('animenest', 'recent empty parse', origin);
+      recordSourceFailure('animenest', origin, 'recent empty parse');
     } catch (err: any) {
-      recordSourceFailure('animenest', err?.message || 'recent fetch error', origin);
+      recordSourceFailure('animenest', origin, err?.message || 'recent fetch error');
     }
   }
   return [];
@@ -4264,7 +4264,7 @@ export async function fetchAnimeTnaRecentEpisodesEdge(
           timeoutMs: 5200,
         });
         if (!res?.ok || !res.text) {
-          recordSourceFailure('animetna', `recent HTTP ${res?.status || 0}`, origin);
+          recordSourceFailure('animetna', origin, `recent HTTP ${res?.status || 0}`);
           continue;
         }
 
@@ -4325,7 +4325,7 @@ export async function fetchAnimeTnaRecentEpisodesEdge(
           return out;
         }
       } catch (err: any) {
-        recordSourceFailure('animetna', err?.message || 'recent fetch error', origin);
+        recordSourceFailure('animetna', origin, err?.message || 'recent fetch error');
       }
     }
   }
@@ -4535,7 +4535,7 @@ export async function extractRistoAnimeEpisodeServersEdge(
       });
 
       if (!ajaxRes?.ok || !ajaxRes.text) {
-        recordSourceFailure('ristoanime', `search HTTP ${ajaxRes?.status || 0}`, origin);
+        recordSourceFailure('ristoanime', origin, `search HTTP ${ajaxRes?.status || 0}`);
         continue;
       }
 
@@ -4608,7 +4608,7 @@ export async function extractRistoAnimeEpisodeServersEdge(
         if (servers.length > 0) return servers;
       }
     } catch (err: any) {
-      recordSourceFailure('ristoanime', err?.message || 'extract error', origin);
+      recordSourceFailure('ristoanime', origin, err?.message || 'extract error');
     }
   }
 
@@ -4683,7 +4683,7 @@ export async function fetchRistoAnimeRecentEpisodesEdge(
       timeoutMs: 5200,
     });
     if (!res?.ok || !res.text) {
-      recordSourceFailure('ristoanime', `recent HTTP ${res?.status || 0}`, origin);
+      recordSourceFailure('ristoanime', origin, `recent HTTP ${res?.status || 0}`);
       return [];
     }
 
@@ -4734,7 +4734,7 @@ export async function fetchRistoAnimeRecentEpisodesEdge(
     }
     return out;
   } catch (err: any) {
-    recordSourceFailure('ristoanime', err?.message || 'recent fetch error', origin);
+    recordSourceFailure('ristoanime', origin, err?.message || 'recent fetch error');
     return [];
   }
 }

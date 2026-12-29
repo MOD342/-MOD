@@ -534,6 +534,8 @@ class DownloadManagerService {
   private preResolvingIds = new Set<string>();
   private reattachedNativeIds = new Set<string>();
   private interruptedByReloadIds = new Set<string>();
+  private resolvingCount = 0;
+  private resolveWaiters: Array<() => void> = [];
 
   constructor() {
     this.loadSettings();
@@ -552,6 +554,7 @@ class DownloadManagerService {
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') onWake();
+        else if (document.visibilityState === 'hidden') void this.pumpQueue();
       });
       document.addEventListener('resume', onWake);
     }
@@ -619,6 +622,33 @@ class DownloadManagerService {
 
   private getMaxConcurrentJobs(): number {
     return this.settings.queueMode === 'parallel' ? 2 : 1;
+  }
+
+  private hasNativeBackgroundQueue(): boolean {
+    return (
+      Capacitor.isNativePlatform() &&
+      (hasNativeDirectUrlDownloader() || hasNativeHlsDownloader())
+    );
+  }
+
+  private acquireResolveSlot(): Promise<void> {
+    const MAX_CONCURRENT_RESOLVES = 2;
+    if (this.resolvingCount < MAX_CONCURRENT_RESOLVES) {
+      this.resolvingCount += 1;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      this.resolveWaiters.push(() => {
+        this.resolvingCount += 1;
+        resolve();
+      });
+    });
+  }
+
+  private releaseResolveSlot() {
+    this.resolvingCount = Math.max(0, this.resolvingCount - 1);
+    const next = this.resolveWaiters.shift();
+    if (next) next();
   }
 
   private getEffectiveSegmentConcurrency(): number {
@@ -1394,16 +1424,29 @@ class DownloadManagerService {
     if (this.pumping) return;
     this.pumping = true;
     try {
-      const maxJobs = this.getMaxConcurrentJobs();
-      while (this.activeJobIds.size < maxJobs) {
+      const baseMax = this.getMaxConcurrentJobs();
+      const nativeBgActive = this.hasNativeBackgroundQueue();
+      // On Android native APK, OtakuDownloadForegroundService runs its own FIFO thread pool (3 workers).
+      // Hand off queued episode items up front (max 16 tracked; resolved 2 at a time via acquireResolveSlot)
+      // so exiting/closing the app NEVER strands Episodes 2..N in JS 'queued' state!
+      const maxNativeHandoff = nativeBgActive ? Math.max(baseMax, 16) : baseMax;
+
+      while (this.activeJobIds.size < maxNativeHandoff) {
         const queuedList = this.items.filter(
           (x) => x.status === 'queued' && !this.activeJobIds.has(x.id),
         );
         if (queuedList.length === 0) break;
-        // Process oldest queued first so Episode 1 finishes before Episode 2
-        const nextItem = queuedList.reduce((oldest, curr) =>
-          curr.createdAt < oldest.createdAt ? curr : oldest,
-        );
+
+        // Sort oldest queued first so Episode 1 starts and finishes before Episode 2
+        const sortedQueued = [...queuedList].sort((a, b) => a.createdAt - b.createdAt);
+
+        const nextItem =
+          this.activeJobIds.size < baseMax
+            ? sortedQueued[0]
+            : sortedQueued.find((x) => x.itemType !== 'chapter' && x.targetMode !== 'external');
+
+        if (!nextItem) break;
+
         this.activeJobIds.add(nextItem.id);
         void this.processItem(nextItem.id).finally(() => {
           this.activeJobIds.delete(nextItem.id);
@@ -3173,28 +3216,44 @@ class DownloadManagerService {
         }
 
         if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
-        this.updateItem(id, {
-          status: 'resolving',
-          speedBps: 0,
-          activeConnections: undefined,
-          errorMessage: undefined,
-        });
-        this.emitLiveDownloadNotification({ ...item, status: 'resolving', progress: item.progress || 0 }, true);
 
         if (item.itemType === 'chapter') {
+          this.updateItem(id, {
+            status: 'resolving',
+            speedBps: 0,
+            activeConnections: undefined,
+            errorMessage: undefined,
+          });
+          this.emitLiveDownloadNotification({ ...item, status: 'resolving', progress: item.progress || 0 }, true);
           await this.processChapterItem(item, controller);
           return;
         }
 
-        const hasSavedResumableUrl =
-          (item.downloadedBytes || 0) > 0 &&
-          Boolean(item.downloadUrl || item.externalDirectUrl);
-        const cachedPre = this.preResolvedCache.get(id);
-        let resolved =
-          !hasSavedResumableUrl && cachedPre && Date.now() - cachedPre.resolvedAt < PRE_RESOLVE_TTL_MS
-            ? cachedPre.data
-            : await this.resolveEpisodeWithFallback(item, controller.signal);
-        this.preResolvedCache.delete(id);
+        // Wait for a resolve gate slot (max 2 concurrent API resolves) before flipping UI to 'resolving'
+        await this.acquireResolveSlot();
+        let resolved;
+        try {
+          if (this.manualAbortReasons.has(id) || controller.signal.aborted) return;
+          this.updateItem(id, {
+            status: 'resolving',
+            speedBps: 0,
+            activeConnections: undefined,
+            errorMessage: undefined,
+          });
+          this.emitLiveDownloadNotification({ ...item, status: 'resolving', progress: item.progress || 0 }, true);
+
+          const hasSavedResumableUrl =
+            (item.downloadedBytes || 0) > 0 &&
+            Boolean(item.downloadUrl || item.externalDirectUrl);
+          const cachedPre = this.preResolvedCache.get(id);
+          resolved =
+            !hasSavedResumableUrl && cachedPre && Date.now() - cachedPre.resolvedAt < PRE_RESOLVE_TTL_MS
+              ? cachedPre.data
+              : await this.resolveEpisodeWithFallback(item, controller.signal);
+          this.preResolvedCache.delete(id);
+        } finally {
+          this.releaseResolveSlot();
+        }
 
         if (this.manualAbortReasons.has(id)) return;
         if (controller.signal.aborted) {
@@ -3262,8 +3321,10 @@ class DownloadManagerService {
           true,
         );
 
-        // Trigger smart pre-resolution of the next queued episode in parallel
-        void this.maybePreResolveNextQueuedItem(id);
+        // Trigger smart pre-resolution only when native batch handoff isn't already resolving the queue
+        if (!this.hasNativeBackgroundQueue()) {
+          void this.maybePreResolveNextQueuedItem(id);
+        }
 
         let safePreferredFilename = sanitizeDownloadFilename(resolved.filename, item.filename);
         if (item.seasonNumber > 1 && !/\bS\d+\b/i.test(safePreferredFilename)) {

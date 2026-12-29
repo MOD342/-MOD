@@ -82,7 +82,6 @@ const DiagnosticsView = lazyWithRetry(VIEW_IMPORTERS.DiagnosticsView, 'Diagnosti
 const OnboardingView = lazyWithRetry(VIEW_IMPORTERS.OnboardingView, 'OnboardingView');
 const PermissionPromptModal = lazyWithRetry(VIEW_IMPORTERS.PermissionPromptModal, 'PermissionPromptModal');
 const LegalAboutView = lazyWithRetry(VIEW_IMPORTERS.LegalAboutView, 'LegalAboutView');
-const KageBladeView = lazyWithRetry(VIEW_IMPORTERS.KageBladeView, 'KageBladeView');
 
 import { MascotLoadingScreen, MascotOfflineScreen } from './components/MascotScreens';
 
@@ -141,7 +140,6 @@ const FULLSCREEN_VIEW_NAMES = new Set([
   'legal_view',
   'characters',
   'character_details',
-  'kage_blade',
 ]);
 
 const BASE_TAB_NAMES = new Set(['home', 'watch', 'community', 'lists', 'more']);
@@ -1346,8 +1344,6 @@ export default function App() {
             }}
           />
         );
-      case 'kage_blade':
-        return <KageBladeView onBack={goBack} />;
       case 'lists':
         return <MyListsView onAnimeClick={(id) => navigateTo('anime_details', { id })} onMangaClick={(id) => navigateTo('manga_details', { id })} />;
       case 'more':

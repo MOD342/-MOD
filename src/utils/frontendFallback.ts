@@ -32,6 +32,12 @@ import {
   extractEgyDeadEpisodeServersEdge,
   extractWitAnimeEpisodeServersEdge,
   extractAnime3rbEpisodeServersEdge,
+  fetchAnimeNestRecentEpisodesEdge,
+  extractAnimeNestEpisodeServersEdge,
+  fetchRistoAnimeRecentEpisodesEdge,
+  extractRistoAnimeEpisodeServersEdge,
+  fetchAnimeTnaRecentEpisodesEdge,
+  extractAnimeTnaEpisodeServersEdge,
   fetchCombinedDubbedCatalogEdge,
   isReliableModernWatchHost,
   isDeadLegacyHostUrl,
@@ -41,6 +47,7 @@ import {
   parseSafeEdgePublicUrl,
   type EdgeSourceFetcher,
 } from './arabicSourcesEdge';
+import { detectRealCloudflareChallenge } from '../sources/deepDiagnostics';
 import { getEffectivePermanentApiUrl, resolveApiUrl, rewriteRelativeApiUrlsInPayload } from './apiUrl';
 import {
   getPrimarySourceOrigin,
@@ -92,6 +99,9 @@ function inferClientKnownSourceId(hostname: string): string {
   if (h.includes('animerco')) return 'animerco';
   if (h.includes('spacepowerfan')) return 'spacepowerfan';
   if (h.includes('egydead')) return 'egydead';
+  if (h.includes('animenest')) return 'animenest';
+  if (h.includes('ristoanime')) return 'ristoanime';
+  if (h.includes('animetna')) return 'animetna';
   if (h.includes('witanime')) return 'witanime';
   if (h.includes('anime3rb')) return 'anime3rb';
   if (h.includes('mangatime')) return 'mangatime';
@@ -824,14 +834,19 @@ async function fetchTextDirectInClient(targetUrl: string, minLen = 50, extraHead
               ...(extraHeaders || {}),
             },
         connectTimeout: 8000,
-        readTimeout: 8000
+        readTimeout: 8000,
+        responseType: 'text',
       });
       const capStatus = Number(capRes?.status || 200);
       if (capRes && capRes.data !== undefined && capRes.data !== null) {
         const asText = typeof capRes.data === 'string' ? capRes.data : JSON.stringify(capRes.data);
-        if (capStatus >= 200 && capStatus < 400 && asText.length >= minLen) {
+        const cfBlocked = detectRealCloudflareChallenge(capStatus, asText, capRes?.headers);
+        if (capStatus >= 200 && capStatus < 400 && !cfBlocked && asText.length >= minLen) {
           if (knownSourceId) recordSourceSuccess(knownSourceId, safeParsed.origin, Date.now() - startedAt);
           return asText;
+        }
+        if (cfBlocked && knownSourceId) {
+          recordSourceFailure(knownSourceId, safeParsed.origin, 'cloudflare_challenge');
         }
       }
       if (knownSourceId && capStatus >= 500) {
@@ -915,9 +930,10 @@ const clientEdgeFetcher: EdgeSourceFetcher = async (targetUrl, init) => {
         method,
         url: safeParsed.toString(),
         headers: reqHeaders,
-        data: init?.body,
+        ...(method === 'POST' && init?.body !== undefined ? { data: init.body } : {}),
         connectTimeout: timeoutMs,
         readTimeout: timeoutMs,
+        responseType: 'text',
       });
       const text =
         capRes?.data === undefined || capRes?.data === null
@@ -932,11 +948,12 @@ const clientEdgeFetcher: EdgeSourceFetcher = async (targetUrl, init) => {
           hdrs[k.toLowerCase()] = String(v);
         }
       }
-      const ok = status >= 200 && status < 400;
+      const cfChallenge = detectRealCloudflareChallenge(status, text, hdrs);
+      const ok = status >= 200 && status < 400 && !cfChallenge;
       if (knownSourceId && !init?.skipCircuitTrip) {
         if (ok) recordSourceSuccess(knownSourceId, safeParsed.origin, Date.now() - startedAt);
-        else if (status >= 500 || status === 403 || status === 429) {
-          recordSourceFailure(knownSourceId, safeParsed.origin, status);
+        else if (cfChallenge || status >= 500 || status === 403 || status === 429) {
+          recordSourceFailure(knownSourceId, safeParsed.origin, cfChallenge ? 'cloudflare_challenge' : status);
         }
       }
       return {
@@ -1266,6 +1283,15 @@ async function fetchPrimaryRecentClient(page = 1): Promise<any[]> {
 
   const a4uItems = await fetchAnime4upRecentEpisodesEdge(page, clientEdgeFetcher).catch(() => []);
   if (a4uItems.length > 0) return enrichRecentPostersClient(mapEdgeRecent(a4uItems));
+
+  const nestItems = await fetchAnimeNestRecentEpisodesEdge(page, clientEdgeFetcher).catch(() => []);
+  if (nestItems.length > 0) return enrichRecentPostersClient(mapEdgeRecent(nestItems));
+
+  const ristoItems = await fetchRistoAnimeRecentEpisodesEdge(page, clientEdgeFetcher).catch(() => []);
+  if (ristoItems.length > 0) return enrichRecentPostersClient(mapEdgeRecent(ristoItems));
+
+  const tnaItems = await fetchAnimeTnaRecentEpisodesEdge(page, clientEdgeFetcher).catch(() => []);
+  if (tnaItems.length > 0) return enrichRecentPostersClient(mapEdgeRecent(tnaItems));
 
   const shahiidItems = await fetchShahiidRecentEpisodesEdge(page, clientEdgeFetcher).catch(() => []);
   if (shahiidItems.length > 0) return enrichRecentPostersClient(mapEdgeRecent(shahiidItems));
@@ -4045,6 +4071,51 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           });
         }
       }
+      if (rawUrlOrId.startsWith('nest_ep__')) {
+        const nestServers = await extractAnimeNestEpisodeServersEdge(
+          rawUrlOrId,
+          candidateTitles,
+          epNum,
+          seasonNumber,
+          clientEdgeFetcher,
+        ).catch(() => []);
+        if (nestServers.length > 0) {
+          return createSimulatedResponse({
+            success: true,
+            data: normalizeArabicServerList(nestServers),
+          });
+        }
+      }
+      if (rawUrlOrId.startsWith('rst_ep__')) {
+        const rstServers = await extractRistoAnimeEpisodeServersEdge(
+          rawUrlOrId,
+          candidateTitles,
+          epNum,
+          seasonNumber,
+          clientEdgeFetcher,
+        ).catch(() => []);
+        if (rstServers.length > 0) {
+          return createSimulatedResponse({
+            success: true,
+            data: normalizeArabicServerList(rstServers),
+          });
+        }
+      }
+      if (rawUrlOrId.startsWith('tna_ep__')) {
+        const tnaServers = await extractAnimeTnaEpisodeServersEdge(
+          rawUrlOrId,
+          candidateTitles,
+          epNum,
+          seasonNumber,
+          clientEdgeFetcher,
+        ).catch(() => []);
+        if (tnaServers.length > 0) {
+          return createSimulatedResponse({
+            success: true,
+            data: normalizeArabicServerList(tnaServers),
+          });
+        }
+      }
       if (rawUrlOrId.startsWith('egy_ep__')) {
         const egyServers = await extractEgyDeadEpisodeServersEdge(rawUrlOrId, clientEdgeFetcher).catch(() => []);
         if (egyServers.length > 0) {
@@ -4343,10 +4414,19 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       const isNativeApk = Capacitor.isNativePlatform();
       const isBackupMode = bodyObj?.sourceMode === 'backup';
       if (isBackupMode) {
-        const [workerBackup, shahiidBackup, a4uBackup, msBackup, witBackup, arbBackup, globalBackup] = await Promise.all([
+        const [workerBackup, nestBackup, ristoBackup, tnaBackup, shahiidBackup, a4uBackup, msBackup, witBackup, arbBackup, globalBackup] = await Promise.all([
           skipWorkerFallback
             ? Promise.resolve(null)
             : callProductionWorkerJsonFallback('/api/anime/servers', { ...(bodyObj || {}), sourceMode: 'backup' }, 6500).catch(() => null),
+          candidateTitles.length > 0
+            ? extractAnimeNestEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher, clientAlternateEpNums).catch(() => [])
+            : Promise.resolve([]),
+          candidateTitles.length > 0
+            ? extractRistoAnimeEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher, clientAlternateEpNums).catch(() => [])
+            : Promise.resolve([]),
+          candidateTitles.length > 0
+            ? extractAnimeTnaEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher, clientAlternateEpNums).catch(() => [])
+            : Promise.resolve([]),
           candidateTitles.length > 0
             ? extractShahiidAnimeEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => [])
             : Promise.resolve([]),
@@ -4378,8 +4458,11 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         ]);
         const workerBackupList = Array.isArray(workerBackup?.data) ? workerBackup.data : [];
         const combinedBackup = normalizeArabicServerList([
-          ...shahiidBackup,
+          ...nestBackup,
+          ...ristoBackup,
+          ...tnaBackup,
           ...a4uBackup,
+          ...shahiidBackup,
           ...witBackup,
           ...arbBackup,
           ...workerBackupList,
@@ -4394,7 +4477,19 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       }
 
       const a4uEarlyPromise = candidateTitles.length > 0
-        ? extractAnime4upEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => [])
+        ? extractAnime4upEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher, clientAlternateEpNums).catch(() => [])
+        : Promise.resolve([]);
+
+      const nestEarlyPromise = candidateTitles.length > 0
+        ? extractAnimeNestEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher, clientAlternateEpNums).catch(() => [])
+        : Promise.resolve([]);
+
+      const ristoEarlyPromise = candidateTitles.length > 0
+        ? extractRistoAnimeEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher, clientAlternateEpNums).catch(() => [])
+        : Promise.resolve([]);
+
+      const tnaEarlyPromise = candidateTitles.length > 0
+        ? extractAnimeTnaEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher, clientAlternateEpNums).catch(() => [])
         : Promise.resolve([]);
 
       const shahiidEarlyPromise = candidateTitles.length > 0
@@ -4406,15 +4501,17 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         new Promise<void>((resolve) => setTimeout(resolve, 6000)),
       ]);
 
-      // 4. الدمج المتوازي مع Anime4up و Shahiid و MySeed وWorker السحابي لإثراء السيرفرات المفقودة
+      // 4. الدمج المتوازي مع Anime4up و AnimeNest و RistoAnime و AnimeTna لإثراء السيرفرات مباشرة من التطبيق
       const okClientModern = scrapedServers.some(
         (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || '')
       );
-      const a4uEarlyServers = await Promise.race([
-        a4uEarlyPromise,
-        new Promise<any[]>((resolve) => setTimeout(() => resolve([]), okClientModern ? 3200 : 5200)),
+      const [a4uEarlyServers, nestEarlyServers, ristoEarlyServers] = await Promise.race([
+        Promise.all([a4uEarlyPromise, nestEarlyPromise, ristoEarlyPromise]),
+        new Promise<[any[], any[], any[]]>((resolve) =>
+          setTimeout(() => resolve([[], [], []]), okClientModern ? 3400 : 5600),
+        ),
       ]);
-      for (const srv of a4uEarlyServers) {
+      for (const srv of [...nestEarlyServers, ...ristoEarlyServers, ...a4uEarlyServers]) {
         if (srv && srv.url && !scrapedServers.some((s) => s.url === srv.url && s.category === srv.category)) {
           scrapedServers.push(srv);
         }
@@ -4424,11 +4521,13 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || '')
       ).length;
       if (modernClientWatchCount < 2) {
-        const shahiidEarlyServers = await Promise.race([
-          shahiidEarlyPromise,
-          new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernClientWatchCount === 0 ? 4500 : 1800)),
+        const [tnaEarlyServers, shahiidEarlyServers] = await Promise.race([
+          Promise.all([tnaEarlyPromise, shahiidEarlyPromise]),
+          new Promise<[any[], any[]]>((resolve) =>
+            setTimeout(() => resolve([[], []]), modernClientWatchCount === 0 ? 4500 : 2000),
+          ),
         ]);
-        for (const srv of shahiidEarlyServers) {
+        for (const srv of [...tnaEarlyServers, ...shahiidEarlyServers]) {
           if (srv && srv.url && !scrapedServers.some((s) => s.url === srv.url && s.category === srv.category)) {
             scrapedServers.push(srv);
           }

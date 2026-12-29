@@ -32,7 +32,6 @@ export const VIEW_IMPORTERS = {
   OnboardingView: () => import('../components/OnboardingView'),
   PermissionPromptModal: () => import('../components/PermissionPromptModal'),
   LegalAboutView: () => import('../views/LegalAboutView'),
-  KageBladeView: () => import('../views/KageBladeView'),
 };
 
 const ROUTE_TO_IMPORTER: Record<string, () => Promise<any>> = {
@@ -80,7 +79,6 @@ const ROUTE_TO_IMPORTER: Record<string, () => Promise<any>> = {
   legal_about: VIEW_IMPORTERS.LegalAboutView,
   legal_safety: VIEW_IMPORTERS.LegalAboutView,
   legal_view: VIEW_IMPORTERS.LegalAboutView,
-  kage_blade: VIEW_IMPORTERS.KageBladeView,
 };
 
 const preloadedRouteSet = new Set<string>();

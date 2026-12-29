@@ -3,9 +3,12 @@ import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import {
   Activity,
   AlertTriangle,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   Globe,
+  ListChecks,
   Lock,
   Play,
   RefreshCw,
@@ -22,7 +25,12 @@ import {
   type SourceConfig,
   type SourceDeepTestResult,
 } from '../sources/registry';
-import { detectRealCloudflareChallenge } from '../sources/deepDiagnostics';
+import {
+  detectRealCloudflareChallenge,
+  runDeepSourcesDiagnostics,
+  type DeepHttpFetcher,
+  type DeepHttpResult,
+} from '../sources/deepDiagnostics';
 import { resolveApiUrl } from '../utils/apiUrl';
 
 interface ApkDirectProbeResult {
@@ -38,6 +46,189 @@ interface ApkDirectProbeResult {
   diagnosis: string;
 }
 
+const STAGE_LABEL_AR: Record<SourceDeepTestResult['stageReached'], string> = {
+  unreachable: 'فشل الاتصال',
+  blocked: 'محجوب Cloudflare',
+  home: 'اتصل فقط (بدون استخراج)',
+  works: 'استخرج الأعمال فقط',
+  items: 'استخرج الحلقات/الفصول',
+  servers_or_pages: 'مكتمل (سيرفرات/صفحات)',
+};
+
+function isConnectedButEmpty(res: SourceDeepTestResult): boolean {
+  return (
+    res.reachable &&
+    res.status >= 200 &&
+    res.status < 400 &&
+    !res.cloudflareChallenge &&
+    res.worksCount === 0
+  );
+}
+
+function isFullSuccess(res: SourceDeepTestResult): boolean {
+  if (!res.ok) return false;
+  if (res.category === 'anime') {
+    return (res.watchServersCount || 0) + (res.downloadServersCount || 0) > 0;
+  }
+  return res.episodesOrChaptersCount > 0 || (res.samplePagesCount || 0) > 0;
+}
+
+async function copyTextSafely(text: string): Promise<boolean> {
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall back to textarea copy inside restricted WebViews/iframes
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', 'true');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    ta.style.pointerEvents = 'none';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function StageRow({
+  ok,
+  warn,
+  label,
+  detail,
+}: {
+  ok: boolean;
+  warn?: boolean;
+  label: string;
+  detail: string;
+}) {
+  return (
+    <div
+      className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px] ${
+        ok
+          ? 'bg-emerald-500/10 text-emerald-200'
+          : warn
+            ? 'bg-amber-500/10 text-amber-200'
+            : 'bg-zinc-900/90 text-zinc-400'
+      }`}
+    >
+      <span className="flex items-center gap-1.5 font-bold shrink-0">
+        {ok ? (
+          <CheckCircle2 size={13} className="text-emerald-400 shrink-0" />
+        ) : warn ? (
+          <AlertTriangle size={13} className="text-amber-400 shrink-0" />
+        ) : (
+          <XCircle size={13} className="text-rose-400/90 shrink-0" />
+        )}
+        <span>{label}</span>
+      </span>
+      <span className="font-mono text-[10px] truncate text-left" dir="ltr">
+        {detail}
+      </span>
+    </div>
+  );
+}
+
+function DirectChecklistCard({ res }: { res: SourceDeepTestResult }) {
+  const connected = res.reachable && res.status >= 200 && res.status < 400 && !res.cloudflareChallenge;
+  const worksOk = res.worksCount > 0;
+  const itemsOk = res.episodesOrChaptersCount > 0;
+  const endCount =
+    res.category === 'anime'
+      ? (res.watchServersCount || 0) + (res.downloadServersCount || 0)
+      : res.samplePagesCount || 0;
+  const endOk = endCount > 0;
+  const connectedEmpty = isConnectedButEmpty(res);
+
+  const stage4Label = res.category === 'anime' ? '4. السيرفرات' : '4. صفحات القراءة';
+  const stage4Detail =
+    res.category === 'anime'
+      ? `مشاهدة: ${res.watchServersCount ?? 0} | تحميل: ${res.downloadServersCount ?? 0}`
+      : `صفحات عيّنة: ${res.samplePagesCount ?? 0}`;
+
+  return (
+    <div className="bg-zinc-950/90 rounded-xl p-3 space-y-2 border border-sky-500/20">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-black text-sky-300 flex items-center gap-1.5">
+          <ListChecks size={13} />
+          <span>نتيجة الفحص المباشر من الجهاز</span>
+        </span>
+        <span
+          className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+            isFullSuccess(res)
+              ? 'bg-emerald-500/15 text-emerald-300'
+              : res.cloudflareChallenge
+                ? 'bg-amber-500/15 text-amber-300'
+                : connectedEmpty
+                  ? 'bg-orange-500/20 text-orange-300'
+                  : worksOk
+                    ? 'bg-sky-500/15 text-sky-300'
+                    : 'bg-rose-500/15 text-rose-300'
+          }`}
+        >
+          {STAGE_LABEL_AR[res.stageReached]}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        <StageRow
+          ok={connected}
+          warn={res.cloudflareChallenge}
+          label="1. الاتصال"
+          detail={
+            res.cloudflareChallenge
+              ? `HTTP ${res.status} · CF Challenge`
+              : `HTTP ${res.status} · ${res.latencyMs}ms`
+          }
+        />
+        <StageRow
+          ok={worksOk}
+          warn={connected && !worksOk}
+          label="2. استخراج الأعمال"
+          detail={`${res.worksCount} عمل`}
+        />
+        <StageRow
+          ok={itemsOk}
+          warn={worksOk && !itemsOk}
+          label={res.category === 'anime' ? '3. الحلقات' : '3. الفصول'}
+          detail={
+            res.category === 'manga' && (res.lockedCount || 0) > 0
+              ? `${res.episodesOrChaptersCount} (مقفلة: ${res.lockedCount})`
+              : `${res.episodesOrChaptersCount}`
+          }
+        />
+        <StageRow ok={endOk} warn={itemsOk && !endOk} label={stage4Label} detail={stage4Detail} />
+      </div>
+
+      {connectedEmpty && (
+        <div className="rounded-lg bg-orange-500/10 border border-orange-500/25 px-2.5 py-2 text-[10px] text-orange-200 leading-relaxed">
+          <strong className="text-orange-300">اتصل الموقع لكن بدون استخراج:</strong>{' '}
+          غالباً الصفحة تُعرض عبر JavaScript، أو تغيّر تصميم الموقع/النطاق، أو أعاد صفحة تحقق خفيفة غير قابلة للقراءة بـ CapacitorHttp.
+        </div>
+      )}
+
+      {res.sampleWorkTitle && (
+        <p className="text-[10px] text-zinc-400 truncate">عيّنة: {res.sampleWorkTitle}</p>
+      )}
+      {res.note && <p className="text-[10px] text-sky-300">{res.note}</p>}
+      {res.error && (
+        <p className="text-[10px] text-amber-300 flex items-start gap-1">
+          <AlertTriangle size={11} className="shrink-0 mt-0.5" />
+          <span>{res.error}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function SourcesDiagnosticsPanel({
   isStaff,
 }: {
@@ -50,10 +241,17 @@ export default function SourcesDiagnosticsPanel({
   const [deepRuntime, setDeepRuntime] = useState<string>('');
   const [deepError, setDeepError] = useState<string | null>(null);
 
+  const [runningDirectAll, setRunningDirectAll] = useState(false);
+  const [runningDirectId, setRunningDirectId] = useState<string | null>(null);
+  const [directDeepResults, setDirectDeepResults] = useState<Record<string, SourceDeepTestResult>>({});
+  const [directError, setDirectError] = useState<string | null>(null);
+
   const [apkTargetUrl, setApkTargetUrl] = useState<string>('https://animee4up.com');
   const [apkTestingId, setApkTestingId] = useState<string | null>(null);
-  const [apkResults, setApkResults] = useState<Record<string, ApkDirectProbeResult>>({});
   const [apkCustomResult, setApkCustomResult] = useState<ApkDirectProbeResult | null>(null);
+
+  const [copiedReport, setCopiedReport] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
 
   const isNativeApk = useMemo(() => {
     try {
@@ -70,6 +268,133 @@ export default function SourcesDiagnosticsPanel({
     });
   }, [categoryFilter, registry.updatedAtMs]);
 
+  const createDeviceDirectFetcher = (): DeepHttpFetcher => {
+    return async (url, headers, timeoutMs, init): Promise<DeepHttpResult> => {
+      const startedAt = Date.now();
+      const method = init?.method === 'POST' ? 'POST' : 'GET';
+
+      if (isNativeApk && typeof CapacitorHttp?.request === 'function') {
+        try {
+          const capRes = await CapacitorHttp.request({
+            url,
+            method,
+            headers,
+            ...(method === 'POST' && init?.body !== undefined ? { data: init.body } : {}),
+            connectTimeout: timeoutMs,
+            readTimeout: timeoutMs,
+            responseType: 'text',
+          });
+          const latencyMs = Math.max(1, Date.now() - startedAt);
+          const status = Number(capRes?.status || 0);
+          const text =
+            capRes?.data === undefined || capRes?.data === null
+              ? ''
+              : typeof capRes.data === 'string'
+                ? capRes.data
+                : JSON.stringify(capRes.data);
+          const resolvedUrl = String(capRes?.url || url);
+          let finalOrigin = '';
+          try {
+            finalOrigin = new URL(resolvedUrl).origin;
+          } catch {}
+          const cfChallenge = detectRealCloudflareChallenge(status, text, capRes?.headers);
+          return {
+            ok: status >= 200 && status < 400 && !cfChallenge,
+            status,
+            url: resolvedUrl,
+            finalOrigin,
+            latencyMs,
+            text,
+            cfChallenge,
+          };
+        } catch (err: any) {
+          return {
+            ok: false,
+            status: 0,
+            url,
+            finalOrigin: '',
+            latencyMs: Math.max(1, Date.now() - startedAt),
+            text: '',
+            cfChallenge: false,
+            error: `خطأ شبكة APK: ${String(err?.message || 'غير معروف').slice(0, 120)}`,
+          };
+        }
+      }
+
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, {
+          method,
+          headers,
+          body: method === 'POST' ? init?.body : undefined,
+          redirect: 'follow',
+          signal: ctrl.signal,
+        });
+        const text = await res.text().catch(() => '');
+        const latencyMs = Math.max(1, Date.now() - startedAt);
+        let finalOrigin = '';
+        try {
+          finalOrigin = new URL(res.url || url).origin;
+        } catch {}
+        const cfChallenge = detectRealCloudflareChallenge(res.status, text, res.headers);
+        return {
+          ok: res.status >= 200 && res.status < 400 && !cfChallenge,
+          status: res.status,
+          url: res.url || url,
+          finalOrigin,
+          latencyMs,
+          text,
+          cfChallenge,
+        };
+      } catch (err: any) {
+        const isAbort = err?.name === 'AbortError';
+        return {
+          ok: false,
+          status: isAbort ? 504 : 0,
+          url,
+          finalOrigin: '',
+          latencyMs: Math.max(1, Date.now() - startedAt),
+          text: '',
+          cfChallenge: false,
+          error: isAbort
+            ? 'انتهت المهلة (Timeout)'
+            : 'منع المتصفح الطلب بسبب CORS — افتح التشخيص داخل تطبيق Android APK للفحص الفعلي.',
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+  };
+
+  const runDirectDeepTest = async (sourceId?: string) => {
+    setDirectError(null);
+    if (sourceId) setRunningDirectId(sourceId);
+    else setRunningDirectAll(true);
+
+    try {
+      const results = await runDeepSourcesDiagnostics({
+        sourceId,
+        category: categoryFilter,
+        includeDisabled: true,
+        timeoutMs: 7000,
+        fetcher: createDeviceDirectFetcher(),
+      });
+      setDirectDeepResults((prev) => {
+        const next = { ...prev };
+        for (const item of results) {
+          next[item.sourceId] = item;
+        }
+        return next;
+      });
+    } catch (err: any) {
+      setDirectError(err?.message || 'تعذر تنفيذ الفحص المباشر من الجهاز.');
+    } finally {
+      setRunningDirectAll(false);
+      setRunningDirectId(null);
+    }
+  };
+
   const getAuthHeaders = async (): Promise<Record<string, string>> => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     try {
@@ -81,7 +406,7 @@ export default function SourcesDiagnosticsPanel({
 
   const runDeepTest = async (sourceId?: string) => {
     if (!isStaff) {
-      setDeepError('الفحص العميق للمصادر يتطلب تسجيل الدخول بحساب مشرف أو مالك.');
+      setDeepError('الفحص عبر الخادم يتطلب تسجيل الدخول بحساب مشرف أو مالك.');
       return;
     }
     setDeepError(null);
@@ -103,7 +428,7 @@ export default function SourcesDiagnosticsPanel({
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) {
         setDeepError(
-          json?.message || `تعذر تنفيذ الفحص العميق (HTTP ${res.status}). تأكد من أن الخادم محدّث وأنك مسجل كمشرف.`,
+          json?.message || `تعذر تنفيذ الفحص عبر الخادم (HTTP ${res.status}).`,
         );
         return;
       }
@@ -142,7 +467,6 @@ export default function SourcesDiagnosticsPanel({
           'Accept-Language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
         };
 
-    // Prefer native CapacitorHttp on APK (uses Android OkHttp, bypasses CORS)
     if (isNativeApk && typeof CapacitorHttp?.get === 'function') {
       try {
         const capRes = await CapacitorHttp.get({
@@ -150,6 +474,7 @@ export default function SourcesDiagnosticsPanel({
           headers,
           connectTimeout: 8000,
           readTimeout: 8000,
+          responseType: 'text',
         });
         const latencyMs = Math.max(1, Date.now() - startedAt);
         const status = Number(capRes?.status || 0);
@@ -160,13 +485,17 @@ export default function SourcesDiagnosticsPanel({
               ? capRes.data
               : JSON.stringify(capRes.data);
         const cfChallenge = detectRealCloudflareChallenge(status, body, capRes?.headers);
-        const titleSnippet = body.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/\s+/g, ' ').trim().slice(0, 60);
+        const titleSnippet = body
+          .match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
+          ?.replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 60);
         const ok = status >= 200 && status < 400 && !cfChallenge;
         let diagnosis = '';
         if (ok) {
-          diagnosis = `نجح الجلب المباشر عبر CapacitorHttp (OkHttp) من جهازك!`;
+          diagnosis = `نجح الاتصال المباشر عبر CapacitorHttp (OkHttp) (${body.length} bytes). استخدم زر «اختبار مباشر» في البطاقات لاختبار استخراج الأعمال والسيرفرات.`;
         } else if (cfChallenge) {
-          diagnosis = `وصل الطلب ولكن Cloudflare أعاد تحدي JavaScript/Turnstile — مكتبة CapacitorHttp (OkHttp) لا تشغّل JavaScript لذا لا تستطيع تجاوز هذا النوع من الحماية.`;
+          diagnosis = `وصل الطلب ولكن Cloudflare أعاد تحدي JavaScript/Turnstile — مكتبة CapacitorHttp (OkHttp) لا تشغّل JavaScript.`;
         } else if (status === 403) {
           diagnosis = `رفض الموقع الطلب (HTTP 403) حتى من IP هاتفك المباشر.`;
         } else {
@@ -199,7 +528,6 @@ export default function SourcesDiagnosticsPanel({
       }
     }
 
-    // Web browser diagnostic fetch (will usually hit CORS, which explains why APK is needed)
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 7000);
@@ -240,14 +568,6 @@ export default function SourcesDiagnosticsPanel({
     }
   };
 
-  const handleApkTestForSource = async (src: SourceConfig) => {
-    setApkTestingId(src.id);
-    const origin = src.adapter === 'mangadex_api' ? `${src.origins[0]}/ping` : src.origins[0];
-    const result = await runDirectDeviceProbe(origin, src.id, src.adapter === 'mangadex_api');
-    setApkResults((prev) => ({ ...prev, [src.id]: result }));
-    setApkTestingId(null);
-  };
-
   const handleApkTestCustom = async () => {
     if (!apkTargetUrl.trim()) return;
     setApkTestingId('__custom__');
@@ -257,7 +577,20 @@ export default function SourcesDiagnosticsPanel({
     setApkTestingId(null);
   };
 
-  const summary = useMemo(() => {
+  const directSummary = useMemo(() => {
+    const vals: SourceDeepTestResult[] = Object.values(directDeepResults);
+    return {
+      total: vals.length,
+      fullOk: vals.filter((v) => isFullSuccess(v)).length,
+      connectedEmpty: vals.filter((v) => isConnectedButEmpty(v)).length,
+      cf: vals.filter((v) => v.cloudflareChallenge).length,
+      failed: vals.filter(
+        (v) => !isFullSuccess(v) && !isConnectedButEmpty(v) && !v.cloudflareChallenge,
+      ).length,
+    };
+  }, [directDeepResults]);
+
+  const serverSummary = useMemo(() => {
     const vals: SourceDeepTestResult[] = Object.values(deepResults);
     return {
       total: vals.length,
@@ -267,86 +600,121 @@ export default function SourcesDiagnosticsPanel({
     };
   }, [deepResults]);
 
+  const buildDiagnosticReport = (): string => {
+    const now = new Date();
+    const lines: string[] = [];
+    lines.push('=== تقرير تشخيص مصادر OtakuHub ===');
+    lines.push(`التاريخ: ${now.toISOString()} (${now.toLocaleString('ar-EG')})`);
+    lines.push(
+      `البيئة: ${isNativeApk ? 'Android APK (CapacitorHttp / OkHttp)' : 'Web Browser (fetch)'}`,
+    );
+    lines.push(
+      `السجل: v${registry.version} | إجمالي المصادر: ${registry.sources.length} | الفلتر: ${categoryFilter}`,
+    );
+    lines.push(
+      `الملخص المباشر: تم فحص ${directSummary.total} | سليمة بالكامل ${directSummary.fullOk} | اتصلت بدون استخراج ${directSummary.connectedEmpty} | Cloudflare ${directSummary.cf} | غير مكتملة/فاشلة ${directSummary.failed}`,
+    );
+    if (serverSummary.total > 0) {
+      lines.push(
+        `الملخص من الخادم (${deepRuntime || 'server'}): تم فحص ${serverSummary.total} | سليمة ${serverSummary.ok} | Cloudflare ${serverSummary.cf} | فاشلة ${serverSummary.failed}`,
+      );
+    }
+    lines.push('');
+
+    const formatEntry = (tag: string, r: SourceDeepTestResult): string => {
+      const originInfo =
+        r.finalOrigin && r.finalOrigin !== r.origin ? `${r.origin} -> ${r.finalOrigin}` : r.origin;
+      const tail =
+        r.category === 'anime'
+          ? `watch=${r.watchServersCount ?? 0} dl=${r.downloadServersCount ?? 0}`
+          : `locked=${r.lockedCount ?? 0} pages=${r.samplePagesCount ?? 0}`;
+      const extras = [
+        r.cloudflareChallenge ? 'CF_CHALLENGE' : '',
+        r.note ? `note=${r.note}` : '',
+        r.error ? `err=${r.error}` : '',
+      ]
+        .filter(Boolean)
+        .join(' | ');
+      return `[${tag}] ${r.name} (${r.sourceId}) | ${r.category} | enabled=${r.enabled} | stage=${r.stageReached} | HTTP ${r.status} | ${r.latencyMs}ms | works=${r.worksCount} items=${r.episodesOrChaptersCount} ${tail} | ${originInfo}${extras ? ` | ${extras}` : ''}`;
+    };
+
+    const allIds = sources.map((s) => s.id);
+    let wroteAny = false;
+    lines.push('--- نتائج الفحص المباشر من الجهاز ---');
+    for (const id of allIds) {
+      const r = directDeepResults[id];
+      if (!r) continue;
+      wroteAny = true;
+      lines.push(formatEntry('DIRECT', r));
+    }
+    if (!wroteAny) {
+      lines.push('(لم يُشغَّل الفحص المباشر بعد)');
+    }
+
+    if (serverSummary.total > 0) {
+      lines.push('');
+      lines.push('--- نتائج الفحص من الخادم ---');
+      for (const id of allIds) {
+        const r = deepResults[id];
+        if (!r) continue;
+        lines.push(formatEntry('SERVER', r));
+      }
+    }
+
+    if (apkCustomResult) {
+      lines.push('');
+      lines.push('--- فحص الرابط المخصص ---');
+      lines.push(
+        `[CUSTOM] ${apkCustomResult.origin} | ${apkCustomResult.runtime} | HTTP ${apkCustomResult.status} | ${apkCustomResult.latencyMs}ms | ${apkCustomResult.bytes}B | cf=${apkCustomResult.cloudflareChallenge} | ${apkCustomResult.diagnosis}`,
+      );
+    }
+
+    lines.push('');
+    lines.push('=== نهاية التقرير ===');
+    return lines.join('\n');
+  };
+
+  const handleCopyReport = async () => {
+    const reportText = buildDiagnosticReport();
+    const ok = await copyTextSafely(reportText);
+    if (ok) {
+      setCopiedReport(true);
+      setCopyFeedback('تم نسخ التقرير الكامل — الصقه هنا أو أرسله للدعم.');
+      setTimeout(() => {
+        setCopiedReport(false);
+        setCopyFeedback(null);
+      }, 3000);
+    } else {
+      setCopyFeedback('تعذر النسخ التلقائي على هذا الجهاز.');
+      setTimeout(() => setCopyFeedback(null), 3000);
+    }
+  };
+
   return (
     <div className="space-y-4">
-      {/* APK Direct Fetch / Cloudflare Bypass Tester */}
-      <div className="bg-zinc-900/90 rounded-2xl p-4 space-y-3 border border-zinc-800">
-        <div className="flex flex-wrap items-start justify-between gap-2">
+      {/* Direct On-Device Full Extraction Checklist & Report */}
+      <div className="bg-zinc-900/90 rounded-2xl p-4 space-y-3 border border-sky-500/25">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="space-y-1">
             <h3 className="text-sm font-black text-white flex items-center gap-2">
               <Smartphone size={16} className="text-sky-400" />
-              <span>اختبار الجلب المباشر من APK وتجاوز Cloudflare</span>
+              <span>قائمة فحوصات المصادر المباشرة من التطبيق (بدون الويب)</span>
             </h3>
             <p className="text-[11px] text-zinc-400 leading-relaxed max-w-3xl">
               البيئة الحالية:{' '}
               <span className={isNativeApk ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>
-                {isNativeApk ? 'تطبيق Android APK (CapacitorHttp / OkHttp مفعّل)' : 'متصفح ويب (CapacitorHttp غير متاح — يتأثر بـ CORS)'}
+                {isNativeApk
+                  ? 'Android APK (CapacitorHttp / OkHttp مفعّل)'
+                  : 'متصفح ويب (CapacitorHttp غير متاح — يتأثر بـ CORS)'}
               </span>
-              . ملاحظة مهمة: <span className="text-zinc-200 font-bold">CapacitorHttp</span> يتجاوز قيود CORS وحظر IP مراكز البيانات، لكنه <span className="text-rose-300 font-bold">لا يشغّل JavaScript</span> وبالتالي لا يتجاوز صفحات <span className="font-mono text-zinc-200">Cloudflare Just a moment / Turnstile</span>.
+              . يختبر هذا الفحص 4 مراحل فعلية لكل مصدر من جهازك مباشرة:
+              <span className="text-zinc-200 font-bold">
+                {' '}1) الاتصال ← 2) الأعمال ← 3) الحلقات/الفصول ← 4) السيرفرات/صفحات القراءة
+              </span>
+              ، ويكشف فوراً المصادر التي تتصل (HTTP 200) دون أن تستخرج شيئاً.
             </p>
           </div>
-        </div>
 
-        <div className="flex flex-col sm:flex-row gap-2">
-          <input
-            type="text"
-            dir="ltr"
-            value={apkTargetUrl}
-            onChange={(e) => setApkTargetUrl(e.target.value)}
-            placeholder="https://animee4up.com"
-            className="flex-1 min-h-[42px] px-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-100 focus:outline-none focus:border-sky-500/60"
-          />
-          <button
-            type="button"
-            onClick={handleApkTestCustom}
-            disabled={apkTestingId === '__custom__'}
-            className="min-h-[42px] px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-black text-xs font-black flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-          >
-            <Activity size={14} className={apkTestingId === '__custom__' ? 'animate-spin' : ''} />
-            <span>{apkTestingId === '__custom__' ? 'جاري الاختبار...' : 'اختبر الرابط من جهازي'}</span>
-          </button>
-        </div>
-
-        {apkCustomResult && (
-          <div
-            className={`rounded-xl p-3 text-xs space-y-1 border ${
-              apkCustomResult.ok
-                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
-                : apkCustomResult.cloudflareChallenge
-                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
-            }`}
-          >
-            <div className="flex flex-wrap items-center gap-2 font-bold">
-              <span>{apkCustomResult.runtime === 'apk-capacitor-http' ? 'APK OkHttp' : 'Web Fetch'}</span>
-              <span className="font-mono">HTTP {apkCustomResult.status}</span>
-              <span className="font-mono">{apkCustomResult.latencyMs}ms</span>
-              <span className="font-mono">{apkCustomResult.bytes} bytes</span>
-              {apkCustomResult.cloudflareChallenge && (
-                <span className="bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-md">Cloudflare Challenge</span>
-              )}
-            </div>
-            <p className="text-[11px] opacity-90">{apkCustomResult.diagnosis}</p>
-            {apkCustomResult.titleSnippet && (
-              <p className="text-[10px] font-mono opacity-75">Title: {apkCustomResult.titleSnippet}</p>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Deep Server-Side Source Test Controls */}
-      <div className="bg-zinc-900/90 rounded-2xl p-4 space-y-3 border border-zinc-800">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-black text-white flex items-center gap-2">
-              <Server size={16} className="text-rose-400" />
-              <span>الفحص العميق لكل مصدر (الأعمال، الحلقات/الفصول، المشاهدة والتحميل)</span>
-            </h3>
-            <p className="text-[11px] text-zinc-400 mt-1">
-              يختبر الخادم كل مصدر فعلياً خطوة بخطوة: الوصول ← الأعمال ← الحلقات/الفصول (ورصد الفصول المقفلة) ← سيرفرات المشاهدة والتحميل أو صفحات القراءة.
-              {deepRuntime && <span className="text-zinc-300 font-mono mr-2">[{deepRuntime}]</span>}
-            </p>
-          </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-xl">
               {(['all', 'anime', 'manga'] as const).map((cat) => (
@@ -365,33 +733,161 @@ export default function SourcesDiagnosticsPanel({
 
             <button
               type="button"
-              onClick={() => runDeepTest()}
-              disabled={runningAll || !isStaff}
-              className="min-h-[42px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              onClick={() => runDirectDeepTest()}
+              disabled={runningDirectAll}
+              className="min-h-[42px] px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-black text-xs font-black flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >
-              <RefreshCw size={14} className={runningAll ? 'animate-spin' : ''} />
-              <span>{runningAll ? 'جاري فحص جميع المصادر...' : 'فحص جميع المصادر عميقاً'}</span>
+              <ListChecks size={15} className={runningDirectAll ? 'animate-pulse' : ''} />
+              <span>{runningDirectAll ? 'جاري فحص المصادر...' : 'فحص جميع المصادر مباشرة'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyReport}
+              className={`min-h-[42px] px-4 rounded-xl text-xs font-black flex items-center gap-2 cursor-pointer transition border ${
+                copiedReport
+                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                  : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-white'
+              }`}
+            >
+              {copiedReport ? <Check size={15} /> : <Copy size={15} />}
+              <span>{copiedReport ? 'تم نسخ التقرير' : 'نسخ التقرير الكامل'}</span>
             </button>
           </div>
         </div>
 
-        {summary.total > 0 && (
+        {copyFeedback && (
+          <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 text-[11px] font-bold text-emerald-200">
+            {copyFeedback}
+          </div>
+        )}
+
+        {directError && (
+          <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs font-bold text-rose-200">
+            {directError}
+          </div>
+        )}
+
+        {directSummary.total > 0 && (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <div className="bg-zinc-950 rounded-xl p-2.5">
+              <span className="text-[10px] text-zinc-400 block">تم فحصها</span>
+              <strong className="text-base font-black text-white font-mono">{directSummary.total}</strong>
+            </div>
+            <div className="bg-zinc-950 rounded-xl p-2.5">
+              <span className="text-[10px] text-zinc-400 block">سليمة بالكامل</span>
+              <strong className="text-base font-black text-emerald-400 font-mono">{directSummary.fullOk}</strong>
+            </div>
+            <div className="bg-zinc-950 rounded-xl p-2.5 border border-orange-500/25">
+              <span className="text-[10px] text-orange-300 block">اتصلت بدون استخراج</span>
+              <strong className="text-base font-black text-orange-400 font-mono">
+                {directSummary.connectedEmpty}
+              </strong>
+            </div>
+            <div className="bg-zinc-950 rounded-xl p-2.5">
+              <span className="text-[10px] text-zinc-400 block">Cloudflare</span>
+              <strong className="text-base font-black text-amber-400 font-mono">{directSummary.cf}</strong>
+            </div>
+            <div className="bg-zinc-950 rounded-xl p-2.5">
+              <span className="text-[10px] text-zinc-400 block">غير مكتملة / فاشلة</span>
+              <strong className="text-base font-black text-rose-400 font-mono">{directSummary.failed}</strong>
+            </div>
+          </div>
+        )}
+
+        {/* Quick Custom URL Ping */}
+        <div className="pt-2 border-t border-zinc-800/80 space-y-2">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              dir="ltr"
+              value={apkTargetUrl}
+              onChange={(e) => setApkTargetUrl(e.target.value)}
+              placeholder="https://animee4up.com"
+              className="flex-1 min-h-[40px] px-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-100 focus:outline-none focus:border-sky-500/60"
+            />
+            <button
+              type="button"
+              onClick={handleApkTestCustom}
+              disabled={apkTestingId === '__custom__'}
+              className="min-h-[40px] px-4 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-sky-300 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              <Activity size={14} className={apkTestingId === '__custom__' ? 'animate-spin' : ''} />
+              <span>{apkTestingId === '__custom__' ? 'جاري الاختبار...' : 'اختبر رابطاً مخصصاً'}</span>
+            </button>
+          </div>
+
+          {apkCustomResult && (
+            <div
+              className={`rounded-xl p-3 text-xs space-y-1 border ${
+                apkCustomResult.ok
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                  : apkCustomResult.cloudflareChallenge
+                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                    : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-2 font-bold">
+                <span>{apkCustomResult.runtime === 'apk-capacitor-http' ? 'APK OkHttp' : 'Web Fetch'}</span>
+                <span className="font-mono">HTTP {apkCustomResult.status}</span>
+                <span className="font-mono">{apkCustomResult.latencyMs}ms</span>
+                <span className="font-mono">{apkCustomResult.bytes} bytes</span>
+                {apkCustomResult.cloudflareChallenge && (
+                  <span className="bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-md">
+                    Cloudflare Challenge
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] opacity-90">{apkCustomResult.diagnosis}</p>
+              {apkCustomResult.titleSnippet && (
+                <p className="text-[10px] font-mono opacity-75">Title: {apkCustomResult.titleSnippet}</p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Optional Server-Side Deep Test (Admin / Staff) */}
+      <div className="bg-zinc-900/90 rounded-2xl p-4 space-y-3 border border-zinc-800">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-black text-white flex items-center gap-2">
+              <Server size={16} className="text-rose-400" />
+              <span>مقارنة مع الفحص عبر الخادم (للمشرفين فقط)</span>
+            </h3>
+            <p className="text-[11px] text-zinc-400 mt-1">
+              يفحص نفس المصادر من الخادم لمقارنة ما يعمل من هاتفك مقابل ما يعمل من الخادم.
+              {deepRuntime && <span className="text-zinc-300 font-mono mr-2">[{deepRuntime}]</span>}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => runDeepTest()}
+            disabled={runningAll || !isStaff}
+            className="min-h-[40px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
+          >
+            <RefreshCw size={14} className={runningAll ? 'animate-spin' : ''} />
+            <span>{runningAll ? 'جاري فحص الخادم...' : 'فحص جميع المصادر عبر الخادم'}</span>
+          </button>
+        </div>
+
+        {serverSummary.total > 0 && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <div className="bg-zinc-950 rounded-xl p-2.5">
               <span className="text-[10px] text-zinc-400 block">تم فحصها</span>
-              <strong className="text-base font-black text-white font-mono">{summary.total}</strong>
+              <strong className="text-base font-black text-white font-mono">{serverSummary.total}</strong>
             </div>
             <div className="bg-zinc-950 rounded-xl p-2.5">
               <span className="text-[10px] text-zinc-400 block">سليمة وتعمل</span>
-              <strong className="text-base font-black text-emerald-400 font-mono">{summary.ok}</strong>
+              <strong className="text-base font-black text-emerald-400 font-mono">{serverSummary.ok}</strong>
             </div>
             <div className="bg-zinc-950 rounded-xl p-2.5">
               <span className="text-[10px] text-zinc-400 block">محجوبة بـ Cloudflare</span>
-              <strong className="text-base font-black text-amber-400 font-mono">{summary.cf}</strong>
+              <strong className="text-base font-black text-amber-400 font-mono">{serverSummary.cf}</strong>
             </div>
             <div className="bg-zinc-950 rounded-xl p-2.5">
               <span className="text-[10px] text-zinc-400 block">فاشلة / تحتاج مراجعة</span>
-              <strong className="text-base font-black text-rose-400 font-mono">{summary.failed}</strong>
+              <strong className="text-base font-black text-rose-400 font-mono">{serverSummary.failed}</strong>
             </div>
           </div>
         )}
@@ -403,26 +899,34 @@ export default function SourcesDiagnosticsPanel({
         )}
       </div>
 
-      {/* Per-source Cards */}
+      {/* Per-source Cards with Direct 4-stage Checklist */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {sources.map((src) => {
+          const directRes = directDeepResults[src.id];
           const res = deepResults[src.id];
-          const apkRes = apkResults[src.id];
+          const isDirectTestingThis = runningDirectId === src.id || runningDirectAll;
           const isTestingThis = runningId === src.id || runningAll;
-          const isApkTestingThis = apkTestingId === src.id;
+
+          const cardBorder = directRes
+            ? isFullSuccess(directRes)
+              ? 'border-emerald-500/35'
+              : isConnectedButEmpty(directRes)
+                ? 'border-orange-500/40'
+                : directRes.cloudflareChallenge
+                  ? 'border-amber-500/35'
+                  : 'border-rose-500/35'
+            : res
+              ? res.ok
+                ? 'border-emerald-500/25'
+                : res.cloudflareChallenge
+                  ? 'border-amber-500/30'
+                  : 'border-rose-500/30'
+              : 'border-zinc-800';
 
           return (
             <div
               key={src.id}
-              className={`bg-zinc-900/90 rounded-2xl p-4 space-y-3 border ${
-                res
-                  ? res.ok
-                    ? 'border-emerald-500/30'
-                    : res.cloudflareChallenge
-                      ? 'border-amber-500/35'
-                      : 'border-rose-500/35'
-                  : 'border-zinc-800'
-              } ${!src.enabled ? 'opacity-70' : ''}`}
+              className={`bg-zinc-900/90 rounded-2xl p-4 space-y-3 border ${cardBorder} ${!src.enabled ? 'opacity-75' : ''}`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -452,31 +956,35 @@ export default function SourcesDiagnosticsPanel({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => handleApkTestForSource(src)}
-                    disabled={isApkTestingThis}
-                    title="اختبار الجلب المباشر من الجهاز/APK"
-                    className="min-h-[34px] px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-[11px] font-bold cursor-pointer flex items-center gap-1 disabled:opacity-50"
+                    onClick={() => runDirectDeepTest(src.id)}
+                    disabled={isDirectTestingThis}
+                    title="اختبار المراحل الأربع مباشرة من جهازك"
+                    className="min-h-[38px] px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-[11px] font-bold cursor-pointer flex items-center gap-1 disabled:opacity-50"
                   >
                     <Smartphone size={12} />
-                    <span>{isApkTestingThis ? '...' : 'APK'}</span>
+                    <span>{isDirectTestingThis ? 'جاري...' : 'اختبار مباشر'}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => runDeepTest(src.id)}
-                    disabled={isTestingThis || !isStaff}
-                    className="min-h-[34px] px-3 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white text-[11px] font-bold cursor-pointer flex items-center gap-1 disabled:opacity-50"
-                  >
-                    <RefreshCw size={12} className={isTestingThis ? 'animate-spin' : ''} />
-                    <span>فحص</span>
-                  </button>
+                  {isStaff && (
+                    <button
+                      type="button"
+                      onClick={() => runDeepTest(src.id)}
+                      disabled={isTestingThis}
+                      className="min-h-[38px] px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white text-[11px] font-bold cursor-pointer flex items-center gap-1 disabled:opacity-50"
+                    >
+                      <RefreshCw size={12} className={isTestingThis ? 'animate-spin' : ''} />
+                      <span>خادم</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
               {src.notes && <p className="text-[11px] text-zinc-400 leading-snug">{src.notes}</p>}
 
+              {directRes && <DirectChecklistCard res={directRes} />}
+
               {res && (
-                <div className="bg-zinc-950/90 rounded-xl p-3 space-y-2 text-[11px]">
+                <div className="bg-zinc-950/90 rounded-xl p-3 space-y-2 text-[11px] border border-zinc-800/80">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 font-black">
                       {res.ok ? (
@@ -495,11 +1003,7 @@ export default function SourcesDiagnosticsPanel({
                               : 'text-rose-300'
                         }
                       >
-                        {res.ok
-                          ? 'يعمل بنجاح'
-                          : res.cloudflareChallenge
-                            ? 'تحدي Cloudflare'
-                            : 'فشل أو غير مكتمل'}
+                        خادم: {STAGE_LABEL_AR[res.stageReached]}
                       </span>
                     </span>
                     <span className="font-mono text-zinc-400">
@@ -524,13 +1028,17 @@ export default function SourcesDiagnosticsPanel({
                           <span className="text-[10px] text-zinc-400 flex items-center gap-1">
                             <Play size={10} /> المشاهدة
                           </span>
-                          <strong className="text-xs font-mono text-emerald-300">{res.watchServersCount ?? 0}</strong>
+                          <strong className="text-xs font-mono text-emerald-300">
+                            {res.watchServersCount ?? 0}
+                          </strong>
                         </div>
                         <div className="bg-zinc-900 rounded-lg px-2 py-1.5">
                           <span className="text-[10px] text-zinc-400 flex items-center gap-1">
                             <Download size={10} /> التحميل
                           </span>
-                          <strong className="text-xs font-mono text-cyan-300">{res.downloadServersCount ?? 0}</strong>
+                          <strong className="text-xs font-mono text-cyan-300">
+                            {res.downloadServersCount ?? 0}
+                          </strong>
                         </div>
                       </>
                     ) : (
@@ -539,13 +1047,19 @@ export default function SourcesDiagnosticsPanel({
                           <span className="text-[10px] text-zinc-400 flex items-center gap-1">
                             <Lock size={10} /> مقفلة
                           </span>
-                          <strong className={`text-xs font-mono ${(res.lockedCount || 0) > 0 ? 'text-amber-300' : 'text-zinc-300'}`}>
+                          <strong
+                            className={`text-xs font-mono ${
+                              (res.lockedCount || 0) > 0 ? 'text-amber-300' : 'text-zinc-300'
+                            }`}
+                          >
                             {res.lockedCount ?? 0}
                           </strong>
                         </div>
                         <div className="bg-zinc-900 rounded-lg px-2 py-1.5">
                           <span className="text-[10px] text-zinc-400 block">صفحات عيّنة</span>
-                          <strong className="text-xs font-mono text-cyan-300">{res.samplePagesCount ?? 0}</strong>
+                          <strong className="text-xs font-mono text-cyan-300">
+                            {res.samplePagesCount ?? 0}
+                          </strong>
                         </div>
                       </>
                     )}
@@ -561,23 +1075,6 @@ export default function SourcesDiagnosticsPanel({
                       <span>{res.error}</span>
                     </p>
                   )}
-                </div>
-              )}
-
-              {apkRes && (
-                <div
-                  className={`rounded-xl px-3 py-2 text-[10px] border ${
-                    apkRes.ok
-                      ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200'
-                      : apkRes.cloudflareChallenge
-                        ? 'bg-amber-500/10 border-amber-500/25 text-amber-200'
-                        : 'bg-rose-500/10 border-rose-500/25 text-rose-200'
-                  }`}
-                >
-                  <div className="font-bold font-mono">
-                    {apkRes.runtime === 'apk-capacitor-http' ? 'APK OkHttp' : 'Web Fetch'} · HTTP {apkRes.status} · {apkRes.latencyMs}ms
-                  </div>
-                  <div className="mt-0.5 opacity-90">{apkRes.diagnosis}</div>
                 </div>
               )}
             </div>
