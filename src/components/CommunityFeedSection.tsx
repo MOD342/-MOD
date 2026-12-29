@@ -35,6 +35,7 @@ import {
   deleteCommunityComment,
   deleteCommunityPost,
   fetchCommunityComments,
+  fetchCommunityPostById,
   fetchCommunityPosts,
   fetchUserFollowingSet,
   fetchUserPostInteractions,
@@ -52,15 +53,27 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { getAllKnownStoreItems, useStoreCatalog } from '../services/storeCatalogService';
 import { downloadImageInApp } from '../utils/imageDownloadHelper';
-import { resolveShareBaseUrl, shareContent } from '../utils/shareHelper';
+import { buildCommunityPostSharePayload, shareContent } from '../utils/shareHelper';
 import UserAvatarWithFrame from './UserAvatarWithFrame';
 import CommunityPostComposerModal from './CommunityPostComposerModal';
 import ImageLightboxModal from './ImageLightboxModal';
+import MentionAutocompletePopup from './MentionAutocompletePopup';
+import {
+  applyMentionSelection,
+  detectActiveMention,
+  registerMentionCandidates,
+  renderTextWithMentions,
+  resolveUserIdByMentionHandle,
+  type ActiveMentionToken,
+  type MentionUserCandidate,
+} from '../services/mentionsService';
 
 interface CommunityFeedSectionProps {
   composerOpen: boolean;
   onComposerOpenChange: (open: boolean) => void;
   refreshSignal?: number;
+  focusPostId?: string;
+  initialCategory?: CommunityPostCategory | 'all';
   onAnimeClick?: (id: string) => void;
   onMangaClick?: (id: string) => void;
   onUserClick?: (userId: string) => void;
@@ -145,6 +158,8 @@ export default function CommunityFeedSection({
   composerOpen,
   onComposerOpenChange,
   refreshSignal = 0,
+  focusPostId,
+  initialCategory,
   onAnimeClick,
   onMangaClick,
   onUserClick,
@@ -160,7 +175,12 @@ export default function CommunityFeedSection({
 
   const isStaff = userRole === 'owner' || userRole === 'admin' || userRole === 'moderator';
 
-  const [categoryFilter, setCategoryFilter] = useState<CommunityPostCategory | 'all'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<CommunityPostCategory | 'all'>(
+    initialCategory || 'all',
+  );
+  useEffect(() => {
+    if (initialCategory) setCategoryFilter(initialCategory);
+  }, [initialCategory]);
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [lastCursor, setLastCursor] = useState<QueryDocumentSnapshot | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -175,6 +195,8 @@ export default function CommunityFeedSection({
   const [followBusyId, setFollowBusyId] = useState<string | null>(null);
   const [votesByPost, setVotesByPost] = useState<Record<string, number>>({});
   const [revealedSpoilers, setRevealedSpoilers] = useState<Set<string>>(new Set());
+  const [expandedPostIds, setExpandedPostIds] = useState<Set<string>>(new Set());
+  const [highlightedPostId, setHighlightedPostId] = useState<string | null>(null);
 
   const [openMenuPostId, setOpenMenuPostId] = useState<string | null>(null);
   const [openCommentsPostId, setOpenCommentsPostId] = useState<string | null>(null);
@@ -183,6 +205,9 @@ export default function CommunityFeedSection({
   const [commentDraft, setCommentDraft] = useState('');
   const [commentSpoiler, setCommentSpoiler] = useState(false);
   const [sendingComment, setSendingComment] = useState(false);
+  const commentInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [commentMentionToken, setCommentMentionToken] = useState<ActiveMentionToken | null>(null);
+  const commentMentionsRef = React.useRef<Record<string, string>>({});
 
   const [lightboxState, setLightboxState] = useState<{ src: string; caption?: string } | null>(null);
   const [reportingPostId, setReportingPostId] = useState<string | null>(null);
@@ -194,8 +219,23 @@ export default function CommunityFeedSection({
   const [editCategory, setEditCategory] = useState<CommunityPostCategory>('discussion');
   const [editSpoiler, setEditSpoiler] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+  const editTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const [editMentionToken, setEditMentionToken] = useState<ActiveMentionToken | null>(null);
 
   const [lastPostAtMs, setLastPostAtMs] = useState(0);
+
+  const handleMentionClick = useCallback(
+    async (handle: string) => {
+      if (!onUserClick) return;
+      const uid = await resolveUserIdByMentionHandle(handle);
+      if (uid) {
+        onUserClick(uid);
+      } else {
+        showToast(`لم يتم العثور على حساب @${handle}`);
+      }
+    },
+    [onUserClick],
+  );
 
   const showToast = (msg: string) => {
     setActionToast(msg);
@@ -228,6 +268,14 @@ export default function CommunityFeedSection({
           const seen = new Set(prev.map((p) => p.id));
           return [...prev, ...res.posts.filter((p) => !seen.has(p.id))];
         });
+        registerMentionCandidates(
+          res.posts.map((p) => ({
+            uid: p.authorId,
+            displayName: p.authorName,
+            photoURL: p.authorAvatar,
+            role: p.authorRole,
+          })),
+        );
         setLastCursor(res.lastCursor);
         setHasMore(res.hasMore);
 
@@ -347,7 +395,12 @@ export default function CommunityFeedSection({
     );
 
     try {
-      await setCommunityPostReaction(post.id, user.uid, prevReaction, nextReaction);
+      await setCommunityPostReaction(post.id, user.uid, prevReaction, nextReaction, {
+        authorId: post.authorId,
+        actorName: userData?.displayName || user.displayName || 'عضو',
+        actorAvatar: userData?.photoURL || user.photoURL || '',
+        postSnippet: post.content || post.linkedWork?.title || '',
+      });
     } catch {
       setLikedIds((prev) => {
         const next = new Set(prev);
@@ -391,7 +444,10 @@ export default function CommunityFeedSection({
       return next;
     });
     try {
-      const isNow = await toggleFollowUser(user.uid, targetUserId, wasFollowing);
+      const isNow = await toggleFollowUser(user.uid, targetUserId, wasFollowing, {
+        actorName: userData?.displayName || user.displayName || 'عضو',
+        actorAvatar: userData?.photoURL || user.photoURL || '',
+      });
       showToast(isNow ? 'تمت المتابعة.' : 'تم إلغاء المتابعة.');
     } catch {
       setFollowingIds((prev) => {
@@ -407,14 +463,14 @@ export default function CommunityFeedSection({
   };
 
   const handleSharePost = async (post: CommunityPost) => {
-    const shareUrl = `${resolveShareBaseUrl()}/community`;
-    const snippet = post.content ? post.content.slice(0, 140) : post.linkedWork?.title || '';
-    const res = await shareContent({
-      title: `منشور من ${post.authorName} — مجتمع النخبة`,
-      text: snippet ? `${post.authorName}: ${snippet}` : `شاهد منشور ${post.authorName} في مجتمع النخبة`,
-      url: shareUrl,
+    const payload = buildCommunityPostSharePayload({
+      id: post.id,
+      authorName: post.authorName,
+      content: post.isSpoiler ? '' : post.content,
+      linkedWorkTitle: post.isSpoiler ? '' : post.linkedWork?.title,
     });
-    if (res === 'copied') showToast('تم نسخ رابط المشاركة.');
+    const res = await shareContent(payload);
+    if (res === 'copied') showToast('تم نسخ رابط المنشور.');
   };
 
   const handleDownloadPostImage = async (url: string, label: string) => {
@@ -451,6 +507,13 @@ export default function CommunityFeedSection({
       try {
         const items = await fetchCommunityComments(postId, 30);
         setCommentsByPost((prev) => ({ ...prev, [postId]: items }));
+        registerMentionCandidates(
+          items.map((c) => ({
+            uid: c.authorId,
+            displayName: c.authorName,
+            photoURL: c.authorAvatar,
+          })),
+        );
       } catch {
         showToast('تعذر تحميل التعليقات.');
       } finally {
@@ -459,6 +522,48 @@ export default function CommunityFeedSection({
     }
   };
 
+  // Focus & highlight a deep-linked community post (/post/:postId or notification)
+  useEffect(() => {
+    const targetId = String(focusPostId || '').trim();
+    if (!targetId || loading) return;
+    let cancelled = false;
+
+    const focusDomElement = (id: string) => {
+      setHighlightedPostId(id);
+      setTimeout(() => {
+        if (cancelled) return;
+        const el = document.getElementById(`community-post-${id}`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 180);
+      setTimeout(() => {
+        if (!cancelled) setHighlightedPostId((curr) => (curr === id ? null : curr));
+      }, 3600);
+    };
+
+    if (posts.some((p) => p.id === targetId)) {
+      focusDomElement(targetId);
+      return;
+    }
+
+    fetchCommunityPostById(targetId).then((fetched) => {
+      if (cancelled || !fetched) return;
+      setPosts((prev) => (prev.some((p) => p.id === fetched.id) ? prev : [fetched, ...prev]));
+      registerMentionCandidates([
+        {
+          uid: fetched.authorId,
+          displayName: fetched.authorName,
+          photoURL: fetched.authorAvatar,
+          role: fetched.authorRole,
+        },
+      ]);
+      focusDomElement(fetched.id);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [focusPostId, loading]);
+
   const handleSendComment = async (postId: string) => {
     if (!user) {
       void signIn('login');
@@ -466,6 +571,7 @@ export default function CommunityFeedSection({
     }
     const text = commentDraft.trim();
     if (!text || sendingComment) return;
+    const targetPost = posts.find((p) => p.id === postId);
     setSendingComment(true);
     try {
       const created = await addCommunityComment({
@@ -477,6 +583,8 @@ export default function CommunityFeedSection({
         authorBadge: userData?.activeBadge || null,
         text,
         isSpoiler: commentSpoiler,
+        postAuthorId: targetPost?.authorId,
+        explicitMentions: commentMentionsRef.current,
       });
       setCommentsByPost((prev) => ({
         ...prev,
@@ -487,6 +595,8 @@ export default function CommunityFeedSection({
       );
       setCommentDraft('');
       setCommentSpoiler(false);
+      setCommentMentionToken(null);
+      commentMentionsRef.current = {};
     } catch {
       showToast('تعذر إرسال التعليق.');
     } finally {
@@ -694,8 +804,11 @@ export default function CommunityFeedSection({
 
             return (
               <article
+                id={`community-post-${post.id}`}
                 key={post.id}
-                className="w-full bg-[#060608] border-b-[6px] border-white/[0.06] pt-3.5 pb-0 space-y-2.5"
+                className={`w-full bg-[#060608] border-b-[6px] border-white/[0.06] pt-3.5 pb-0 space-y-2.5 transition-all duration-500 ${
+                  highlightedPostId === post.id ? 'ring-2 ring-inset ring-purple-500/80 bg-purple-600/5' : ''
+                }`}
               >
                 {/* رأس المنشور: اسم الناشر + زر المتابعة مقابله + زر المزيد */}
                 <div className="flex items-center justify-between gap-2 px-3.5 sm:px-4">
@@ -836,14 +949,48 @@ export default function CommunityFeedSection({
                     </button>
                   ) : (
                     <>
-                      {post.content && (
-                        <p
-                          dir="auto"
-                          className="px-3.5 sm:px-4 text-sm text-white leading-relaxed whitespace-pre-wrap break-words"
-                        >
-                          {post.content}
-                        </p>
-                      )}
+                      {post.content && (() => {
+                        const isLongText =
+                          post.content.length > 280 || post.content.split('\n').length > 5;
+                        const isExpanded = expandedPostIds.has(post.id);
+                        const displayedText =
+                          isLongText && !isExpanded
+                            ? (() => {
+                                const byLines = post.content.split('\n').slice(0, 5).join('\n');
+                                const base = byLines.length > 260 ? byLines.slice(0, 260) : byLines;
+                                return `${base.trimEnd()}...`;
+                              })()
+                            : post.content;
+                        return (
+                          <div className="px-3.5 sm:px-4 space-y-1">
+                            <p
+                              dir="auto"
+                              className="text-sm text-white leading-relaxed whitespace-pre-wrap break-words"
+                            >
+                              {renderTextWithMentions(
+                                displayedText,
+                                (handle) => void handleMentionClick(handle),
+                              )}
+                            </p>
+                            {isLongText && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedPostIds((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(post.id)) next.delete(post.id);
+                                    else next.add(post.id);
+                                    return next;
+                                  })
+                                }
+                                className="text-xs font-black text-purple-400 hover:text-purple-300 transition cursor-pointer"
+                              >
+                                {isExpanded ? 'عرض أقل' : 'عرض المزيد'}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {/* الصور بعرض المنشور الكامل */}
                       {post.images.length > 0 && (
@@ -1072,7 +1219,10 @@ export default function CommunityFeedSection({
                                   </span>
                                 </div>
                                 <p className="text-xs text-neutral-200 leading-relaxed whitespace-pre-wrap break-words" dir="auto">
-                                  {c.text}
+                                  {renderTextWithMentions(
+                                    c.text,
+                                    (handle) => void handleMentionClick(handle),
+                                  )}
                                 </p>
                               </div>
                               {canDelComment && (
@@ -1090,18 +1240,57 @@ export default function CommunityFeedSection({
                       </div>
                     )}
 
-                    <div className="flex items-center gap-2">
+                    <div className="relative flex items-center gap-2">
+                      <MentionAutocompletePopup
+                        queryText={commentMentionToken ? commentMentionToken.query : null}
+                        excludeUid={user?.uid}
+                        onSelect={(candidate: MentionUserCandidate) => {
+                          if (!commentMentionToken) return;
+                          const { nextText, nextCursor } = applyMentionSelection(
+                            commentDraft,
+                            commentMentionToken,
+                            candidate,
+                          );
+                          commentMentionsRef.current[candidate.handle.toLowerCase()] = candidate.uid;
+                          commentMentionsRef.current[candidate.displayName.toLowerCase()] =
+                            candidate.uid;
+                          setCommentDraft(nextText.slice(0, MAX_COMMENT_LEN));
+                          setCommentMentionToken(null);
+                          requestAnimationFrame(() => {
+                            commentInputRef.current?.focus();
+                            commentInputRef.current?.setSelectionRange(nextCursor, nextCursor);
+                          });
+                        }}
+                      />
                       <input
+                        ref={commentInputRef}
                         type="text"
                         value={commentDraft}
-                        onChange={(e) => setCommentDraft(e.target.value.slice(0, MAX_COMMENT_LEN))}
+                        onChange={(e) => {
+                          const val = e.target.value.slice(0, MAX_COMMENT_LEN);
+                          setCommentDraft(val);
+                          setCommentMentionToken(detectActiveMention(val, e.target.selectionStart));
+                        }}
+                        onClick={(e) =>
+                          setCommentMentionToken(
+                            detectActiveMention(commentDraft, e.currentTarget.selectionStart),
+                          )
+                        }
+                        onKeyUp={(e) =>
+                          setCommentMentionToken(
+                            detectActiveMention(commentDraft, e.currentTarget.selectionStart),
+                          )
+                        }
+                        onBlur={() => setTimeout(() => setCommentMentionToken(null), 160)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' && !e.shiftKey) {
                             e.preventDefault();
                             void handleSendComment(post.id);
                           }
                         }}
-                        placeholder={user ? 'اكتب تعليقاً...' : 'سجّل دخولك للتعليق'}
+                        placeholder={
+                          user ? 'اكتب تعليقاً... (استخدم @ للإشارة)' : 'سجّل دخولك للتعليق'
+                        }
                         className="flex-1 bg-[#12141c] rounded-xl px-3 py-2.5 text-xs text-white placeholder:text-neutral-400 focus:outline-none focus:ring-1 focus:ring-purple-500"
                       />
                       <button
@@ -1195,13 +1384,50 @@ export default function CommunityFeedSection({
                 </button>
               ))}
             </div>
-            <textarea
-              value={editContent}
-              onChange={(e) => setEditContent(e.target.value.slice(0, MAX_POST_CONTENT_LEN))}
-              rows={5}
-              dir="auto"
-              className="w-full resize-none bg-[#1a1a24] rounded-xl p-3 text-sm text-white placeholder:text-neutral-400 focus:outline-none focus:ring-1 focus:ring-purple-500"
-            />
+            <div className="relative">
+              <MentionAutocompletePopup
+                queryText={editMentionToken ? editMentionToken.query : null}
+                excludeUid={user?.uid}
+                positionClassName="top-full mt-1 right-0 left-0"
+                onSelect={(candidate: MentionUserCandidate) => {
+                  if (!editMentionToken) return;
+                  const { nextText, nextCursor } = applyMentionSelection(
+                    editContent,
+                    editMentionToken,
+                    candidate,
+                  );
+                  setEditContent(nextText.slice(0, MAX_POST_CONTENT_LEN));
+                  setEditMentionToken(null);
+                  requestAnimationFrame(() => {
+                    editTextareaRef.current?.focus();
+                    editTextareaRef.current?.setSelectionRange(nextCursor, nextCursor);
+                  });
+                }}
+              />
+              <textarea
+                ref={editTextareaRef}
+                value={editContent}
+                onChange={(e) => {
+                  const val = e.target.value.slice(0, MAX_POST_CONTENT_LEN);
+                  setEditContent(val);
+                  setEditMentionToken(detectActiveMention(val, e.target.selectionStart));
+                }}
+                onClick={(e) =>
+                  setEditMentionToken(
+                    detectActiveMention(editContent, e.currentTarget.selectionStart),
+                  )
+                }
+                onKeyUp={(e) =>
+                  setEditMentionToken(
+                    detectActiveMention(editContent, e.currentTarget.selectionStart),
+                  )
+                }
+                onBlur={() => setTimeout(() => setEditMentionToken(null), 160)}
+                rows={5}
+                dir="auto"
+                className="w-full resize-none bg-[#1a1a24] rounded-xl p-3 text-sm text-white placeholder:text-neutral-400 focus:outline-none focus:ring-1 focus:ring-purple-500"
+              />
+            </div>
             <label className="flex items-center gap-2 text-xs font-bold text-neutral-300 cursor-pointer">
               <input
                 type="checkbox"

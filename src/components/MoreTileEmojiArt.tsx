@@ -417,6 +417,7 @@ export default function MoreTileEmojiArt({
         </svg>
       );
 
+    case 'kage_blade':
     case 'games':
       return (
         <svg viewBox="0 0 64 64" className={baseClass} aria-hidden="true">

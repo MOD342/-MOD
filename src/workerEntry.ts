@@ -2804,9 +2804,88 @@ export default {
                 if (/^https:\/\//i.test(img)) ogImage = img;
               }
             }
+          } else if ((parts[0] === 'post' || parts[0] === 'community') && parts[1]) {
+            const postId = safeDecode(parts[1]);
+            const projectId = env.FIREBASE_PROJECT_ID || firebaseConfig.projectId;
+            const databaseId = env.FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId || '(default)';
+            if (projectId && postId) {
+              const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/communityPosts/${encodeURIComponent(postId)}`;
+              const postResp = await withTimeout(
+                fetch(docUrl, { headers: { Accept: 'application/json' } }),
+                2500,
+              );
+              if (postResp && postResp.status === 200) {
+                const postJson: any = await postResp.json().catch(() => null);
+                const fields = postJson?.fields || {};
+                const authorName = String(fields.authorName?.stringValue || 'عضو المجتمع').trim();
+                const content = String(fields.content?.stringValue || '').replace(/\s+/g, ' ').trim();
+                const isSpoiler = Boolean(fields.isSpoiler?.booleanValue);
+                const linkedTitle = String(fields.linkedWork?.mapValue?.fields?.title?.stringValue || '').trim();
+                const linkedPoster = String(fields.linkedWork?.mapValue?.fields?.posterUrl?.stringValue || '').trim();
+                const authorAvatar = String(fields.authorAvatar?.stringValue || '').trim();
+                const firstImgKey = String(
+                  fields.images?.arrayValue?.values?.[0]?.mapValue?.fields?.key?.stringValue || '',
+                )
+                  .replace(/^\/+/, '')
+                  .trim();
+                const firstImgUrl = String(
+                  fields.images?.arrayValue?.values?.[0]?.mapValue?.fields?.url?.stringValue || '',
+                ).trim();
+
+                ogTitle = `منشور من ${authorName} | اوتاكو MOD`;
+                if (isSpoiler) {
+                  ogDesc = `يحتوي هذا المنشور على حرق — افتح تطبيق اوتاكو MOD لمشاهدته بأمان.`;
+                } else if (content) {
+                  ogDesc = content.slice(0, 180);
+                } else if (linkedTitle) {
+                  ogDesc = `يناقش "${linkedTitle}" في مجتمع اوتاكو MOD — اضغط للمشاركة والتعليق.`;
+                } else {
+                  ogDesc = `شاهد منشور ${authorName} وتفاعل معه مباشرة داخل مجتمع اوتاكو MOD.`;
+                }
+
+                if (!isSpoiler && firstImgKey) {
+                  ogImage = `${url.origin}/api/media/${firstImgKey}`;
+                } else if (!isSpoiler && /^https:\/\//i.test(firstImgUrl)) {
+                  ogImage = firstImgUrl;
+                } else if (!isSpoiler && /^https:\/\//i.test(linkedPoster)) {
+                  ogImage = linkedPoster;
+                } else if (/^https:\/\//i.test(authorAvatar)) {
+                  ogImage = authorAvatar;
+                }
+              } else {
+                ogTitle = 'منشور في المجتمع | اوتاكو MOD';
+                ogDesc = 'افتح المنشور وتفاعل مع مجتمع اوتاكو MOD مباشرة داخل التطبيق.';
+              }
+            }
           } else if ((parts[0] === 'user' || parts[0] === 'profile') && parts[1]) {
+            const uid = safeDecode(parts[1]);
             ogTitle = 'ملف عضو | اوتاكو MOD';
             ogDesc = 'تصفح حساب وقوائم الأنمي والمانجا الخاصة بالعضو على اوتاكو MOD.';
+            const projectId = env.FIREBASE_PROJECT_ID || firebaseConfig.projectId;
+            const databaseId = env.FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId || '(default)';
+            if (projectId && uid) {
+              const userDocUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/users/${encodeURIComponent(uid)}`;
+              const userResp = await withTimeout(
+                fetch(userDocUrl, { headers: { Accept: 'application/json' } }),
+                2200,
+              );
+              if (userResp && userResp.status === 200) {
+                const userJson: any = await userResp.json().catch(() => null);
+                const uFields = userJson?.fields || {};
+                const displayName = String(uFields.displayName?.stringValue || '').trim();
+                const bio = String(uFields.bio?.stringValue || '').replace(/\s+/g, ' ').trim();
+                const photoUrl = String(uFields.photoURL?.stringValue || '').trim();
+                if (displayName) {
+                  ogTitle = `${displayName} | اوتاكو MOD`;
+                  ogDesc = bio
+                    ? bio.slice(0, 180)
+                    : `تصفح حساب "${displayName}" وقوائم الأنمي والمانجا الخاصة به على اوتاكو MOD.`;
+                }
+                if (/^https:\/\//i.test(photoUrl)) {
+                  ogImage = photoUrl;
+                }
+              }
+            }
           } else if (parts[0] === 'room' && parts[1]) {
             ogTitle = `دعوة لغرفة لعب (${safeDecode(parts[1]).toUpperCase()}) | اوتاكو MOD`;
             ogDesc = 'انضم الآن لمنافسة الأنمي مباشرة على تطبيق اوتاكو MOD!';

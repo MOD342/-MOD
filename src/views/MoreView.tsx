@@ -41,6 +41,7 @@ const TILE_ACCENT_GLOWS: Record<string, string> = {
   manga_hub: '#fb923c',
   characters: '#e879f9',
   ai_chat: '#f43f5e',
+  kage_blade: '#e23b49',
   games: '#a855f7',
   store: '#fb923c',
   schedule: '#2dd4bf',
@@ -140,7 +141,6 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
       title: 'حسابي',
       items: [
         { id: 'profile', label: 'ملفي' },
-        { id: 'history', label: 'سجل المشاهدة' },
         { id: 'account_settings', label: 'الإعدادات' },
         { id: 'profile_appearance', label: 'المظهر' },
         { id: 'favorites', label: 'المفضلة' },
@@ -156,7 +156,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
         { id: 'manga_hub', label: 'المانجا' },
         { id: 'characters', label: 'الشخصيات' },
         { id: 'ai_chat', label: 'مود' },
-        { id: 'games', label: 'الحلبة' },
+        { id: 'kage_blade', label: 'نصل السراب' },
         { id: 'store', label: 'المتجر' },
         { id: 'schedule', label: 'المواعيد' },
         { id: 'top_anime', label: 'الأفضل' },
@@ -355,7 +355,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
       >
         {categories.map((cat, catIdx) => {
           const visibleItems = cat.items.filter((item) => {
-            const requiresLogin = ['profile', 'profile_appearance', 'games', 'leaderboard', 'store', 'admin', 'tournaments', 'notifications', 'rewards', 'level_perks'].includes(item.id);
+            const requiresLogin = ['profile', 'profile_appearance', 'store', 'admin', 'notifications', 'rewards', 'level_perks'].includes(item.id);
             return Boolean(user || !requiresLogin);
           });
 

@@ -12,6 +12,15 @@ import PullToRefresh from '../components/PullToRefresh';
 import { useAutoHideOnPhoneScroll } from '../hooks/useAutoHideOnPhoneScroll';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
 import ContainedArtwork from '../components/ContainedArtwork';
+import MentionAutocompletePopup from '../components/MentionAutocompletePopup';
+import {
+  applyMentionSelection,
+  detectActiveMention,
+  registerMentionCandidates,
+  resolveMentionedUserIds,
+  type ActiveMentionToken,
+  type MentionUserCandidate,
+} from '../services/mentionsService';
 
 interface AnimePreviewMeta {
   _id?: string;
@@ -88,6 +97,9 @@ export default function AnimeCommentsView({
   const [newComment, setNewComment] = useState('');
   const [isSpoiler, setIsSpoiler] = useState(false);
   const [submittingComment, setSubmittingComment] = useState(false);
+  const commentInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [mentionToken, setMentionToken] = useState<ActiveMentionToken | null>(null);
+  const explicitMentionsRef = React.useRef<Record<string, string>>({});
 
   const loadComments = useCallback(async (forceSpinner = false) => {
     if (!animeId) return;
@@ -98,6 +110,13 @@ export default function AnimeCommentsView({
       }
       const data = await getComments(animeId);
       setComments(data);
+      registerMentionCandidates(
+        data.map((c: any) => ({
+          uid: c.userId,
+          displayName: c.userDisplayName,
+          photoURL: c.userPhotoUrl,
+        })),
+      );
     } catch (err) {
       console.error('Error fetching comments:', err);
       if (comments.length === 0) setCommentsError(true);
@@ -186,33 +205,30 @@ export default function AnimeCommentsView({
   }, [comments, focusCommentId]);
 
   const parseMentionsAndNotify = async (text: string, currentAnimeId: string, commentId: string, currentUserId: string, animeTitle: string) => {
-    const words = text.match(/@[^\s]+/g);
-    if (!words) return;
-
-    const uniqueTags = Array.from(new Set(words)).map(w => w.substring(1).trim()).slice(0, 5);
-
-    for (const tag of uniqueTags) {
-      try {
-        const qUsers = query(collection(db, 'users'), where('displayName', '==', tag));
-        const resSnap = await getDocs(qUsers);
-        if (!resSnap.empty) {
-          const targetUserId = resSnap.docs[0].id;
-          if (targetUserId !== currentUserId) {
-            await notificationsService.createUserNotification(targetUserId, {
-              title: '🏷️ تمت الإشارة إليك!',
-              body: `${user?.displayName || 'متابع'} أشار إليك في تعليق بـ "${animeTitle}": "${text.substring(0, 50)}..."`,
-              type: 'social',
-              linkTo: `comment_view:${currentAnimeId}:${commentId}`,
-              metadata: {
-                animeId: currentAnimeId,
-                commentId
-              }
-            });
-          }
-        }
-      } catch (e) {
-        console.error('Error seeking tagged user', e);
-      }
+    try {
+      const targetUserIds = await resolveMentionedUserIds(text, {
+        excludeUid: currentUserId,
+        explicitMentions: explicitMentionsRef.current,
+      });
+      await Promise.allSettled(
+        targetUserIds.map((targetUserId) =>
+          notificationsService.createUserNotification(targetUserId, {
+            title: '🏷️ تمت الإشارة إليك!',
+            body: `${user?.displayName || 'متابع'} أشار إليك في تعليق بـ "${animeTitle}": "${text.substring(0, 55)}"`,
+            type: 'social',
+            linkTo: `comment_view:${currentAnimeId}:${commentId}`,
+            dedupeKey: `work_comment_mention:${commentId}:${targetUserId}`,
+            dedupeCooldownMs: 24 * 60 * 60 * 1000,
+            metadata: {
+              animeId: currentAnimeId,
+              commentId,
+              kind: 'mention',
+            },
+          }),
+        ),
+      );
+    } catch (e) {
+      console.error('Error notifying mentioned users', e);
     }
   };
 
@@ -289,6 +305,8 @@ export default function AnimeCommentsView({
       if (!isReply) {
         setNewComment('');
         setIsSpoiler(false);
+        setMentionToken(null);
+        explicitMentionsRef.current = {};
       }
 
       const updated = await getComments(resolvedAnimeId);
@@ -464,7 +482,23 @@ export default function AnimeCommentsView({
                   <span>سيتم نشر هذا التعليق كحرق للأحداث</span>
                 </div>
               )}
-              <div className="bg-[#12161E]/95 px-2.5 py-1.5 rounded-2xl flex items-center justify-between gap-2.5 shadow-[0_-8px_32px_rgba(0,0,0,0.8)] w-full">
+              <div className="relative bg-[#12161E]/95 px-2.5 py-1.5 rounded-2xl flex items-center justify-between gap-2.5 shadow-[0_-8px_32px_rgba(0,0,0,0.8)] w-full">
+                <MentionAutocompletePopup
+                  queryText={mentionToken ? mentionToken.query : null}
+                  excludeUid={user.id}
+                  onSelect={(candidate: MentionUserCandidate) => {
+                    if (!mentionToken) return;
+                    const { nextText, nextCursor } = applyMentionSelection(newComment, mentionToken, candidate);
+                    explicitMentionsRef.current[candidate.handle.toLowerCase()] = candidate.uid;
+                    explicitMentionsRef.current[candidate.displayName.toLowerCase()] = candidate.uid;
+                    setNewComment(nextText);
+                    setMentionToken(null);
+                    requestAnimationFrame(() => {
+                      commentInputRef.current?.focus();
+                      commentInputRef.current?.setSelectionRange(nextCursor, nextCursor);
+                    });
+                  }}
+                />
                 <button
                   type="button"
                   title="تنبيه حرق"
@@ -475,9 +509,17 @@ export default function AnimeCommentsView({
                 </button>
 
                 <input
+                  ref={commentInputRef}
                   type="text"
                   value={newComment}
-                  onChange={e => setNewComment(e.target.value)}
+                  onChange={e => {
+                    const val = e.target.value;
+                    setNewComment(val);
+                    setMentionToken(detectActiveMention(val, e.target.selectionStart));
+                  }}
+                  onClick={e => setMentionToken(detectActiveMention(newComment, e.currentTarget.selectionStart))}
+                  onKeyUp={e => setMentionToken(detectActiveMention(newComment, e.currentTarget.selectionStart))}
+                  onBlur={() => setTimeout(() => setMentionToken(null), 160)}
                   placeholder={
                     userData?.isMuted
                       ? "تم تقييد حسابك من النشر والتعليق"

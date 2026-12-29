@@ -73,7 +73,6 @@ const RewardsView = lazyWithRetry(VIEW_IMPORTERS.RewardsView, 'RewardsView');
 const NotificationsView = lazyWithRetry(VIEW_IMPORTERS.NotificationsView, 'NotificationsView');
 const AiChatView = lazyWithRetry(VIEW_IMPORTERS.AiChatView, 'AiChatView');
 const SupportPortalView = lazyWithRetry(VIEW_IMPORTERS.SupportPortalView, 'SupportPortalView');
-const OtakuArenaHubView = lazyWithRetry(VIEW_IMPORTERS.OtakuArenaHubView, 'OtakuArenaHubView');
 const MangaHubView = lazyWithRetry(VIEW_IMPORTERS.MangaHubView, 'MangaHubView');
 const MangaDetailsView = lazyWithRetry(VIEW_IMPORTERS.MangaDetailsView, 'MangaDetailsView');
 const MangaReaderView = lazyWithRetry(VIEW_IMPORTERS.MangaReaderView, 'MangaReaderView');
@@ -83,6 +82,7 @@ const DiagnosticsView = lazyWithRetry(VIEW_IMPORTERS.DiagnosticsView, 'Diagnosti
 const OnboardingView = lazyWithRetry(VIEW_IMPORTERS.OnboardingView, 'OnboardingView');
 const PermissionPromptModal = lazyWithRetry(VIEW_IMPORTERS.PermissionPromptModal, 'PermissionPromptModal');
 const LegalAboutView = lazyWithRetry(VIEW_IMPORTERS.LegalAboutView, 'LegalAboutView');
+const KageBladeView = lazyWithRetry(VIEW_IMPORTERS.KageBladeView, 'KageBladeView');
 
 import { MascotLoadingScreen, MascotOfflineScreen } from './components/MascotScreens';
 
@@ -106,7 +106,6 @@ const FULLSCREEN_VIEW_NAMES = new Set([
   'account_settings',
   'profile_appearance',
   'diagnostics',
-  'suggestions_hub',
   'ai_chat',
   'level_perks',
   'anime_details',
@@ -116,11 +115,8 @@ const FULLSCREEN_VIEW_NAMES = new Set([
   'manga_details',
   'manga_reader',
   'admin',
-  'games',
-  'leaderboard',
   'store',
   'schedule',
-  'tournaments',
   'recent_episodes',
   'current_season',
   'anime_movies',
@@ -144,6 +140,8 @@ const FULLSCREEN_VIEW_NAMES = new Set([
   'legal_safety',
   'legal_view',
   'characters',
+  'character_details',
+  'kage_blade',
 ]);
 
 const BASE_TAB_NAMES = new Set(['home', 'watch', 'community', 'lists', 'more']);
@@ -1310,6 +1308,7 @@ export default function App() {
         return (
           <CommunityView
             focusCommentId={entry.props?.focusCommentId}
+            focusPostId={entry.props?.focusPostId}
             initialTab={entry.props?.initialTab}
             onUserClick={(userId) => navigateTo('other_profile', { userId })}
             onAnimeClick={(id) => navigateTo('anime_details', { id })}
@@ -1347,6 +1346,8 @@ export default function App() {
             }}
           />
         );
+      case 'kage_blade':
+        return <KageBladeView onBack={goBack} />;
       case 'lists':
         return <MyListsView onAnimeClick={(id) => navigateTo('anime_details', { id })} onMangaClick={(id) => navigateTo('manga_details', { id })} />;
       case 'more':
@@ -1415,6 +1416,16 @@ export default function App() {
             onLevelPerksClick={() => navigateTo('level_perks')}
             onOpenAccountSettings={() => navigateTo('account_settings')}
             onOpenAppearance={() => navigateTo('profile_appearance')}
+            onNavigate={(view, props) => {
+              if (view === 'community') {
+                handleTabChange('community');
+                if (props?.focusPostId || props?.initialTab) {
+                  navigateTo('community', props);
+                }
+              } else {
+                navigateTo(view, props);
+              }
+            }}
             onBack={() => (viewStackRef.current.length > 1 ? goBack() : handleTabChange('home'))}
           />
         );
@@ -1435,16 +1446,21 @@ export default function App() {
             onNavigateToStore={() => navigateTo('store')}
           />
         );
-      case 'tournaments':
-        return <OtakuArenaHubView initialTab="tournaments" onBack={goBack} onUserClick={(userId) => navigateTo('other_profile', { userId })} onNavigate={navigateTo} />;
       case 'other_profile':
         return (
           <ProfileView
             userId={entry.props?.userId}
             onBack={goBack}
-            onChallengeUser={(targetUser) =>
-              navigateTo('games', { initialTab: 'games', initialChallengeUser: targetUser })
-            }
+            onNavigate={(view, props) => {
+              if (view === 'community') {
+                handleTabChange('community');
+                if (props?.focusPostId || props?.initialTab) {
+                  navigateTo('community', props);
+                }
+              } else {
+                navigateTo(view, props);
+              }
+            }}
           />
         );
       case 'anime_details':
@@ -1541,19 +1557,6 @@ export default function App() {
             navigateTo(view, props);
           }
         }} />;
-      case 'games':
-        return (
-          <OtakuArenaHubView
-            initialTab={entry.props?.initialTab || 'games'}
-            initialRoomCode={entry.props?.initialRoomCode}
-            initialChallengeUser={entry.props?.initialChallengeUser}
-            onBack={goBack}
-            onUserClick={(userId) => navigateTo('other_profile', { userId })}
-            onNavigate={navigateTo}
-          />
-        );
-      case 'leaderboard':
-        return <OtakuArenaHubView initialTab="leaderboard" onBack={goBack} onUserClick={(userId) => navigateTo('other_profile', { userId })} onNavigate={navigateTo} />;
       case 'schedule':
         return <ScheduleView onBack={goBack} onAnimeClick={(id) => navigateTo('anime_details', { id })} initialDay={entry.props?.initialDay} />;
       case 'store':
@@ -1643,8 +1646,6 @@ export default function App() {
         );
       case 'notifications':
         return <NotificationsView onBack={goBack} onNavigate={navigateTo} />;
-      case 'suggestions_hub':
-        return <OtakuArenaHubView initialTab="arena" onBack={goBack} onUserClick={(userId) => navigateTo('other_profile', { userId })} onNavigate={navigateTo} />;
       case 'diagnostics':
         if (!isAdmin && userRole !== 'owner' && userRole !== 'admin' && userRole !== 'moderator') {
           return (

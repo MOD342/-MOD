@@ -563,6 +563,19 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isOwner(userId);
     }
+
+    match /users/{userId}/followers/{followerId} {
+      allow read: if isOwner(userId);
+      allow create: if isSignedIn() && request.auth.uid == followerId
+        && isNotBanned() && isValidId(followerId)
+        && userId != request.auth.uid
+        && incoming().keys().hasAll(['followerId', 'createdAt'])
+        && incoming().keys().hasOnly(['followerId', 'createdAt'])
+        && incoming().followerId == followerId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && (request.auth.uid == followerId || isOwner(userId));
+    }
     
     match /bannedUsers/{userId} {
       allow read: if true;

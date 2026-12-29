@@ -23,7 +23,6 @@ export const VIEW_IMPORTERS = {
   NotificationsView: () => import('../views/NotificationsView'),
   AiChatView: () => import('../views/AiChatView'),
   SupportPortalView: () => import('../views/SupportPortalView'),
-  OtakuArenaHubView: () => import('../views/OtakuArenaHubView'),
   MangaHubView: () => import('../views/MangaHubView'),
   MangaDetailsView: () => import('../views/MangaDetailsView'),
   MangaReaderView: () => import('../views/MangaReaderView'),
@@ -33,6 +32,7 @@ export const VIEW_IMPORTERS = {
   OnboardingView: () => import('../components/OnboardingView'),
   PermissionPromptModal: () => import('../components/PermissionPromptModal'),
   LegalAboutView: () => import('../views/LegalAboutView'),
+  KageBladeView: () => import('../views/KageBladeView'),
 };
 
 const ROUTE_TO_IMPORTER: Record<string, () => Promise<any>> = {
@@ -70,10 +70,6 @@ const ROUTE_TO_IMPORTER: Record<string, () => Promise<any>> = {
   support_donate: VIEW_IMPORTERS.SupportPortalView,
   support_chat: VIEW_IMPORTERS.SupportPortalView,
   support_news: VIEW_IMPORTERS.SupportPortalView,
-  games: VIEW_IMPORTERS.OtakuArenaHubView,
-  tournaments: VIEW_IMPORTERS.OtakuArenaHubView,
-  leaderboard: VIEW_IMPORTERS.OtakuArenaHubView,
-  suggestions_hub: VIEW_IMPORTERS.OtakuArenaHubView,
   manga_hub: VIEW_IMPORTERS.MangaHubView,
   manga_details: VIEW_IMPORTERS.MangaDetailsView,
   manga_reader: VIEW_IMPORTERS.MangaReaderView,
@@ -84,6 +80,7 @@ const ROUTE_TO_IMPORTER: Record<string, () => Promise<any>> = {
   legal_about: VIEW_IMPORTERS.LegalAboutView,
   legal_safety: VIEW_IMPORTERS.LegalAboutView,
   legal_view: VIEW_IMPORTERS.LegalAboutView,
+  kage_blade: VIEW_IMPORTERS.KageBladeView,
 };
 
 const preloadedRouteSet = new Set<string>();

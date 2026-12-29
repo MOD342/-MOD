@@ -155,12 +155,13 @@ export function parseIncomingAppLink(rawUrl?: string | null): ParsedAppLink | nu
     };
   }
 
-  if (parts[0] === 'room' && parts[1] && isSafeSegment(parts[1], 32)) {
-    const code = parts[1].toUpperCase();
+  if ((parts[0] === 'post' || parts[0] === 'community') && parts[1] && isSafeSegment(parts[1], 128)) {
+    const postId = parts[1];
     return {
-      route: 'games',
-      params: { initialTab: 'games', initialRoomCode: code },
-      canonicalKey: `room:${code}`,
+      route: 'community',
+      isTab: true,
+      params: { initialTab: 'feed', focusPostId: postId },
+      canonicalKey: `post:${postId}`,
     };
   }
 
@@ -178,17 +179,8 @@ export function parseIncomingAppLink(rawUrl?: string | null): ParsedAppLink | nu
     if (section === 'community') {
       return { route: 'community', isTab: true, canonicalKey: 'section:community' };
     }
-    if (section === 'games') {
-      return { route: 'games', params: { initialTab: 'games' }, canonicalKey: 'section:games' };
-    }
     if (section === 'rewards') {
       return { route: 'rewards', canonicalKey: 'section:rewards' };
-    }
-    if (section === 'tournaments') {
-      return { route: 'tournaments', canonicalKey: 'section:tournaments' };
-    }
-    if (section === 'leaderboard') {
-      return { route: 'leaderboard', params: { initialTab: 'leaderboard' }, canonicalKey: 'section:leaderboard' };
     }
     if (section === 'downloads') {
       return { route: 'downloads', canonicalKey: 'section:downloads' };
@@ -224,13 +216,13 @@ export function parseIncomingAppLink(rawUrl?: string | null): ParsedAppLink | nu
     };
   }
 
-  const qRoom = params.get('room');
-  if (qRoom && isSafeSegment(qRoom, 32)) {
-    const code = qRoom.toUpperCase();
+  const qPost = params.get('post') || params.get('postId');
+  if (qPost && isSafeSegment(qPost, 128)) {
     return {
-      route: 'games',
-      params: { initialTab: 'games', initialRoomCode: code },
-      canonicalKey: `room:${code}`,
+      route: 'community',
+      isTab: true,
+      params: { initialTab: 'feed', focusPostId: qPost },
+      canonicalKey: `post:${qPost}`,
     };
   }
 
@@ -246,9 +238,6 @@ export function parseIncomingAppLink(rawUrl?: string | null): ParsedAppLink | nu
   }
   if (qView === 'schedule') {
     return { route: 'schedule', canonicalKey: 'view:schedule' };
-  }
-  if (qView === 'games') {
-    return { route: 'games', params: { initialTab: 'games' }, canonicalKey: 'view:games' };
   }
   if (qView === 'rewards') {
     return { route: 'rewards', canonicalKey: 'view:rewards' };
@@ -421,6 +410,29 @@ export function buildProfileSharePayload(profile: {
   return {
     title: `${name} — اوتاكو MOD`,
     text: `شاهد حساب "${name}"${levelPart} وقوائم الأنمي والمانجا الخاصة به على تطبيق اوتاكو MOD!`,
+    url,
+  };
+}
+
+export function buildCommunityPostSharePayload(post: {
+  id: string;
+  authorName?: string;
+  content?: string;
+  linkedWorkTitle?: string;
+}) {
+  const base = resolveShareBaseUrl();
+  const postId = String(post?.id || '').trim();
+  const author = String(post?.authorName || 'عضو المجتمع').trim();
+  const snippet = String(post?.content || post?.linkedWorkTitle || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 140);
+  const url = postId ? `${base}/post/${encodeURIComponent(postId)}` : `${base}/community`;
+  return {
+    title: `منشور من ${author} — اوتاكو MOD`,
+    text: snippet
+      ? `${author}: "${snippet}" — اقرأ المنشور وشارك برأيك داخل تطبيق اوتاكو MOD`
+      : `شاهد منشور ${author} في مجتمع تطبيق اوتاكو MOD!`,
     url,
   };
 }

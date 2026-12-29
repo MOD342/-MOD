@@ -19,6 +19,8 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { resolveMediaAssetUrl } from '../utils/imageDownloadHelper';
+import { notificationsService } from './notificationsService';
+import { resolveMentionedUserIds } from './mentionsService';
 
 export type CommunityPostCategory =
   | 'discussion'
@@ -334,6 +336,50 @@ export async function fetchCommunityPosts(options?: {
   }
 }
 
+export async function fetchCommunityPostById(postId: string): Promise<CommunityPost | null> {
+  const cleanId = String(postId || '').trim();
+  if (!cleanId) return null;
+  try {
+    const snap = await getDoc(doc(db, 'communityPosts', cleanId));
+    if (!snap.exists()) return null;
+    return mapDocToPost(snap as QueryDocumentSnapshot);
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchCommunityPostsByAuthor(
+  authorId: string,
+  maxItems = 20,
+): Promise<CommunityPost[]> {
+  const cleanUid = String(authorId || '').trim();
+  if (!cleanUid) return [];
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'communityPosts'),
+        where('authorId', '==', cleanUid),
+        orderBy('createdAt', 'desc'),
+        limit(Math.min(40, Math.max(5, maxItems))),
+      ),
+    );
+    return snap.docs.map(mapDocToPost);
+  } catch {
+    // Fallback without composite index: filter recent posts client-side
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'communityPosts'), orderBy('createdAt', 'desc'), limit(60)),
+      );
+      return snap.docs
+        .map(mapDocToPost)
+        .filter((p) => p.authorId === cleanUid)
+        .slice(0, maxItems);
+    } catch {
+      return [];
+    }
+  }
+}
+
 export async function fetchUserPostInteractions(
   postIds: string[],
   userId?: string | null,
@@ -383,6 +429,7 @@ export interface CreateCommunityPostInput {
   linkedWork?: LinkedWork | null;
   images?: CommunityPostImage[];
   pollOptions?: string[];
+  explicitMentions?: Record<string, string>;
 }
 
 export async function createCommunityPost(input: CreateCommunityPostInput): Promise<CommunityPost> {
@@ -443,8 +490,68 @@ export async function createCommunityPost(input: CreateCommunityPostInput): Prom
 
   try {
     const ref = await addDoc(collection(db, 'communityPosts'), payload);
+    const createdId = ref.id;
+    const authorDisplay = payload.authorName || 'عضو النخبة';
+    const postSnippet = cleanContent.replace(/\s+/g, ' ').slice(0, 70);
+
+    // Fire-and-forget notifications for mentioned users and followers
+    void (async () => {
+      const notifiedIds = new Set<string>([input.authorId]);
+      try {
+        const mentionedUids = await resolveMentionedUserIds(cleanContent, {
+          excludeUid: input.authorId,
+          explicitMentions: input.explicitMentions,
+        });
+        await Promise.allSettled(
+          mentionedUids.map((targetUid) => {
+            notifiedIds.add(targetUid);
+            return notificationsService.createUserNotification(targetUid, {
+              title: '🏷️ تمت الإشارة إليك في منشور',
+              body: postSnippet
+                ? `${authorDisplay} أشار إليك: "${postSnippet}"`
+                : `${authorDisplay} أشار إليك في منشور جديد بالمجتمع.`,
+              type: 'social',
+              imageUrl: payload.authorAvatar || undefined,
+              linkTo: `community_post:${createdId}`,
+              dedupeKey: `post_mention:${createdId}:${targetUid}`,
+              dedupeCooldownMs: 24 * 60 * 60 * 1000,
+              metadata: { postId: createdId, authorId: input.authorId, kind: 'mention' },
+            });
+          }),
+        );
+      } catch {}
+
+      try {
+        const followersSnap = await getDocs(
+          query(collection(db, 'users', input.authorId, 'followers'), limit(50)),
+        );
+        if (!followersSnap.empty) {
+          await Promise.allSettled(
+            followersSnap.docs.map((fDoc) => {
+              const followerId = fDoc.id;
+              if (!followerId || notifiedIds.has(followerId)) return Promise.resolve();
+              return notificationsService.createUserNotification(followerId, {
+                title: `📝 منشور جديد من ${authorDisplay}`,
+                body: postSnippet
+                  ? `"${postSnippet}"`
+                  : linkedWork
+                    ? `نشر عن "${linkedWork.title}" في المجتمع.`
+                    : 'نشر منشوراً جديداً في المجتمع.',
+                type: 'social',
+                imageUrl: payload.authorAvatar || linkedWork?.posterUrl || undefined,
+                linkTo: `community_post:${createdId}`,
+                dedupeKey: `new_post:${createdId}:${followerId}`,
+                dedupeCooldownMs: 24 * 60 * 60 * 1000,
+                metadata: { postId: createdId, authorId: input.authorId, kind: 'new_post' },
+              });
+            }),
+          );
+        }
+      } catch {}
+    })();
+
     return {
-      id: ref.id,
+      id: createdId,
       authorId: payload.authorId,
       authorName: payload.authorName,
       authorAvatar: payload.authorAvatar,
@@ -567,6 +674,8 @@ export async function addCommunityComment(input: {
   authorBadge?: string | null;
   text: string;
   isSpoiler?: boolean;
+  postAuthorId?: string;
+  explicitMentions?: Record<string, string>;
 }): Promise<CommunityComment> {
   const cleanText = input.text.trim().slice(0, MAX_COMMENT_LEN);
   if (!cleanText) throw new Error('اكتب تعليقاً قبل الإرسال.');
@@ -592,6 +701,51 @@ export async function addCommunityComment(input: {
   batch.update(postRef, { commentsCount: increment(1) });
   try {
     await batch.commit();
+    const authorDisplay = payload.authorName || 'عضو';
+    const snippet = cleanText.replace(/\s+/g, ' ').slice(0, 70);
+    const notifiedIds = new Set<string>([input.authorId]);
+    const postAuthorId = String((input as any).postAuthorId || '').trim();
+    const explicitMentions = (input as any).explicitMentions as Record<string, string> | undefined;
+
+    void (async () => {
+      try {
+        const mentionedUids = await resolveMentionedUserIds(cleanText, {
+          excludeUid: input.authorId,
+          explicitMentions,
+        });
+        await Promise.allSettled(
+          mentionedUids.map((targetUid) => {
+            notifiedIds.add(targetUid);
+            return notificationsService.createUserNotification(targetUid, {
+              title: '🏷️ تمت الإشارة إليك في تعليق',
+              body: `${authorDisplay}: "${snippet}"`,
+              type: 'social',
+              imageUrl: payload.authorAvatar || undefined,
+              linkTo: `community_post:${input.postId}`,
+              dedupeKey: `comment_mention:${newCommentRef.id}:${targetUid}`,
+              dedupeCooldownMs: 24 * 60 * 60 * 1000,
+              metadata: { postId: input.postId, commentId: newCommentRef.id, kind: 'mention' },
+            });
+          }),
+        );
+      } catch {}
+
+      if (postAuthorId && !notifiedIds.has(postAuthorId)) {
+        try {
+          await notificationsService.createUserNotification(postAuthorId, {
+            title: '💬 تعليق جديد على منشورك',
+            body: `${authorDisplay}: "${snippet}"`,
+            type: 'social',
+            imageUrl: payload.authorAvatar || undefined,
+            linkTo: `community_post:${input.postId}`,
+            dedupeKey: `post_comment:${input.postId}:${input.authorId}:${Math.floor(Date.now() / 30000)}`,
+            dedupeCooldownMs: 30 * 1000,
+            metadata: { postId: input.postId, commentId: newCommentRef.id, kind: 'comment' },
+          });
+        } catch {}
+      }
+    })();
+
     return {
       id: newCommentRef.id,
       ...payload,
@@ -637,6 +791,7 @@ export async function setCommunityPostReaction(
   userId: string,
   prevReaction: 'like' | 'dislike' | null,
   nextReaction: 'like' | 'dislike' | null,
+  context?: { authorId?: string; actorName?: string; actorAvatar?: string; postSnippet?: string },
 ): Promise<void> {
   if (prevReaction === nextReaction) return;
   const postRef = doc(db, 'communityPosts', postId);
@@ -664,6 +819,24 @@ export async function setCommunityPostReaction(
   batch.update(postRef, updates);
   try {
     await batch.commit();
+    const authorId = String(context?.authorId || '').trim();
+    if (nextReaction && authorId && authorId !== userId) {
+      const actor = String(context?.actorName || 'عضو').trim();
+      const snippet = String(context?.postSnippet || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      const isLike = nextReaction === 'like';
+      void notificationsService.createUserNotification(authorId, {
+        title: isLike ? '👍 إعجاب جديد على منشورك' : '👎 تفاعل جديد على منشورك',
+        body: snippet
+          ? `${actor} ${isLike ? 'أعجب بمنشورك' : 'سجّل عدم إعجاب بمنشورك'}: "${snippet}"`
+          : `${actor} ${isLike ? 'أعجب بمنشورك في المجتمع.' : 'سجّل عدم إعجاب بمنشورك في المجتمع.'}`,
+        type: 'social',
+        imageUrl: context?.actorAvatar || undefined,
+        linkTo: `community_post:${postId}`,
+        dedupeKey: `post_react:${postId}:${userId}:${nextReaction}`,
+        dedupeCooldownMs: 6 * 60 * 60 * 1000,
+        metadata: { postId, reaction: nextReaction, actorId: userId, kind: 'reaction' },
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `communityPosts/${postId}`);
   }
@@ -706,18 +879,39 @@ export async function toggleFollowUser(
   userId: string,
   targetUserId: string,
   currentlyFollowing: boolean,
+  context?: { actorName?: string; actorAvatar?: string },
 ): Promise<boolean> {
   if (!userId || !targetUserId || userId === targetUserId) return currentlyFollowing;
   const ref = doc(db, 'users', userId, 'following', targetUserId);
+  const followerMirrorRef = doc(db, 'users', targetUserId, 'followers', userId);
   try {
     if (currentlyFollowing) {
       await deleteDoc(ref);
+      // Best-effort follower mirror removal for post notifications
+      await deleteDoc(followerMirrorRef).catch(() => {});
       return false;
     }
     const { setDoc } = await import('firebase/firestore');
     await setDoc(ref, {
       targetUserId,
       createdAt: serverTimestamp(),
+    });
+    // Best-effort follower mirror write for post notifications
+    await setDoc(followerMirrorRef, {
+      followerId: userId,
+      createdAt: serverTimestamp(),
+    }).catch(() => {});
+
+    const actor = String(context?.actorName || 'عضو').trim();
+    void notificationsService.createUserNotification(targetUserId, {
+      title: '👤 متابع جديد',
+      body: `${actor} بدأ بمتابعتك الآن!`,
+      type: 'social',
+      imageUrl: context?.actorAvatar || undefined,
+      linkTo: `other_profile:${userId}`,
+      dedupeKey: `follow:${userId}:${targetUserId}`,
+      dedupeCooldownMs: 24 * 60 * 60 * 1000,
+      metadata: { userId, kind: 'follow' },
     });
     return true;
   } catch (err) {

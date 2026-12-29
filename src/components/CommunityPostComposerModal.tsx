@@ -32,6 +32,13 @@ import {
   type CompressedImageResult,
 } from '../utils/imageCompression';
 import CommunityWorkPickerModal from './CommunityWorkPickerModal';
+import MentionAutocompletePopup from './MentionAutocompletePopup';
+import {
+  applyMentionSelection,
+  detectActiveMention,
+  type ActiveMentionToken,
+  type MentionUserCandidate,
+} from '../services/mentionsService';
 
 interface CommunityPostComposerModalProps {
   open: boolean;
@@ -58,6 +65,9 @@ export default function CommunityPostComposerModal({
   const [content, setContent] = useState('');
   const [isSpoiler, setIsSpoiler] = useState(false);
   const [linkedWork, setLinkedWork] = useState<LinkedWork | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [mentionToken, setMentionToken] = useState<ActiveMentionToken | null>(null);
+  const explicitMentionsRef = useRef<Record<string, string>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
 
   const [images, setImages] = useState<CompressedImageResult[]>([]);
@@ -184,8 +194,11 @@ export default function CommunityPostComposerModal({
         linkedWork,
         images: uploadedImages,
         pollOptions: showPoll ? cleanPoll : undefined,
+        explicitMentions: explicitMentionsRef.current,
       });
 
+      explicitMentionsRef.current = {};
+      setMentionToken(null);
       onCreated(created);
       resetAndClose();
     } catch (err: any) {
@@ -242,17 +255,46 @@ export default function CommunityPostComposerModal({
             </div>
 
             {/* نص المنشور */}
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 relative">
+              <MentionAutocompletePopup
+                queryText={mentionToken ? mentionToken.query : null}
+                excludeUid={currentUser.uid}
+                positionClassName="top-full mt-1 right-0 left-0"
+                onSelect={(candidate: MentionUserCandidate) => {
+                  if (!mentionToken) return;
+                  const { nextText, nextCursor } = applyMentionSelection(content, mentionToken, candidate);
+                  explicitMentionsRef.current[candidate.handle.toLowerCase()] = candidate.uid;
+                  explicitMentionsRef.current[candidate.displayName.toLowerCase()] = candidate.uid;
+                  setContent(nextText.slice(0, MAX_POST_CONTENT_LEN));
+                  setMentionToken(null);
+                  requestAnimationFrame(() => {
+                    textareaRef.current?.focus();
+                    textareaRef.current?.setSelectionRange(nextCursor, nextCursor);
+                  });
+                }}
+              />
               <textarea
+                ref={textareaRef}
                 value={content}
-                onChange={(e) => setContent(e.target.value.slice(0, MAX_POST_CONTENT_LEN))}
+                onChange={(e) => {
+                  const val = e.target.value.slice(0, MAX_POST_CONTENT_LEN);
+                  setContent(val);
+                  setMentionToken(detectActiveMention(val, e.target.selectionStart));
+                }}
+                onClick={(e) =>
+                  setMentionToken(detectActiveMention(content, e.currentTarget.selectionStart))
+                }
+                onKeyUp={(e) =>
+                  setMentionToken(detectActiveMention(content, e.currentTarget.selectionStart))
+                }
+                onBlur={() => setTimeout(() => setMentionToken(null), 160)}
                 rows={4}
                 dir="auto"
-                placeholder="شارك رأيك، مراجعتك، نظريتك، أو توصية عن أنمي أو مانجا أو مانهوا..."
+                placeholder="شارك رأيك أو اكتب @ للإشارة إلى عضو..."
                 className="w-full resize-none bg-[#1a1a24] border border-white/10 focus:border-purple-500 rounded-2xl p-3 text-sm text-white placeholder:text-neutral-400 focus:outline-none leading-relaxed"
               />
               <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400 px-1">
-                <span>يُسمح فقط بإرفاق الصور (JPG / PNG / WebP)</span>
+                <span>اكتب @ للإشارة لعضو · الصور (JPG / PNG / WebP)</span>
                 <span dir="ltr">
                   {content.length}/{MAX_POST_CONTENT_LEN}
                 </span>

@@ -272,6 +272,10 @@ function patchAndroidManifest() {
                 <data
                     android:scheme="https"
                     android:host="mod.z-mod342.workers.dev"
+                    android:pathPrefix="/post" />
+                <data
+                    android:scheme="https"
+                    android:host="mod.z-mod342.workers.dev"
                     android:pathPrefix="/games" />
                 <data
                     android:scheme="https"

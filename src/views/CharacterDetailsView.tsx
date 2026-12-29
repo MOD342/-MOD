@@ -5,7 +5,6 @@ import {
   BookOpen,
   Check,
   ChevronDown,
-  Download,
   Heart,
   Image as ImageIcon,
   Loader2,
@@ -19,7 +18,6 @@ import {
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import { clientCache } from '../utils/clientCache';
 import { FALLBACK_POSTER_DATA_URL } from '../utils/posterFallback';
-import { downloadImageInApp } from '../utils/imageDownloadHelper';
 import { getAllKnownStoreItems, useStoreCatalog } from '../services/storeCatalogService';
 import { RARITY_META, type StoreItem } from '../data/storeItems';
 import {
@@ -97,8 +95,6 @@ export default function CharacterDetailsView({
   const [galleryPictures, setGalleryPictures] = useState<string[]>([]);
   const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
   const [showAllAppearances, setShowAllAppearances] = useState(false);
-  const [downloadingPortrait, setDownloadingPortrait] = useState(false);
-  const [downloadStatus, setDownloadStatus] = useState<string | null>(null);
 
   useEffect(() => {
     if (!character) {
@@ -117,7 +113,6 @@ export default function CharacterDetailsView({
     setGalleryPictures([]);
     setZoomPhoto(null);
     setShowAllAppearances(false);
-    setDownloadStatus(null);
 
     const charId = character.id ? String(character.id).trim() : '';
     const charName = character.name ? String(character.name).trim() : '';
@@ -260,16 +255,6 @@ export default function CharacterDetailsView({
     return [];
   }, [activeChar]);
 
-  const handleDownloadPortrait = async (url?: string) => {
-    if (!url || downloadingPortrait) return;
-    setDownloadingPortrait(true);
-    setDownloadStatus(null);
-    const result = await downloadImageInApp(url, activeChar?.name || 'character');
-    setDownloadingPortrait(false);
-    setDownloadStatus(result.ok ? result.locationLabel || 'تم الحفظ' : result.error || 'تعذر التنزيل');
-    window.setTimeout(() => setDownloadStatus(null), 3200);
-  };
-
   if (!activeChar) {
     return (
       <div
@@ -324,40 +309,8 @@ export default function CharacterDetailsView({
               </h1>
             </div>
           </div>
-
-          {activeChar.imageUrl && (
-            <button
-              type="button"
-              onClick={() => void handleDownloadPortrait(activeChar.imageUrl)}
-              disabled={downloadingPortrait}
-              className="h-9 px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer shrink-0 disabled:opacity-60"
-            >
-              {downloadingPortrait ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : downloadStatus && !downloadStatus.includes('تعذر') ? (
-                <Check size={14} />
-              ) : (
-                <Download size={14} />
-              )}
-              <span>تنزيل الصورة</span>
-            </button>
-          )}
         </div>
       </header>
-
-      {downloadStatus && (
-        <div className="max-w-4xl mx-auto px-4 pt-3">
-          <div
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold ${
-              downloadStatus.includes('تعذر')
-                ? 'bg-rose-500/15 text-rose-400'
-                : 'bg-emerald-500/15 text-emerald-400'
-            }`}
-          >
-            {downloadStatus}
-          </div>
-        </div>
-      )}
 
       <main className="max-w-4xl mx-auto px-4 sm:px-5 pt-5 space-y-6">
         {/* Hero Section */}

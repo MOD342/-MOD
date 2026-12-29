@@ -131,24 +131,30 @@ export function resolveNotificationTarget(
   if (raw === 'manga_hub') {
     return { route: 'manga_hub' };
   }
-  if (raw === 'tournaments') {
-    return { route: 'tournaments' };
-  }
-  if (raw === 'suggestions_hub') {
-    return { route: 'suggestions_hub' };
+  if (
+    raw === 'tournaments' ||
+    raw === 'suggestions_hub' ||
+    raw === 'games' ||
+    raw === 'leaderboard' ||
+    raw.startsWith('arena_room:')
+  ) {
+    return null;
   }
   if (raw === 'community') {
     return { route: 'community', isTab: true };
   }
-  if (raw.startsWith('arena_room:')) {
-    const code = raw.split(':')[1] || '';
-    return { route: 'games', params: { initialTab: 'games', initialRoomCode: code } };
+  if (raw.startsWith('community_post:')) {
+    const postId = raw.slice('community_post:'.length).trim() || String(metadata?.postId || '').trim();
+    if (postId) {
+      return { route: 'community', isTab: true, params: { initialTab: 'feed', focusPostId: postId } };
+    }
+    return { route: 'community', isTab: true };
   }
-  if (raw === 'games') {
-    return { route: 'games', params: { initialTab: 'games' } };
-  }
-  if (raw === 'leaderboard') {
-    return { route: 'leaderboard', params: { initialTab: 'leaderboard' } };
+  if (raw.startsWith('other_profile:')) {
+    const userId = raw.slice('other_profile:'.length).trim() || String(metadata?.userId || '').trim();
+    if (userId) {
+      return { route: 'other_profile', params: { userId } };
+    }
   }
   if (raw.startsWith('comment_view')) {
     const rest = raw.slice('comment_view:'.length);

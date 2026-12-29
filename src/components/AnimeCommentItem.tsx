@@ -86,18 +86,36 @@ export default function AnimeCommentItem({
 
   const renderCommentText = (text: string) => {
     if (!text) return "";
-    const parts = text.split(/(@[^\s]+)/g);
+    const parts = text.split(/(@[^\s@.,،!?;:()\[\]{}"'«»]+)/g);
     return parts.map((part, i) => {
-      if (part.startsWith("@")) {
+      if (part.startsWith("@") && part.length > 1) {
+        const handle = part.slice(1);
         return (
           <span
             key={i}
-            onClick={() => {
-              navigator.clipboard?.writeText(part + " ").catch(() => {});
-              showToast(`تم نسخ ${part}`);
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onUserClick) {
+                import("../services/mentionsService")
+                  .then(({ resolveUserIdByMentionHandle }) => resolveUserIdByMentionHandle(handle))
+                  .then((uid) => {
+                    if (uid) onUserClick(uid);
+                    else {
+                      navigator.clipboard?.writeText(part + " ").catch(() => {});
+                      showToast(`تم نسخ ${part}`);
+                    }
+                  })
+                  .catch(() => {
+                    navigator.clipboard?.writeText(part + " ").catch(() => {});
+                    showToast(`تم نسخ ${part}`);
+                  });
+              } else {
+                navigator.clipboard?.writeText(part + " ").catch(() => {});
+                showToast(`تم نسخ ${part}`);
+              }
             }}
             className="text-[#FF1744] font-bold bg-[#FF1744]/10 px-1 py-0.5 rounded text-xs inline-block mx-0.5 cursor-pointer hover:bg-[#FF1744]/20 transition-colors"
-            title="نسخ المعرّف"
+            title="عرض الملف الشخصي"
           >
             {part}
           </span>

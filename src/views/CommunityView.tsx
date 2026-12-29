@@ -20,7 +20,15 @@ import {
   MessageSquare,
   Plus,
   ArrowRight,
+  ChevronLeft,
+  HelpCircle,
+  Lightbulb,
+  BookOpen,
 } from 'lucide-react';
+import {
+  COMMUNITY_CATEGORIES,
+  type CommunityPostCategory,
+} from '../services/communityService';
 import { clientCache } from '../utils/clientCache';
 import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
@@ -46,6 +54,7 @@ interface CommunityViewProps {
   onBack?: () => void;
   initialTab?: EliteTab;
   focusCommentId?: string;
+  focusPostId?: string;
 }
 
 const GENRE_TRANSLATIONS: Record<string, string> = {
@@ -138,17 +147,28 @@ export default function CommunityView({
   onUserClick,
   onBack,
   initialTab,
+  focusPostId,
 }: CommunityViewProps) {
   const { user, signIn } = useAuth();
   const [layoutMode, cycleLayoutMode] = useGlobalLayoutMode();
   const isListMode = layoutMode === 'list';
 
-  const resolvedInitialTab: EliteTab =
-    initialTab === 'discover' || initialTab === 'hall_of_fame' || initialTab === 'feed'
+  const resolvedInitialTab: EliteTab | null = focusPostId
+    ? 'feed'
+    : initialTab === 'discover' || initialTab === 'hall_of_fame' || initialTab === 'feed'
       ? initialTab
-      : 'feed';
+      : null;
 
-  const [activeTab, setActiveTab] = useState<EliteTab>(resolvedInitialTab);
+  const [activeTab, setActiveTab] = useState<EliteTab | null>(resolvedInitialTab);
+  const [selectedFeedCategory, setSelectedFeedCategory] = useState<CommunityPostCategory | 'all'>('all');
+  useEffect(() => {
+    if (focusPostId) {
+      setSelectedFeedCategory('all');
+      setActiveTab('feed');
+    } else if (initialTab === 'discover' || initialTab === 'hall_of_fame' || initialTab === 'feed') {
+      setActiveTab(initialTab);
+    }
+  }, [focusPostId, initialTab]);
   const [composerOpen, setComposerOpen] = useState(false);
   const [feedRefreshSignal, setFeedRefreshSignal] = useState(0);
 
@@ -156,7 +176,7 @@ export default function CommunityView({
     anchorRef: communityHeaderRef,
     isAutoHideActive: autoHideCommunityHeader,
     isVisible: showCommunityHeader,
-  } = useAutoHideOnPhoneScroll<HTMLDivElement>({ resetKey: activeTab });
+  } = useAutoHideOnPhoneScroll<HTMLDivElement>({ resetKey: activeTab || 'hub' });
 
   // Discover state
   const [selectedMood, setSelectedMood] = useState<string>('adrenaline');
@@ -282,6 +302,7 @@ export default function CommunityView({
   }, [activeTab, fameFilter]);
 
   const handleRefreshActiveTab = async () => {
+    if (!activeTab) return;
     if (activeTab === 'feed') {
       setFeedRefreshSignal((s) => s + 1);
       return;
@@ -448,7 +469,7 @@ export default function CommunityView({
           ref={communityHeaderRef}
           style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
           className={`sticky top-0 z-30 bg-[#060608]/90 backdrop-blur-md border-b border-white/10 px-4 pb-2.5 ${
-            autoHideCommunityHeader
+            autoHideCommunityHeader && activeTab !== null
               ? `transition-[transform,opacity] duration-200 will-change-transform ${
                   showCommunityHeader
                     ? 'translate-y-0 opacity-100 pointer-events-auto'
@@ -457,13 +478,16 @@ export default function CommunityView({
               : ''
           }`}
         >
-          <div className="max-w-7xl mx-auto space-y-2.5 pt-1.5">
+          <div className="max-w-7xl mx-auto pt-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                {onBack && (
+                {(activeTab !== null || onBack) && (
                   <button
                     type="button"
-                    onClick={onBack}
+                    onClick={() => {
+                      if (activeTab !== null) setActiveTab(null);
+                      else onBack?.();
+                    }}
                     aria-label="رجوع"
                     className="w-10 h-10 rounded-xl bg-[#1a1a24] hover:bg-purple-600/15 flex items-center justify-center text-white transition cursor-pointer shrink-0"
                   >
@@ -471,10 +495,22 @@ export default function CommunityView({
                   </button>
                 )}
                 <div className="w-9 h-9 rounded-xl bg-amber-500/15 flex items-center justify-center text-amber-500 shrink-0">
-                  <Crown size={18} />
+                  {activeTab === 'feed' ? (
+                    <MessageSquare size={18} />
+                  ) : activeTab === 'discover' ? (
+                    <Compass size={18} />
+                  ) : (
+                    <Crown size={18} />
+                  )}
                 </div>
                 <h1 className="text-base md:text-lg font-black tracking-tight text-white truncate">
-                  النخبة
+                  {activeTab === 'feed'
+                    ? 'المجتمع'
+                    : activeTab === 'discover'
+                      ? 'اكتشاف'
+                      : activeTab === 'hall_of_fame'
+                        ? 'الأساطير'
+                        : 'النخبة'}
                 </h1>
               </div>
 
@@ -490,49 +526,152 @@ export default function CommunityView({
                   <Plus size={15} />
                   <span>منشور</span>
                 </button>
-              ) : (
+              ) : activeTab === 'discover' || activeTab === 'hall_of_fame' ? (
                 <LayoutModeToggleButton mode={layoutMode} onToggle={cycleLayoutMode} />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!user) void signIn('login');
+                    else {
+                      setSelectedFeedCategory('all');
+                      setActiveTab('feed');
+                      setComposerOpen(true);
+                    }
+                  }}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition cursor-pointer active:scale-95"
+                >
+                  <Plus size={15} />
+                  <span>منشور</span>
+                </button>
               )}
-            </div>
-
-            {/* التبويبات الثلاثة النظيفة */}
-            <div className="grid grid-cols-3 gap-1.5 bg-[#1a1a24] p-1 rounded-2xl">
-              {(
-                [
-                  { id: 'feed', label: 'المجتمع', icon: MessageSquare },
-                  { id: 'discover', label: 'اكتشاف', icon: Compass },
-                  { id: 'hall_of_fame', label: 'الأساطير', icon: Crown },
-                ] as const
-              ).map((tab) => {
-                const Icon = tab.icon;
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`min-h-[40px] py-2 px-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-purple-600 text-white shadow-sm'
-                        : 'text-neutral-300 hover:text-white'
-                    }`}
-                  >
-                    <Icon size={14} className="shrink-0" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
             </div>
           </div>
         </div>
 
-        {/* محتوى التبويبات */}
+        {/* محتوى الشاشة الرئيسية للنخبة (أزرار وأطر للاختيار) أو القسم المفتوح */}
         <div className="max-w-7xl mx-auto">
+          {activeTab === null && (
+            <div className="p-4 space-y-6 max-w-3xl mx-auto">
+              {/* الأقسام الرئيسية */}
+              <div className="space-y-2.5">
+                <h2 className="text-xs font-black text-neutral-400 px-1">الأقسام الرئيسية</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedFeedCategory('all');
+                      setActiveTab('feed');
+                    }}
+                    className="p-4 rounded-2xl bg-[#12141c] border border-white/10 hover:border-purple-500/50 text-right flex flex-col justify-between gap-4 transition active:scale-[0.99] cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="w-11 h-11 rounded-xl bg-purple-600/15 text-purple-400 flex items-center justify-center">
+                        <MessageSquare size={22} />
+                      </div>
+                      <ChevronLeft size={16} className="text-neutral-500" />
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-black text-white">المجتمع العام</h3>
+                      <p className="text-[11px] font-bold text-neutral-400 leading-snug">
+                        جميع المنشورات والتفاعلات والتصويتات اليومية
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('discover')}
+                    className="p-4 rounded-2xl bg-[#12141c] border border-white/10 hover:border-sky-500/50 text-right flex flex-col justify-between gap-4 transition active:scale-[0.99] cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="w-11 h-11 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center">
+                        <Compass size={22} />
+                      </div>
+                      <ChevronLeft size={16} className="text-neutral-500" />
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-black text-white">اكتشاف</h3>
+                      <p className="text-[11px] font-bold text-neutral-400 leading-snug">
+                        ترشيحات ذكية حسب مزاجك واقتراح عشوائي فوري
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('hall_of_fame')}
+                    className="p-4 rounded-2xl bg-[#12141c] border border-white/10 hover:border-amber-500/50 text-right flex flex-col justify-between gap-4 transition active:scale-[0.99] cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="w-11 h-11 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center">
+                        <Crown size={22} />
+                      </div>
+                      <ChevronLeft size={16} className="text-neutral-500" />
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-black text-white">الأساطير</h3>
+                      <p className="text-[11px] font-bold text-neutral-400 leading-snug">
+                        الأعلى تقييماً والأكثر شعبية والأعمال المستمرة
+                      </p>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {/* مجموعات المجتمع (دخول مباشر للتصنيف المطلوب) */}
+              <div className="space-y-2.5">
+                <h2 className="text-xs font-black text-neutral-400 px-1">مجموعات المجتمع</h2>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {COMMUNITY_CATEGORIES.map((cat) => {
+                    const iconMeta =
+                      cat.id === 'discussion'
+                        ? { Icon: MessageSquare, cls: 'bg-purple-600/15 text-purple-400', desc: 'حوارات الحلقات والأعمال' }
+                        : cat.id === 'review'
+                          ? { Icon: BookOpen, cls: 'bg-sky-500/15 text-sky-400', desc: 'انطباعات وتقييمات مفصلة' }
+                          : cat.id === 'recommendation'
+                            ? { Icon: Sparkles, cls: 'bg-emerald-500/15 text-emerald-400', desc: 'اقترح عملاً يستحق المشاهدة' }
+                            : cat.id === 'question'
+                              ? { Icon: HelpCircle, cls: 'bg-amber-500/15 text-amber-400', desc: 'استفسارات وتوصيات الأعضاء' }
+                              : { Icon: Lightbulb, cls: 'bg-rose-500/15 text-rose-400', desc: 'تحليلات وتوقعات الأحداث' };
+                    const Icon = iconMeta.Icon;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedFeedCategory(cat.id);
+                          setActiveTab('feed');
+                        }}
+                        className="p-3.5 rounded-2xl bg-[#12141c] border border-white/10 hover:border-purple-500/40 text-right flex flex-col gap-2.5 transition active:scale-[0.99] cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between w-full">
+                          <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${iconMeta.cls}`}>
+                            <Icon size={17} />
+                          </div>
+                          <ChevronLeft size={15} className="text-neutral-500" />
+                        </div>
+                        <div className="space-y-0.5">
+                          <h3 className="text-xs sm:text-sm font-black text-white">{cat.label}</h3>
+                          <p className="text-[10px] font-bold text-neutral-400 leading-snug line-clamp-2">
+                            {iconMeta.desc}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
           {activeTab === 'feed' && (
             <CommunityFeedSection
               composerOpen={composerOpen}
               onComposerOpenChange={setComposerOpen}
               refreshSignal={feedRefreshSignal}
+              focusPostId={focusPostId}
+              initialCategory={selectedFeedCategory}
               onAnimeClick={onAnimeClick}
               onMangaClick={onMangaClick}
               onUserClick={onUserClick}

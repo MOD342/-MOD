@@ -22,6 +22,12 @@ import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { computeCutoutBarGeometry } from '../utils/viewportMetrics';
 import ImageLightboxModal from '../components/ImageLightboxModal';
 import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
+import {
+  COMMUNITY_CATEGORY_MAP,
+  fetchCommunityPostsByAuthor,
+  type CommunityPost,
+} from '../services/communityService';
+import { renderTextWithMentions } from '../services/mentionsService';
 
 interface ProfileViewProps {
   onAdminClick?: () => void;
@@ -29,13 +35,13 @@ interface ProfileViewProps {
   onLevelPerksClick?: () => void;
   onOpenAccountSettings?: () => void;
   onOpenAppearance?: () => void;
-  onChallengeUser?: (targetUser: { id: string; displayName?: string; username?: string }) => void;
+  onNavigate?: (viewName: string, props?: any) => void;
   userId?: string;
   onBack?: () => void;
   openSettingsInitially?: boolean;
 }
 
-type ProfileSectionTab = 'stats' | 'overview' | 'achievements';
+type ProfileSectionTab = 'stats' | 'posts' | 'achievements';
 
 export default function ProfileView({
   onAdminClick,
@@ -43,7 +49,7 @@ export default function ProfileView({
   onLevelPerksClick,
   onOpenAccountSettings,
   onOpenAppearance,
-  onChallengeUser,
+  onNavigate,
   userId,
   onBack,
   openSettingsInitially = false
@@ -84,6 +90,30 @@ export default function ProfileView({
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [achievementsLimit, setAchievementsLimit] = useState<number>(30);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; caption?: string } | null>(null);
+  const [userPosts, setUserPosts] = useState<CommunityPost[]>([]);
+  const [loadingPosts, setLoadingPosts] = useState(false);
+
+  useEffect(() => {
+    if (!targetId) {
+      setUserPosts([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingPosts(true);
+    fetchCommunityPostsByAuthor(targetId, 25)
+      .then((list) => {
+        if (!cancelled) setUserPosts(list);
+      })
+      .catch(() => {
+        if (!cancelled) setUserPosts([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPosts(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [targetId, refreshingProfile]);
 
   useEffect(() => {
     if (openSettingsInitially && isCurrentUser && onOpenAccountSettings) {
@@ -370,15 +400,16 @@ export default function ProfileView({
                 >
                   <button
                     onClick={onBack}
-                    className={`${btnCls} bg-[#0a0a0c]/85 backdrop-blur-md rounded-xl hover:bg-[#141418] active:scale-95 transition text-white flex items-center justify-center cursor-pointer`}
+                    aria-label="رجوع"
+                    className={`${btnCls} active:scale-90 transition text-white hover:text-purple-300 flex items-center justify-center cursor-pointer drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]`}
                   >
-                    <ChevronRight size={18} />
+                    <ChevronRight size={22} strokeWidth={2.4} />
                   </button>
                 </div>
               )}
 
               <div
-                className="theme-keep-dark absolute z-40 flex items-center gap-1.5"
+                className="theme-keep-dark absolute z-40 flex items-center gap-1"
                 style={{ top: `${barGeo.headerTopPx}px`, left: `${barGeo.paddingLeftPx}px` }}
               >
                 <button
@@ -394,18 +425,18 @@ export default function ProfileView({
                   }
                   title="مشاركة رابط الحساب"
                   aria-label="مشاركة رابط الحساب"
-                  className={`${btnCls} bg-[#0a0a0c]/85 backdrop-blur-md rounded-xl hover:bg-[#141418] active:scale-95 transition text-white hover:text-emerald-400 flex items-center justify-center cursor-pointer`}
+                  className={`${btnCls} active:scale-90 transition text-white hover:text-emerald-300 flex items-center justify-center cursor-pointer drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]`}
                 >
-                  <Share2 size={16} />
+                  <Share2 size={20} strokeWidth={2.2} />
                 </button>
                 {isCurrentUser && onOpenAccountSettings && (
                   <button
                     onClick={onOpenAccountSettings}
                     title="إعدادات الحساب"
                     aria-label="إعدادات الحساب"
-                    className={`${btnCls} bg-[#0a0a0c]/85 backdrop-blur-md rounded-xl hover:bg-[#141418] active:scale-95 transition text-white flex items-center justify-center cursor-pointer`}
+                    className={`${btnCls} active:scale-90 transition text-white hover:text-purple-300 flex items-center justify-center cursor-pointer drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]`}
                   >
-                    <Settings size={17} />
+                    <Settings size={20} strokeWidth={2.2} />
                   </button>
                 )}
               </div>
@@ -653,23 +684,6 @@ export default function ProfileView({
             </div>
           )}
 
-          {/* Challenge button for visiting other profiles */}
-          {!isCurrentUser && targetId && onChallengeUser && (
-            <button
-              onClick={() =>
-                onChallengeUser({
-                  id: targetId,
-                  displayName: userData?.displayName || 'مقاتل أوتاكو',
-                  username: userData?.username
-                })
-              }
-              className="mt-3 w-full min-h-[44px] bg-gradient-to-r from-[#FF1744] to-rose-600 hover:opacity-95 text-white font-black py-2.5 px-4 rounded-xl text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-lg"
-            >
-              <Swords size={15} />
-              <span>منازلة في الحلبة</span>
-            </button>
-          )}
-
           {/* Clean Level XP Bar */}
           <div className="mt-3.5 w-full bg-[#09090d] rounded-xl p-3 relative overflow-hidden">
             {!showHistory && (
@@ -721,7 +735,12 @@ export default function ProfileView({
           <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#09090d] rounded-xl">
             {[
               { id: 'stats', label: 'الإحصائيات' },
-              { id: 'overview', label: 'نظرة عامة' },
+              {
+                id: 'posts',
+                label: isCurrentUser
+                  ? `منشوراتي${userPosts.length > 0 ? ` (${userPosts.length})` : ''}`
+                  : `المنشورات${userPosts.length > 0 ? ` (${userPosts.length})` : ''}`,
+              },
               { id: 'achievements', label: `الإنجازات (${userAchievements.completed.length})` },
             ].map((tab) => (
               <button
@@ -742,138 +761,121 @@ export default function ProfileView({
         {/* Tab Content */}
         <div className={useTwoPaneProfile ? '' : 'px-4'}>
           <AnimatePresence mode="wait">
-            {activeTab === 'overview' && (
+            {activeTab === 'posts' && (
               <motion.div
-                key="tab_overview"
+                key="tab_posts"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.16 }}
-                className="space-y-3"
+                className="space-y-3 pb-6"
               >
-
-                {/* Quick Navigation Actions */}
-                {isCurrentUser && (
-                  <div className="space-y-2">
-                    {isStaff && onAdminClick && (
+                {loadingPosts ? (
+                  <div className="py-12 flex items-center justify-center text-neutral-400 gap-2">
+                    <Loader2 size={18} className="animate-spin text-purple-500" />
+                    <span className="text-xs font-bold">جاري تحميل المنشورات...</span>
+                  </div>
+                ) : userPosts.length === 0 ? (
+                  <div className="py-12 px-4 text-center space-y-3 border-y border-white/10">
+                    <MessageSquare size={28} className="mx-auto text-neutral-500" />
+                    <p className="text-xs font-bold text-neutral-400">
+                      {isCurrentUser
+                        ? 'لم تنشر أي منشور في المجتمع بعد.'
+                        : 'لا توجد منشورات لهذا العضو حتى الآن.'}
+                    </p>
+                    {isCurrentUser && onNavigate && (
                       <button
-                        onClick={onAdminClick}
-                        className="w-full min-h-[48px] bg-gradient-to-r from-rose-950/50 to-zinc-950 hover:border-rose-500/60 rounded-xl px-3.5 py-2.5 flex items-center justify-between text-white cursor-pointer transition"
+                        type="button"
+                        onClick={() => onNavigate('community', { initialTab: 'feed' })}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black transition cursor-pointer"
                       >
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-lg bg-rose-600 flex items-center justify-center text-white">
-                            <Shield size={15} />
-                          </div>
-                          <span className="text-xs font-black">لوحة الإدارة المركزية</span>
-                        </div>
-                        <ChevronLeft size={16} className="text-rose-400" />
+                        <MessageSquare size={14} />
+                        <span>الانتقال إلى المجتمع</span>
                       </button>
                     )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-0">
-                      {onRewardsClick && (
-                        <button
-                          onClick={onRewardsClick}
-                          className="w-full min-h-[48px] border-b border-white/10 hover:bg-white/[0.03] px-1 py-2.5 flex items-center justify-between text-white cursor-pointer transition"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <Trophy size={16} className="text-amber-400 shrink-0" />
-                            <span className="text-xs font-bold">المكافآت والمهام</span>
-                          </div>
-                          <ChevronLeft size={15} className="text-neutral-500" />
-                        </button>
-                      )}
-                      {onLevelPerksClick && (
-                        <button
-                          onClick={onLevelPerksClick}
-                          className="w-full min-h-[48px] border-b border-white/10 hover:bg-white/[0.03] px-1 py-2.5 flex items-center justify-between text-white cursor-pointer transition"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <Award size={16} className="text-purple-400 shrink-0" />
-                            <span className="text-xs font-bold">امتيازات المستويات</span>
-                          </div>
-                          <ChevronLeft size={15} className="text-neutral-500" />
-                        </button>
-                      )}
-                      {onOpenAccountSettings && (
-                        <button
-                          onClick={onOpenAccountSettings}
-                          className="w-full min-h-[48px] border-b border-white/10 hover:bg-white/[0.03] px-1 py-2.5 flex items-center justify-between text-white cursor-pointer transition"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <Settings size={16} className="text-sky-400 shrink-0" />
-                            <span className="text-xs font-bold">الحساب والأمان</span>
-                          </div>
-                          <ChevronLeft size={15} className="text-neutral-500" />
-                        </button>
-                      )}
-                      {onOpenAppearance && (
-                        <button
-                          onClick={onOpenAppearance}
-                          className="w-full min-h-[48px] border-b border-white/10 hover:bg-white/[0.03] px-1 py-2.5 flex items-center justify-between text-white cursor-pointer transition"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <Paintbrush size={16} className="text-pink-400 shrink-0" />
-                            <span className="text-xs font-bold">المظهر والألقاب</span>
-                          </div>
-                          <ChevronLeft size={15} className="text-neutral-500" />
-                        </button>
-                      )}
-                    </div>
                   </div>
-                )}
-
-                {/* Top 3 Achievements Preview */}
-                <div className="pt-2 space-y-2.5">
-                  <button
-                    onClick={() => setActiveTab('achievements')}
-                    className="w-full flex items-center justify-between cursor-pointer text-right"
-                  >
-                    <span className="text-xs font-black text-white flex items-center gap-1.5">
-                      <Trophy size={14} className="text-amber-400" />
-                      أبرز الإنجازات
-                    </span>
-                    <span className="text-[11px] font-bold text-purple-400 flex items-center gap-1 tabular-nums" aria-label="عرض كل الإنجازات">
-                      <span>{userAchievements.completed.length}/{DYNAMIC_ACHIEVEMENTS.length}</span>
-                      <ChevronLeft size={14} />
-                    </span>
-                  </button>
-
-                  <div className="space-y-2">
-                    {latestThreeAchievements.map(({ ach, unlocked, clampedProg, ratio }) => {
-                      const pct = Math.round(ratio * 100);
+                ) : (
+                  <div className="divide-y divide-white/10">
+                    {userPosts.map((post) => {
+                      const catMeta =
+                        COMMUNITY_CATEGORY_MAP[post.category] || COMMUNITY_CATEGORY_MAP.discussion;
                       return (
                         <button
-                          key={ach.id}
-                          onClick={() => setActiveTab('achievements')}
-                          className={`w-full text-right p-2.5 rounded-xl ${
-                            unlocked
-                              ? 'bg-amber-500/5 border-amber-500/25' : 'bg-black/40'} transition cursor-pointer flex items-center justify-between gap-2.5 text-white`}
+                          key={post.id}
+                          type="button"
+                          onClick={() =>
+                            onNavigate?.('community', { initialTab: 'feed', focusPostId: post.id })
+                          }
+                          className="w-full text-right py-3.5 px-1 space-y-2 hover:bg-white/[0.02] transition cursor-pointer"
                         >
-                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <div className={`p-1.5 rounded-lg ${unlocked ? 'bg-amber-500/15 text-amber-400' : 'bg-neutral-800 text-neutral-400'} shrink-0`}>
-                              {unlocked ? <Trophy size={14} /> : <Lock size={13} />}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="text-xs font-black truncate">{ach.title}</div>
-                              {!unlocked && (
-                                <div className="mt-1 flex items-center gap-2">
-                                  <div className="flex-1 h-1.5 bg-neutral-900 rounded-full overflow-hidden">
-                                    <div className="h-full bg-purple-500 rounded-full" style={{ width: `${pct}%` }} />
-                                  </div>
-                                  <span className="text-[11px] font-mono text-purple-300 tabular-nums shrink-0">{pct}%</span>
-                                </div>
-                              )}
-                            </div>
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-neutral-400">
+                            <span className="text-purple-400 font-black">{catMeta.label}</span>
+                            <span>
+                              {post.createdAtMs
+                                ? new Date(post.createdAtMs).toLocaleDateString('ar-EG', {
+                                    year: 'numeric',
+                                    month: 'short',
+                                    day: 'numeric',
+                                  })
+                                : ''}
+                            </span>
                           </div>
-                          <span className="text-[11px] font-mono text-neutral-300 shrink-0 tabular-nums">
-                            {unlocked ? '✓ مكتمل' : `${clampedProg}/${ach.max}`}
-                          </span>
+
+                          {post.content && (
+                            <p
+                              dir="auto"
+                              className="text-xs sm:text-sm text-white leading-relaxed line-clamp-4 whitespace-pre-wrap break-words"
+                            >
+                              {post.isSpoiler
+                                ? '⚠️ يحتوي هذا المنشور على حرق — اضغط لفتحه في المجتمع.'
+                                : renderTextWithMentions(post.content)}
+                            </p>
+                          )}
+
+                          {!post.isSpoiler && post.images.length > 0 && (
+                            <div
+                              className={`grid gap-1.5 ${
+                                post.images.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+                              }`}
+                            >
+                              {post.images.slice(0, 2).map((img, i) => (
+                                <img
+                                  key={`${post.id}-pimg-${i}`}
+                                  src={img.url}
+                                  alt="مرفق منشور"
+                                  className="w-full h-36 object-cover rounded-xl bg-neutral-900"
+                                  loading="lazy"
+                                  referrerPolicy="no-referrer"
+                                />
+                              ))}
+                            </div>
+                          )}
+
+                          {!post.isSpoiler && post.linkedWork?.title && (
+                            <div className="text-[11px] font-bold text-neutral-300">
+                              مرتبط بـ: <span className="text-white">{post.linkedWork.title}</span>
+                            </div>
+                          )}
+
+                          <div className="flex items-center gap-4 text-[11px] font-bold text-neutral-400 pt-1 tabular-nums">
+                            <span className="inline-flex items-center gap-1">
+                              <ThumbsUp size={13} />
+                              {post.likesCount || 0}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <ThumbsDown size={13} />
+                              {post.dislikesCount || 0}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <MessageSquare size={13} />
+                              {post.commentsCount || 0}
+                            </span>
+                          </div>
                         </button>
                       );
                     })}
                   </div>
-                </div>
+                )}
               </motion.div>
             )}
 

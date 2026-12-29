@@ -22,6 +22,8 @@ import {
 } from '../services/downloadManagerService';
 import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import { requestSystemStoragePermission } from '../utils/systemPermissions';
+import { useAuth } from '../contexts/AuthContext';
+import { isUserVipActive } from '../services/storeCatalogService';
 
 interface BatchChapterDownloadModalProps {
   isOpen: boolean;
@@ -171,6 +173,8 @@ export default function BatchChapterDownloadModal({
     rewardXp: 0,
     dailyLimit: 99,
   });
+  const { userData } = useAuth();
+  const isVip = useMemo(() => isUserVipActive(userData), [userData]);
   const [showAdGate, setShowAdGate] = useState(false);
   const [adUnlockedBatch, setAdUnlockedBatch] = useState(false);
 
@@ -206,6 +210,7 @@ export default function BatchChapterDownloadModal({
   };
 
   const requiresRewardedAd =
+    !isVip &&
     selectedIds.length > 1 &&
     !adUnlockedBatch &&
     monetizationConfig.startIoEnabled !== false &&
@@ -484,7 +489,9 @@ export default function BatchChapterDownloadModal({
                   <span>
                     {requiresRewardedAd
                       ? `إعلان قصير وتنزيل ${selectedIds.length} فصل`
-                      : `بدء تنزيل ${selectedIds.length} فصل`}
+                      : isVip && selectedIds.length > 1
+                        ? `تنزيل مباشر · VIP (${selectedIds.length} فصل)`
+                        : `بدء تنزيل ${selectedIds.length} فصل`}
                   </span>
                 </button>
               </div>

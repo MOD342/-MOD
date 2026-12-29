@@ -398,14 +398,6 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
                         </p>
                       )}
 
-                      {n.linkTo?.startsWith('arena_room:') && (
-                        <div className="mt-2.5">
-                          <span className="inline-flex items-center gap-1.5 bg-[#FF1744] hover:bg-rose-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition">
-                            <Swords size={13} />
-                            <span>دخول الحلبة (#{n.linkTo.split(':')[1]})</span>
-                          </span>
-                        </div>
-                      )}
                     </div>
                   </motion.div>
                 );

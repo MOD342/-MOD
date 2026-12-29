@@ -359,7 +359,7 @@ export default function AiChatView({
             <div className="space-y-1.5">
               <h2 className="text-lg font-black text-white">مود (MOD) يفتح عند المستوى {MIN_LEVEL}</h2>
               <p className="text-xs text-zinc-400 leading-relaxed">
-                ارفع مستواك بالمشاركة في التعليقات وتحديات حلبة الأوتاكو لتفتح الدردشة الحرة والترشيحات السريعة مع مود.
+                ارفع مستواك بالمشاركة في التعليقات ومنشورات المجتمع لتفتح الدردشة الحرة والترشيحات السريعة مع مود.
               </p>
             </div>
 
@@ -382,11 +382,11 @@ export default function AiChatView({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                 <button
                   type="button"
-                  onClick={() => onNavigate('games')}
+                  onClick={() => onNavigate('community')}
                   className="min-h-[44px] px-4 rounded-xl bg-[#FF1744] hover:bg-rose-600 text-white text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
                 >
-                  <Gamepad2 size={16} />
-                  <span>ساحة الأوتاكو</span>
+                  <Zap size={16} />
+                  <span>المجتمع</span>
                 </button>
                 <button
                   type="button"

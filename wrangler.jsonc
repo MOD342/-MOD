@@ -30,6 +30,8 @@
       "/recent",
       "/schedule",
       "/community",
+      "/community/*",
+      "/post/*",
       "/games",
       "/rewards",
       "/privacy-policy",
