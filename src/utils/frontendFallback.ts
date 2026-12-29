@@ -93,7 +93,7 @@ const getClientOnmaOrigin = () => getPrimarySourceOrigin('onma', 'https://onma.m
 function inferClientKnownSourceId(hostname: string): string {
   const h = (hostname || '').toLowerCase();
   if (h.includes('okanime')) return 'okanime';
-  if (h.includes('animee4up') || h.includes('anime4up') || h.includes('yxqyziq') || h.includes('xnvnex4')) return 'anime4up';
+  if (h.includes('animee4up') || h.includes('anime4up') || h.includes('zby630s') || h.includes('yxqyziq') || h.includes('xnvnex4')) return 'anime4up';
   if (h.includes('shahiid')) return 'shahiid';
   if (h.includes('myseed')) return 'myseed';
   if (h.includes('animerco')) return 'animerco';

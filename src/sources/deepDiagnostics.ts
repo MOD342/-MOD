@@ -163,15 +163,31 @@ function countWatchAndDownloadFromHtml(html: string): { watch: number; download:
     return clean;
   };
 
+  const tryDecodeBase64Url = (raw: string): string => {
+    const val = String(raw || '').trim();
+    if (!val) return '';
+    if (val.startsWith('//')) return `https:${val}`;
+    if (/^https?:\/\//i.test(val)) return val;
+    if (/^[A-Za-z0-9+/=_-]{16,}$/.test(val) && typeof atob === 'function') {
+      try {
+        const padded = val.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(val.length / 4) * 4, '=');
+        const decoded = atob(padded).trim();
+        if (decoded.startsWith('//')) return `https:${decoded}`;
+        if (/^https?:\/\//i.test(decoded)) return decoded;
+      } catch {}
+    }
+    return '';
+  };
+
   for (const m of normalized.matchAll(/<(?:iframe|source)\b[^>]*src=["']((?:https?:)?\/\/[^"']+)["']/gi)) {
     const u = normUrl(m[1]);
     if (!u || /googletagmanager|facebook\.com|disqus|ads|recaptcha|cloudflare/i.test(u)) continue;
     watchUrls.add(u);
   }
-  for (const m of normalized.matchAll(/data-(?:embed|link|url|src|server|video)=["']((?:https?:)?\/\/[^"']+)["']/gi)) {
-    const u = normUrl(m[1]);
+  for (const m of normalized.matchAll(/data-(?:embed|link|url|src|server|video|watch)=["']([^"']+)["']/gi)) {
+    const u = tryDecodeBase64Url(m[1]);
     if (!u || /^https?:\/\/[0-9a-f]{32,}\/?$/i.test(u)) continue;
-    if (/googletagmanager|facebook\.com|ads|gravatar|wp-content/i.test(u)) continue;
+    if (/googletagmanager|facebook\.com|ads|gravatar|wp-content|fonts\.|gstatic/i.test(u)) continue;
     watchUrls.add(u);
   }
   // Next.js RSC JSON servers (e.g. AnimeNest: "name":"...","embedUrl":"https://...")
@@ -184,16 +200,12 @@ function countWatchAndDownloadFromHtml(html: string): { watch: number; download:
     const u = normUrl(m[1]);
     if (u) watchUrls.add(u);
   }
-  // Shahiid AJAX server buttons (data-serv="..." data-post="..." data-server-id="...")
-  let shahiidBtns = 0;
-  for (const m of normalized.matchAll(/\bdata-serv=["']([^"']+)["'][^>]*\bdata-post=["']([^"']+)["']/gi)) {
-    shahiidBtns++;
-    watchUrls.add(`ajax-serv:${m[1]}:${m[2]}`);
-  }
-  if (shahiidBtns === 0) {
-    for (const m of normalized.matchAll(/\bdata-post=["']([^"']+)["'][^>]*\bdata-serv=["']([^"']+)["']/gi)) {
-      watchUrls.add(`ajax-serv:${m[2]}:${m[1]}`);
-    }
+  // Shahiid AJAX server buttons (data-serv="..." in any attribute order)
+  for (const m of normalized.matchAll(/<(?:a|li|button)\b([^>]*\bdata-serv=["']([^"']+)["'][^>]*)>/gi)) {
+    const attrs = m[1] || '';
+    const serv = (m[2] || '').trim();
+    const post = attrs.match(/\bdata-post=["']([^"']+)["']/i)?.[1]?.trim() || serv;
+    if (serv) watchUrls.add(`ajax-serv:${serv}:${post}`);
   }
   // Download & watch anchor tags (including aria-label="تحميل من ...")
   for (const m of normalized.matchAll(/<a\b([^>]*href=["'](https?:\/\/[^"']+)["'][^>]*)>([\s\S]{0,160}?)<\/a>/gi)) {
@@ -718,8 +730,10 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
   base.episodesOrChaptersCount = epLinks.length;
   if (base.worksCount > 0) base.stageReached = 'works';
 
-  let sampleEpUrl = epLinks[0] || '';
-  if (!sampleEpUrl && animeLinks.length > 0) {
+  const epCandidates = epLinks.filter((u) => !/(?:trailer|teaser|promo|pv|اعلان|إعلان)/i.test(decodePath(u)));
+  const orderedEpCandidates = epCandidates.length > 0 ? epCandidates : epLinks;
+  let sampleEpUrls: string[] = orderedEpCandidates.slice(0, 2);
+  if (sampleEpUrls.length === 0 && animeLinks.length > 0) {
     base.sampleUrl = animeLinks[0];
     const aRes = await fetchStep(animeLinks[0], headers, timeoutMs);
     if (aRes.ok && aRes.text) {
@@ -741,24 +755,55 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
       const innerEps = Array.from(innerSet).slice(0, 60);
       base.episodesOrChaptersCount = innerEps.length;
       if (innerEps.length > 0) {
-        sampleEpUrl = innerEps[0];
+        sampleEpUrls = innerEps.slice(0, 2);
         base.stageReached = 'items';
       }
     }
   }
 
-  if (sampleEpUrl) {
+  for (const sampleEpUrl of sampleEpUrls) {
     base.sampleUrl = sampleEpUrl;
+    if (source.id === 'ristoanime') {
+      const cleanEpBase = sampleEpUrl.replace(/\/(?:watch|download)\/?$/i, '').replace(/\/+$/, '');
+      const [wRes, dRes] = await Promise.all([
+        fetchStep(`${cleanEpBase}/watch`, { ...headers, Referer: `${cleanEpBase}/` }, timeoutMs),
+        fetchStep(`${cleanEpBase}/download`, { ...headers, Referer: `${cleanEpBase}/` }, timeoutMs),
+      ]);
+      const combinedHtml = `${wRes.ok ? wRes.text : ''}\n${dRes.ok ? dRes.text : ''}`;
+      if (combinedHtml.trim()) {
+        if (!base.sampleWorkTitle) {
+          base.sampleWorkTitle = stripTags(combinedHtml.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
+        }
+        const counts = countWatchAndDownloadFromHtml(combinedHtml);
+        if (dRes.ok && dRes.text && counts.download === 0) {
+          const dlLinks = uniqueMatches(
+            dRes.text,
+            /href=["'](https?:\/\/(?:[^/]*\.)?(?:mega\.nz|mp4upload|uqload|mediafire|gofile|workupload|vikingfile|drive\.google|megamax|vidmoly|sendvid|dood|dsvplay)[^"']*)["']/gi,
+            30,
+          );
+          counts.download = dlLinks.length;
+        }
+        base.watchServersCount = Math.max(base.watchServersCount || 0, counts.watch);
+        base.downloadServersCount = Math.max(base.downloadServersCount || 0, counts.download);
+        if (counts.watch > 0 || counts.download > 0) {
+          base.stageReached = 'servers_or_pages';
+          break;
+        }
+      }
+      continue;
+    }
+
     const epRes = await fetchStep(sampleEpUrl, headers, timeoutMs);
     if (epRes.ok && epRes.text) {
       if (!base.sampleWorkTitle) {
         base.sampleWorkTitle = stripTags(epRes.text.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
       }
       const counts = countWatchAndDownloadFromHtml(epRes.text);
-      base.watchServersCount = counts.watch;
-      base.downloadServersCount = counts.download;
+      base.watchServersCount = Math.max(base.watchServersCount || 0, counts.watch);
+      base.downloadServersCount = Math.max(base.downloadServersCount || 0, counts.download);
       if (counts.watch > 0 || counts.download > 0) {
         base.stageReached = 'servers_or_pages';
+        break;
       }
     }
   }

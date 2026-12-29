@@ -98,7 +98,7 @@ export type EdgeSourceFetcher = (
   init?: EdgeSourceFetchInit,
 ) => Promise<EdgeSourceFetchResponse>;
 
-export const ANIME4UP_ORIGIN = 'https://4v.yxqyziq.shop';
+export const ANIME4UP_ORIGIN = 'https://4b.zby630s.shop';
 export const ANIMENEST_ORIGIN = 'https://www.animenest.co';
 export const ANIMETNA_ORIGIN = 'https://animetna.com';
 export const RISTOANIME_ORIGIN = 'https://ristoanime.cc';
@@ -118,7 +118,7 @@ export const getEgyDeadOrigin = () => getPrimarySourceOrigin('egydead', EGYDEAD_
 
 function inferArabicSourceId(urlOrHost: string): string {
   const h = (urlOrHost || '').toLowerCase();
-  if (h.includes('animee4up') || h.includes('anime4up') || h.includes('yxqyziq') || h.includes('xnvnex4')) return 'anime4up';
+  if (h.includes('animee4up') || h.includes('anime4up') || h.includes('zby630s') || h.includes('yxqyziq') || h.includes('xnvnex4')) return 'anime4up';
   if (h.includes('animenest')) return 'animenest';
   if (h.includes('animetna')) return 'animetna';
   if (h.includes('ristoanime')) return 'ristoanime';
@@ -411,7 +411,7 @@ export function normalizeArabicHostName(raw: string, url: string): string {
   if (sNumMatch?.[1]) {
     return `مشغل مباشر S${sNumMatch[1]}`;
   }
-  if (h.includes('anime4up') || h.includes('animee4up') || h.includes('yxqyziq') || h.includes('xnvnex4') || h.includes('nku67qv') || h.includes('o4zpxow') || h.includes('okvmwyc') || h.includes('4v.') || h.includes('4x.') || h.includes('4q.') || h.includes('4p.') || h.includes('4i.') || h.includes('4u.') || h.includes('4g.')) {
+  if (h.includes('anime4up') || h.includes('animee4up') || h.includes('zby630s') || h.includes('yxqyziq') || h.includes('xnvnex4') || h.includes('nku67qv') || h.includes('o4zpxow') || h.includes('okvmwyc') || /^4[a-z]\./i.test(h)) {
     return 'مشغل سحابي HD';
   }
   if (h.includes('myseed') || h.includes('arabseed') || h.includes('ماي سيد') || h.includes('عرب سيد')) {
@@ -1111,7 +1111,7 @@ export async function fetchAnime4upRecentEpisodesEdge(
   if (!isSourceEnabled('anime4up') || isSourceCircuitOpen('anime4up')) return [];
   const safePage = Math.max(1, page);
   const origins = getSourceOrigins('anime4up', {
-    fallbackOrigins: ['https://4v.yxqyziq.shop', 'https://animee4up.com', 'https://w1.anime4up.rest'],
+    fallbackOrigins: ['https://4b.zby630s.shop', 'https://4v.yxqyziq.shop', 'https://animee4up.com', 'https://w1.anime4up.rest'],
   });
   const TARGET_UNIQUE_PER_PAGE = 18;
   const MAX_EXTRA_PAGES = 2;
@@ -1300,7 +1300,7 @@ async function searchAnime4upMatchedUrlEdge(
 
   if (!isSourceEnabled('anime4up')) return null;
   const a4uOrigins = getSourceOrigins('anime4up', {
-    fallbackOrigins: ['https://4v.yxqyziq.shop', 'https://animee4up.com', 'https://w1.anime4up.rest'],
+    fallbackOrigins: ['https://4b.zby630s.shop', 'https://4v.yxqyziq.shop', 'https://animee4up.com', 'https://w1.anime4up.rest'],
   });
   for (const baseOrigin of a4uOrigins) {
     for (const q of queries.slice(0, 5)) {

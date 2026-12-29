@@ -41,9 +41,9 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       adapter: 'arabic_html',
       enabled: true,
       priority: 1,
-      origins: ['https://4v.yxqyziq.shop', 'https://animee4up.com', 'https://w1.anime4up.rest', 'https://4x.xnvnex4.shop'],
-      referer: 'https://4v.yxqyziq.shop/',
-      notes: 'المصدر العربي الأساسي الأسرع للحلقات الحديثة والأنميات',
+      origins: ['https://4b.zby630s.shop', 'https://4v.yxqyziq.shop', 'https://animee4up.com', 'https://w1.anime4up.rest', 'https://4x.xnvnex4.shop'],
+      referer: 'https://4b.zby630s.shop/',
+      notes: 'المصدر العربي الأساسي الأسرع للحلقات الحديثة والأنميات (يبدّل نطاقاته الفرعية تلقائياً)',
     },
     {
       id: 'animenest',
@@ -156,8 +156,8 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       priority: 12,
       origins: ['https://witanime.vip', 'https://witanime.xyz', 'https://witanime.cyou'],
       referer: 'https://witanime.vip/',
-      preferClientInApk: true,
-      notes: 'النطاق النشط witanime.vip محمي بـ Cloudflare JS Challenge — يُستخدم من APK فقط عند التفعيل',
+      preferClientInApk: false,
+      notes: 'يعمل بسرعة عبر Cloudflare Worker (HTTP 200 / 41ms) بينما يُحجب بـ CF 403 داخل APK مباشرة',
     },
 
     // ======================== MANGA / MANHWA SOURCES ========================
@@ -181,7 +181,8 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       priority: 2,
       origins: ['https://fareeqx.com', 'https://olympustaff.com'],
       referer: 'https://fareeqx.com/',
-      notes: 'olympustaff.com يحوّل تلقائياً إلى fareeqx.com — بعض الفصول الحديثة مقفلة/VIP',
+      preferClientInApk: true,
+      notes: 'يعمل مباشرة داخل APK (HTTP 200) بينما يواجه 403 من الخادم — بعض الفصول الحديثة مقفلة/VIP',
     },
     {
       id: 'azora',
