@@ -19,8 +19,10 @@ import {
 } from 'lucide-react';
 import { auth } from '../firebase';
 import {
+  getDiscoveredRedirectsSnapshot,
   getOrderedSources,
   getSourcesRegistry,
+  recordResolvedOriginRedirect,
   type MediaCategory,
   type SourceConfig,
   type SourceDeepTestResult,
@@ -384,6 +386,9 @@ export default function SourcesDiagnosticsPanel({
         const next = { ...prev };
         for (const item of results) {
           next[item.sourceId] = item;
+          if (item.ok && item.finalOrigin && item.finalOrigin !== item.origin) {
+            recordResolvedOriginRedirect(item.sourceId, item.origin, item.finalOrigin);
+          }
         }
         return next;
       });
@@ -767,6 +772,29 @@ export default function SourcesDiagnosticsPanel({
             {directError}
           </div>
         )}
+
+        {(() => {
+          const healed = getDiscoveredRedirectsSnapshot();
+          if (healed.length === 0) return null;
+          return (
+            <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-3 py-2 space-y-1">
+              <div className="text-[11px] font-black text-emerald-300">
+                نطاقات تم تحديثها تلقائياً (شفاء ذاتي دون إعادة بناء APK):
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {healed.map((h) => (
+                  <span
+                    key={`${h.sourceId}-${h.toOrigin}`}
+                    dir="ltr"
+                    className="text-[10px] font-mono bg-zinc-950/80 text-emerald-200 px-2 py-0.5 rounded-md border border-emerald-500/20"
+                  >
+                    {h.sourceId}: {h.fromOrigin.replace(/^https?:\/\//, '')} → {h.toOrigin.replace(/^https?:\/\//, '')}
+                  </span>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
         {directSummary.total > 0 && (
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">

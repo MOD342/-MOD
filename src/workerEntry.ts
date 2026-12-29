@@ -50,9 +50,12 @@ import {
 
 import {
   getCircuitSnapshot,
+  getDiscoveredRedirectsSnapshot,
   getSourcesRegistry,
+  recordResolvedOriginRedirect,
   resetCircuitBreaker,
   syncSourcesRegistryFromFirestoreRest,
+  type DiscoveredRedirectEntry,
   type MediaCategory,
 } from './sources/registry';
 import { probeSourcesRegistryHealth } from './sources/probe';
@@ -559,6 +562,46 @@ function checkEdgeActionAuthorization(
   }
 }
 
+const HEALED_REDIRECTS_KV_KEY = 'healed_origin_redirects_v1';
+
+async function loadMergedHealedRedirectsFromKv(
+  env: WorkerEnv,
+): Promise<DiscoveredRedirectEntry[]> {
+  if (env.OTAKU_KV) {
+    try {
+      const raw = await env.OTAKU_KV.get(HEALED_REDIRECTS_KV_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          for (const entry of parsed) {
+            if (
+              entry &&
+              typeof entry.sourceId === 'string' &&
+              typeof entry.fromOrigin === 'string' &&
+              typeof entry.toOrigin === 'string'
+            ) {
+              recordResolvedOriginRedirect(entry.sourceId, entry.fromOrigin, entry.toOrigin);
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+  return getDiscoveredRedirectsSnapshot();
+}
+
+async function persistHealedRedirectsToKv(env: WorkerEnv): Promise<void> {
+  if (!env.OTAKU_KV) return;
+  try {
+    const merged = await loadMergedHealedRedirectsFromKv(env);
+    if (merged.length > 0) {
+      await env.OTAKU_KV.put(HEALED_REDIRECTS_KV_KEY, JSON.stringify(merged), {
+        expirationTtl: 86400,
+      });
+    }
+  } catch {}
+}
+
 async function handleEdgeAdminRoutes(
   request: Request,
   pathname: string,
@@ -1050,12 +1093,14 @@ async function handleEdgeAdminRoutes(
       timeoutMs: 3500,
       resetBeforeProbe,
     });
+    await persistHealedRedirectsToKv(env);
 
     return jsonResponse({
       success: true,
       runtime: 'cloudflare-workers',
       registry: getSourcesRegistry(),
       circuits: getCircuitSnapshot(),
+      redirects: getDiscoveredRedirectsSnapshot(),
       scheduledJob: {
         ...lastScheduledJobStatus,
         inFlight: scheduledRefreshInFlight,
@@ -1087,10 +1132,12 @@ async function handleEdgeAdminRoutes(
       includeDisabled: true,
       timeoutMs: 6500,
     });
+    await persistHealedRedirectsToKv(env);
 
     return jsonResponse({
       success: true,
       runtime: 'cloudflare-workers',
+      redirects: getDiscoveredRedirectsSnapshot(),
       results,
       timestamp: Date.now(),
     });
@@ -2953,6 +3000,19 @@ export default {
           hasBackendProxy: Boolean((env.BACKEND_API_URL || '').trim()),
           timestamp: new Date().toISOString(),
         });
+      }
+
+      if (pathname === '/api/sources/redirects' && method === 'GET') {
+        const redirects = await loadMergedHealedRedirectsFromKv(env);
+        return jsonResponse(
+          {
+            success: true,
+            redirects,
+            updatedAt: Date.now(),
+          },
+          200,
+          { 'Cache-Control': 'public, max-age=300' },
+        );
       }
 
       // Edge Per-IP Sliding-Window Rate Limiter (protects Worker quotas, Gemini & Firestore)

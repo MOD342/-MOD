@@ -8,6 +8,7 @@ import {
   isOriginCircuitOpen,
   isSourceCircuitOpen,
   isSourceEnabled,
+  recordResolvedOriginRedirect,
   recordSourceFailure,
   recordSourceSuccess,
 } from '../sources/registry';
@@ -286,6 +287,14 @@ async function defaultEdgeFetcher(
     const text = init.method === 'HEAD' ? '' : await resp.text();
     if (!init.skipCircuitTrip) {
       if (resp.ok) {
+        let finalOrigin = '';
+        try {
+          finalOrigin = resp.url ? new URL(resp.url).origin : '';
+        } catch {}
+        if (sourceId && finalOrigin && finalOrigin !== safe.origin) {
+          recordResolvedOriginRedirect(sourceId, safe.origin, finalOrigin);
+          recordSourceSuccess(sourceId, finalOrigin, Date.now() - startedAt);
+        }
         recordSourceSuccess(sourceId, safe.origin, Date.now() - startedAt);
       } else if (resp.status >= 500 || resp.status === 403 || resp.status === 429) {
         recordSourceFailure(sourceId, safe.origin, resp.status);

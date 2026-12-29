@@ -660,8 +660,119 @@ export function getCircuitSnapshot(): Record<string, CircuitEntry> {
   return out;
 }
 
+const REDIRECT_CACHE_STORAGE_KEY = 'otakuhub_healed_origin_redirects_v1';
+const REDIRECT_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+export interface DiscoveredRedirectEntry {
+  sourceId: string;
+  fromOrigin: string;
+  toOrigin: string;
+  updatedAtMs: number;
+}
+
+const discoveredRedirectMap = new Map<string, DiscoveredRedirectEntry>();
+let redirectsHydrated = false;
+
+function hydrateDiscoveredRedirectsOnce(): void {
+  if (redirectsHydrated) return;
+  redirectsHydrated = true;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const raw = localStorage.getItem(REDIRECT_CACHE_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return;
+    const now = Date.now();
+    for (const entry of Object.values(parsed as Record<string, any>)) {
+      const sid = String(entry?.sourceId || '').trim();
+      const fromO = sanitizeSourceOriginUrl(String(entry?.fromOrigin || ''));
+      const toO = sanitizeSourceOriginUrl(String(entry?.toOrigin || ''));
+      const ts = Number(entry?.updatedAtMs || 0);
+      if (sid && fromO && toO && fromO !== toO && now - ts < REDIRECT_CACHE_TTL_MS) {
+        discoveredRedirectMap.set(sid, { sourceId: sid, fromOrigin: fromO, toOrigin: toO, updatedAtMs: ts });
+      }
+    }
+  } catch {}
+}
+
+function persistDiscoveredRedirects(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const out: Record<string, DiscoveredRedirectEntry> = {};
+    for (const [k, v] of discoveredRedirectMap.entries()) {
+      out[k] = v;
+    }
+    localStorage.setItem(REDIRECT_CACHE_STORAGE_KEY, JSON.stringify(out));
+  } catch {}
+}
+
+function isSafeRedirectTarget(sourceId: string, toOrigin: string): boolean {
+  const lower = toOrigin.toLowerCase();
+  // Never hijack a source origin to API subdomains, ad networks, or challenge hosts
+  if (
+    lower.includes('api.mangatuk.') ||
+    lower.includes('cloudflare.') ||
+    lower.includes('google.') ||
+    lower.includes('facebook.') ||
+    lower.includes('shorte.') ||
+    lower.includes('linkvertise.') ||
+    lower.includes('adf.ly') ||
+    lower.includes('ouo.')
+  ) {
+    return false;
+  }
+  const cfg = getSourceConfig(sourceId);
+  if (cfg && !cfg.enabled) return false;
+  return /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}$/i.test(lower);
+}
+
+/**
+ * Records a live HTTP 301/302 redirect discovered during normal fetches or diagnostics
+ * so subsequent requests jump directly to the active mirror without waiting for an APK rebuild.
+ */
+export function recordResolvedOriginRedirect(
+  sourceId: string,
+  fromOrigin: string,
+  toOrigin: string,
+): void {
+  hydrateDiscoveredRedirectsOnce();
+  const sid = String(sourceId || '').trim().toLowerCase();
+  const cleanFrom = sanitizeSourceOriginUrl(fromOrigin);
+  const cleanTo = sanitizeSourceOriginUrl(toOrigin);
+  if (!sid || !cleanFrom || !cleanTo || cleanFrom === cleanTo) return;
+  if (!isSafeRedirectTarget(sid, cleanTo)) return;
+  if (isOriginCircuitOpen(cleanTo)) return;
+
+  const prev = discoveredRedirectMap.get(sid);
+  if (prev && prev.toOrigin === cleanTo && Date.now() - prev.updatedAtMs < 60_000) {
+    return;
+  }
+  discoveredRedirectMap.set(sid, {
+    sourceId: sid,
+    fromOrigin: cleanFrom,
+    toOrigin: cleanTo,
+    updatedAtMs: Date.now(),
+  });
+  persistDiscoveredRedirects();
+}
+
+export function getDiscoveredRedirectsSnapshot(): DiscoveredRedirectEntry[] {
+  hydrateDiscoveredRedirectsOnce();
+  const now = Date.now();
+  const out: DiscoveredRedirectEntry[] = [];
+  for (const [sid, entry] of discoveredRedirectMap.entries()) {
+    if (now - entry.updatedAtMs > REDIRECT_CACHE_TTL_MS) {
+      discoveredRedirectMap.delete(sid);
+      continue;
+    }
+    out.push({ ...entry });
+  }
+  return out;
+}
+
 /**
  * Returns active origins for a source in priority order.
+ * Automatically promotes any live self-healed redirect origin to position #1.
  * Skips origins whose Circuit Breaker is currently OPEN unless `includeOpenCircuits: true`
  * OR when `disabled` is checked. If a source is disabled by Admin, returns [].
  */
@@ -669,13 +780,22 @@ export function getSourceOrigins(
   sourceId: string,
   options?: { includeOpenCircuits?: boolean; fallbackOrigins?: string[] },
 ): string[] {
+  hydrateDiscoveredRedirectsOnce();
   const cfg = getSourceConfig(sourceId);
   if (cfg && !cfg.enabled) return [];
 
-  const candidateOrigins =
+  const baseOrigins =
     cfg && cfg.origins.length > 0
       ? cfg.origins
       : (options?.fallbackOrigins || []).map(sanitizeSourceOriginUrl).filter(Boolean);
+
+  const healed = discoveredRedirectMap.get(String(sourceId || '').trim().toLowerCase());
+  const hasFreshHealed =
+    healed && Date.now() - healed.updatedAtMs < REDIRECT_CACHE_TTL_MS && isSafeRedirectTarget(sourceId, healed.toOrigin);
+
+  const candidateOrigins = hasFreshHealed
+    ? [healed.toOrigin, ...baseOrigins.filter((o) => o !== healed.toOrigin)]
+    : baseOrigins;
 
   if (options?.includeOpenCircuits) {
     return [...candidateOrigins];

@@ -56,6 +56,7 @@ import {
   getSourceReferer,
   isOriginCircuitOpen,
   isSourceCircuitOpen,
+  recordResolvedOriginRedirect,
   recordSourceFailure,
   recordSourceSuccess,
 } from '../sources/registry';
@@ -950,16 +951,26 @@ const clientEdgeFetcher: EdgeSourceFetcher = async (targetUrl, init) => {
       }
       const cfChallenge = detectRealCloudflareChallenge(status, text, hdrs);
       const ok = status >= 200 && status < 400 && !cfChallenge;
+      const resolvedUrl = String(capRes?.url || safeParsed.toString());
       if (knownSourceId && !init?.skipCircuitTrip) {
-        if (ok) recordSourceSuccess(knownSourceId, safeParsed.origin, Date.now() - startedAt);
-        else if (cfChallenge || status >= 500 || status === 403 || status === 429) {
+        if (ok) {
+          let finalOrigin = '';
+          try {
+            finalOrigin = new URL(resolvedUrl).origin;
+          } catch {}
+          if (finalOrigin && finalOrigin !== safeParsed.origin) {
+            recordResolvedOriginRedirect(knownSourceId, safeParsed.origin, finalOrigin);
+            recordSourceSuccess(knownSourceId, finalOrigin, Date.now() - startedAt);
+          }
+          recordSourceSuccess(knownSourceId, safeParsed.origin, Date.now() - startedAt);
+        } else if (cfChallenge || status >= 500 || status === 403 || status === 429) {
           recordSourceFailure(knownSourceId, safeParsed.origin, cfChallenge ? 'cloudflare_challenge' : status);
         }
       }
       return {
         ok,
         status,
-        url: String(capRes?.url || safeParsed.toString()),
+        url: resolvedUrl,
         headers: hdrs,
         text,
       };

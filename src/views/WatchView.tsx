@@ -43,6 +43,7 @@ import {
 import { cleanTitleName } from '../data/storeItems';
 import { resolveStoreItemById } from '../services/storeCatalogService';
 import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
+import NativeVideoGestureLayer, { type HlsQualityLevel } from '../components/NativeVideoGestureLayer';
 import { clientCache } from '../utils/clientCache';
 import { cloudCatalogService, isExtractableWatchUrlClient } from '../services/cloudCatalogService';
 import {
@@ -125,6 +126,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const hlsInstanceRef = React.useRef<any>(null);
   const [preferDirectPlayer, setPreferDirectPlayer] = useState(true);
+  const [hlsLevels, setHlsLevels] = useState<HlsQualityLevel[]>([]);
+  const [selectedHlsLevel, setSelectedHlsLevel] = useState<number>(-1);
   const [isStageFullscreen, setIsStageFullscreen] = useState(false);
   const [iframeReloadSeed, setIframeReloadSeed] = useState(0);
   const { user, userData, userRole } = useAuth();
@@ -458,28 +461,34 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
   const getServerPriorityRank = (srv: any): number => {
     const n = String(srv?.serverName || '').toLowerCase();
     const u = String(srv?.url || '').toLowerCase();
+    const t = String(srv?.type || '').toLowerCase();
     if (isDeadLegacyHostUrl(u)) return -100;
-    if (n.includes('vk') || u.includes('vk.com') || u.includes('vkvideo')) return 130;
-    if (n.includes('megamax') || u.includes('megamax') || u.includes('share4max')) return 126;
-    if (n.includes('ok.ru') || u.includes('ok.ru')) return 122;
-    if (n.includes('videa') || u.includes('videa')) return 121;
-    if (n.includes('dailymotion') || u.includes('dailymotion')) return 118;
+    // Always prefer clean, ad-free direct native video streams (MP4/HLS) above iframe embeds
+    if (t === 'direct' || u.includes('/api/anime/stream-proxy') || /\.(mp4|webm|mkv)(\?|$)/i.test(u)) return 200;
+    if (t === 'hls' || /\.m3u8(\?|$)/i.test(u)) return 190;
+    // Clean official multi-quality players with minimal/no popups
+    if (n.includes('vk') || u.includes('vk.com') || u.includes('vkvideo')) return 140;
+    if (n.includes('ok.ru') || u.includes('ok.ru')) return 134;
+    if (n.includes('videa') || u.includes('videa')) return 132;
+    if (n.includes('dailymotion') || u.includes('dailymotion')) return 128;
+    if (n.includes('megamax') || u.includes('megamax') || u.includes('share4max')) return 124;
     // VnxPlayer hosts send CSP frame-ancestors blocking external iframes; rank below reliable embeddable hosts
     if (isAnime4upVnxPlayerUrl(u)) return 76;
-    if (n.includes('مشغل مباشر s1')) return 114;
-    if (n.includes('مشغل مباشر s2')) return 112;
+    if (n.includes('مشغل مباشر s1')) return 118;
+    if (n.includes('مشغل مباشر s2')) return 114;
     if (n.includes('مشغل مباشر') || n.includes('مشغل سحابي')) return 110;
-    if (n.includes('mega') && !n.includes('megamax') && !u.includes('share4max')) return 100;
-    if (n.includes('sendvid') || u.includes('sendvid')) return 95;
-    if (n.includes('mp4upload') || u.includes('mp4upload')) return 90;
-    if (n.includes('drive') || u.includes('drive.google')) return 85;
-    if (n.includes('uqload') || u.includes('uqload')) return 15;
-    if (n.includes('streamwish') || u.includes('asnwish') || u.includes('filemoon')) return 70;
-    if (n.includes('dood') || u.includes('dood') || u.includes('d000d') || u.includes('playmogo')) return 60;
-    if (n.includes('voe') || u.includes('voe.')) return 55;
-    if (n.includes('vidmoly') || u.includes('vidmoly')) return 45;
+    if (n.includes('sendvid') || u.includes('sendvid')) return 106;
+    if (n.includes('mp4upload') || u.includes('mp4upload')) return 104;
+    if (n.includes('drive') || u.includes('drive.google')) return 100;
+    if (n.includes('mega') && !n.includes('megamax') && !u.includes('share4max')) return 92;
+    // Popup-heavy third-party hosts strictly below clean hosts
+    if (n.includes('streamwish') || u.includes('asnwish') || u.includes('filemoon')) return 48;
+    if (n.includes('dood') || u.includes('dood') || u.includes('d000d') || u.includes('playmogo')) return 40;
+    if (n.includes('voe') || u.includes('voe.')) return 36;
+    if (n.includes('vidmoly') || u.includes('vidmoly')) return 30;
+    if (n.includes('uqload') || u.includes('uqload')) return 18;
     if (n.includes('sibnet') || u.includes('sibnet')) return 10;
-    return 50;
+    return 55;
   };
 
   const normalizeWatchServersList = (list: any[]): any[] => {
@@ -590,6 +599,8 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       try { prev.destroy(); } catch {}
       hlsInstanceRef.current = null;
     }
+    setHlsLevels([]);
+    setSelectedHlsLevel(-1);
     const videoEl = videoRef.current;
     const streamUrl = extractedStream?.url || '';
     const isHls = extractedStream?.type === 'hls' && Boolean(streamUrl);
@@ -628,6 +639,49 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         hls.attachMedia(videoRef.current);
         hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
           if (cancelled) return;
+          try {
+            const rawLevels: any[] = Array.isArray(hls.levels) ? hls.levels : [];
+            const seenHeights = new Set<number>();
+            const parsed: HlsQualityLevel[] = rawLevels
+              .map((lvl, index) => ({
+                index,
+                height: Number(lvl?.height || 0),
+                bitrate: Number(lvl?.bitrate || 0),
+              }))
+              .filter((lvl) => lvl.height > 0)
+              .sort((a, b) => b.height - a.height || b.bitrate - a.bitrate)
+              .filter((lvl) => {
+                if (seenHeights.has(lvl.height)) return false;
+                seenHeights.add(lvl.height);
+                return true;
+              });
+            setHlsLevels(parsed);
+            if (parsed.length > 1) {
+              let preferred = '';
+              try {
+                preferred = String(
+                  localStorage.getItem('otakuhub_preferred_download_quality_v1') || '',
+                ).toUpperCase();
+              } catch {}
+              const targetHeight =
+                preferred.includes('1080') || preferred === 'FHD'
+                  ? 1080
+                  : preferred.includes('720') || preferred === 'HD'
+                    ? 720
+                    : preferred.includes('480') || preferred === 'SD'
+                      ? 480
+                      : 0;
+              if (targetHeight > 0) {
+                const best = parsed.reduce((acc, cur) =>
+                  Math.abs(cur.height - targetHeight) < Math.abs(acc.height - targetHeight) ? cur : acc,
+                );
+                if (best && Math.abs(best.height - targetHeight) <= 180) {
+                  hls.currentLevel = best.index;
+                  setSelectedHlsLevel(best.index);
+                }
+              }
+            }
+          } catch {}
           void videoRef.current?.play().catch(() => {});
         });
         hls.on(HlsCtor.Events.ERROR, (_ev: any, data: any) => {
@@ -671,6 +725,16 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       }
     };
   }, [extractedStream?.url, extractedStream?.type, preferDirectPlayer, iframeReloadSeed, resolvedIframeUrl, activeServerUrl]);
+
+  const handleSelectHlsLevel = React.useCallback((levelIndex: number) => {
+    setSelectedHlsLevel(levelIndex);
+    const hls = hlsInstanceRef.current;
+    if (hls) {
+      try {
+        hls.currentLevel = levelIndex;
+      } catch {}
+    }
+  }, []);
 
   const toggleStageFullscreen = React.useCallback(async () => {
     const stage = playerStageRef.current;
@@ -2309,89 +2373,99 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                 ) : hasPlayableSource ? (
                   <>
                     {canPlayDirectVideo ? (
-                      <video
-                        ref={videoRef}
-                        key={`vid_${extractedStream?.type}_${extractedStream?.url}_${iframeReloadSeed}`}
-                        src={extractedStream?.type === 'hls' && !canNativeHls ? undefined : extractedStream!.url}
-                        poster={watchStageBackdrop || undefined}
-                        controls
-                        playsInline
-                        autoPlay
-                        preload="metadata"
-                        className="w-full h-full bg-black object-contain"
-                        onError={() => {
-                          if (embedUrl) {
-                            setPreferDirectPlayer(false);
-                            setActionNotice('تعذر البث المباشر، جاري التحويل إلى مشغل السيرفر المدمج...');
-                            return;
-                          }
-                          if (!activeServerUrl) {
-                            setDeadServerError(true);
-                            return;
-                          }
-                          const failedUrl = String(activeServerUrl);
-                          failedServerUrlsRef.current.add(failedUrl);
-                          if (episode) {
-                            void cloudCatalogService.recordServerOutcome(
-                              {
-                                url: episode.id || episode.link || '',
-                                animeId: anime?._id || anime?.malId,
-                                seasonNumber: episode?.seasonNumber || watchSeasonNum || 1,
-                                episodeNum: episode?.num,
-                              },
-                              failedUrl,
-                              false,
+                      <>
+                        <video
+                          ref={videoRef}
+                          key={`vid_${extractedStream?.type}_${extractedStream?.url}_${iframeReloadSeed}`}
+                          src={extractedStream?.type === 'hls' && !canNativeHls ? undefined : extractedStream!.url}
+                          poster={watchStageBackdrop || undefined}
+                          controls
+                          playsInline
+                          autoPlay
+                          preload="metadata"
+                          className="w-full h-full bg-black object-contain"
+                          onError={() => {
+                            if (embedUrl) {
+                              setPreferDirectPlayer(false);
+                              setActionNotice('تعذر البث المباشر، جاري التحويل إلى مشغل السيرفر المدمج...');
+                              return;
+                            }
+                            if (!activeServerUrl) {
+                              setDeadServerError(true);
+                              return;
+                            }
+                            const failedUrl = String(activeServerUrl);
+                            failedServerUrlsRef.current.add(failedUrl);
+                            if (episode) {
+                              void cloudCatalogService.recordServerOutcome(
+                                {
+                                  url: episode.id || episode.link || '',
+                                  animeId: anime?._id || anime?.malId,
+                                  seasonNumber: episode?.seasonNumber || watchSeasonNum || 1,
+                                  episodeNum: episode?.num,
+                                },
+                                failedUrl,
+                                false,
+                              );
+                            }
+                            const pool = serversRef.current || servers;
+                            const maxAutoAttempts = Math.min(
+                              8,
+                              Math.max(4, pool.filter((s: any) => s && s.category !== 'download').length),
                             );
-                          }
-                          const pool = serversRef.current || servers;
-                          const maxAutoAttempts = Math.min(
-                            8,
-                            Math.max(4, pool.filter((s: any) => s && s.category !== 'download').length),
-                          );
-                          const nextWatch =
-                            failedServerUrlsRef.current.size < maxAutoAttempts
-                              ? pool.find(
-                                  (s: any) =>
-                                    s &&
-                                    s.category !== 'download' &&
-                                    s.url &&
-                                    !failedServerUrlsRef.current.has(s.url),
-                                )
-                              : null;
-                          if (nextWatch?.url) {
-                            manualServerSelectedRef.current = false;
-                            const failedName =
-                              pool.find((s: any) => s?.url === failedUrl)?.name || 'السيرفر الحالي';
-                            const nextName = nextWatch.name || 'سيرفر بديل';
-                            setActionNotice(`توقف «${failedName}»، تم التبديل تلقائياً إلى «${nextName}».`);
-                            handleServerSelect(nextWatch.url, false, pool);
-                          } else if (
-                            activeEpisodeKeyRef.current &&
-                            autoBackupEpRef.current !== activeEpisodeKeyRef.current &&
-                            backupLoadedForEpKey !== activeEpisodeKeyRef.current &&
-                            !loadingBackupServers
-                          ) {
-                            manualServerSelectedRef.current = false;
-                            autoBackupEpRef.current = activeEpisodeKeyRef.current;
-                            setDeadServerError(false);
-                            setActionNotice('تعذر تشغيل السيرفرات الحالية، جاري جلب مصدر بديل...');
-                            handleFetchBackupServers(true);
-                          } else {
-                            setDeadServerError(true);
-                          }
-                        }}
-                      >
-                        {(extractedStream?.subtitles || []).map((sub, idx) => (
-                          <track
-                            key={`${sub.file}_${idx}`}
-                            kind="subtitles"
-                            src={sub.file}
-                            label={sub.label || 'العربية'}
-                            srcLang={sub.lang || 'ar'}
-                            default={idx === 0}
-                          />
-                        ))}
-                      </video>
+                            const nextWatch =
+                              failedServerUrlsRef.current.size < maxAutoAttempts
+                                ? pool.find(
+                                    (s: any) =>
+                                      s &&
+                                      s.category !== 'download' &&
+                                      s.url &&
+                                      !failedServerUrlsRef.current.has(s.url),
+                                  )
+                                : null;
+                            if (nextWatch?.url) {
+                              manualServerSelectedRef.current = false;
+                              const failedName =
+                                pool.find((s: any) => s?.url === failedUrl)?.name || 'السيرفر الحالي';
+                              const nextName = nextWatch.name || 'سيرفر بديل';
+                              setActionNotice(`توقف «${failedName}»، تم التبديل تلقائياً إلى «${nextName}».`);
+                              handleServerSelect(nextWatch.url, false, pool);
+                            } else if (
+                              activeEpisodeKeyRef.current &&
+                              autoBackupEpRef.current !== activeEpisodeKeyRef.current &&
+                              backupLoadedForEpKey !== activeEpisodeKeyRef.current &&
+                              !loadingBackupServers
+                            ) {
+                              manualServerSelectedRef.current = false;
+                              autoBackupEpRef.current = activeEpisodeKeyRef.current;
+                              setDeadServerError(false);
+                              setActionNotice('تعذر تشغيل السيرفرات الحالية، جاري جلب مصدر بديل...');
+                              handleFetchBackupServers(true);
+                            } else {
+                              setDeadServerError(true);
+                            }
+                          }}
+                        >
+                          {(extractedStream?.subtitles || []).map((sub, idx) => (
+                            <track
+                              key={`${sub.file}_${idx}`}
+                              kind="subtitles"
+                              src={sub.file}
+                              label={sub.label || 'العربية'}
+                              srcLang={sub.lang || 'ar'}
+                              default={idx === 0}
+                            />
+                          ))}
+                        </video>
+                        <NativeVideoGestureLayer
+                          videoRef={videoRef}
+                          hlsLevels={hlsLevels}
+                          selectedHlsLevel={selectedHlsLevel}
+                          onSelectHlsLevel={handleSelectHlsLevel}
+                          onToggleFullscreen={toggleStageFullscreen}
+                          sourceLabel={extractedStream?.type === 'hls' ? 'بث مباشر HLS' : 'فيديو مباشر'}
+                        />
+                      </>
                     ) : (() => {
                       const lowerEmbed = String(embedUrl || '').toLowerCase();
                       const needsNoReferrer =
