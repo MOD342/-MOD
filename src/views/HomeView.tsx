@@ -32,6 +32,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { handleFirestoreError, OperationType } from '../firebaseUtils';
 import { getUnifiedWorkTitle, isNonAnimeMediaMatch } from '../utils/animeTitleCleaner';
 import PullToRefresh from '../components/PullToRefresh';
+import RemoteAdSlot from '../components/RemoteAdSlot';
 import { useAuth } from '../contexts/AuthContext';
 import { listService, watchHistoryService } from '../services/listService';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
@@ -902,6 +903,10 @@ export default function HomeView({
         </div>
       </section>
 
+      <div className="px-3.5 sm:px-4 md:px-8 max-w-7xl mx-auto">
+        <RemoteAdSlot slot="banner320" placement="homeBanner" className="my-1" />
+      </div>
+
       {/* 3. History (Continue Watching) with Progress Bar & Quick Delete */}
       <AnimatePresence>
         {animeSec.continueWatching && history.length > 0 && (
@@ -1362,6 +1367,10 @@ export default function HomeView({
         </div>
       </section>
       )}
+
+      <div className="px-3.5 sm:px-4 md:px-8 max-w-7xl mx-auto">
+        <RemoteAdSlot slot="native" placement="homeNative" className="my-2" />
+      </div>
 
       {renderStage < 2 && <div ref={stage2SentinelRef} className="h-px w-full" aria-hidden="true" />}
 

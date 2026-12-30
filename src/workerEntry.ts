@@ -3022,6 +3022,87 @@ export default {
         );
       }
 
+      // Cross-origin embeddable remote ad slot frame (serves admin-controlled snippets from globalSettings/monetization)
+      if (pathname === '/api/ads/slot' && method === 'GET') {
+        const slotNameRaw = String(url.searchParams.get('name') || 'banner320').toLowerCase();
+        const slotName =
+          slotNameRaw === 'native' || slotNameRaw === 'banner300' ? slotNameRaw : 'banner320';
+
+        const defaultSnippets: Record<'native' | 'banner320' | 'banner300', string> = {
+          native:
+            '<script async fetchpriority="high" data-cfasync="false" src="https://bauval.org/21/0dc4aa484c384b056a1152b12172f75e"></script><div id="container-0dc4aa484c384b056a1152b12172f75e"></div>',
+          banner320:
+            "<script>atOptions={'key':'abc24aff78484555e902dfbcabeb0a3b','format':'iframe','height':50,'width':320,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bauval.org/22/abc24aff78484555e902dfbcabeb0a3b\"></script>",
+          banner300:
+            "<script>atOptions={'key':'6367cf20d83d890bf13984dc5bb0e6db','format':'iframe','height':250,'width':300,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bauval.org/22/6367cf20d83d890bf13984dc5bb0e6db\"></script>",
+        };
+
+        let snippet = defaultSnippets[slotName];
+        let enabled = true;
+        try {
+          const gKey = '__otaku_remote_ads_slot_cache_v1';
+          const gAny = globalThis as any;
+          const now = Date.now();
+          let cached = gAny[gKey] as { ts: number; data: any } | undefined;
+          if (!cached || now - cached.ts > 60_000) {
+            const fsUrl =
+              'https://firestore.googleapis.com/v1/projects/gen-lang-client-0027450047/databases/ai-studio-e7753a6d-40ab-46a7-8917-2d049b0d59b5/documents/globalSettings/monetization';
+            const fsRes = await fetch(fsUrl, { headers: { Accept: 'application/json' } });
+            if (fsRes.ok) {
+              const fsJson: any = await fsRes.json();
+              const fields = fsJson?.fields?.remoteAds?.mapValue?.fields || null;
+              cached = { ts: now, data: fields };
+              gAny[gKey] = cached;
+            }
+          }
+          const rf = cached?.data;
+          if (rf) {
+            const prov = String(rf.provider?.stringValue || 'adsterra').toLowerCase();
+            if (rf.enabled?.booleanValue === false || prov === 'off' || prov === 'startio') {
+              enabled = false;
+            }
+            const fieldName =
+              slotName === 'native'
+                ? 'nativeBannerCode'
+                : slotName === 'banner300'
+                ? 'banner300Code'
+                : 'banner320Code';
+            const remoteVal = rf[fieldName]?.stringValue;
+            if (typeof remoteVal === 'string') {
+              snippet = remoteVal;
+            }
+          }
+        } catch {
+          // Keep default verified Adsterra snippet if Firestore lookup transiently fails
+        }
+
+        const html = `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<base target="_blank" />
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:transparent;color:#f4f4f5;font-family:system-ui,-apple-system,sans-serif;font-size:12px;display:flex;align-items:center;justify-content:center;min-height:100%;width:100%;overflow:hidden}
+a{color:#f4f4f5}
+</style>
+</head>
+<body>${enabled ? snippet : ''}</body>
+</html>`;
+
+        return new Response(html, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'public, max-age=60',
+            'X-Content-Type-Options': 'nosniff',
+            'Referrer-Policy': 'origin',
+            'Access-Control-Allow-Origin': '*',
+          },
+        });
+      }
+
       // Strictly allowlisted Edge source fetch proxy for Android APK Cloudflare JS-challenge bypass
       if (pathname === '/api/sources/proxy' && method === 'GET') {
         const targetRaw = String(url.searchParams.get('url') || '').trim();

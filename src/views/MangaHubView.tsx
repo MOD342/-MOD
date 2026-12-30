@@ -27,6 +27,7 @@ import { db } from '../firebase';
 import { clientCache } from '../utils/clientCache';
 import { cloudCatalogService } from '../services/cloudCatalogService';
 import PullToRefresh from '../components/PullToRefresh';
+import RemoteAdSlot from '../components/RemoteAdSlot';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { resolveGenreTaxonomyItem, translateGenreToArabic } from '../utils/genreTaxonomy';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
@@ -1018,6 +1019,10 @@ export default function MangaHubView({
                 </div>
               </div>
             </section>
+
+            <div className="px-3.5 md:px-6 max-w-7xl mx-auto mb-3">
+              <RemoteAdSlot slot="banner320" placement="mangaBanner" />
+            </div>
 
             {/* 3. Continue Reading Strip */}
             <AnimatePresence>

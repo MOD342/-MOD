@@ -590,7 +590,11 @@ router.get(
 
       // 2. Scrape real Arabic series/episodes/seasons from OkAnime + multi-source fallbacks (Anime4up / MySeed) + Dubbed (SpacePowerFan / EgyDead)
       let data: any = null;
-      const isDirectDubbedSource = animelekId.startsWith("spf__") || animelekId.startsWith("egy__");
+      const isDirectDubbedSource =
+        animelekId.startsWith("spf__") ||
+        animelekId.startsWith("egy__") ||
+        animelekId.startsWith("mp__") ||
+        animelekId.startsWith("sd__");
       if (!isMetaOnly) {
         try {
           if (parallelScrapePromise && animelekId === slugHint) {

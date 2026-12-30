@@ -843,36 +843,6 @@ export default function MangaDetailsView({
 
           const primaryActionBar = (
             <div className="flex flex-col md:flex-row md:items-center gap-2.5">
-              <button
-                type="button"
-                disabled={!resumeChapter}
-                onClick={() =>
-                  resumeChapter &&
-                  onReadChapter({
-                    manga,
-                    chapter: resumeChapter,
-                    chapters: ascSortedChapters,
-                    initialPage:
-                      effectiveLastReadChapter === Number(resumeChapter.chapterNumber)
-                        ? effectiveLastReadPage
-                        : 1,
-                    offlineItemId: offlineMap.get(resumeChapter.id),
-                  })
-                }
-                className="w-full md:w-auto md:min-w-[210px] min-h-[46px] px-4 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 disabled:opacity-40 text-black font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition cursor-pointer"
-              >
-                <BookOpen size={17} />
-                <span>
-                  {resumeChapter
-                    ? effectiveLastReadChapter !== undefined
-                      ? `استكمال الفصل ${resumeChapter.num}`
-                      : `ابدأ القراءة · الفصل ${resumeChapter.num}`
-                    : chaptersLoading
-                      ? 'جاري تجهيز الفصول...'
-                      : 'لا توجد فصول متاحة'}
-                </span>
-              </button>
-
               <div className="flex items-center flex-nowrap gap-2 md:flex-1">
                 <button
                   type="button"
@@ -1428,7 +1398,7 @@ export default function MangaDetailsView({
             <div className="space-y-3">
               {chapters.length > 0 && (
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                  <div className="relative flex-1">
+                  <div className="relative flex-1 min-w-0">
                     <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-500" />
                     <input
                       type="text"
@@ -1438,33 +1408,78 @@ export default function MangaDetailsView({
                       className="w-full min-h-[44px] bg-[#0f0f13] border border-neutral-800 rounded-xl pr-9 pl-3 text-xs font-bold text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400"
                     />
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={!resumeChapter}
+                      onClick={() =>
+                        resumeChapter &&
+                        onReadChapter({
+                          manga,
+                          chapter: resumeChapter,
+                          chapters: ascSortedChapters,
+                          initialPage:
+                            effectiveLastReadChapter === Number(resumeChapter.chapterNumber)
+                              ? effectiveLastReadPage
+                              : 1,
+                          offlineItemId: offlineMap.get(resumeChapter.id),
+                        })
+                      }
+                      title={
+                        resumeChapter
+                          ? effectiveLastReadChapter !== undefined
+                            ? `متابعة القراءة · الفصل ${resumeChapter.num}`
+                            : `ابدأ القراءة · الفصل ${resumeChapter.num}`
+                          : 'لا توجد فصول متاحة'
+                      }
+                      aria-label={
+                        resumeChapter
+                          ? effectiveLastReadChapter !== undefined
+                            ? `متابعة القراءة · الفصل ${resumeChapter.num}`
+                            : `ابدأ القراءة · الفصل ${resumeChapter.num}`
+                          : 'لا توجد فصول متاحة'
+                      }
+                      className="flex-1 sm:flex-none min-h-[44px] min-w-[44px] px-3 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 disabled:opacity-40 text-black text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shadow-md shadow-amber-500/20"
+                    >
+                      <BookOpen size={16} />
+                      <span className="hidden sm:inline">
+                        {resumeChapter
+                          ? effectiveLastReadChapter !== undefined
+                            ? `متابعة ${resumeChapter.num}`
+                            : `ابدأ ${resumeChapter.num}`
+                          : 'متابعة'}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => void fetchAll(true)}
                       disabled={chaptersLoading}
                       title="تحديث قائمة الفصول"
                       aria-label="تحديث قائمة الفصول"
-                      className="min-h-[44px] px-3 rounded-xl bg-[#0f0f13] hover:bg-neutral-800 text-xs font-black text-neutral-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                      className="flex-1 sm:flex-none min-h-[44px] min-w-[44px] px-3 rounded-xl bg-[#0f0f13] hover:bg-neutral-800 text-xs font-black text-neutral-200 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
                     >
-                      <RefreshCw size={14} className={chaptersLoading ? 'animate-spin text-amber-400' : ''} />
-                      <span>تحديث</span>
+                      <RefreshCw size={15} className={chaptersLoading ? 'animate-spin text-amber-400' : ''} />
+                      <span className="hidden sm:inline">تحديث</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setSortDesc((p) => !p)}
-                      className="min-h-[44px] px-3.5 rounded-xl bg-[#0f0f13] hover:bg-neutral-800 text-xs font-black text-neutral-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      title={sortDesc ? 'الأحدث أولاً' : 'الأقدم أولاً'}
+                      aria-label={sortDesc ? 'الأحدث أولاً' : 'الأقدم أولاً'}
+                      className="flex-1 sm:flex-none min-h-[44px] min-w-[44px] px-3 rounded-xl bg-[#0f0f13] hover:bg-neutral-800 text-xs font-black text-neutral-200 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
-                      <ArrowUpDown size={14} />
-                      <span>{sortDesc ? 'الأحدث أولاً' : 'الأقدم أولاً'}</span>
+                      <ArrowUpDown size={15} />
+                      <span className="hidden sm:inline">{sortDesc ? 'الأحدث' : 'الأقدم'}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowBatchModal(true)}
-                      className="min-h-[44px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      title="تنزيل متعدد"
+                      aria-label="تنزيل متعدد"
+                      className="flex-1 sm:flex-none min-h-[44px] min-w-[44px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
-                      <Download size={14} />
-                      <span>تنزيل متعدد</span>
+                      <Download size={15} />
+                      <span className="hidden sm:inline">تنزيل</span>
                     </button>
                   </div>
                 </div>

@@ -38,7 +38,17 @@ export interface EdgeSourceEpisode {
 }
 
 export interface EdgeSourceAnimeDetails {
-  source: 'anime4up' | 'animenest' | 'animetna' | 'ristoanime' | 'shahiid' | 'myseed' | 'spacepowerfan' | 'egydead';
+  source:
+    | 'anime4up'
+    | 'animenest'
+    | 'animetna'
+    | 'ristoanime'
+    | 'shahiid'
+    | 'myseed'
+    | 'spacepowerfan'
+    | 'egydead'
+    | 'modablajplus'
+    | 'stardima';
   id: string;
   slug: string;
   title: string;
@@ -61,7 +71,7 @@ export interface EdgeDubbedCatalogItem {
   rating?: number;
   year?: string;
   isDubbed: true;
-  source: 'spacepowerfan' | 'egydead';
+  source: 'spacepowerfan' | 'egydead' | 'modablajplus' | 'stardima';
   genres?: string[];
   description?: string;
 }
@@ -107,6 +117,13 @@ export const SHAHIID_ORIGIN = 'https://shahiid-anime.net';
 export const MYSEED_ORIGIN = 'https://myseed.sbs';
 export const SPACEPOWERFAN_ORIGIN = 'https://spacepowerfan.com';
 export const EGYDEAD_ORIGIN = 'https://tv12.egydead.live';
+export const MODABLAJPLUS_API_ORIGIN = 'https://byywuozvwjnixqqhvxpe.supabase.co';
+export const MODABLAJPLUS_WEB_ORIGIN = 'https://www.modablajplus.com';
+export const STARDIMA_ORIGIN = 'https://watch-web1.stardima.de';
+
+// Public read-only anon JWT published inside modablajplus.com browser bundle (role: "anon")
+const MODABLAJPLUS_PUBLIC_ANON_KEY =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ5eXd1b3p2d2puaXhxcWh2eHBlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjUwMzQzMTYsImV4cCI6MjA4MDYxMDMxNn0.1qanm30qXBh-prN-klV9PWQZFByid9Q_smeXigLySVk';
 
 export const getAnime4upOrigin = () => getPrimarySourceOrigin('anime4up', ANIME4UP_ORIGIN);
 export const getAnimeNestOrigin = () => getPrimarySourceOrigin('animenest', ANIMENEST_ORIGIN);
@@ -116,6 +133,9 @@ export const getShahiidOrigin = () => getPrimarySourceOrigin('shahiid', SHAHIID_
 export const getMySeedOrigin = () => getPrimarySourceOrigin('myseed', MYSEED_ORIGIN);
 export const getSpacePowerFanOrigin = () => getPrimarySourceOrigin('spacepowerfan', SPACEPOWERFAN_ORIGIN);
 export const getEgyDeadOrigin = () => getPrimarySourceOrigin('egydead', EGYDEAD_ORIGIN);
+export const getModablajPlusApiOrigin = () =>
+  getPrimarySourceOrigin('modablajplus', MODABLAJPLUS_API_ORIGIN);
+export const getStarDimaOrigin = () => getPrimarySourceOrigin('stardima', STARDIMA_ORIGIN);
 
 function inferArabicSourceId(urlOrHost: string): string {
   const h = (urlOrHost || '').toLowerCase();
@@ -127,6 +147,8 @@ function inferArabicSourceId(urlOrHost: string): string {
   if (h.includes('myseed')) return 'myseed';
   if (h.includes('spacepowerfan')) return 'spacepowerfan';
   if (h.includes('egydead')) return 'egydead';
+  if (h.includes('modablajplus') || h.includes('byywuozvwjnixqqhvxpe')) return 'modablajplus';
+  if (h.includes('stardima')) return 'stardima';
   if (h.includes('witanime')) return 'witanime';
   if (h.includes('anime3rb')) return 'anime3rb';
   return 'external';
@@ -3517,7 +3539,739 @@ export async function extractEgyDeadSubbedEpisodeServersEdge(
 }
 
 // ============================================================================
-// COMBINED DUBBED CATALOG (spacepowerfan.com + tv11.egydead.live)
+// SOURCE 5 (DUBBED): modablajplus.com (Public Supabase REST API)
+// ============================================================================
+
+const UUID_RE_EDGE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function getModablajHeaders(extra?: Record<string, string>): Record<string, string> {
+  return {
+    Accept: 'application/json',
+    apikey: MODABLAJPLUS_PUBLIC_ANON_KEY,
+    Authorization: `Bearer ${MODABLAJPLUS_PUBLIC_ANON_KEY}`,
+    ...(extra || {}),
+  };
+}
+
+function mapModablajStatus(raw?: string): string {
+  const s = String(raw || '').toLowerCase();
+  if (s === 'ongoing' || s === 'airing') return 'مستمر';
+  if (s === 'upcoming') return 'قريباً';
+  return 'مكتمل';
+}
+
+export async function fetchModablajPlusDubbedCatalogEdge(
+  page = 1,
+  search = '',
+  fetcher: EdgeSourceFetcher = defaultEdgeFetcher,
+): Promise<{ items: EdgeDubbedCatalogItem[]; hasNext: boolean }> {
+  if (!isSourceEnabled('modablajplus')) return { items: [], hasNext: false };
+  const safePage = Math.max(1, page);
+  const pageSize = 24;
+  const offset = (safePage - 1) * pageSize;
+  const apiOrigin = getModablajPlusApiOrigin();
+  if (!apiOrigin.includes('supabase.co')) {
+    // Guard against primary origin being modablajplus.com HTML mirror
+    if (!MODABLAJPLUS_API_ORIGIN) return { items: [], hasNext: false };
+  }
+  const restBase = apiOrigin.includes('supabase.co') ? apiOrigin : MODABLAJPLUS_API_ORIGIN;
+
+  try {
+    const cleanQ = String(search || '')
+      .replace(/[,()*%]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const qParts = [
+      'select=id,title,title_original,cover_image_url,synopsis,release_year,status,genres,tags,external_rating',
+      'published=eq.true',
+      'approval_status=eq.approved',
+      'order=updated_at.desc',
+      `limit=${pageSize}`,
+      `offset=${offset}`,
+    ];
+    if (cleanQ) {
+      const enc = encodeURIComponent(cleanQ);
+      qParts.push(`or=(title.ilike.*${enc}*,title_original.ilike.*${enc}*)`);
+    }
+
+    const res = await fetcher(`${restBase}/rest/v1/animes?${qParts.join('&')}`, {
+      headers: getModablajHeaders({ Prefer: 'count=exact' }),
+      timeoutMs: 6500,
+    });
+    if (!res.ok || !res.text) return { items: [], hasNext: false };
+
+    let list: any[] = [];
+    try {
+      const parsed = JSON.parse(res.text);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      return { items: [], hasNext: false };
+    }
+
+    let total = 0;
+    const rangeHdr = res.headers?.['content-range'] || '';
+    const rangeMatch = rangeHdr.match(/\/(\d+)\s*$/);
+    if (rangeMatch?.[1]) total = parseInt(rangeMatch[1], 10) || 0;
+
+    const items: EdgeDubbedCatalogItem[] = [];
+    for (const row of list) {
+      const id = String(row?.id || '').trim();
+      const title = String(row?.title || '').trim();
+      if (!UUID_RE_EDGE.test(id) || !title) continue;
+      const poster = String(row?.cover_image_url || '').trim();
+      const ratingVal = Number(row?.external_rating);
+      items.push({
+        _id: `mp__${id}`,
+        slug: id,
+        title,
+        posterUrl: parseSafeEdgePublicUrl(poster) ? poster : '',
+        type: 'مدبلج',
+        year: row?.release_year ? String(row.release_year) : undefined,
+        rating: Number.isFinite(ratingVal) && ratingVal > 0 ? ratingVal : undefined,
+        isDubbed: true,
+        source: 'modablajplus',
+        genres: Array.isArray(row?.genres) && row.genres.length > 0 ? row.genres.slice(0, 5) : ['مدبلج للعربية'],
+        description: String(row?.synopsis || '').trim().slice(0, 260),
+      });
+    }
+
+    const hasNext = total > 0 ? offset + items.length < total : items.length >= pageSize;
+    return { items, hasNext };
+  } catch {
+    return { items: [], hasNext: false };
+  }
+}
+
+export async function fetchModablajPlusDetailsByIdEdge(
+  idOrUuid: string,
+  fetcher: EdgeSourceFetcher = defaultEdgeFetcher,
+): Promise<EdgeSourceAnimeDetails | null> {
+  const uuid = String(idOrUuid || '').replace(/^mp__/, '').trim();
+  if (!UUID_RE_EDGE.test(uuid)) return null;
+  const apiOrigin = getModablajPlusApiOrigin();
+  const restBase = apiOrigin.includes('supabase.co') ? apiOrigin : MODABLAJPLUS_API_ORIGIN;
+
+  try {
+    const animeRes = await fetcher(
+      `${restBase}/rest/v1/animes?id=eq.${encodeURIComponent(uuid)}&select=id,title,title_original,cover_image_url,synopsis,release_year,status,genres,seasons(id,season_number,title,episode_count)&limit=1`,
+      { headers: getModablajHeaders(), timeoutMs: 6500 },
+    );
+    if (!animeRes.ok || !animeRes.text) return null;
+
+    let rows: any[] = [];
+    try {
+      const parsed = JSON.parse(animeRes.text);
+      if (Array.isArray(parsed)) rows = parsed;
+    } catch {
+      return null;
+    }
+    const anime = rows[0];
+    if (!anime?.id) return null;
+
+    const seasonsArr: any[] = Array.isArray(anime.seasons) ? anime.seasons : [];
+    const seasonNumById = new Map<string, number>();
+    const validSeasonIds: string[] = [];
+    for (const s of seasonsArr) {
+      const sid = String(s?.id || '').trim();
+      if (UUID_RE_EDGE.test(sid)) {
+        validSeasonIds.push(sid);
+        seasonNumById.set(sid, Number(s?.season_number) || 1);
+      }
+    }
+
+    const episodes: EdgeSourceEpisode[] = [];
+    if (validSeasonIds.length > 0) {
+      const epRes = await fetcher(
+        `${restBase}/rest/v1/episodes?season_id=in.(${validSeasonIds.join(',')})&published=eq.true&approval_status=eq.approved&select=id,season_id,episode_number,title&order=episode_number.asc&limit=1000`,
+        { headers: getModablajHeaders(), timeoutMs: 7000 },
+      );
+      if (epRes.ok && epRes.text) {
+        try {
+          const epRows = JSON.parse(epRes.text);
+          if (Array.isArray(epRows)) {
+            for (const ep of epRows) {
+              const epId = String(ep?.id || '').trim();
+              if (!UUID_RE_EDGE.test(epId)) continue;
+              const sNum = seasonNumById.get(String(ep?.season_id || '')) || 1;
+              const epNum = String(ep?.episode_number ?? episodes.length + 1);
+              const rawTitle = String(ep?.title || '').trim();
+              episodes.push({
+                id: `mp_ep__${epId}`,
+                num: epNum,
+                title: rawTitle || `الحلقة ${epNum}`,
+                link: `https://www.modablajplus.com/watch/${epId}`,
+                seasonNumber: sNum,
+              });
+            }
+          }
+        } catch {}
+      }
+    }
+
+    episodes.sort((a, b) => {
+      if (a.seasonNumber !== b.seasonNumber) return a.seasonNumber - b.seasonNumber;
+      return (parseInt(a.num, 10) || 0) - (parseInt(b.num, 10) || 0);
+    });
+
+    const poster = String(anime.cover_image_url || '').trim();
+    return {
+      source: 'modablajplus',
+      id: `mp__${uuid}`,
+      slug: uuid,
+      title: String(anime.title || '').trim(),
+      posterUrl: parseSafeEdgePublicUrl(poster) ? poster : '',
+      description: String(anime.synopsis || '').trim(),
+      status: mapModablajStatus(anime.status),
+      year: anime.release_year ? String(anime.release_year) : undefined,
+      isDubbed: true,
+      genres:
+        Array.isArray(anime.genres) && anime.genres.length > 0
+          ? [...anime.genres, 'مدبلج للعربية']
+          : ['مدبلج للعربية'],
+      episodes,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function extractModablajPlusEpisodeServersEdge(
+  epIdOrUuid: string,
+  fetcher: EdgeSourceFetcher = defaultEdgeFetcher,
+): Promise<EdgeSourceServer[]> {
+  const uuid = String(epIdOrUuid || '').replace(/^mp_ep__/, '').trim();
+  if (!UUID_RE_EDGE.test(uuid)) return [];
+  const apiOrigin = getModablajPlusApiOrigin();
+  const restBase = apiOrigin.includes('supabase.co') ? apiOrigin : MODABLAJPLUS_API_ORIGIN;
+
+  try {
+    const [srcRes, dlRes] = await Promise.all([
+      fetcher(
+        `${restBase}/rest/v1/episode_sources?episode_id=eq.${encodeURIComponent(uuid)}&select=source_url,source_type,quality,version,is_primary&order=is_primary.desc`,
+        { headers: getModablajHeaders(), timeoutMs: 6000 },
+      ),
+      fetcher(
+        `${restBase}/rest/v1/episode_download_links?episode_id=eq.${encodeURIComponent(uuid)}&select=server_name,download_url,quality`,
+        { headers: getModablajHeaders(), timeoutMs: 5000 },
+      ).catch(() => null),
+    ]);
+
+    const out: EdgeSourceServer[] = [];
+    const seen = new Set<string>();
+
+    if (srcRes.ok && srcRes.text) {
+      try {
+        const rows = JSON.parse(srcRes.text);
+        if (Array.isArray(rows)) {
+          rows.forEach((row, idx) => {
+            const url = String(row?.source_url || '').trim();
+            if (!url || seen.has(url) || !parseSafeEdgePublicUrl(url)) return;
+            seen.add(url);
+            const isM3u8 = /\.m3u8(\?|$)/i.test(url);
+            const isMp4 = /\.mp4(\?|$)/i.test(url);
+            const srcType = String(row?.source_type || '').toLowerCase();
+            const type: 'hls' | 'direct' | 'iframe' = isM3u8
+              ? 'hls'
+              : isMp4
+              ? 'direct'
+              : srcType === 'embed' || srcType === 'iframe'
+              ? 'iframe'
+              : 'hls';
+            const rawQuality = String(row?.quality || '').trim().toLowerCase();
+            const quality: EdgeSourceServerQuality = rawQuality.includes('1080')
+              ? '1080p'
+              : rawQuality.includes('720')
+              ? '720p'
+              : rawQuality.includes('480')
+              ? '480p'
+              : 'auto';
+            out.push({
+              serverName: isM3u8
+                ? `ModablajPlus HLS${idx > 0 ? ` ${idx + 1}` : ''}`
+                : `ModablajPlus${idx > 0 ? ` ${idx + 1}` : ''}`,
+              url,
+              type,
+              quality,
+              category: 'watch',
+              source: 'modablajplus',
+            });
+          });
+        }
+      } catch {}
+    }
+
+    if (dlRes && dlRes.ok && dlRes.text) {
+      try {
+        const rows = JSON.parse(dlRes.text);
+        if (Array.isArray(rows)) {
+          rows.forEach((row, idx) => {
+            const url = String(row?.download_url || '').trim();
+            if (!url || !parseSafeEdgePublicUrl(url)) return;
+            const rawDlQ = String(row?.quality || '').trim().toLowerCase();
+            const dlQuality: EdgeSourceServerQuality = rawDlQ.includes('1080')
+              ? '1080p'
+              : rawDlQ.includes('720')
+              ? '720p'
+              : rawDlQ.includes('480')
+              ? '480p'
+              : 'auto';
+            out.push({
+              serverName: String(row?.server_name || `ModablajPlus DL ${idx + 1}`).trim(),
+              url,
+              type: /\.m3u8(\?|$)/i.test(url) ? 'hls' : 'direct',
+              quality: dlQuality,
+              category: 'download',
+              source: 'modablajplus',
+            });
+          });
+        }
+      } catch {}
+    }
+
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+// ============================================================================
+// SOURCE 6 (DUBBED): watch-web1.stardima.de (DooPlay WordPress)
+// ============================================================================
+
+const STARDIMA_DUBBED_HINT_RE =
+  /مدبلج|دبلج|mbc3|spacetoon|سبيستون|space-?power|cartoon-arabic|anime-arabic|\bdub\b|dubbed/i;
+
+function rewriteStarDimaOrigin(rawUrl: string): string {
+  const origin = getStarDimaOrigin().replace(/\/+$/, '');
+  try {
+    const parsed = new URL(rawUrl, `${origin}/`);
+    if (/stardima\.(?:de|com|app|net|org)/i.test(parsed.hostname)) {
+      return `${origin}${parsed.pathname}${parsed.search}`;
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+function unwrapStarDimaEmbedUrl(rawUrl: string): string {
+  let u = String(rawUrl || '').trim();
+  if (!u) return '';
+  if (u.startsWith('//')) u = `https:${u}`;
+  try {
+    const parsed = new URL(u);
+    if (parsed.hostname.toLowerCase().includes('strema.top')) {
+      const inner = parsed.searchParams.get('url');
+      if (inner && parseSafeEdgePublicUrl(inner)) {
+        return inner.trim();
+      }
+    }
+  } catch {}
+  return u;
+}
+
+function parseStarDimaCards(
+  html: string,
+  options: { requireDubbedHint: boolean; defaultKind?: 'tv' | 'mv' },
+): EdgeDubbedCatalogItem[] {
+  const items: EdgeDubbedCatalogItem[] = [];
+  const seen = new Set<string>();
+  const artRe = /<article[^>]*class=["'][^"']*item[^"']*["'][^>]*>([\s\S]*?)<\/article>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = artRe.exec(html)) !== null) {
+    const block = m[1] || '';
+    const hrefMatch = block.match(/href=["'](https?:\/\/[^"']+\/watch\/(tvshows|movies)\/([^"'/?#]+)\/?)["']/i);
+    if (!hrefMatch?.[1]) continue;
+    const kind: 'tv' | 'mv' = hrefMatch[2].toLowerCase() === 'movies' ? 'mv' : options.defaultKind || 'tv';
+    let slug = hrefMatch[3] || '';
+    try {
+      slug = decodeURIComponent(slug);
+    } catch {}
+    if (!slug) continue;
+
+    const titleRaw =
+      block.match(/<h3[^>]*class=["'][^"']*title[^"']*["'][^>]*>([\s\S]*?)<\/h3>/i)?.[1] ||
+      block.match(/alt=["']([^"']+)["']/i)?.[1] ||
+      '';
+    const title = stripHtmlTagsEdge(titleRaw).trim();
+    if (!title) continue;
+
+    // Exclude explicitly subtitled entries when filtering dubbed content
+    if (options.requireDubbedHint) {
+      const hay = `${title} ${slug}`;
+      if (!STARDIMA_DUBBED_HINT_RE.test(hay)) continue;
+    }
+
+    const id = `sd__${kind}__${encodeBase64UrlUtf8Edge(slug)}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const posterRaw =
+      block.match(/(?:data-src|data-lazy-src|src)=["'](https?:\/\/[^"']+\.(?:jpg|jpeg|png|webp)[^"']*)["']/i)?.[1] ||
+      '';
+    const yearRaw = block.match(/<span>\s*(\d{4})\s*<\/span>/i)?.[1] || '';
+
+    items.push({
+      _id: id,
+      slug,
+      title: title
+        .replace(/^مشاهدة\s+/i, '')
+        .replace(/^(?:كرتون|انمي|أنمي|فيلم كرتون|فلم الكرتون|فيلم)\s+/i, '')
+        .trim() || title,
+      posterUrl: parseSafeEdgePublicUrl(posterRaw) ? posterRaw : '',
+      type: kind === 'mv' ? 'فيلم مدبلج' : 'مدبلج',
+      year: yearRaw || undefined,
+      isDubbed: true,
+      source: 'stardima',
+      genres: [kind === 'mv' ? 'فيلم مدبلج' : 'مدبلج للعربية'],
+    });
+  }
+  return items;
+}
+
+function parseStarDimaSearchCards(html: string): EdgeDubbedCatalogItem[] {
+  const items: EdgeDubbedCatalogItem[] = [];
+  const seen = new Set<string>();
+  const resRe = /<div[^>]*class=["']result-item["'][^>]*>([\s\S]*?)<\/article>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = resRe.exec(html)) !== null) {
+    const block = m[1] || '';
+    const hrefMatch = block.match(/href=["'](https?:\/\/[^"']+\/watch\/(tvshows|movies)\/([^"'/?#]+)\/?)["']/i);
+    if (!hrefMatch?.[1]) continue;
+    const kind: 'tv' | 'mv' = hrefMatch[2].toLowerCase() === 'movies' ? 'mv' : 'tv';
+    let slug = hrefMatch[3] || '';
+    try {
+      slug = decodeURIComponent(slug);
+    } catch {}
+    if (!slug) continue;
+
+    const titleRaw =
+      block.match(/<div[^>]*class=["']title["'][^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)?.[1] ||
+      block.match(/alt=["']([^"']+)["']/i)?.[1] ||
+      '';
+    const title = stripHtmlTagsEdge(titleRaw).trim();
+    if (!title) continue;
+    if (!STARDIMA_DUBBED_HINT_RE.test(`${title} ${slug}`)) continue;
+
+    const id = `sd__${kind}__${encodeBase64UrlUtf8Edge(slug)}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const posterRaw =
+      block.match(/(?:data-src|src)=["'](https?:\/\/[^"']+\.(?:jpg|jpeg|png|webp)[^"']*)["']/i)?.[1] || '';
+    items.push({
+      _id: id,
+      slug,
+      title,
+      posterUrl: parseSafeEdgePublicUrl(posterRaw) ? posterRaw : '',
+      type: kind === 'mv' ? 'فيلم مدبلج' : 'مدبلج',
+      isDubbed: true,
+      source: 'stardima',
+      genres: [kind === 'mv' ? 'فيلم مدبلج' : 'مدبلج للعربية'],
+    });
+  }
+  return items;
+}
+
+export async function fetchStarDimaDubbedCatalogEdge(
+  page = 1,
+  search = '',
+  fetcher: EdgeSourceFetcher = defaultEdgeFetcher,
+): Promise<{ items: EdgeDubbedCatalogItem[]; hasNext: boolean }> {
+  if (!isSourceEnabled('stardima')) return { items: [], hasNext: false };
+  const safePage = Math.max(1, page);
+  const origin = getStarDimaOrigin().replace(/\/+$/, '');
+  const reqHeaders = { Referer: `${origin}/watch/` };
+
+  try {
+    if (search && search.trim()) {
+      const sUrl = `${origin}/watch/?s=${encodeURIComponent(search.trim())}`;
+      const res = await fetcher(sUrl, { headers: reqHeaders, timeoutMs: 6500 });
+      if (!res.ok || !res.text) return { items: [], hasNext: false };
+      return { items: parseStarDimaSearchCards(res.text), hasNext: false };
+    }
+
+    const tvUrl =
+      safePage === 1 ? `${origin}/watch/tvshows/` : `${origin}/watch/tvshows/page/${safePage}/`;
+    const mvUrl =
+      safePage === 1
+        ? `${origin}/watch/genre/movie_anime_cartoon_dub_arabic/`
+        : `${origin}/watch/genre/movie_anime_cartoon_dub_arabic/page/${safePage}/`;
+
+    const [tvRes, mvRes] = await Promise.all([
+      fetcher(tvUrl, { headers: reqHeaders, timeoutMs: 6500 }).catch(() => null),
+      fetcher(mvUrl, { headers: reqHeaders, timeoutMs: 6500 }).catch(() => null),
+    ]);
+
+    const tvItems =
+      tvRes?.ok && tvRes.text
+        ? parseStarDimaCards(tvRes.text, { requireDubbedHint: true, defaultKind: 'tv' })
+        : [];
+    const mvItems =
+      mvRes?.ok && mvRes.text
+        ? parseStarDimaCards(mvRes.text, { requireDubbedHint: false, defaultKind: 'mv' })
+        : [];
+
+    const out: EdgeDubbedCatalogItem[] = [];
+    const maxLen = Math.max(tvItems.length, mvItems.length);
+    for (let i = 0; i < maxLen; i++) {
+      if (tvItems[i]) out.push(tvItems[i]);
+      if (mvItems[i]) out.push(mvItems[i]);
+    }
+    const hasNext =
+      Boolean(tvRes?.text && tvRes.text.includes(`/tvshows/page/${safePage + 1}/`)) ||
+      Boolean(mvRes?.text && mvRes.text.includes(`/page/${safePage + 1}/`));
+
+    return { items: out, hasNext };
+  } catch {
+    return { items: [], hasNext: false };
+  }
+}
+
+export async function fetchStarDimaDetailsByIdEdge(
+  idOrSlug: string,
+  fetcher: EdgeSourceFetcher = defaultEdgeFetcher,
+): Promise<EdgeSourceAnimeDetails | null> {
+  const raw = String(idOrSlug || '').trim();
+  const match = raw.match(/^sd__(tv|mv)__(.+)$/);
+  if (!match) return null;
+  const kind = match[1] as 'tv' | 'mv';
+  const encodedSlug = match[2];
+  let slug = decodeBase64Utf8Edge(encodedSlug) || encodedSlug;
+  try {
+    if (/%[0-9A-Fa-f]{2}/.test(slug)) slug = decodeURIComponent(slug);
+  } catch {}
+  if (!slug) return null;
+
+  const origin = getStarDimaOrigin().replace(/\/+$/, '');
+  const segment = kind === 'mv' ? 'movies' : 'tvshows';
+  const pageUrl = `${origin}/watch/${segment}/${encodeURIComponent(slug)}/`;
+  if (!parseSafeEdgePublicUrl(pageUrl)) return null;
+
+  try {
+    const res = await fetcher(pageUrl, {
+      headers: { Referer: `${origin}/watch/` },
+      timeoutMs: 7000,
+    });
+    if (!res.ok || !res.text) return null;
+    const html = res.text;
+
+    const rawTitle =
+      stripHtmlTagsEdge(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '') ||
+      decodeHtmlEntitiesEdge(html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1] || '') ||
+      slug.replace(/-/g, ' ');
+
+    const posterRaw =
+      html.match(/<div[^>]*class=["']poster["'][^>]*>[\s\S]{0,260}<img[^>]+src=["'](https?:\/\/[^"']+)["']/i)?.[1] ||
+      html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["'](https?:[^"']+)["']/i)?.[1] ||
+      '';
+
+    const description = stripHtmlTagsEdge(
+      html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i)?.[1] ||
+        html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i)?.[1] ||
+        '',
+    );
+
+    const episodes: EdgeSourceEpisode[] = [];
+    const seenUrls = new Set<string>();
+
+    if (kind === 'tv') {
+      const liRe = /<li[^>]*class=["']mark-\d+["'][^>]*>([\s\S]*?)<\/li>/gi;
+      let m: RegExpExecArray | null;
+      while ((m = liRe.exec(html)) !== null) {
+        const block = m[1] || '';
+        const hrefMatch = block.match(/href=["'](https?:\/\/[^"']+\/watch\/episodes\/[^"'?#]+\/?)["']/i);
+        if (!hrefMatch?.[1]) continue;
+        const epUrl = rewriteStarDimaOrigin(hrefMatch[1]);
+        if (seenUrls.has(epUrl) || !parseSafeEdgePublicUrl(epUrl)) continue;
+        seenUrls.add(epUrl);
+
+        const numPair = block.match(/class=["']numerando["'][^>]*>\s*(\d+)\s*[-–]\s*(\d+)\s*</i);
+        const seasonNumber = numPair ? parseInt(numPair[1], 10) || 1 : 1;
+        const epNum = numPair
+          ? numPair[2]
+          : parseEpisodeNumFromHrefOrText(epUrl, stripHtmlTagsEdge(block)) || String(episodes.length + 1);
+        episodes.push({
+          id: `sd_ep__${encodeBase64UrlUtf8Edge(epUrl)}`,
+          num: epNum,
+          title: `الحلقة ${epNum}`,
+          link: epUrl,
+          seasonNumber,
+        });
+      }
+
+      // Fallback anchor scan if theme changes li class
+      if (episodes.length === 0) {
+        const epAnchorRe = /<a[^>]+href=["'](https?:\/\/[^"']+\/watch\/episodes\/[^"'?#]+\/?)["'][^>]*>([\s\S]*?)<\/a>/gi;
+        let am: RegExpExecArray | null;
+        while ((am = epAnchorRe.exec(html)) !== null) {
+          const epUrl = rewriteStarDimaOrigin(am[1]);
+          if (seenUrls.has(epUrl) || !parseSafeEdgePublicUrl(epUrl)) continue;
+          seenUrls.add(epUrl);
+          const epNum = parseEpisodeNumFromHrefOrText(epUrl, stripHtmlTagsEdge(am[2] || '')) || String(episodes.length + 1);
+          episodes.push({
+            id: `sd_ep__${encodeBase64UrlUtf8Edge(epUrl)}`,
+            num: epNum,
+            title: `الحلقة ${epNum}`,
+            link: epUrl,
+            seasonNumber: 1,
+          });
+        }
+      }
+    } else {
+      episodes.push({
+        id: `sd_ep__${encodeBase64UrlUtf8Edge(pageUrl)}`,
+        num: '1',
+        title: 'مشاهدة الفيلم المدبلج',
+        link: pageUrl,
+        seasonNumber: 1,
+      });
+    }
+
+    episodes.sort((a, b) => {
+      if (a.seasonNumber !== b.seasonNumber) return a.seasonNumber - b.seasonNumber;
+      return (parseInt(a.num, 10) || 0) - (parseInt(b.num, 10) || 0);
+    });
+
+    return {
+      source: 'stardima',
+      id: raw,
+      slug,
+      title: rawTitle
+        .replace(/\s*[-|–]\s*(?:ستارديما|StarDima).*$/i, '')
+        .replace(/^مشاهدة\s+/i, '')
+        .trim() || rawTitle,
+      posterUrl: parseSafeEdgePublicUrl(posterRaw) ? posterRaw : '',
+      description,
+      status: 'مكتمل',
+      isDubbed: true,
+      genres: [kind === 'mv' ? 'فيلم مدبلج' : 'مدبلج للعربية'],
+      episodes,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function extractStarDimaEpisodeServersEdge(
+  epIdOrUrl: string,
+  fetcher: EdgeSourceFetcher = defaultEdgeFetcher,
+): Promise<EdgeSourceServer[]> {
+  let targetUrl = '';
+  if (epIdOrUrl.startsWith('sd_ep__')) {
+    const decoded = decodeBase64Utf8Edge(epIdOrUrl.replace(/^sd_ep__/, ''));
+    targetUrl = decoded ? rewriteStarDimaOrigin(decoded) : '';
+  } else if (/stardima\.(?:de|com|app|net|org)/i.test(epIdOrUrl)) {
+    targetUrl = rewriteStarDimaOrigin(epIdOrUrl);
+  }
+  if (!targetUrl || !parseSafeEdgePublicUrl(targetUrl)) return [];
+
+  const origin = getStarDimaOrigin().replace(/\/+$/, '');
+  const ajaxUrl = `${origin}/watch/wp-admin/admin-ajax.php`;
+
+  try {
+    const res = await fetcher(targetUrl, {
+      headers: { Referer: `${origin}/watch/` },
+      timeoutMs: 7000,
+    });
+    if (!res.ok || !res.text) return [];
+    const html = res.text;
+
+    const opts: Array<{ type: string; post: string; nume: string; label: string }> = [];
+    const optRe =
+      /<li[^>]*class=["'][^"']*dooplay_player_option[^"']*["'][^>]*>([\s\S]*?)<\/li>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = optRe.exec(html)) !== null) {
+      const openTag = m[0].slice(0, m[0].indexOf('>') + 1);
+      const dataType = openTag.match(/data-type=["']([^"']+)["']/i)?.[1] || 'tv';
+      const dataPost = openTag.match(/data-post=["'](\d+)["']/i)?.[1] || '';
+      const dataNume = openTag.match(/data-nume=["']([^"']+)["']/i)?.[1] || '';
+      if (!dataPost || !dataNume) continue;
+      const label = stripHtmlTagsEdge(m[1] || '').trim() || `سيرفر ${dataNume}`;
+      opts.push({ type: dataType, post: dataPost, nume: dataNume, label });
+      if (opts.length >= 5) break;
+    }
+
+    const out: EdgeSourceServer[] = [];
+    const seen = new Set<string>();
+
+    if (opts.length > 0) {
+      const ajaxResults = await Promise.all(
+        opts.map(async (opt, idx) => {
+          try {
+            const ajaxRes = await fetcher(ajaxUrl, {
+              method: 'POST',
+              headers: {
+                Referer: targetUrl,
+                'X-Requested-With': 'XMLHttpRequest',
+                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+              },
+              body: `action=doo_player_ajax&post=${encodeURIComponent(opt.post)}&nume=${encodeURIComponent(opt.nume)}&type=${encodeURIComponent(opt.type)}`,
+              timeoutMs: 6500,
+            });
+            if (!ajaxRes.ok || !ajaxRes.text) return null;
+            const parsed = JSON.parse(ajaxRes.text);
+            const rawEmbed = String(parsed?.embed_url || '').trim();
+            if (!rawEmbed) return null;
+            const decodedEmbed = /^https?:\/\//i.test(rawEmbed)
+              ? rawEmbed
+              : decodeBase64Utf8Edge(rawEmbed) || '';
+            const cleanEmbed = unwrapStarDimaEmbedUrl(decodedEmbed);
+            if (!cleanEmbed || !parseSafeEdgePublicUrl(cleanEmbed)) return null;
+            return {
+              serverName: `StarDima ${idx + 1}`,
+              url: cleanEmbed,
+              type: (/\.(?:m3u8)(\?|$)/i.test(cleanEmbed)
+                ? 'hls'
+                : /\.(?:mp4)(\?|$)/i.test(cleanEmbed)
+                ? 'direct'
+                : 'iframe') as 'hls' | 'direct' | 'iframe',
+              quality: 'auto' as EdgeSourceServerQuality,
+              category: 'watch' as const,
+              source: 'stardima' as const,
+            };
+          } catch {
+            return null;
+          }
+        }),
+      );
+
+      for (const srv of ajaxResults) {
+        if (srv && !seen.has(srv.url)) {
+          seen.add(srv.url);
+          out.push(srv);
+        }
+      }
+    }
+
+    // Inline iframe fallback if no AJAX player options exist
+    if (out.length === 0) {
+      const iframeRe = /<iframe[^>]+src=["'](https?:\/\/[^"']+)["']/gi;
+      let im: RegExpExecArray | null;
+      while ((im = iframeRe.exec(html)) !== null) {
+        const cleanEmbed = unwrapStarDimaEmbedUrl(im[1]);
+        if (!cleanEmbed || seen.has(cleanEmbed) || !parseSafeEdgePublicUrl(cleanEmbed)) continue;
+        if (/google|recaptcha|facebook|doubleclick|googlesyndication/i.test(cleanEmbed)) continue;
+        seen.add(cleanEmbed);
+        out.push({
+          serverName: `StarDima ${out.length + 1}`,
+          url: cleanEmbed,
+          type: 'iframe',
+          quality: 'auto',
+          category: 'watch',
+          source: 'stardima',
+        });
+      }
+    }
+
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+// ============================================================================
+// COMBINED DUBBED CATALOG (ModablajPlus + StarDima + SpacePowerFan + EgyDead)
 // ============================================================================
 
 export async function fetchCombinedDubbedCatalogEdge(
@@ -3526,41 +4280,36 @@ export async function fetchCombinedDubbedCatalogEdge(
   fetcher: EdgeSourceFetcher = defaultEdgeFetcher,
 ): Promise<{ items: EdgeDubbedCatalogItem[]; hasNext: boolean }> {
   const safePage = Math.max(1, page);
-  const [spfRes, egyRes] = await Promise.all([
+  const [mpRes, sdRes, spfRes, egyRes] = await Promise.all([
+    fetchModablajPlusDubbedCatalogEdge(safePage, search, fetcher).catch(() => ({ items: [], hasNext: false })),
+    fetchStarDimaDubbedCatalogEdge(safePage, search, fetcher).catch(() => ({ items: [], hasNext: false })),
     fetchSpacePowerFanDubbedCatalogEdge(safePage, search, fetcher).catch(() => ({ items: [], hasNext: false })),
     search && search.trim()
       ? Promise.resolve({ items: [] as EdgeDubbedCatalogItem[], hasNext: false })
       : fetchEgyDeadDubbedCatalogEdge(safePage, fetcher).catch(() => ({ items: [], hasNext: false })),
   ]);
 
+  const buckets = [mpRes.items, sdRes.items, spfRes.items, egyRes.items];
   const merged: EdgeDubbedCatalogItem[] = [];
   const seenKeys = new Set<string>();
-  const maxLen = Math.max(spfRes.items.length, egyRes.items.length);
+  const maxLen = Math.max(...buckets.map((b) => b.length), 0);
 
   for (let i = 0; i < maxLen; i++) {
-    const a = spfRes.items[i];
-    const b = egyRes.items[i];
-    if (a) {
-      const norm = cleanSearchQueryEdge(a.title).toLowerCase();
-      if (!seenKeys.has(`id:${a._id}`) && (!norm || !seenKeys.has(`t:${norm}`))) {
-        seenKeys.add(`id:${a._id}`);
+    for (const bucket of buckets) {
+      const item = bucket[i];
+      if (!item) continue;
+      const norm = cleanSearchQueryEdge(item.title).toLowerCase();
+      if (!seenKeys.has(`id:${item._id}`) && (!norm || !seenKeys.has(`t:${norm}`))) {
+        seenKeys.add(`id:${item._id}`);
         if (norm) seenKeys.add(`t:${norm}`);
-        merged.push(a);
-      }
-    }
-    if (b) {
-      const norm = cleanSearchQueryEdge(b.title).toLowerCase();
-      if (!seenKeys.has(`id:${b._id}`) && (!norm || !seenKeys.has(`t:${norm}`))) {
-        seenKeys.add(`id:${b._id}`);
-        if (norm) seenKeys.add(`t:${norm}`);
-        merged.push(b);
+        merged.push(item);
       }
     }
   }
 
   return {
     items: merged,
-    hasNext: spfRes.hasNext || egyRes.hasNext,
+    hasNext: mpRes.hasNext || sdRes.hasNext || spfRes.hasNext || egyRes.hasNext,
   };
 }
 

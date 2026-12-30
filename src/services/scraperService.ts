@@ -41,6 +41,10 @@ import {
   fetchEgyDeadDetailsBySlugEdge,
   extractEgyDeadEpisodeServersEdge,
   extractEgyDeadSubbedEpisodeServersEdge,
+  fetchModablajPlusDetailsByIdEdge,
+  extractModablajPlusEpisodeServersEdge,
+  fetchStarDimaDetailsByIdEdge,
+  extractStarDimaEpisodeServersEdge,
   fetchCombinedDubbedCatalogEdge,
   isMultiQualityWatchHost as isEdgeMultiQualityHost,
   isReliableModernWatchHost,
@@ -1576,6 +1580,45 @@ export class ScraperService {
       return null;
     }
 
+    if (rawId.startsWith('mp__') || rawId.startsWith('sd__')) {
+      const dub = rawId.startsWith('mp__')
+        ? await fetchModablajPlusDetailsByIdEdge(rawId).catch(() => null)
+        : await fetchStarDimaDetailsByIdEdge(rawId).catch(() => null);
+      if (dub) {
+        const grouped = new Map<number, typeof dub.episodes>();
+        for (const ep of dub.episodes) {
+          const s = ep.seasonNumber || 1;
+          if (!grouped.has(s)) grouped.set(s, []);
+          grouped.get(s)!.push(ep);
+        }
+        const seasonsList = Array.from(grouped.entries())
+          .sort((a, b) => a[0] - b[0])
+          .map(([seasonNumber, eps]) => ({
+            seasonId: `${dub.id}_s${seasonNumber}`,
+            seasonTitle: grouped.size > 1 ? `الموسم ${seasonNumber}` : 'الحلقات المدبلجة',
+            title: grouped.size > 1 ? `الموسم ${seasonNumber}` : 'الحلقات المدبلجة',
+            seasonNumber,
+            episodes: eps,
+          }));
+        return {
+          _id: dub.id,
+          title: dub.title,
+          posterUrl: dub.posterUrl,
+          description: dub.description,
+          episodes: dub.episodes,
+          seasonsList,
+          genres: dub.genres || ['مدبلج للعربية'],
+          rating: 8.4,
+          status: dub.status || 'مكتمل',
+          type: 'مدبلج',
+          isDubbed: true,
+          episodesCount: String(dub.episodes.length),
+          releaseYear: dub.year || '2025',
+        };
+      }
+      return null;
+    }
+
     let cleanSlug = rawId;
     if (cleanSlug.includes('__ep__')) {
       cleanSlug = cleanSlug.split('__ep__')[0];
@@ -1931,7 +1974,11 @@ export class ScraperService {
         category: s.category,
       });
 
-      if (rawInput.startsWith('spf_ep__') || rawInput.includes('spacepowerfan.com/')) {
+      if (rawInput.startsWith('mp_ep__')) {
+        directSourceServers = (await extractModablajPlusEpisodeServersEdge(rawInput).catch(() => [])).map(toEpisodeServer);
+      } else if (rawInput.startsWith('sd_ep__') || /stardima\.(?:de|com|app)/i.test(rawInput)) {
+        directSourceServers = (await extractStarDimaEpisodeServersEdge(rawInput).catch(() => [])).map(toEpisodeServer);
+      } else if (rawInput.startsWith('spf_ep__') || rawInput.includes('spacepowerfan.com/')) {
         directSourceServers = (await extractSpacePowerFanEpisodeServersEdge(rawInput).catch(() => [])).map(toEpisodeServer);
         if (isBackupMode && candidateTitles.length > 0) {
           const extraMs = (await extractMySeedEpisodeServersEdge('', [...candidateTitles, `${candidateTitles[0]} مدبلج`], epNum, explicitSeason).catch(() => [])).map(toEpisodeServer);
@@ -1992,7 +2039,13 @@ export class ScraperService {
         resolvedPrimarySlug = mappedAnime.slugs.okanime;
       }
 
-      if (resolvedPrimarySlug && !resolvedPrimarySlug.startsWith('spf__') && !resolvedPrimarySlug.startsWith('egy__')) {
+      if (
+        resolvedPrimarySlug &&
+        !resolvedPrimarySlug.startsWith('spf__') &&
+        !resolvedPrimarySlug.startsWith('egy__') &&
+        !resolvedPrimarySlug.startsWith('mp__') &&
+        !resolvedPrimarySlug.startsWith('sd__')
+      ) {
         pushCandidateTitle(resolvedPrimarySlug.replace(/-/g, ' '));
       }
 

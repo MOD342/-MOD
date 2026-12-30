@@ -63,9 +63,13 @@ export default function NativeVideoGestureLayer({
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
   const [durationSec, setDurationSec] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
+  const [introSkipped, setIntroSkipped] = useState(false);
+  const [overlayVisible, setOverlayVisible] = useState(true);
 
   const hudTimerRef = useRef<number | null>(null);
   const clickTimerRef = useRef<number | null>(null);
+  const overlayHideTimerRef = useRef<number | null>(null);
+  const lastTouchMsRef = useRef<number>(0);
   const lastTapRef = useRef<{ time: number; side: 'left' | 'right' } | null>(null);
   const gestureRef = useRef<{
     active: boolean;
@@ -120,7 +124,19 @@ export default function NativeVideoGestureLayer({
     [],
   );
 
+  const revealOverlayBriefly = useCallback(() => {
+    setOverlayVisible(true);
+    if (overlayHideTimerRef.current) {
+      window.clearTimeout(overlayHideTimerRef.current);
+    }
+    overlayHideTimerRef.current = window.setTimeout(() => {
+      setOverlayVisible(false);
+      overlayHideTimerRef.current = null;
+    }, 3500);
+  }, []);
+
   useEffect(() => {
+    revealOverlayBriefly();
     return () => {
       if (hudTimerRef.current) {
         window.clearTimeout(hudTimerRef.current);
@@ -128,15 +144,21 @@ export default function NativeVideoGestureLayer({
       if (clickTimerRef.current) {
         window.clearTimeout(clickTimerRef.current);
       }
+      if (overlayHideTimerRef.current) {
+        window.clearTimeout(overlayHideTimerRef.current);
+      }
     };
-  }, []);
+  }, [revealOverlayBriefly]);
 
   // Track video playback progress so the Skip Intro button knows when the intro window is active
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+    setIntroSkipped(false);
     const sync = () => {
-      setCurrentTimeSec(Number.isFinite(video.currentTime) ? video.currentTime : 0);
+      const t = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      setCurrentTimeSec(t);
+      if (t < 8) setIntroSkipped(false);
       setDurationSec(Number.isFinite(video.duration) ? video.duration : 0);
       setIsMuted(Boolean(video.muted || video.volume <= 0.001));
     };
@@ -179,7 +201,8 @@ export default function NativeVideoGestureLayer({
         e.stopPropagation();
         e.preventDefault();
       }
-      seekBy(skipIntroSeconds, `تخطي المقدمة +${skipIntroSeconds} ث`);
+      setIntroSkipped(true);
+      seekBy(skipIntroSeconds, `+${skipIntroSeconds} ث`);
     },
     [seekBy, skipIntroSeconds],
   );
@@ -385,6 +408,7 @@ export default function NativeVideoGestureLayer({
       seekBy(g.side === 'right' ? 10 : -10);
     } else {
       lastTapRef.current = { time: now, side: g.side };
+      revealOverlayBriefly();
     }
   };
 
@@ -396,7 +420,8 @@ export default function NativeVideoGestureLayer({
           return found ? `${found.height}p` : 'تلقائي';
         })();
 
-  const inIntroWindow = currentTimeSec <= 360 || durationSec <= 0;
+  const inIntroWindow = !introSkipped && (currentTimeSec <= 360 || durationSec <= 0);
+  const showSkipBtn = inIntroWindow && overlayVisible;
 
   return (
     <>
@@ -412,12 +437,24 @@ export default function NativeVideoGestureLayer({
       <div
         ref={layerRef}
         dir="ltr"
-        onTouchStart={handleTouchStart}
+        onMouseMove={revealOverlayBriefly}
+        onTouchStart={(e) => {
+          lastTouchMsRef.current = Date.now();
+          handleTouchStart(e);
+        }}
         onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchEnd}
+        onTouchEnd={() => {
+          lastTouchMsRef.current = Date.now();
+          handleTouchEnd();
+        }}
+        onTouchCancel={() => {
+          lastTouchMsRef.current = Date.now();
+          handleTouchEnd();
+        }}
         onClick={(e) => {
+          if (Date.now() - lastTouchMsRef.current < 700) return;
           if ((e.nativeEvent as PointerEvent).pointerType === 'touch') return;
+          revealOverlayBriefly();
           if (clickTimerRef.current) window.clearTimeout(clickTimerRef.current);
           clickTimerRef.current = window.setTimeout(() => {
             clickTimerRef.current = null;
@@ -425,6 +462,8 @@ export default function NativeVideoGestureLayer({
           }, 220);
         }}
         onDoubleClick={(e) => {
+          // Guard against synthetic dblclick firing after touch double-tap (which caused +20s/-20s jumps)
+          if (Date.now() - lastTouchMsRef.current < 700) return;
           if (clickTimerRef.current) {
             window.clearTimeout(clickTimerRef.current);
             clickTimerRef.current = null;
@@ -554,28 +593,27 @@ export default function NativeVideoGestureLayer({
           )}
         </div>
 
-        {/* Bottom-left Skip Intro +85s button (reachable above native controls) */}
-        <div
-          dir="rtl"
-          className="absolute bottom-2.5 left-2.5"
-          onTouchStart={(e) => e.stopPropagation()}
-          onTouchEnd={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            onClick={handleSkipIntro}
-            title="اختصار لوحة المفاتيح: S"
-            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-black backdrop-blur-md transition cursor-pointer active:scale-95 border ${
-              inIntroWindow
-                ? 'bg-purple-600/90 hover:bg-purple-500 text-white border-purple-300/40 shadow-lg shadow-purple-900/40'
-                : 'bg-black/55 hover:bg-black/80 text-neutral-200 border-white/15 opacity-75 hover:opacity-100'
-            }`}
+        {/* Bottom-left compact Skip Intro icon + number only (auto-hides & hides after use) */}
+        {showSkipBtn && (
+          <div
+            dir="ltr"
+            className="absolute bottom-2.5 left-2.5"
+            onTouchStart={(e) => e.stopPropagation()}
+            onTouchEnd={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
           >
-            <SkipForward size={13} />
-            <span>تخطي المقدمة +{skipIntroSeconds} ث</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={handleSkipIntro}
+              title={`تخطي المقدمة +${skipIntroSeconds} ث`}
+              aria-label={`تخطي المقدمة +${skipIntroSeconds} ث`}
+              className="flex items-center gap-1 rounded-xl bg-purple-600/90 hover:bg-purple-500 px-2.5 py-1.5 text-xs font-black text-white backdrop-blur-md transition cursor-pointer active:scale-95 border border-purple-300/40 shadow-lg shadow-purple-900/40"
+            >
+              <SkipForward size={13} />
+              <span>+{skipIntroSeconds}</span>
+            </button>
+          </div>
+        )}
       </div>
     </>
   );

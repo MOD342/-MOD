@@ -17,9 +17,11 @@ import {
 import { Capacitor } from '@capacitor/core';
 import ViewportPortal from './ViewportPortal';
 import AdScriptRunner from './AdScriptRunner';
+import RemoteAdSlot from './RemoteAdSlot';
 import { openExternalUrl } from '../utils/externalNavigation';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { showStartIoRewardedVideo } from '../services/startIoService';
+import { useRemoteAdsConfig } from '../services/remoteAdsService';
 
 export interface MonetizationConfig {
   mode: 'startio' | 'simulation' | 'direct_link' | 'script' | 'hybrid';
@@ -105,6 +107,7 @@ export default function RewardedVideoAdModal({
   closeButtonLabel
 }: RewardedVideoAdModalProps) {
   const display = useDeviceDisplay();
+  const remoteAds = useRemoteAdsConfig();
   const baseDuration = Math.max(30, Number(monetization.stayTime) || 30);
 
   const [effectiveDuration, setEffectiveDuration] = useState(baseDuration);
@@ -131,7 +134,9 @@ export default function RewardedVideoAdModal({
   }, [onClose]);
 
   const sponsorUrl =
-    monetization.backupDirectLinkUrl && watchedToday % 2 === 1
+    remoteAds.enabled && remoteAds.directLinkUrl
+      ? remoteAds.directLinkUrl
+      : monetization.backupDirectLinkUrl && watchedToday % 2 === 1
       ? monetization.backupDirectLinkUrl
       : monetization.directLinkUrl;
 
@@ -140,10 +145,18 @@ export default function RewardedVideoAdModal({
       ? monetization.customAds[watchedToday % monetization.customAds.length]
       : null;
 
+  const hasRemoteRewardedBanner =
+    remoteAds.enabled &&
+    remoteAds.provider !== 'off' &&
+    remoteAds.provider !== 'startio' &&
+    remoteAds.placements.rewardedModal &&
+    Boolean((remoteAds.banner300Code || remoteAds.nativeBannerCode || '').trim());
+
   const activeVideoSrc = resolvedVideoUrl || monetization.videoAdUrl || '';
   const hasScriptBanner =
-    (monetization.mode === 'script' || monetization.mode === 'hybrid') &&
-    Boolean(monetization.scriptCode?.trim());
+    hasRemoteRewardedBanner ||
+    ((monetization.mode === 'script' || monetization.mode === 'hybrid') &&
+      Boolean(monetization.scriptCode?.trim()));
   const shouldEmbedSponsorFrame =
     !activeVideoSrc &&
     !hasScriptBanner &&
@@ -191,8 +204,10 @@ export default function RewardedVideoAdModal({
     let cancelled = false;
 
     const initInAppAd = async () => {
-      // 1. Try Native Android Rewarded Ad SDK (Start.io first, then Capacitor AdMob plugin or custom AndroidNativeBridge)
-      if (Capacitor.isNativePlatform()) {
+      // 1. Try Native Android Rewarded Ad SDK only when remote provider allows Start.io ('startio' or 'hybrid')
+      const allowStartIoAttempt =
+        remoteAds.provider === 'startio' || remoteAds.provider === 'hybrid';
+      if (Capacitor.isNativePlatform() && allowStartIoAttempt) {
         if (monetization.startIoEnabled !== false && monetization.startIoRewardedEnabled !== false) {
           const startedStartIo = await new Promise<boolean>((resolve) => {
             let displayed = false;
@@ -330,6 +345,7 @@ export default function RewardedVideoAdModal({
     monetization.startIoAppId,
     monetization.startIoRewardedEnabled,
     monetization.vastTagUrl,
+    remoteAds.provider,
     grantRewardOnce,
   ]);
 
@@ -657,7 +673,7 @@ export default function RewardedVideoAdModal({
                     )}
                   </div>
                 ) : hasScriptBanner ? (
-                  /* In-App Script / Native Banner / 300x250 Ad Container directly inside the modal */
+                  /* In-App Remote Adsterra 300x250 / Script / Native Banner Container directly inside the modal */
                   <div className="w-full max-w-3xl bg-[#111116]/95 rounded-2xl p-4 sm:p-5 space-y-3 text-center shadow-2xl backdrop-blur-md">
                     <div className="flex items-center justify-between gap-2 text-xs font-bold text-amber-400">
                       <div className="flex items-center gap-2">
@@ -666,12 +682,33 @@ export default function RewardedVideoAdModal({
                       </div>
                       <span className="text-[11px] text-zinc-400 tabular-nums">+{expectedCoins} كوينز عند الاكتمال</span>
                     </div>
-                    <div className="min-h-[250px] max-h-[60vh] overflow-y-auto flex items-center justify-center bg-zinc-950/90 rounded-xl p-3">
-                      <AdScriptRunner scriptCode={monetization.scriptCode} />
+                    <div className="min-h-[260px] max-h-[60vh] overflow-y-auto flex items-center justify-center bg-zinc-950/90 rounded-xl p-3">
+                      {hasRemoteRewardedBanner ? (
+                        <RemoteAdSlot
+                          slot={remoteAds.banner300Code?.trim() ? 'banner300' : 'native'}
+                          placement="rewardedModal"
+                          hideLabel
+                          forceShow
+                        />
+                      ) : (
+                        <AdScriptRunner scriptCode={monetization.scriptCode} />
+                      )}
                     </div>
-                    <p className="text-[11px] text-zinc-400">
-                      يستمر العداد التنازلي تلقائياً داخل التطبيق دون انتقال إلى المتصفح الخارجي.
-                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-3">
+                      <p className="text-[11px] text-zinc-400">
+                        يستمر العداد التنازلي تلقائياً داخل التطبيق دون انتقال إلى المتصفح الخارجي.
+                      </p>
+                      {sponsorUrl && /^https?:\/\//i.test(sponsorUrl) && (
+                        <button
+                          type="button"
+                          onClick={() => openExternalUrl(sponsorUrl)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px] font-bold transition cursor-pointer"
+                        >
+                          <ExternalLink size={12} />
+                          <span>زيارة عرض الراعي</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ) : shouldEmbedSponsorFrame ? (
                   /* In-App Sandboxed Sponsor Frame (loads sponsor inside app without opening browser!) */

@@ -588,22 +588,27 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
       if (lockedHints > 0) {
         base.lockedCount = Math.min(chLinks.length || lockedHints, lockedHints);
       }
-      if (chLinks.length > 0) {
+      if (chLinks.length > 0 && !( !customFetcher && !source.enabled )) {
         base.stageReached = 'items';
         const chRes = await fetchStep(chLinks[0], { ...headers, Referer: sampleWorkUrl }, timeoutMs);
         if (chRes.ok && chRes.text) {
           const rcIdx = chRes.text.indexOf('reading-content');
           const slice = rcIdx >= 0 ? chRes.text.slice(rcIdx, rcIdx + 120000) : chRes.text;
           const imgs = new Set<string>();
-          for (const im of slice.matchAll(/<img[^>]+(?:data-src|data-lazy-src|data-cfsrc|src)=["'](https?:\/\/[^"']+)["']/gi)) {
-            const s = im[1].trim();
-            if (!/logo|avatar|discord|banner|favicon|spinner|loading|gravatar|ads|emoji|icon/i.test(s)) {
-              imgs.add(s);
-            }
+          for (const im of slice.matchAll(/<img[^>]+(?:data-src|data-lazy-src|data-cfsrc|data-full-url|src)=["']([^"']+)["']/gi)) {
+            let s = im[1].trim();
+            if (!s || s.startsWith('data:')) continue;
+            if (s.startsWith('//')) s = `https:${s}`;
+            else if (s.startsWith('/')) s = `${r.finalOrigin || origin}${s}`;
+            if (!/^https?:\/\//i.test(s)) continue;
+            if (/logo|avatar|discord|banner|favicon|spinner|loading|gravatar|ads|emoji|icon|thumb|cover|poster/i.test(s)) continue;
+            imgs.add(s);
           }
           base.samplePagesCount = imgs.size;
           if (imgs.size > 0) base.stageReached = 'servers_or_pages';
         }
+      } else if (chLinks.length > 0) {
+        base.stageReached = 'items';
       }
       if (lockedHints > 0) {
         base.note = `${base.note ? `${base.note} · ` : ''}الموقع يحتوي على فصول مقفلة/مدفوعة`;
@@ -647,6 +652,147 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
   };
 
   const headers = defaultHeadersForSource(source, origin);
+
+  // Special case: ModablajPlus (public Supabase REST catalog + direct HLS 1080p streams)
+  if (source.id === 'modablajplus') {
+    const anonKey =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ5eXd1b3p2d2puaXhxcWh2eHBlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjUwMzQzMTYsImV4cCI6MjA4MDYxMDMxNn0.1qanm30qXBh-prN-klV9PWQZFByid9Q_smeXigLySVk';
+    const restBase = origin.includes('supabase.co') ? origin : 'https://byywuozvwjnixqqhvxpe.supabase.co';
+    const sbHeaders = {
+      ...headers,
+      Accept: 'application/json',
+      apikey: anonKey,
+      Authorization: `Bearer ${anonKey}`,
+      Prefer: 'count=exact',
+    };
+    const r = await fetchStep(
+      `${restBase}/rest/v1/animes?select=id,title,seasons(id)&published=eq.true&approval_status=eq.approved&limit=5`,
+      sbHeaders,
+      timeoutMs,
+    );
+    base.status = r.status;
+    base.latencyMs = r.latencyMs;
+    base.finalOrigin = r.finalOrigin;
+    base.cloudflareChallenge = r.cfChallenge;
+    base.reachable = r.status > 0;
+    if (!r.ok || !r.text) {
+      base.error = r.cfChallenge ? 'حماية Cloudflare JS Challenge' : r.error || `HTTP ${r.status}`;
+      base.stageReached = r.cfChallenge ? 'blocked' : 'unreachable';
+      return base;
+    }
+    base.stageReached = 'home';
+    try {
+      const list = JSON.parse(r.text);
+      if (Array.isArray(list) && list.length > 0) {
+        base.worksCount = list.length;
+        base.stageReached = 'works';
+        const first = list.find((a: any) => Array.isArray(a?.seasons) && a.seasons.length > 0) || list[0];
+        base.sampleWorkTitle = String(first?.title || '');
+        const seasonId = first?.seasons?.[0]?.id;
+        if (seasonId) {
+          const epRes = await fetchStep(
+            `${restBase}/rest/v1/episodes?season_id=eq.${encodeURIComponent(seasonId)}&published=eq.true&select=id&limit=100`,
+            sbHeaders,
+            timeoutMs,
+          );
+          if (epRes.ok && epRes.text) {
+            const eps = JSON.parse(epRes.text);
+            if (Array.isArray(eps) && eps.length > 0) {
+              base.episodesOrChaptersCount = eps.length;
+              base.stageReached = 'items';
+              const srcRes = await fetchStep(
+                `${restBase}/rest/v1/episode_sources?episode_id=eq.${encodeURIComponent(eps[0].id)}&select=source_url,source_type`,
+                sbHeaders,
+                timeoutMs,
+              );
+              if (srcRes.ok && srcRes.text) {
+                const srcs = JSON.parse(srcRes.text);
+                if (Array.isArray(srcs) && srcs.length > 0) {
+                  base.watchServersCount = srcs.length;
+                  base.stageReached = 'servers_or_pages';
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (err: any) {
+      base.error = err?.message || 'استجابة JSON غير صالحة';
+    }
+    base.ok = base.worksCount > 0 && (base.watchServersCount || 0) > 0;
+    base.note = 'Supabase REST API (مكتبة مدبلجة + روابط HLS 1080p)';
+    return base;
+  }
+
+  // Special case: StarDima (DooPlay WordPress + doo_player_ajax base64 embed)
+  if (source.id === 'stardima') {
+    const r = await fetchStep(`${origin}/watch/tvshows/`, headers, timeoutMs);
+    base.status = r.status;
+    base.latencyMs = r.latencyMs;
+    base.finalOrigin = r.finalOrigin;
+    base.cloudflareChallenge = r.cfChallenge;
+    base.reachable = r.status > 0;
+    base.note = extractNoteIfRedirected(origin, r.finalOrigin);
+    if (!r.ok) {
+      base.error = r.cfChallenge ? 'حماية Cloudflare JS Challenge' : r.error || `HTTP ${r.status}`;
+      base.stageReached = r.cfChallenge ? 'blocked' : 'unreachable';
+      return base;
+    }
+    base.stageReached = 'home';
+    const showLinks = uniqueMatches(
+      r.text,
+      /href=["'](https?:\/\/[^"']+\/watch\/tvshows\/[^"'/?#]+\/?)["']/gi,
+      40,
+    ).filter((u) => !/\/(?:page|feed)\//i.test(u));
+    base.worksCount = showLinks.length;
+    if (showLinks.length > 0) {
+      base.stageReached = 'works';
+      base.sampleUrl = showLinks[0];
+      const sRes = await fetchStep(showLinks[0], headers, timeoutMs);
+      if (sRes.ok && sRes.text) {
+        base.sampleWorkTitle = stripTags(sRes.text.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
+        const eps = uniqueMatches(
+          sRes.text,
+          /href=["'](https?:\/\/[^"']+\/watch\/episodes\/[^"'?#]+\/?)["']/gi,
+          100,
+        );
+        base.episodesOrChaptersCount = eps.length;
+        if (eps.length > 0) {
+          base.stageReached = 'items';
+          const epRes = await fetchStep(eps[0], headers, timeoutMs);
+          if (epRes.ok && epRes.text) {
+            const optMatch = epRes.text.match(
+              /data-type=["']([^"']+)["']\s+data-post=["'](\d+)["']\s+data-nume=["']([^"']+)["']/i,
+            );
+            if (optMatch) {
+              const ajaxRes = await fetchStep(
+                `${origin}/watch/wp-admin/admin-ajax.php`,
+                {
+                  ...headers,
+                  Referer: eps[0],
+                  'X-Requested-With': 'XMLHttpRequest',
+                  'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                },
+                timeoutMs,
+                {
+                  method: 'POST',
+                  body: `action=doo_player_ajax&post=${encodeURIComponent(optMatch[2])}&nume=${encodeURIComponent(optMatch[3])}&type=${encodeURIComponent(optMatch[1])}`,
+                },
+              );
+              if (ajaxRes.ok && ajaxRes.text && /embed_url/i.test(ajaxRes.text)) {
+                const allOpts = epRes.text.match(/dooplay_player_option/gi)?.length || 1;
+                base.watchServersCount = allOpts;
+                base.stageReached = 'servers_or_pages';
+              }
+            }
+          }
+        }
+      }
+    }
+    base.ok = base.worksCount > 0 && (base.watchServersCount || 0) > 0;
+    base.note = `${base.note ? `${base.note} · ` : ''}DooPlay WP + doo_player_ajax (سيرفرات base64)`;
+    return base;
+  }
 
   // Special case: EgyDead dubbed/anime section uses POST View=1 for servers!
   if (source.id === 'egydead') {
@@ -787,10 +933,11 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
   base.episodesOrChaptersCount = epLinks.length;
   if (base.worksCount > 0) base.stageReached = 'works';
 
+  const maxEpProbes = customFetcher ? 3 : 1;
   const epCandidates = epLinks.filter((u) => !/(?:trailer|teaser|promo|pv|اعلان|إعلان)/i.test(decodePath(u)));
   const orderedEpCandidates = epCandidates.length > 0 ? epCandidates : epLinks;
-  let sampleEpUrls: string[] = orderedEpCandidates.slice(0, 3);
-  if (sampleEpUrls.length === 0 && animeLinks.length > 0) {
+  let sampleEpUrls: string[] = orderedEpCandidates.slice(0, maxEpProbes);
+  if (sampleEpUrls.length === 0 && animeLinks.length > 0 && (customFetcher || source.enabled)) {
     base.sampleUrl = animeLinks[0];
     const aRes = await fetchStep(animeLinks[0], headers, timeoutMs);
     if (aRes.ok && aRes.text) {
@@ -812,7 +959,7 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
       const innerEps = Array.from(innerSet).slice(0, 60);
       base.episodesOrChaptersCount = innerEps.length;
       if (innerEps.length > 0) {
-        sampleEpUrls = innerEps.slice(0, 3);
+        sampleEpUrls = innerEps.slice(0, maxEpProbes);
         base.stageReached = 'items';
       }
     }
@@ -923,8 +1070,10 @@ export async function runDeepSourcesDiagnostics(options?: {
             checkedAtMs: Date.now(),
           } satisfies SourceDeepTestResult;
         }
+        // Stay well under Cloudflare Workers' 50-subrequest limit during bulk server diagnostics
+        const maxOrigins = options?.fetcher ? 3 : (options?.sourceId ? 2 : 1);
         let lastRes: SourceDeepTestResult | null = null;
-        for (const origin of candidateOrigins.slice(0, 3)) {
+        for (const origin of candidateOrigins.slice(0, maxOrigins)) {
           const res =
             src.category === 'manga'
               ? await testMangaSourceDeep(src, origin, timeoutMs, options?.fetcher)

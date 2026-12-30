@@ -249,6 +249,8 @@ export const AdminPlatformTab: React.FC = () => {
     setStartIoBannerEnabled,
     startIoPlacements,
     setStartIoPlacements,
+    remoteAdsConfig,
+    setRemoteAdsConfig,
     scriptCode,
     setScriptCode,
     requireClickVerification,
@@ -1784,11 +1786,210 @@ export const AdminPlatformTab: React.FC = () => {
                 </div>
               )}
 
-              {/* PANEL 3: Web / Fallback Ad Sources */}
+              {/* PANEL 3: Web / Fallback & Remote Adsterra Sources */}
               {adsSubTab === "fallback" && (
                 <div className="bg-[#121215] rounded-2xl p-5 sm:p-6 space-y-5">
-                  <div className="max-w-md">
-                    <label className="block text-xs text-zinc-300 font-bold mb-1.5">مصدر العرض الافتراضي / الاحتياطي</label>
+                  {remoteAdsConfig && setRemoteAdsConfig && (
+                    <div className="rounded-2xl bg-zinc-950/85 p-4 sm:p-5 space-y-4 border border-amber-500/20">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-black text-white">
+                            إدارة الإعلانات عن بُعد (Adsterra / أي مزوّد)
+                          </h3>
+                          <p className="text-[11px] text-zinc-400 mt-0.5">
+                            أي تعديل أو تبديل مزوّد هنا يُطبّق فوراً على التطبيق بدون إعادة بناء الـ APK
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRemoteAdsConfig((prev: any) => ({
+                              ...prev,
+                              enabled: !prev.enabled,
+                            }))
+                          }
+                          className={`px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+                            remoteAdsConfig.enabled
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-zinc-800 text-zinc-400"
+                          }`}
+                        >
+                          {remoteAdsConfig.enabled ? "مفعّل" : "متوقف"}
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                        <div>
+                          <label className="block text-xs text-zinc-300 font-bold mb-1.5">
+                            مزوّد الإعلانات النشط
+                          </label>
+                          <select
+                            value={remoteAdsConfig.provider}
+                            onChange={e =>
+                              setRemoteAdsConfig((prev: any) => ({
+                                ...prev,
+                                provider: e.target.value,
+                                enabled: e.target.value !== "off",
+                              }))
+                            }
+                            className="w-full min-h-[42px] bg-zinc-900 rounded-xl px-3 text-xs text-white font-bold focus:outline-none focus:ring-1 focus:ring-amber-500"
+                          >
+                            <option value="adsterra">Adsterra / أكواد الويب عن بُعد (الحالي)</option>
+                            <option value="hybrid">هجين: Start.io أولاً ثم Adsterra</option>
+                            <option value="startio">Start.io فقط</option>
+                            <option value="custom">أكواد مزوّد مخصّص</option>
+                            <option value="off">إيقاف كل الإعلانات مؤقتاً</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs text-zinc-300 font-bold mb-1.5">
+                            نطاق إطار الإعلان (الدومين المسجّل بالشبكة)
+                          </label>
+                          <input
+                            type="text"
+                            dir="ltr"
+                            value={remoteAdsConfig.frameOrigin || ""}
+                            onChange={e =>
+                              setRemoteAdsConfig((prev: any) => ({
+                                ...prev,
+                                frameOrigin: e.target.value,
+                              }))
+                            }
+                            placeholder="https://mod.z-mod342.workers.dev"
+                            className="w-full min-h-[42px] bg-zinc-900 rounded-xl px-3 text-xs text-white font-mono focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        {[
+                          { key: "homeBanner", label: "بانر الرئيسية 320×50" },
+                          { key: "mangaBanner", label: "بانر المانجا 320×50" },
+                          { key: "homeNative", label: "إعلان Native وسط الرئيسية" },
+                          { key: "rewardedModal", label: "إعلان المكافأة 300×250" },
+                        ].map(p => {
+                          const on = remoteAdsConfig.placements?.[p.key] !== false;
+                          return (
+                            <button
+                              key={p.key}
+                              type="button"
+                              onClick={() =>
+                                setRemoteAdsConfig((prev: any) => ({
+                                  ...prev,
+                                  placements: {
+                                    ...prev.placements,
+                                    [p.key]: !on,
+                                  },
+                                }))
+                              }
+                              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                                on
+                                  ? "bg-amber-500/20 text-amber-300"
+                                  : "bg-zinc-900 text-zinc-500"
+                              }`}
+                            >
+                              {on ? "✓ " : "✕ "}
+                              {p.label}
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRemoteAdsConfig((prev: any) => ({
+                              ...prev,
+                              useWorkerFrame: !prev.useWorkerFrame,
+                            }))
+                          }
+                          className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                            remoteAdsConfig.useWorkerFrame
+                              ? "bg-sky-500/20 text-sky-300"
+                              : "bg-zinc-900 text-zinc-400"
+                          }`}
+                        >
+                          {remoteAdsConfig.useWorkerFrame ? "عرض عبر Worker Frame" : "عرض مباشر srcDoc"}
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 pt-2 border-t border-white/8">
+                        <div className="space-y-1.5">
+                          <label className="block text-[11px] text-zinc-300 font-bold">
+                            1) كود Native Banner (وسط الرئيسية)
+                          </label>
+                          <textarea
+                            rows={3}
+                            dir="ltr"
+                            value={remoteAdsConfig.nativeBannerCode || ""}
+                            onChange={e =>
+                              setRemoteAdsConfig((prev: any) => ({
+                                ...prev,
+                                nativeBannerCode: e.target.value,
+                              }))
+                            }
+                            className="w-full bg-zinc-900 rounded-xl p-2.5 text-[11px] text-white font-mono focus:outline-none resize-y"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="block text-[11px] text-zinc-300 font-bold">
+                            2) كود Banner 320×50 (الرئيسية والمانجا)
+                          </label>
+                          <textarea
+                            rows={3}
+                            dir="ltr"
+                            value={remoteAdsConfig.banner320Code || ""}
+                            onChange={e =>
+                              setRemoteAdsConfig((prev: any) => ({
+                                ...prev,
+                                banner320Code: e.target.value,
+                              }))
+                            }
+                            className="w-full bg-zinc-900 rounded-xl p-2.5 text-[11px] text-white font-mono focus:outline-none resize-y"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="block text-[11px] text-zinc-300 font-bold">
+                            3) كود Banner 300×250 (شاشة المكافأة)
+                          </label>
+                          <textarea
+                            rows={3}
+                            dir="ltr"
+                            value={remoteAdsConfig.banner300Code || ""}
+                            onChange={e =>
+                              setRemoteAdsConfig((prev: any) => ({
+                                ...prev,
+                                banner300Code: e.target.value,
+                              }))
+                            }
+                            className="w-full bg-zinc-900 rounded-xl p-2.5 text-[11px] text-white font-mono focus:outline-none resize-y"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="block text-[11px] text-zinc-300 font-bold">
+                            4) رابط Direct Link / Smartlink (اختياري بزر داخل المكافأة)
+                          </label>
+                          <input
+                            type="text"
+                            dir="ltr"
+                            value={remoteAdsConfig.directLinkUrl || ""}
+                            onChange={e =>
+                              setRemoteAdsConfig((prev: any) => ({
+                                ...prev,
+                                directLinkUrl: e.target.value,
+                              }))
+                            }
+                            placeholder="https://..."
+                            className="w-full min-h-[42px] bg-zinc-900 rounded-xl px-3 text-xs text-white font-mono focus:outline-none"
+                          />
+                          <p className="text-[10px] text-zinc-500">
+                            اضغط «حفظ الإعدادات» بالأعلى لتطبيق أي تغيير على كل الأجهزة فوراً.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="max-w-md pt-2 border-t border-white/8">
+                    <label className="block text-xs text-zinc-300 font-bold mb-1.5">مصدر العرض الافتراضي / الاحتياطي (لشاشة المكافأة)</label>
                     <select
                       value={monetizationMode}
                       onChange={e => setMonetizationMode(e.target.value as any)}

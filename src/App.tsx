@@ -48,6 +48,7 @@ import {
   maybeShowStartIoAppOpenOncePerDay,
   showStartIoInterstitial,
 } from './services/startIoService';
+import { fetchRemoteAdsConfigFromFirestore } from './services/remoteAdsService';
 
 const ExploreView = lazyWithRetry(VIEW_IMPORTERS.ExploreView, 'ExploreView');
 const CommunityView = lazyWithRetry(VIEW_IMPORTERS.CommunityView, 'CommunityView');
@@ -871,6 +872,7 @@ export default function App() {
   // تفعيل وضع ملء الشاشة الأصلي في أندرويد (Capacitor StatusBar) مع قراءة أبعاد النتوء والشاشة
   useEffect(() => {
     applyViewportAndCutoutMetrics();
+    void fetchRemoteAdsConfigFromFirestore().catch(() => {});
     if (!Capacitor.isNativePlatform()) return;
     syncPersonalizedAdsConsentToNative(getPersonalizedAdsEnabled());
     void fetchStartIoConfigFromFirestore()

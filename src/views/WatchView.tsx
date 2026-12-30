@@ -2884,7 +2884,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                  </div>
                )}
 
-               <div className="grid gap-2 max-h-[420px] overflow-y-auto pr-1">
+               <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 gap-2 max-h-[420px] overflow-y-auto pr-1">
                  {currentSeasonEpisodes
                    .filter((ep: any) => {
                      if (!episodeSearchQuery.trim()) return true;
@@ -2894,29 +2894,24 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
                    .map((ep: any, idx: number) => {
                      const isActive = ep.id === episode?.id || (String(ep.num) === String(episode?.num) && Number(ep.seasonNumber || 1) === Number(episode?.seasonNumber || 1));
                      return (
-                       <button 
+                       <button
                          key={`${ep.id}-${idx}`}
+                         type="button"
                          onClick={() => setEpisode(ep)}
-                         className={`flex items-center justify-between p-3.5 rounded-xl transition-all duration-200 cursor-pointer ${isActive ? 'bg-purple-900/20 border-purple-500/50 ring-1 ring-purple-500/50 shadow-[0_0_15px_rgba(168,85,247,0.15)]' : 'bg-neutral-900/30 border-neutral-800/50 hover:bg-neutral-800/80 hover:border-neutral-700'}`}
+                         title={ep.title || `الحلقة ${ep.num}`}
+                         className={`relative flex flex-col items-center justify-center min-h-[56px] px-2 py-2.5 rounded-xl border transition-all duration-200 cursor-pointer active:scale-95 ${
+                           isActive
+                             ? 'bg-purple-600/25 border-purple-500/70 ring-1 ring-purple-500/60 text-white shadow-[0_0_15px_rgba(168,85,247,0.2)]'
+                             : 'bg-neutral-900/50 border-neutral-800/70 text-neutral-200 hover:bg-neutral-800/80 hover:border-neutral-600'
+                         }`}
                        >
-                         <div className="flex items-center gap-3">
-                           <div className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${isActive ? 'bg-purple-600 text-white shadow-md' : 'bg-neutral-800 text-neutral-400'}`}>
-                             <Play size={14} fill={isActive ? "currentColor" : "none"} />
-                           </div>
-                           <div className="text-right">
-                             <h4 className={`font-bold text-sm ${isActive ? 'text-purple-50' : 'text-neutral-200'}`}>
-                               {ep.title || `الحلقة ${ep.num}`}
-                             </h4>
-                             <span className="text-[10px] text-neutral-400">
-                               {anime?.seasonsList?.length > 1 ? `الموسم ${watchSeasonNum} • ` : ''}الحلقة {ep.num} مترجمة للعربية
-                             </span>
-                           </div>
-                         </div>
                          {isActive && (
-                           <span className="text-[10px] font-black bg-purple-600/20 text-purple-300 px-2.5 py-1 rounded-lg">
-                             قيد التشغيل الآن
-                           </span>
+                           <Play size={10} fill="currentColor" className="absolute top-1.5 right-1.5 text-purple-300" />
                          )}
+                         <span className="text-sm font-black tabular-nums">{ep.num ?? idx + 1}</span>
+                         <span className={`text-[9px] font-bold truncate max-w-full ${isActive ? 'text-purple-200' : 'text-neutral-500'}`}>
+                           {isActive ? 'قيد التشغيل' : 'حلقة'}
+                         </span>
                        </button>
                      );
                    })}

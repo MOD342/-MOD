@@ -842,7 +842,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
       };
 
       // Wave 1 (fast priority metadata): fetch title, poster, banner, story, details, seasons, recs & initial chars/pics without waiting for Arabic episode scrapers
-      const isDirectDubbed = String(id).startsWith('spf__') || String(id).startsWith('egy__');
+      const isDirectDubbed =
+        String(id).startsWith('spf__') ||
+        String(id).startsWith('egy__') ||
+        String(id).startsWith('mp__') ||
+        String(id).startsWith('sd__');
       if (!hasCachedData && !forceBypass && !isDirectDubbed && id !== 'random') {
         const metaQs = new URLSearchParams({ mode: 'meta' });
         if (hint?.title) metaQs.set('title', hint.title);

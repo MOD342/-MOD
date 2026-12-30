@@ -55,6 +55,10 @@ import {
   fetchEgyDeadDetailsBySlugEdge,
   extractEgyDeadEpisodeServersEdge,
   extractEgyDeadSubbedEpisodeServersEdge,
+  fetchModablajPlusDetailsByIdEdge,
+  extractModablajPlusEpisodeServersEdge,
+  fetchStarDimaDetailsByIdEdge,
+  extractStarDimaEpisodeServersEdge,
   fetchCombinedDubbedCatalogEdge,
   decodeBase64Utf8Edge,
   checkUqloadIsDeadOrPromoEdge,
@@ -119,6 +123,8 @@ function inferEdgeKnownSourceId(hostname: string): string {
   if (h.includes('animerco')) return 'animerco';
   if (h.includes('spacepowerfan')) return 'spacepowerfan';
   if (h.includes('egydead')) return 'egydead';
+  if (h.includes('modablajplus') || h.includes('byywuozvwjnixqqhvxpe')) return 'modablajplus';
+  if (h.includes('stardima')) return 'stardima';
   if (h.includes('witanime')) return 'witanime';
   if (h.includes('anime3rb')) return 'anime3rb';
   if (h.includes('mangatime')) return 'mangatime';
@@ -1966,7 +1972,11 @@ export async function handleEdgeAnimeDetails(
   const kitsuPrefixedId = kitsuPrefixedMatch ? kitsuPrefixedMatch[1] : '';
   const isPureNum = !alPrefixedId && !kitsuPrefixedId && /^\d+$/.test(cleanIdPart);
   const numId = isPureNum ? Number(cleanIdPart) : 0;
-  const isDirectDubbed = cleanIdPart.startsWith('spf__') || cleanIdPart.startsWith('egy__');
+  const isDirectDubbed =
+    cleanIdPart.startsWith('spf__') ||
+    cleanIdPart.startsWith('egy__') ||
+    cleanIdPart.startsWith('mp__') ||
+    cleanIdPart.startsWith('sd__');
   const slugHint = (reqUrl?.searchParams.get('slug') || '').trim();
   const titleHint = normalizeConfusableLatin((reqUrl?.searchParams.get('title') || '').trim());
   const alIdHint = Number(reqUrl?.searchParams.get('alId') || 0) || alPrefixedId;
@@ -2034,7 +2044,11 @@ export async function handleEdgeAnimeDetails(
         media = await searchEdgeAniListMediaByQuery(titleHint, EDGE_MEDIA_DETAILS_FRAGMENT, 'ANIME').catch(() => null);
       }
     } else if (isDirectDubbed) {
-      directDubbedData = cleanIdPart.startsWith('spf__')
+      directDubbedData = cleanIdPart.startsWith('mp__')
+        ? await fetchModablajPlusDetailsByIdEdge(cleanIdPart).catch(() => null)
+        : cleanIdPart.startsWith('sd__')
+        ? await fetchStarDimaDetailsByIdEdge(cleanIdPart).catch(() => null)
+        : cleanIdPart.startsWith('spf__')
         ? await fetchSpacePowerFanDetailsBySlugEdge(cleanIdPart).catch(() => null)
         : await fetchEgyDeadDetailsBySlugEdge(cleanIdPart).catch(() => null);
       if (directDubbedData?.title) {
@@ -3505,6 +3519,30 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
       (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || ''),
     ).length;
 
+  if (rawInput.startsWith('mp_ep__')) {
+    const mpServers = await extractModablajPlusEpisodeServersEdge(rawInput).catch(() => []);
+    return finalizeAndRespond(
+      mpServers.map((s) => ({
+        serverName: s.serverName,
+        url: s.url,
+        type: (s.type === 'direct' || s.type === 'hls' ? 'direct' : 'iframe') as 'direct' | 'iframe',
+        quality: s.quality,
+        category: s.category,
+      })),
+    );
+  }
+  if (rawInput.startsWith('sd_ep__')) {
+    const sdServers = await extractStarDimaEpisodeServersEdge(rawInput).catch(() => []);
+    return finalizeAndRespond(
+      sdServers.map((s) => ({
+        serverName: s.serverName,
+        url: s.url,
+        type: (s.type === 'direct' || s.type === 'hls' ? 'direct' : 'iframe') as 'direct' | 'iframe',
+        quality: s.quality,
+        category: s.category,
+      })),
+    );
+  }
   if (rawInput.startsWith('spf_ep__')) {
     const spfServers = await extractSpacePowerFanEpisodeServersEdge(rawInput).catch(() => []);
     return finalizeAndRespond(

@@ -53,6 +53,12 @@ import {
   saveCachedStartIoConfig,
   type StartIoPlacements,
 } from '../services/startIoService';
+import {
+  DEFAULT_REMOTE_ADS_CONFIG,
+  normalizeRemoteAdsConfig,
+  saveCachedRemoteAdsConfig,
+  type RemoteAdsConfig,
+} from '../services/remoteAdsService';
 import { notificationsService } from '../services/notificationsService';
 import { Recommendation } from '../services/animeInteractionService';
 import { auth, db } from '../firebase';
@@ -306,6 +312,7 @@ export default function AdminDashboardView({
   const [startIoInterstitialEnabled, setStartIoInterstitialEnabled] = useState(true);
   const [startIoBannerEnabled, setStartIoBannerEnabled] = useState(true);
   const [startIoPlacements, setStartIoPlacements] = useState<StartIoPlacements>({ ...DEFAULT_STARTIO_PLACEMENTS });
+  const [remoteAdsConfig, setRemoteAdsConfig] = useState<RemoteAdsConfig>({ ...DEFAULT_REMOTE_ADS_CONFIG });
   const [scriptCode, setScriptCode] = useState('');
   const [requireClickVerification, setRequireClickVerification] = useState(true);
   const [adCooldownSeconds, setAdCooldownSeconds] = useState(20);
@@ -575,6 +582,9 @@ export default function AdminDashboardView({
           if (monCfg.startIoBannerEnabled !== undefined) setStartIoBannerEnabled(Boolean(monCfg.startIoBannerEnabled));
           if (monCfg.startIoPlacements && typeof monCfg.startIoPlacements === 'object') {
             setStartIoPlacements(normalizeStartIoPlacements(monCfg.startIoPlacements));
+          }
+          if (monCfg.remoteAds && typeof monCfg.remoteAds === 'object') {
+            setRemoteAdsConfig(normalizeRemoteAdsConfig(monCfg.remoteAds));
           }
           if (monCfg.scriptCode !== undefined) setScriptCode(monCfg.scriptCode);
           if (monCfg.requireClickVerification !== undefined) setRequireClickVerification(Boolean(monCfg.requireClickVerification));
@@ -1910,9 +1920,13 @@ export default function AdminDashboardView({
         donateTelegramUrl,
         updatedAt,
       };
+      const nextRemoteAds: RemoteAdsConfig = normalizeRemoteAdsConfig({
+        ...remoteAdsConfig,
+        version: (Number(remoteAdsConfig.version) || 1) + 1,
+      });
       const monPayload = {
         mode: monetizationMode,
-        directLinkUrl,
+        directLinkUrl: nextRemoteAds.directLinkUrl || directLinkUrl,
         backupDirectLinkUrl,
         videoAdUrl,
         vastTagUrl,
@@ -1924,6 +1938,7 @@ export default function AdminDashboardView({
         startIoInterstitialEnabled,
         startIoBannerEnabled,
         startIoPlacements,
+        remoteAds: nextRemoteAds,
         scriptCode,
         requireClickVerification,
         cooldownSeconds: adCooldownSeconds,
@@ -1956,6 +1971,8 @@ export default function AdminDashboardView({
           startIoBannerEnabled,
           startIoPlacements,
         });
+        setRemoteAdsConfig(nextRemoteAds);
+        saveCachedRemoteAdsConfig(nextRemoteAds);
         setDoc(
           doc(db, 'globalSettings', 'economyConfig'),
           {
@@ -2806,6 +2823,8 @@ export default function AdminDashboardView({
             setStartIoBannerEnabled,
             startIoPlacements,
             setStartIoPlacements,
+            remoteAdsConfig,
+            setRemoteAdsConfig,
             scriptCode,
             setScriptCode,
             requireClickVerification,

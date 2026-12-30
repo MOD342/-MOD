@@ -30,6 +30,10 @@ import {
   extractSpacePowerFanEpisodeServersEdge,
   fetchEgyDeadDetailsBySlugEdge,
   extractEgyDeadEpisodeServersEdge,
+  fetchModablajPlusDetailsByIdEdge,
+  extractModablajPlusEpisodeServersEdge,
+  fetchStarDimaDetailsByIdEdge,
+  extractStarDimaEpisodeServersEdge,
   extractWitAnimeEpisodeServersEdge,
   extractAnime3rbEpisodeServersEdge,
   fetchAnimeNestRecentEpisodesEdge,
@@ -102,6 +106,8 @@ function inferClientKnownSourceId(hostname: string): string {
   if (h.includes('animerco')) return 'animerco';
   if (h.includes('spacepowerfan')) return 'spacepowerfan';
   if (h.includes('egydead')) return 'egydead';
+  if (h.includes('modablajplus') || h.includes('byywuozvwjnixqqhvxpe')) return 'modablajplus';
+  if (h.includes('stardima')) return 'stardima';
   if (h.includes('animenest')) return 'animenest';
   if (h.includes('ristoanime')) return 'ristoanime';
   if (h.includes('animetna')) return 'animetna';
@@ -2263,14 +2269,22 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       const isAlPrefixed = Boolean(alMatch);
       const isPureNum = /^\d+$/.test(effectiveIdPart);
       const numId = isAlPrefixed ? Number(alMatch![1]) : isPureNum ? Number(effectiveIdPart) : NaN;
-      const isDirectDubbed = effectiveIdPart.startsWith('spf__') || effectiveIdPart.startsWith('egy__');
+      const isDirectDubbed =
+        effectiveIdPart.startsWith('spf__') ||
+        effectiveIdPart.startsWith('egy__') ||
+        effectiveIdPart.startsWith('mp__') ||
+        effectiveIdPart.startsWith('sd__');
       const slugHint = isRandomRequest ? '' : (urlObj.searchParams.get('slug') || '').trim();
       const titleHint = isRandomRequest ? '' : normalizeConfusableLatin((urlObj.searchParams.get('title') || '').trim());
       const alIdHint = isRandomRequest ? 0 : Number(urlObj.searchParams.get('alId') || 0) || 0;
 
       if (isDirectDubbed) {
         try {
-          const dubDetails = effectiveIdPart.startsWith('spf__')
+          const dubDetails = effectiveIdPart.startsWith('mp__')
+            ? await fetchModablajPlusDetailsByIdEdge(effectiveIdPart, clientEdgeFetcher).catch(() => null)
+            : effectiveIdPart.startsWith('sd__')
+            ? await fetchStarDimaDetailsByIdEdge(effectiveIdPart, clientEdgeFetcher).catch(() => null)
+            : effectiveIdPart.startsWith('spf__')
             ? await fetchSpacePowerFanDetailsBySlugEdge(effectiveIdPart, clientEdgeFetcher).catch(() => null)
             : await fetchEgyDeadDetailsBySlugEdge(effectiveIdPart, clientEdgeFetcher).catch(() => null);
           if (dubDetails) {
@@ -2298,6 +2312,21 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 ? aniMedia.genres.map((g: string) => GENRE_MAP_AR[g] || g)
                 : ['أكشن', 'مغامرات'];
             const unifiedDubTitle = cleanAnimeTitle(dubDetails.title) || cleanDubTitle || dubDetails.title;
+            const groupedBySeason = new Map<number, typeof dubDetails.episodes>();
+            for (const ep of dubDetails.episodes) {
+              const sNum = ep.seasonNumber || 1;
+              if (!groupedBySeason.has(sNum)) groupedBySeason.set(sNum, []);
+              groupedBySeason.get(sNum)!.push(ep);
+            }
+            const seasonsList = Array.from(groupedBySeason.entries())
+              .sort((a, b) => a[0] - b[0])
+              .map(([seasonNumber, eps]) => ({
+                seasonNumber,
+                title: groupedBySeason.size > 1 ? `الموسم ${seasonNumber}` : 'مدبلج للعربية',
+                posterUrl,
+                episodesCount: eps.length,
+                episodes: eps,
+              }));
             return createSimulatedResponse({
               success: true,
               data: {
@@ -2311,18 +2340,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 bannerUrl,
                 description: arabicDesc || 'أنمي مدبلج بالعربية.',
                 episodes: dubDetails.episodes,
-                seasonsList: dubDetails.episodes.length > 0
-                  ? [
-                      {
-                        seasonNumber: 1,
-                        title: 'مدبلج للعربية',
-                        posterUrl,
-                        episodesCount: dubDetails.episodes.length,
-                        episodes: dubDetails.episodes,
-                      },
-                    ]
-                  : [],
-                activeSeason: 1,
+                seasonsList,
+                activeSeason: seasonsList[0]?.seasonNumber || 1,
                 genres: genresRaw,
                 rating: aniMedia?.averageScore ? Number((aniMedia.averageScore / 10).toFixed(1)) : 8.5,
                 status: dubDetails.status || 'مكتمل',
@@ -4160,7 +4179,25 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       pushTitleCandidate(englishTitle);
       pushTitleCandidate(animeTitle);
 
-      // Direct source episode prefix routing (SpacePowerFan, EgyDead, Anime4up, MySeed)
+      // Direct source episode prefix routing (ModablajPlus, StarDima, SpacePowerFan, EgyDead, Anime4up, MySeed)
+      if (rawUrlOrId.startsWith('mp_ep__')) {
+        const mpServers = await extractModablajPlusEpisodeServersEdge(rawUrlOrId, clientEdgeFetcher).catch(() => []);
+        if (mpServers.length > 0) {
+          return createSimulatedResponse({
+            success: true,
+            data: normalizeArabicServerList(mpServers),
+          });
+        }
+      }
+      if (rawUrlOrId.startsWith('sd_ep__')) {
+        const sdServers = await extractStarDimaEpisodeServersEdge(rawUrlOrId, clientEdgeFetcher).catch(() => []);
+        if (sdServers.length > 0) {
+          return createSimulatedResponse({
+            success: true,
+            data: normalizeArabicServerList(sdServers),
+          });
+        }
+      }
       if (rawUrlOrId.startsWith('spf_ep__')) {
         const spfServers = await extractSpacePowerFanEpisodeServersEdge(rawUrlOrId, clientEdgeFetcher).catch(() => []);
         if (spfServers.length > 0) {
