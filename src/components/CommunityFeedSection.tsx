@@ -51,6 +51,9 @@ import {
   type CommunityPostCategory,
 } from '../services/communityService';
 import { useAuth } from '../contexts/AuthContext';
+import RemoteAdSlot from './RemoteAdSlot';
+import { useRemoteAdsConfig } from '../services/remoteAdsService';
+import { isUserVipActive } from '../services/storeCatalogService';
 import { getAllKnownStoreItems, useStoreCatalog } from '../services/storeCatalogService';
 import { downloadImageInApp } from '../utils/imageDownloadHelper';
 import { buildCommunityPostSharePayload, shareContent } from '../utils/shareHelper';
@@ -165,6 +168,9 @@ export default function CommunityFeedSection({
   onUserClick,
 }: CommunityFeedSectionProps) {
   const { user, userData, userRole, signIn } = useAuth();
+  const remoteAds = useRemoteAdsConfig();
+  const isVip = useMemo(() => isUserVipActive(userData), [userData]);
+  const communityAdInterval = Math.max(2, Math.min(20, Number(remoteAds.communityEveryNPosts) || 5));
   const { customItems } = useStoreCatalog();
   const allStoreItems = useMemo(() => getAllKnownStoreItems(), [customItems]);
   const storeItemById = useMemo(() => {
@@ -785,7 +791,7 @@ export default function CommunityFeedSection({
         </div>
       ) : (
         <div className="max-w-2xl mx-auto w-full">
-          {posts.map((post) => {
+          {posts.map((post, postIdx) => {
             const catMeta = COMMUNITY_CATEGORY_MAP[post.category] || COMMUNITY_CATEGORY_MAP.discussion;
             const liked = likedIds.has(post.id);
             const disliked = dislikedIds.has(post.id);
@@ -802,10 +808,18 @@ export default function CommunityFeedSection({
             const comments = commentsByPost[post.id] || [];
             const menuOpen = openMenuPostId === post.id;
 
+            const showFeedAdAfter =
+              !isVip &&
+              remoteAds.enabled &&
+              remoteAds.provider !== 'off' &&
+              remoteAds.provider !== 'startio' &&
+              remoteAds.placements.communityFeed !== false &&
+              (postIdx + 1) % communityAdInterval === 0;
+
             return (
+              <React.Fragment key={post.id}>
               <article
                 id={`community-post-${post.id}`}
-                key={post.id}
                 className={`w-full bg-[#060608] border-b-[6px] border-white/[0.06] pt-3.5 pb-0 space-y-2.5 transition-all duration-500 ${
                   highlightedPostId === post.id ? 'ring-2 ring-inset ring-purple-500/80 bg-purple-600/5' : ''
                 }`}
@@ -1309,6 +1323,12 @@ export default function CommunityFeedSection({
                   </div>
                 )}
               </article>
+              {showFeedAdAfter && (
+                <div className="w-full border-b-[6px] border-white/[0.06]">
+                  <RemoteAdSlot slot="native" placement="communityFeed" />
+                </div>
+              )}
+              </React.Fragment>
             );
           })}
 

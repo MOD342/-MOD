@@ -4712,7 +4712,8 @@ public class MainActivity extends BridgeActivity {
         if (hostMatchesAnyNative(host, OWN_AD_ALLOWLIST_HOSTS)) return false;
         if (hostMatchesAnyNative(host, ALWAYS_BLOCKED_POPUNDER_HOSTS)) return true;
         String refTrim = refererUrl != null ? refererUrl.trim() : "";
-        boolean fromExternalEmbed = !refTrim.isEmpty() && !isAppLocalOriginNative(refTrim);
+        boolean fromOwnAdFrame = refTrim.toLowerCase(Locale.ROOT).startsWith("https://mod.z-mod342.workers.dev/api/ads/");
+        boolean fromExternalEmbed = !refTrim.isEmpty() && !isAppLocalOriginNative(refTrim) && !fromOwnAdFrame;
         if (fromExternalEmbed && hostMatchesAnyNative(host, EMBED_ONLY_BLOCKED_AD_HOSTS)) {
             return true;
         }
@@ -5067,6 +5068,9 @@ public class MainActivity extends BridgeActivity {
                         settings.setSupportMultipleWindows(false);
                         settings.setJavaScriptCanOpenWindowsAutomatically(false);
                         settings.setMediaPlaybackRequiresUserGesture(false);
+                    }
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
                     }
                 } catch (Throwable ignored) {}
 

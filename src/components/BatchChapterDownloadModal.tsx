@@ -24,6 +24,11 @@ import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import { requestSystemStoragePermission } from '../utils/systemPermissions';
 import { useAuth } from '../contexts/AuthContext';
 import { isUserVipActive } from '../services/storeCatalogService';
+import {
+  isBatchDownloadAdUnlocked,
+  markBatchDownloadUnlocked,
+  useRemoteAdsConfig,
+} from '../services/remoteAdsService';
 
 interface BatchChapterDownloadModalProps {
   isOpen: boolean;
@@ -174,6 +179,7 @@ export default function BatchChapterDownloadModal({
     dailyLimit: 99,
   });
   const { userData } = useAuth();
+  const remoteAds = useRemoteAdsConfig();
   const isVip = useMemo(() => isUserVipActive(userData), [userData]);
   const [showAdGate, setShowAdGate] = useState(false);
   const [adUnlockedBatch, setAdUnlockedBatch] = useState(false);
@@ -213,6 +219,7 @@ export default function BatchChapterDownloadModal({
     !isVip &&
     selectedIds.length > 1 &&
     !adUnlockedBatch &&
+    !isBatchDownloadAdUnlocked() &&
     monetizationConfig.startIoEnabled !== false &&
     monetizationConfig.startIoRewardedEnabled !== false;
 
@@ -502,8 +509,10 @@ export default function BatchChapterDownloadModal({
 
       <RewardedVideoAdModal
         isOpen={showAdGate}
+        autoCloseOnComplete
         onClose={() => setShowAdGate(false)}
         onRewardEarned={async () => {
+          markBatchDownloadUnlocked(remoteAds.batchUnlockMinutes);
           setAdUnlockedBatch(true);
           await startBatchEnqueue();
         }}

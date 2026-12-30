@@ -1929,7 +1929,7 @@ export default function AdminDashboardView({
         directLinkUrl: nextRemoteAds.directLinkUrl || directLinkUrl,
         backupDirectLinkUrl,
         videoAdUrl,
-        vastTagUrl,
+        vastTagUrl: nextRemoteAds.vastTagUrl || vastTagUrl,
         admobRewardedId,
         startIoEnabled,
         startIoAppId: startIoAppId.trim() || DEFAULT_STARTIO_APP_ID,

@@ -9,7 +9,9 @@ export interface RemoteAdsPlacements {
   homeBanner: boolean;
   mangaBanner: boolean;
   homeNative: boolean;
+  communityFeed: boolean;
   rewardedModal: boolean;
+  dailyAppOpenVideo: boolean;
 }
 
 export interface RemoteAdsConfig {
@@ -22,12 +24,21 @@ export interface RemoteAdsConfig {
   banner320Code: string;
   banner300Code: string;
   directLinkUrl: string;
+  vastTagUrl: string;
+  videoPriority: boolean;
+  communityEveryNPosts: number;
+  batchUnlockMinutes: number;
   placements: RemoteAdsPlacements;
 }
 
 export const REMOTE_ADS_STORAGE_KEY = 'otaku_remote_ads_cfg_v1';
 export const REMOTE_ADS_CHANGED_EVENT = 'otaku:remote-ads-changed';
+export const BATCH_AD_UNLOCK_UNTIL_KEY = 'otaku_batch_ad_unlock_until_v1';
 export const DEFAULT_AD_FRAME_ORIGIN = 'https://mod.z-mod342.workers.dev';
+
+// Default active HilltopAds VAST 3.0 video interstitial/rewarded tag (remotely overridable in AdminDashboard)
+export const DEFAULT_HILLTOPADS_VAST_URL =
+  'https://second-director.com/d/m/F.zgdfGPNZviZlGOUK/Vewmg9CuAZPU/lVkHPwTCcb4mMhD_Mo2/NkjbU/tVNvzNg/wWM_zVY/2/OAQC';
 
 // Default active Adsterra units (can be overridden remotely at any time from AdminDashboard -> globalSettings/monetization)
 export const DEFAULT_ADSTERRA_NATIVE_CODE = `<script async fetchpriority="high" data-cfasync="false" src="https://bauval.org/21/0dc4aa484c384b056a1152b12172f75e"></script><div id="container-0dc4aa484c384b056a1152b12172f75e"></div>`;
@@ -42,7 +53,9 @@ export const DEFAULT_REMOTE_ADS_PLACEMENTS: RemoteAdsPlacements = {
   homeBanner: true,
   mangaBanner: true,
   homeNative: true,
+  communityFeed: true,
   rewardedModal: true,
+  dailyAppOpenVideo: true,
 };
 
 export const DEFAULT_REMOTE_ADS_CONFIG: RemoteAdsConfig = {
@@ -55,8 +68,32 @@ export const DEFAULT_REMOTE_ADS_CONFIG: RemoteAdsConfig = {
   banner320Code: DEFAULT_ADSTERRA_BANNER_320_CODE,
   banner300Code: DEFAULT_ADSTERRA_BANNER_300_CODE,
   directLinkUrl: DEFAULT_ADSTERRA_DIRECT_LINK,
+  vastTagUrl: DEFAULT_HILLTOPADS_VAST_URL,
+  videoPriority: true,
+  communityEveryNPosts: 5,
+  batchUnlockMinutes: 5,
   placements: { ...DEFAULT_REMOTE_ADS_PLACEMENTS },
 };
+
+export function isBatchDownloadAdUnlocked(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    const until = Number(localStorage.getItem(BATCH_AD_UNLOCK_UNTIL_KEY) || 0);
+    return Number.isFinite(until) && until > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+export function markBatchDownloadUnlocked(minutes = 5): void {
+  const safeMin = Math.max(0, Math.min(60, Number(minutes) || 0));
+  if (safeMin <= 0) return;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(BATCH_AD_UNLOCK_UNTIL_KEY, String(Date.now() + safeMin * 60_000));
+    }
+  } catch {}
+}
 
 function sanitizeFrameOrigin(raw?: string): string {
   const clean = String(raw || '').trim().replace(/\/+$/, '');
@@ -85,7 +122,9 @@ export function normalizeRemoteAdsPlacements(
     homeBanner: raw?.homeBanner !== false,
     mangaBanner: raw?.mangaBanner !== false,
     homeNative: raw?.homeNative !== false,
+    communityFeed: raw?.communityFeed !== false,
     rewardedModal: raw?.rewardedModal !== false,
+    dailyAppOpenVideo: raw?.dailyAppOpenVideo !== false,
   };
 }
 
@@ -104,6 +143,17 @@ export function normalizeRemoteAdsConfig(raw?: any): RemoteAdsConfig {
   const hasExplicitNative = typeof src.nativeBannerCode === 'string';
   const hasExplicit320 = typeof src.banner320Code === 'string';
   const hasExplicit300 = typeof src.banner300Code === 'string';
+  const hasExplicitVast = typeof src.vastTagUrl === 'string';
+
+  const fallbackVast = sanitizeHttpsUrl(raw?.vastTagUrl, DEFAULT_HILLTOPADS_VAST_URL);
+  const rawEvery = Number(src.communityEveryNPosts);
+  const communityEveryNPosts = Number.isFinite(rawEvery)
+    ? Math.max(2, Math.min(20, Math.round(rawEvery)))
+    : 5;
+  const rawUnlock = Number(src.batchUnlockMinutes);
+  const batchUnlockMinutes = Number.isFinite(rawUnlock)
+    ? Math.max(0, Math.min(60, Math.round(rawUnlock)))
+    : 5;
 
   return {
     enabled: src.enabled !== false && provider !== 'off',
@@ -124,6 +174,12 @@ export function normalizeRemoteAdsConfig(raw?: any): RemoteAdsConfig {
       src.directLinkUrl || raw?.directLinkUrl,
       DEFAULT_ADSTERRA_DIRECT_LINK,
     ),
+    vastTagUrl: hasExplicitVast
+      ? sanitizeHttpsUrl(src.vastTagUrl, '')
+      : fallbackVast,
+    videoPriority: src.videoPriority !== false,
+    communityEveryNPosts,
+    batchUnlockMinutes,
     placements: normalizeRemoteAdsPlacements(src.placements),
   };
 }
@@ -157,14 +213,23 @@ export async function fetchRemoteAdsConfigFromFirestore(): Promise<RemoteAdsConf
     const snap = await getDoc(doc(db, 'globalSettings', 'monetization'));
     if (snap.exists()) {
       const data = snap.data();
+      const topVast = String(data?.vastTagUrl || '').trim();
       const merged = data?.remoteAds
-        ? { ...data.remoteAds, directLinkUrl: data.remoteAds.directLinkUrl || data.directLinkUrl }
+        ? {
+            ...data.remoteAds,
+            directLinkUrl: data.remoteAds.directLinkUrl || data.directLinkUrl,
+            vastTagUrl:
+              typeof data.remoteAds.vastTagUrl === 'string'
+                ? data.remoteAds.vastTagUrl
+                : topVast || DEFAULT_HILLTOPADS_VAST_URL,
+          }
         : {
             ...DEFAULT_REMOTE_ADS_CONFIG,
             directLinkUrl:
               data?.directLinkUrl && !String(data.directLinkUrl).includes('effectivecpmnetwork.com')
                 ? data.directLinkUrl
                 : DEFAULT_ADSTERRA_DIRECT_LINK,
+            vastTagUrl: topVast || DEFAULT_HILLTOPADS_VAST_URL,
           };
       return saveCachedRemoteAdsConfig(merged);
     }
@@ -196,9 +261,10 @@ export function isRemoteAdSlotActive(
 export function buildRemoteAdFrameUrl(
   cfg: RemoteAdsConfig,
   slot: RemoteAdSlotName,
+  theme: 'dark' | 'light' = 'dark',
 ): string {
   const origin = sanitizeFrameOrigin(cfg.frameOrigin);
-  return `${origin}/api/ads/slot?name=${encodeURIComponent(slot)}&v=${encodeURIComponent(String(cfg.version || 1))}`;
+  return `${origin}/api/ads/slot?name=${encodeURIComponent(slot)}&theme=${encodeURIComponent(theme)}&v=${encodeURIComponent(String(cfg.version || 1))}`;
 }
 
 export function useRemoteAdsConfig(): RemoteAdsConfig {

@@ -22,6 +22,7 @@ import { openExternalUrl } from '../utils/externalNavigation';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { showStartIoRewardedVideo } from '../services/startIoService';
 import { useRemoteAdsConfig } from '../services/remoteAdsService';
+import { fireVastBeacons, resolveVastVideoAd } from '../services/vastVideoService';
 
 export interface MonetizationConfig {
   mode: 'startio' | 'simulation' | 'direct_link' | 'script' | 'hybrid';
@@ -61,6 +62,8 @@ interface RewardedVideoAdModalProps {
   rewardHeadline?: string;
   rewardBadgeLabel?: string;
   closeButtonLabel?: string;
+  /** When true (e.g. batch downloads), immediately stop video, fire reward once, and close cleanly without lingering */
+  autoCloseOnComplete?: boolean;
 }
 
 const SHOWCASE_SCENES = [
@@ -104,7 +107,8 @@ export default function RewardedVideoAdModal({
   streakBonusCoins,
   rewardHeadline,
   rewardBadgeLabel,
-  closeButtonLabel
+  closeButtonLabel,
+  autoCloseOnComplete = false,
 }: RewardedVideoAdModalProps) {
   const display = useDeviceDisplay();
   const remoteAds = useRemoteAdsConfig();
@@ -121,6 +125,8 @@ export default function RewardedVideoAdModal({
   const [resolvedVideoUrl, setResolvedVideoUrl] = useState<string>('');
   const [resolvedClickUrl, setResolvedClickUrl] = useState<string>('');
   const [resolvedAdTitle, setResolvedAdTitle] = useState<string>('');
+  const [resolvedStartBeacons, setResolvedStartBeacons] = useState<string[]>([]);
+  const [resolvedCompleteBeacons, setResolvedCompleteBeacons] = useState<string[]>([]);
   const [isLoadingVast, setIsLoadingVast] = useState(false);
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [nativeSdkStatus, setNativeSdkStatus] = useState<'idle' | 'loading' | 'showing' | 'unavailable'>('idle');
@@ -128,10 +134,22 @@ export default function RewardedVideoAdModal({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const rewardClaimedRef = useRef(false);
+  const vastStartFiredRef = useRef(false);
+  const vastCompleteFiredRef = useRef(false);
+  const sessionInitializedRef = useRef(false);
+  const minCountdownRef = useRef(baseDuration);
   const onCloseRef = useRef(onClose);
+  const onRewardEarnedRef = useRef(onRewardEarned);
+  const monetizationRef = useRef(monetization);
+  const remoteAdsRef = useRef(remoteAds);
+  const autoCloseRef = useRef(autoCloseOnComplete);
   useEffect(() => {
     onCloseRef.current = onClose;
-  }, [onClose]);
+    onRewardEarnedRef.current = onRewardEarned;
+    monetizationRef.current = monetization;
+    remoteAdsRef.current = remoteAds;
+    autoCloseRef.current = autoCloseOnComplete;
+  });
 
   const sponsorUrl =
     remoteAds.enabled && remoteAds.directLinkUrl
@@ -176,106 +194,176 @@ export default function RewardedVideoAdModal({
   const expectedCoins = (monetization.rewardCoins || 25) + (isNextStreakBonus ? streakBonusCoins : 0);
   const expectedXp = monetization.rewardXp || 120;
 
-  // Complete and grant reward cleanly once
+  const stopAndReleaseVideo = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    try {
+      v.pause();
+      v.removeAttribute('src');
+      v.load();
+    } catch {}
+  }, []);
+
+  // Complete and grant reward strictly ONCE (never repeats/loops)
   const grantRewardOnce = useCallback(() => {
+    if (rewardClaimedRef.current) return;
+    rewardClaimedRef.current = true;
+    stopAndReleaseVideo();
     setIsCompleted(true);
-    if (!rewardClaimedRef.current) {
-      rewardClaimedRef.current = true;
-      Promise.resolve(onRewardEarned()).catch(() => {});
+    setCountdown(0);
+    minCountdownRef.current = 0;
+
+    Promise.resolve(onRewardEarnedRef.current()).catch(() => {});
+    if (autoCloseRef.current) {
+      setTimeout(() => {
+        onCloseRef.current();
+      }, 180);
     }
-  }, [onRewardEarned]);
+  }, [stopAndReleaseVideo]);
 
-  // Initialize & load real in-app ad immediately on modal open
+  // Initialize & load real in-app ad STRICTLY ONCE per modal open (never resets on parent re-renders or touch!)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      sessionInitializedRef.current = false;
+      stopAndReleaseVideo();
+      return;
+    }
+    if (sessionInitializedRef.current) return;
+    sessionInitializedRef.current = true;
 
-    setEffectiveDuration(baseDuration);
-    setCountdown(baseDuration);
+    const mon = monetizationRef.current;
+    const rem = remoteAdsRef.current;
+    const initDur = Math.max(15, Number(mon.stayTime) || 30);
+
+    setEffectiveDuration(initDur);
+    setCountdown(initDur);
+    minCountdownRef.current = initDur;
     setIsPaused(false);
     setIsCompleted(false);
     setConfirmEarlyClose(false);
     setResolvedVideoUrl('');
     setResolvedClickUrl('');
     setResolvedAdTitle('');
+    setResolvedStartBeacons([]);
+    setResolvedCompleteBeacons([]);
     setIframeLoaded(false);
     setNativeSdkStatus('idle');
     rewardClaimedRef.current = false;
+    vastStartFiredRef.current = false;
+    vastCompleteFiredRef.current = false;
 
     let cancelled = false;
 
-    const initInAppAd = async () => {
-      // 1. Try Native Android Rewarded Ad SDK only when remote provider allows Start.io ('startio' or 'hybrid')
-      const allowStartIoAttempt =
-        remoteAds.provider === 'startio' || remoteAds.provider === 'hybrid';
-      if (Capacitor.isNativePlatform() && allowStartIoAttempt) {
-        if (monetization.startIoEnabled !== false && monetization.startIoRewardedEnabled !== false) {
-          const startedStartIo = await new Promise<boolean>((resolve) => {
-            let displayed = false;
-            const loadTimeout = setTimeout(() => {
-              if (!displayed && !cancelled) {
-                resolve(false);
-              }
-            }, 12000);
-            const launched = showStartIoRewardedVideo(
-              (res) => {
-                if (cancelled) {
-                  clearTimeout(loadTimeout);
-                  resolve(false);
-                  return;
-                }
-                if (res.status === 'displayed') {
-                  displayed = true;
-                  clearTimeout(loadTimeout);
-                  setNativeSdkStatus('showing');
-                  return;
-                }
-                clearTimeout(loadTimeout);
-                if (res.rewarded) {
-                  grantRewardOnce();
-                  resolve(true);
-                } else if (res.status === 'closed') {
-                  onCloseRef.current();
-                  resolve(true);
-                } else {
-                  resolve(false);
-                }
-              },
-              {
-                startIoEnabled: monetization.startIoEnabled !== false,
-                startIoAppId: monetization.startIoAppId || '211900287',
-                startIoAppOpenEnabled: true,
-                startIoRewardedEnabled: monetization.startIoRewardedEnabled !== false,
-                startIoInterstitialEnabled: true,
-                startIoBannerEnabled: true,
-                startIoPlacements: {
-                  appOpenLaunch: true,
-                  bannerHomeAnime: true,
-                  bannerMangaHub: true,
-                  interstitialExitEpisode: true,
-                  interstitialExitManga: true,
-                  rewardedSupportPortal: true,
-                  rewardedStoreTrial: true,
-                },
-              },
-            );
-            if (!launched) {
+    const tryNativeStartIo = async (): Promise<boolean> => {
+      if (!Capacitor.isNativePlatform()) return false;
+      if (mon.startIoEnabled === false || mon.startIoRewardedEnabled === false) return false;
+      return await new Promise<boolean>((resolve) => {
+        let displayed = false;
+        const loadTimeout = setTimeout(() => {
+          if (!displayed && !cancelled) resolve(false);
+        }, 9000);
+        const launched = showStartIoRewardedVideo(
+          (res) => {
+            if (cancelled) {
               clearTimeout(loadTimeout);
               resolve(false);
-            } else {
-              setNativeSdkStatus('loading');
+              return;
             }
-          });
-          if (startedStartIo || cancelled) {
+            if (res.status === 'displayed') {
+              displayed = true;
+              clearTimeout(loadTimeout);
+              setNativeSdkStatus('showing');
+              return;
+            }
+            clearTimeout(loadTimeout);
+            if (res.rewarded) {
+              grantRewardOnce();
+              resolve(true);
+            } else if (res.status === 'closed') {
+              onCloseRef.current();
+              resolve(true);
+            } else {
+              resolve(false);
+            }
+          },
+          {
+            startIoEnabled: mon.startIoEnabled !== false,
+            startIoAppId: mon.startIoAppId || '211900287',
+            startIoAppOpenEnabled: true,
+            startIoRewardedEnabled: mon.startIoRewardedEnabled !== false,
+            startIoInterstitialEnabled: true,
+            startIoBannerEnabled: true,
+            startIoPlacements: {
+              appOpenLaunch: true,
+              bannerHomeAnime: true,
+              bannerMangaHub: true,
+              interstitialExitEpisode: true,
+              interstitialExitManga: true,
+              rewardedSupportPortal: true,
+              rewardedStoreTrial: true,
+            },
+          },
+        );
+        if (!launched) {
+          clearTimeout(loadTimeout);
+          resolve(false);
+        } else {
+          setNativeSdkStatus('loading');
+        }
+      });
+    };
+
+    const initInAppAd = async () => {
+      const effectiveVastUrl = (
+        mon.vastTagUrl?.trim() ||
+        (rem.enabled && rem.provider !== 'off' ? rem.vastTagUrl?.trim() : '') ||
+        ''
+      ).trim();
+
+      const prioritizeVideo = rem.videoPriority !== false && rem.provider !== 'startio';
+
+      // 1) VIDEO PRIORITY: Resolve VAST 3.0 video first whenever enabled
+      if (prioritizeVideo && effectiveVastUrl) {
+        setIsLoadingVast(true);
+        try {
+          const resolved = await resolveVastVideoAd(effectiveVastUrl, rem.frameOrigin);
+          if (!cancelled && !rewardClaimedRef.current && resolved?.videoUrl) {
+            setResolvedVideoUrl(resolved.videoUrl);
+            setResolvedClickUrl(resolved.clickThroughUrl || '');
+            setResolvedAdTitle(resolved.title || '');
+            setResolvedStartBeacons(resolved.startTracking || []);
+            setResolvedCompleteBeacons(resolved.completeTracking || []);
+            // Only adjust countdown downward or match real short video duration — never jump UP past what remains
+            const vastDur = Math.max(8, Math.min(60, Number(resolved.durationSeconds) || initDur));
+            setEffectiveDuration(vastDur);
+            setCountdown((prev) => {
+              const next = Math.min(prev, vastDur);
+              minCountdownRef.current = Math.min(minCountdownRef.current, next);
+              return next;
+            });
+            fireVastBeacons(resolved.impressions);
+            setIsLoadingVast(false);
             return;
           }
-          setNativeSdkStatus('unavailable');
+        } catch {
+          // Continue to fallbacks below
+        } finally {
+          if (!cancelled) setIsLoadingVast(false);
         }
+      }
+
+      // 2) Try Native Android SDK if provider allows Start.io / AdMob
+      const allowStartIoAttempt = rem.provider === 'startio' || rem.provider === 'hybrid';
+      if (Capacitor.isNativePlatform() && allowStartIoAttempt && !cancelled) {
+        const started = await tryNativeStartIo();
+        if (started || cancelled) return;
+        setNativeSdkStatus('unavailable');
 
         const admobPlugin = (window as any).Capacitor?.Plugins?.AdMob;
-        if (admobPlugin && monetization.admobRewardedId) {
+        if (admobPlugin && mon.admobRewardedId) {
           try {
             setNativeSdkStatus('showing');
-            await admobPlugin.prepareRewardVideoAd({ adId: monetization.admobRewardedId });
+            await admobPlugin.prepareRewardVideoAd({ adId: mon.admobRewardedId });
             const rewardItem = await admobPlugin.showRewardVideoAd();
             if (!cancelled && rewardItem) {
               grantRewardOnce();
@@ -289,65 +377,48 @@ export default function RewardedVideoAdModal({
         const bridge = (window as any).AndroidNativeBridge;
         if (bridge?.showRewardedVideoAd) {
           try {
-            const handled = bridge.showRewardedVideoAd(baseDuration);
-            if (handled && !cancelled) {
-              setNativeSdkStatus('showing');
-            }
+            const handled = bridge.showRewardedVideoAd(initDur);
+            if (handled && !cancelled) setNativeSdkStatus('showing');
           } catch {
             if (!cancelled) setNativeSdkStatus('unavailable');
           }
         }
       }
 
-      // 2. Try VAST XML Video Tag via server-side resolver (runs video right inside <video> in-app)
-      if (monetization.vastTagUrl?.trim()) {
+      // 3) Secondary VAST attempt if Start.io wasn't prioritized and failed
+      if (!prioritizeVideo && effectiveVastUrl && !cancelled && !rewardClaimedRef.current) {
         setIsLoadingVast(true);
         try {
-          const resp = await fetch(
-            `/api/ads/resolve-vast?url=${encodeURIComponent(monetization.vastTagUrl.trim())}`
-          );
-          const json = await resp.json();
-          if (!cancelled && json?.success && json.data?.videoUrl) {
-            setResolvedVideoUrl(json.data.videoUrl);
-            setResolvedClickUrl(json.data.clickThroughUrl || '');
-            setResolvedAdTitle(json.data.title || '');
-            const vastDur = Math.max(30, Number(json.data.durationSeconds) || baseDuration);
+          const resolved = await resolveVastVideoAd(effectiveVastUrl, rem.frameOrigin);
+          if (!cancelled && !rewardClaimedRef.current && resolved?.videoUrl) {
+            setResolvedVideoUrl(resolved.videoUrl);
+            setResolvedClickUrl(resolved.clickThroughUrl || '');
+            setResolvedAdTitle(resolved.title || '');
+            setResolvedStartBeacons(resolved.startTracking || []);
+            setResolvedCompleteBeacons(resolved.completeTracking || []);
+            const vastDur = Math.max(8, Math.min(60, Number(resolved.durationSeconds) || initDur));
             setEffectiveDuration(vastDur);
-            setCountdown(vastDur);
-
-            // Fire VAST impression beacons silently
-            if (Array.isArray(json.data.impressions)) {
-              json.data.impressions.slice(0, 3).forEach((impUrl: string) => {
-                try {
-                  fetch(impUrl, { mode: 'no-cors' }).catch(() => {});
-                } catch {}
-              });
-            }
+            setCountdown((prev) => {
+              const next = Math.min(prev, vastDur);
+              minCountdownRef.current = Math.min(minCountdownRef.current, next);
+              return next;
+            });
+            fireVastBeacons(resolved.impressions);
           }
         } catch {
-          // Graceful fallback to embedded stage or canvas showcase
+          // Graceful fallback to embedded remote banner
         } finally {
           if (!cancelled) setIsLoadingVast(false);
         }
       }
     };
 
-    initInAppAd();
+    void initInAppAd();
 
     return () => {
       cancelled = true;
     };
-  }, [
-    isOpen,
-    baseDuration,
-    monetization.admobRewardedId,
-    monetization.startIoEnabled,
-    monetization.startIoAppId,
-    monetization.startIoRewardedEnabled,
-    monetization.vastTagUrl,
-    remoteAds.provider,
-    grantRewardOnce,
-  ]);
+  }, [isOpen, grantRewardOnce, stopAndReleaseVideo]);
 
   // Subtle completion chime when unmuted
   const playCompletionChime = useCallback(() => {
@@ -372,7 +443,7 @@ export default function RewardedVideoAdModal({
     } catch {}
   }, [isMuted]);
 
-  // Main 1s countdown loop (paused while native Start.io rewarded video is loading/showing so it never double-grants or grants early)
+  // Strictly monotonic 1s countdown loop (NEVER resets or increases due to touch, errors, or rerenders)
   const isNativeStartIoActive = nativeSdkStatus === 'loading' || nativeSdkStatus === 'showing';
   useEffect(() => {
     if (!isOpen || isCompleted || isPaused || confirmEarlyClose || isNativeStartIoActive) return;
@@ -384,7 +455,11 @@ export default function RewardedVideoAdModal({
     }
 
     const timer = setTimeout(() => {
-      setCountdown(prev => Math.max(0, prev - 1));
+      setCountdown((prev) => {
+        const next = Math.max(0, Math.min(prev - 1, minCountdownRef.current - 1));
+        minCountdownRef.current = next;
+        return next;
+      });
     }, 1000);
 
     return () => clearTimeout(timer);
@@ -527,7 +602,36 @@ export default function RewardedVideoAdModal({
                   autoPlay
                   playsInline
                   muted={isMuted}
-                  loop
+                  onPlay={() => {
+                    if (!vastStartFiredRef.current && resolvedStartBeacons.length > 0) {
+                      vastStartFiredRef.current = true;
+                      fireVastBeacons(resolvedStartBeacons);
+                    }
+                  }}
+                  onLoadedMetadata={(e) => {
+                    const d = e.currentTarget.duration;
+                    if (resolvedVideoUrl && Number.isFinite(d) && d >= 8 && d <= 90) {
+                      const rounded = Math.round(d);
+                      setEffectiveDuration(rounded);
+                      setCountdown((prev) => Math.min(prev, rounded));
+                    }
+                  }}
+                  onEnded={() => {
+                    if (!vastCompleteFiredRef.current && resolvedCompleteBeacons.length > 0) {
+                      vastCompleteFiredRef.current = true;
+                      fireVastBeacons(resolvedCompleteBeacons);
+                    }
+                    if (!isCompleted && !isNativeStartIoActive) {
+                      playCompletionChime();
+                      grantRewardOnce();
+                    }
+                  }}
+                  onError={() => {
+                    // Do NOT reset or jump countdown upward on a media error — just fall back gracefully!
+                    if (resolvedVideoUrl) {
+                      setResolvedVideoUrl('');
+                    }
+                  }}
                   className="absolute inset-0 w-full h-full object-contain bg-black"
                 />
               ) : (
@@ -656,33 +760,22 @@ export default function RewardedVideoAdModal({
                     </button>
                   </motion.div>
                 ) : activeVideoSrc ? (
-                  /* Real In-App Video Ad Playing inside <video> */
-                  <div className="w-full max-w-2xl mt-auto mb-2 flex items-center justify-between gap-2 px-3 py-2 bg-black/75 backdrop-blur-md rounded-xl">
-                    <span className="text-xs font-bold text-zinc-200 truncate">
-                      {resolvedAdTitle || 'إعلان فيديو داخل التطبيق'}
-                    </span>
-                    {resolvedClickUrl && (
+                  /* Real In-App Video Ad — clean unobstructed stage with floating CTA only */
+                  resolvedClickUrl ? (
+                    <div className="mt-auto mb-3 flex justify-center">
                       <button
                         type="button"
                         onClick={() => openExternalUrl(resolvedClickUrl)}
-                        className="min-h-[38px] px-3 rounded-lg bg-[#FF1744] hover:bg-red-600 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0"
+                        className="min-h-[44px] px-6 rounded-full bg-[#FF1744] hover:bg-red-600 text-white text-xs sm:text-sm font-black flex items-center gap-2 shadow-xl shadow-red-600/35 transition cursor-pointer"
                       >
-                        <ExternalLink size={13} />
+                        <ExternalLink size={15} />
                         <span>معرفة المزيد</span>
                       </button>
-                    )}
-                  </div>
-                ) : hasScriptBanner ? (
-                  /* In-App Remote Adsterra 300x250 / Script / Native Banner Container directly inside the modal */
-                  <div className="w-full max-w-3xl bg-[#111116]/95 rounded-2xl p-4 sm:p-5 space-y-3 text-center shadow-2xl backdrop-blur-md">
-                    <div className="flex items-center justify-between gap-2 text-xs font-bold text-amber-400">
-                      <div className="flex items-center gap-2">
-                        <ShieldCheck size={15} />
-                        <span>إعلان رعاية مباشر داخل التطبيق</span>
-                      </div>
-                      <span className="text-[11px] text-zinc-400 tabular-nums">+{expectedCoins} كوينز عند الاكتمال</span>
                     </div>
-                    <div className="min-h-[260px] max-h-[60vh] overflow-y-auto flex items-center justify-center bg-zinc-950/90 rounded-xl p-3">
+                  ) : null
+                ) : hasScriptBanner ? (
+                  <div className="w-full max-w-3xl flex flex-col items-center justify-center gap-3 text-center">
+                    <div className="w-full min-h-[260px] max-h-[60vh] overflow-y-auto flex items-center justify-center">
                       {hasRemoteRewardedBanner ? (
                         <RemoteAdSlot
                           slot={remoteAds.banner300Code?.trim() ? 'banner300' : 'native'}
@@ -694,21 +787,16 @@ export default function RewardedVideoAdModal({
                         <AdScriptRunner scriptCode={monetization.scriptCode} />
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center justify-center gap-3">
-                      <p className="text-[11px] text-zinc-400">
-                        يستمر العداد التنازلي تلقائياً داخل التطبيق دون انتقال إلى المتصفح الخارجي.
-                      </p>
-                      {sponsorUrl && /^https?:\/\//i.test(sponsorUrl) && (
-                        <button
-                          type="button"
-                          onClick={() => openExternalUrl(sponsorUrl)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px] font-bold transition cursor-pointer"
-                        >
-                          <ExternalLink size={12} />
-                          <span>زيارة عرض الراعي</span>
-                        </button>
-                      )}
-                    </div>
+                    {sponsorUrl && /^https?:\/\//i.test(sponsorUrl) && (
+                      <button
+                        type="button"
+                        onClick={() => openExternalUrl(sponsorUrl)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px] font-bold transition cursor-pointer"
+                      >
+                        <ExternalLink size={12} />
+                        <span>فتح العرض</span>
+                      </button>
+                    )}
                   </div>
                 ) : shouldEmbedSponsorFrame ? (
                   /* In-App Sandboxed Sponsor Frame (loads sponsor inside app without opening browser!) */

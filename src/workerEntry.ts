@@ -3076,19 +3076,99 @@ export default {
           // Keep default verified Adsterra snippet if Firestore lookup transiently fails
         }
 
+        const themeParam =
+          String(url.searchParams.get('theme') || 'dark').toLowerCase() === 'light'
+            ? 'light'
+            : 'dark';
+        const textColor = themeParam === 'light' ? '#0f172a' : '#f4f4f5';
+        const isNative = slotName === 'native';
+        const stageStyle = isNative
+          ? 'width:100%;display:block;min-height:1px;background:transparent'
+          : 'display:flex;align-items:center;justify-content:center;width:100%;min-height:1px;background:transparent';
+
         const html = `<!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" style="color-scheme:${themeParam};background:transparent">
 <head>
 <meta charset="UTF-8" />
+<meta name="color-scheme" content="${themeParam}" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <base target="_blank" />
 <style>
+:root{color-scheme:${themeParam}}
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:transparent;color:#f4f4f5;font-family:system-ui,-apple-system,sans-serif;font-size:12px;display:flex;align-items:center;justify-content:center;min-height:100%;width:100%;overflow:hidden}
-a{color:#f4f4f5}
+html,body{margin:0;padding:0;background:transparent !important;color:${textColor};font-family:system-ui,-apple-system,sans-serif;font-size:12px;width:100%;min-height:100%;overflow:hidden;color-scheme:${themeParam}}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center}
+#otaku-ad-stage{${stageStyle}}
+#otaku-ad-stage iframe{color-scheme:${themeParam};background:transparent;border:0;max-width:100%}
+#otaku-ad-stage > div{max-width:100%}
+a{color:${textColor}}
 </style>
 </head>
-<body>${enabled ? snippet : ''}</body>
+<body><div id="otaku-ad-stage" dir="ltr">${enabled ? snippet : ''}</div>
+<script>
+(function(){
+  var slot=${JSON.stringify(slotName)};
+  var scheme=${JSON.stringify(themeParam)};
+  var stage=document.getElementById('otaku-ad-stage');
+  var sentEmpty=false;
+  var lastKey='';
+  function syncFrames(){
+    if(!stage)return;
+    var frames=stage.querySelectorAll('iframe');
+    for(var i=0;i<frames.length;i++){
+      try{
+        frames[i].style.colorScheme=scheme;
+        if(!frames[i].getAttribute('allowtransparency'))frames[i].setAttribute('allowtransparency','true');
+      }catch(e){}
+    }
+  }
+  function measure(){
+    if(!stage)return {hasContent:false,height:0};
+    syncFrames();
+    var hasEl=false;
+    var media=stage.querySelectorAll('iframe,img,video,canvas,svg,a');
+    for(var i=0;i<media.length;i++){
+      var el=media[i];
+      var r=el.getBoundingClientRect();
+      if(r.width>8 && r.height>8){hasEl=true;break;}
+      if(el.tagName==='IFRAME'){
+        var src=(el.getAttribute('src')||'').trim();
+        if(src && src!=='about:blank'){hasEl=true;break;}
+      }
+    }
+    var txt=(stage.innerText||'').replace(/\\s+/g,' ').trim();
+    if(txt.length>2)hasEl=true;
+    var h=Math.ceil(stage.scrollHeight||document.body.scrollHeight||0);
+    return {hasContent:hasEl && h>8,height:h};
+  }
+  function post(timedOut){
+    var m=measure();
+    var key=(m.hasContent?'1':'0')+':'+m.height+':'+(timedOut?'t':'');
+    if(key===lastKey && !timedOut)return;
+    lastKey=key;
+    try{
+      if(window.parent && window.parent!==window){
+        window.parent.postMessage({source:'otaku-ad-slot',slot:slot,hasContent:m.hasContent,height:m.height,timedOut:Boolean(timedOut)},'*');
+      }
+    }catch(e){}
+  }
+  if(window.MutationObserver && stage){
+    try{
+      var obs=new MutationObserver(function(){post(false);});
+      obs.observe(stage,{childList:true,subtree:true,attributes:true});
+    }catch(e){}
+  }
+  window.addEventListener('load',function(){post(false);});
+  setTimeout(function(){post(false);},1200);
+  setTimeout(function(){post(false);},3200);
+  setTimeout(function(){
+    var m=measure();
+    if(!m.hasContent && !sentEmpty){sentEmpty=true;post(true);}
+    else{post(false);}
+  },7500);
+})();
+</script>
+</body>
 </html>`;
 
         return new Response(html, {
@@ -3101,6 +3181,178 @@ a{color:#f4f4f5}
             'Access-Control-Allow-Origin': '*',
           },
         });
+      }
+
+      // Edge VAST 3.0 video resolver (used by Daily App Open, Batch Download, and Support modals)
+      if (pathname === '/api/ads/resolve-vast' && method === 'GET') {
+        const rawVastUrl = String(url.searchParams.get('url') || '').trim();
+        const isSafeVastUrl = (candidate: string): boolean => {
+          try {
+            const p = new URL(candidate);
+            if (p.protocol !== 'https:' && p.protocol !== 'http:') return false;
+            return !isDisallowedPrivateHost(p.hostname);
+          } catch {
+            return false;
+          }
+        };
+        if (!rawVastUrl || !isSafeVastUrl(rawVastUrl)) {
+          return jsonResponse({ success: false, message: 'رابط VAST غير صالح.' }, 400);
+        }
+
+        const decodeXmlText = (raw: string): string =>
+          raw
+            .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+            .replace(/&amp;/g, '&')
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .replace(/&quot;/g, '"')
+            .replace(/&#39;/g, "'")
+            .trim();
+
+        const parseSec = (raw: string, total = 0): number | null => {
+          const clean = raw.trim();
+          if (!clean) return null;
+          if (clean.endsWith('%') && total > 0) {
+            const pct = parseFloat(clean.slice(0, -1));
+            if (Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+              return Math.round((total * pct) / 100);
+            }
+          }
+          const m = clean.match(/^(\d{1,2}):(\d{2}):(\d{2})/);
+          if (m) return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+          return null;
+        };
+
+        const resolveEdgeVast = async (target: string, depth = 0): Promise<any> => {
+          if (depth > 2 || !isSafeVastUrl(target)) {
+            throw new Error('Invalid or nested VAST URL');
+          }
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 7000);
+          try {
+            const resp = await fetch(target, {
+              method: 'GET',
+              redirect: 'follow',
+              headers: {
+                'User-Agent':
+                  request.headers.get('User-Agent') ||
+                  'Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36',
+                Accept: 'application/xml, text/xml, */*',
+                Referer: `${env.PUBLIC_APP_URL || url.origin || 'https://mod.z-mod342.workers.dev'}/`,
+              },
+              signal: ctrl.signal,
+            });
+            if (!resp.ok) throw new Error(`VAST HTTP ${resp.status}`);
+            const xml = (await resp.text()).slice(0, 250_000);
+
+            const impressions = Array.from(
+              xml.matchAll(/<Impression\b[^>]*>([\s\S]*?)<\/Impression>/gi),
+            )
+              .map((m) => decodeXmlText(m[1] || ''))
+              .filter((u) => isSafeVastUrl(u));
+
+            const wrapperMatch = xml.match(/<VASTAdTagURI\b[^>]*>([\s\S]*?)<\/VASTAdTagURI>/i);
+            if (wrapperMatch) {
+              const nextUrl = decodeXmlText(wrapperMatch[1] || '');
+              if (nextUrl && isSafeVastUrl(nextUrl)) {
+                const wrapped = await resolveEdgeVast(nextUrl, depth + 1);
+                return {
+                  ...wrapped,
+                  impressions: [...impressions, ...(wrapped.impressions || [])],
+                };
+              }
+            }
+
+            const mediaFiles = Array.from(
+              xml.matchAll(/<MediaFile\b([^>]*)>([\s\S]*?)<\/MediaFile>/gi),
+            )
+              .map((m) => {
+                const attrs = m[1] || '';
+                const mediaUrl = decodeXmlText(m[2] || '');
+                const typeM = attrs.match(/\btype="([^"]*)"/i);
+                const delivM = attrs.match(/\bdelivery="([^"]*)"/i);
+                const widthM = attrs.match(/\bwidth="(\d+)"/i);
+                return {
+                  url: mediaUrl,
+                  type: (typeM?.[1] || '').toLowerCase(),
+                  delivery: (delivM?.[1] || '').toLowerCase(),
+                  width: Number(widthM?.[1] || 0),
+                };
+              })
+              .filter((f) => isSafeVastUrl(f.url));
+
+            const mp4Prog = mediaFiles.filter(
+              (f) => f.type.includes('mp4') && f.delivery === 'progressive',
+            );
+            const chosen =
+              mp4Prog.find((f) => f.width >= 480 && f.width <= 960) ||
+              mp4Prog[0] ||
+              mediaFiles.find((f) => f.type.includes('mp4')) ||
+              mediaFiles.find((f) => f.type.includes('webm')) ||
+              mediaFiles[0];
+
+            const durMatch = xml.match(/<Duration\b[^>]*>([\s\S]*?)<\/Duration>/i);
+            const durationSeconds = Math.max(
+              8,
+              Math.min(90, parseSec(decodeXmlText(durMatch?.[1] || '')) || 20),
+            );
+
+            const skipMatch = xml.match(/<Linear\b[^>]*\bskipoffset="([^"]*)"/i);
+            const parsedSkip = parseSec(skipMatch?.[1] || '', durationSeconds);
+            const skipOffsetSeconds =
+              parsedSkip !== null && parsedSkip >= 0
+                ? Math.min(parsedSkip, durationSeconds)
+                : Math.min(5, durationSeconds);
+
+            const clickMatch = xml.match(/<ClickThrough\b[^>]*>([\s\S]*?)<\/ClickThrough>/i);
+            const clickThroughUrl = decodeXmlText(clickMatch?.[1] || '');
+            const titleMatch = xml.match(/<AdTitle\b[^>]*>([\s\S]*?)<\/AdTitle>/i);
+
+            const startTracking: string[] = [];
+            const completeTracking: string[] = [];
+            for (const tm of xml.matchAll(/<Tracking\b([^>]*)>([\s\S]*?)<\/Tracking>/gi)) {
+              const evM = (tm[1] || '').match(/\bevent="([^"]*)"/i);
+              const ev = (evM?.[1] || '').toLowerCase();
+              const tUrl = decodeXmlText(tm[2] || '');
+              if (!isSafeVastUrl(tUrl)) continue;
+              if (ev === 'start') startTracking.push(tUrl);
+              else if (ev === 'complete') completeTracking.push(tUrl);
+            }
+
+            return {
+              videoUrl: chosen?.url || '',
+              clickThroughUrl: isSafeVastUrl(clickThroughUrl) ? clickThroughUrl : '',
+              durationSeconds,
+              skipOffsetSeconds,
+              title: decodeXmlText(titleMatch?.[1] || ''),
+              impressions,
+              startTracking,
+              completeTracking,
+            };
+          } finally {
+            clearTimeout(timer);
+          }
+        };
+
+        try {
+          const data = await resolveEdgeVast(rawVastUrl, 0);
+          if (!data.videoUrl) {
+            return jsonResponse(
+              { success: false, message: 'لم يتم العثور على ملف فيديو داخل استجابة VAST.' },
+              404,
+            );
+          }
+          return jsonResponse(
+            { success: true, data },
+            200,
+            { 'Cache-Control': 'no-store' },
+          );
+        } catch (err: any) {
+          return jsonResponse(
+            { success: false, message: err?.message || 'تعذر جلب إعلان الفيديو.' },
+            502,
+          );
+        }
       }
 
       // Strictly allowlisted Edge source fetch proxy for Android APK Cloudflare JS-challenge bypass

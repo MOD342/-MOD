@@ -1866,7 +1866,9 @@ export const AdminPlatformTab: React.FC = () => {
                           { key: "homeBanner", label: "بانر الرئيسية 320×50" },
                           { key: "mangaBanner", label: "بانر المانجا 320×50" },
                           { key: "homeNative", label: "إعلان Native وسط الرئيسية" },
+                          { key: "communityFeed", label: "إعلان داخل المنشورات" },
                           { key: "rewardedModal", label: "إعلان المكافأة 300×250" },
+                          { key: "dailyAppOpenVideo", label: "فيديو الدخول اليومي (VAST)" },
                         ].map(p => {
                           const on = remoteAdsConfig.placements?.[p.key] !== false;
                           return (
@@ -1909,6 +1911,63 @@ export const AdminPlatformTab: React.FC = () => {
                         >
                           {remoteAdsConfig.useWorkerFrame ? "عرض عبر Worker Frame" : "عرض مباشر srcDoc"}
                         </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRemoteAdsConfig((prev: any) => ({
+                              ...prev,
+                              videoPriority: prev.videoPriority === false,
+                            }))
+                          }
+                          className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                            remoteAdsConfig.videoPriority !== false
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-zinc-900 text-zinc-400"
+                          }`}
+                        >
+                          {remoteAdsConfig.videoPriority !== false ? "✓ أولوية الفيديو مفعّلة" : "أولوية الفيديو متوقفة"}
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <div className="space-y-1">
+                          <label className="block text-[11px] text-zinc-300 font-bold">
+                            إعلان داخل المنشورات كل كم منشور؟ (2 - 20)
+                          </label>
+                          <input
+                            type="number"
+                            min={2}
+                            max={20}
+                            dir="ltr"
+                            value={remoteAdsConfig.communityEveryNPosts ?? 5}
+                            onChange={e =>
+                              setRemoteAdsConfig((prev: any) => ({
+                                ...prev,
+                                communityEveryNPosts: Math.max(2, Math.min(20, Number(e.target.value) || 5)),
+                              }))
+                            }
+                            className="w-full min-h-[40px] bg-zinc-900 rounded-xl px-3 text-xs text-white font-mono focus:outline-none"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="block text-[11px] text-zinc-300 font-bold">
+                            مدة فتح التنزيل المتعدد بعد إعلان واحد (دقائق، 0 = كل مرة)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={60}
+                            dir="ltr"
+                            value={remoteAdsConfig.batchUnlockMinutes ?? 5}
+                            onChange={e =>
+                              setRemoteAdsConfig((prev: any) => ({
+                                ...prev,
+                                batchUnlockMinutes: Math.max(0, Math.min(60, Number(e.target.value) || 0)),
+                              }))
+                            }
+                            className="w-full min-h-[40px] bg-zinc-900 rounded-xl px-3 text-xs text-white font-mono focus:outline-none"
+                          />
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 pt-2 border-t border-white/8">
@@ -1983,6 +2042,24 @@ export const AdminPlatformTab: React.FC = () => {
                           <p className="text-[10px] text-zinc-500">
                             اضغط «حفظ الإعدادات» بالأعلى لتطبيق أي تغيير على كل الأجهزة فوراً.
                           </p>
+                        </div>
+                        <div className="space-y-1.5 lg:col-span-2">
+                          <label className="block text-[11px] text-zinc-300 font-bold">
+                            5) رابط فيديو VAST 3.0 (HilltopAds — الدخول اليومي / التنزيل المتعدد / دعم التطبيق)
+                          </label>
+                          <input
+                            type="text"
+                            dir="ltr"
+                            value={remoteAdsConfig.vastTagUrl || ""}
+                            onChange={e =>
+                              setRemoteAdsConfig((prev: any) => ({
+                                ...prev,
+                                vastTagUrl: e.target.value,
+                              }))
+                            }
+                            placeholder="https://.../vast.xml"
+                            className="w-full min-h-[42px] bg-zinc-900 rounded-xl px-3 text-xs text-white font-mono focus:outline-none"
+                          />
                         </div>
                       </div>
                     </div>

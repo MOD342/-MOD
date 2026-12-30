@@ -49,6 +49,8 @@ import {
   showStartIoInterstitial,
 } from './services/startIoService';
 import { fetchRemoteAdsConfigFromFirestore } from './services/remoteAdsService';
+import DailyVastInterstitialModal from './components/DailyVastInterstitialModal';
+import { isUserVipActive } from './services/storeCatalogService';
 
 const ExploreView = lazyWithRetry(VIEW_IMPORTERS.ExploreView, 'ExploreView');
 const CommunityView = lazyWithRetry(VIEW_IMPORTERS.CommunityView, 'CommunityView');
@@ -146,7 +148,7 @@ const FULLSCREEN_VIEW_NAMES = new Set([
 const BASE_TAB_NAMES = new Set(['home', 'watch', 'community', 'lists', 'more']);
 
 export default function App() {
-  const { banInfo, user, userRole, loading } = useAuth();
+  const { banInfo, user, userData, userRole, loading } = useAuth();
   const isAdmin = userRole === 'owner' || userRole === 'admin' || userRole === 'moderator' || isStaffEmail(user?.email) || isStaffEmail(auth.currentUser?.email);
   const [activeTab, setActiveTab ] = useState('home');
   const [showSplash, setShowSplash] = useState(false);
@@ -1850,6 +1852,17 @@ export default function App() {
           })}
         </AppLayout>
       </div>
+
+      <DailyVastInterstitialModal
+        canShow={
+          onboardingDone &&
+          !askPermissions &&
+          !banInfo?.isBanned &&
+          currentView.name !== 'watch' &&
+          currentView.name !== 'manga_reader'
+        }
+        isVip={isUserVipActive(userData)}
+      />
     </>
   );
 }
