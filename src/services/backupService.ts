@@ -184,8 +184,12 @@ export async function importLibraryBackupJson(
     throw new Error('ملف JSON غير صالح ولا يمكن قراءته.');
   }
 
-  if (!parsed || typeof parsed !== 'object' || parsed.app !== 'OtakuMOD') {
-    throw new Error('هذا الملف ليس نسخة احتياطية معتمدة من تطبيق اوتاكو MOD.');
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    (parsed.app !== 'OtakuMOD' && parsed.app !== 'OtakuHub')
+  ) {
+    throw new Error('هذا الملف ليس نسخة احتياطية معتمدة من تطبيق OtakuHub.');
   }
 
   const uid = userId?.trim() || 'guest';

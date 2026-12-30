@@ -127,14 +127,14 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
     },
     {
       id: 'shahiid',
-      name: 'Shahiid Anime (متوقف)',
+      name: 'Shahiid Anime',
       category: 'anime',
       adapter: 'arabic_html',
-      enabled: false,
-      priority: 8,
+      enabled: true,
+      priority: 7,
       origins: ['https://shahiid-anime.net'],
       referer: 'https://shahiid-anime.net/',
-      notes: 'معطّل مؤقتاً بسبب انتهاء المهلة (>9 ثوانٍ) لتسريع جلب السيرفرات',
+      notes: 'مصدر عربي يعمل بثبات على الجهاز والخادم (HTTP 200 مع سيرفرات مشاهدة)',
     },
     {
       id: 'okanime',
@@ -149,15 +149,15 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
     },
     {
       id: 'witanime',
-      name: 'WitAnime (محمي Cloudflare)',
+      name: 'WitAnime (عبر الخادم)',
       category: 'anime',
       adapter: 'arabic_html',
-      enabled: false,
-      priority: 12,
+      enabled: true,
+      priority: 10,
       origins: ['https://witanime.vip', 'https://witanime.xyz', 'https://witanime.cyou'],
       referer: 'https://witanime.vip/',
       preferClientInApk: false,
-      notes: 'يعمل بسرعة عبر Cloudflare Worker (HTTP 200 / 41ms) بينما يُحجب بـ CF 403 داخل APK مباشرة',
+      notes: 'يعمل بسرعة عبر Cloudflare Worker (HTTP 200 / 85ms) ويُوجَّه تلقائياً عبر الخادم في APK',
     },
 
     // ======================== MANGA / MANHWA SOURCES ========================
@@ -423,11 +423,14 @@ export function normalizeSourcesRegistry(raw: any): SourcesRegistryConfig {
     if (deletedSet.has(base.id)) continue;
     const override = normalizedIncoming.get(base.id);
     if (override) {
+      const mergedOrigins = Array.from(
+        new Set([...(override.origins.length > 0 ? override.origins : []), ...base.origins]),
+      );
       merged.push({
         ...base,
         ...override,
-        origins: override.origins.length > 0 ? override.origins : base.origins,
-        referer: override.referer || `${(override.origins[0] || base.origins[0])}/`,
+        origins: mergedOrigins.length > 0 ? mergedOrigins : base.origins,
+        referer: override.referer || `${(mergedOrigins[0] || base.origins[0])}/`,
       });
     } else {
       merged.push(base);
@@ -768,6 +771,95 @@ export function getDiscoveredRedirectsSnapshot(): DiscoveredRedirectEntry[] {
     out.push({ ...entry });
   }
   return out;
+}
+
+const CF_BLOCKED_STORAGE_KEY = 'otakuhub_cf_blocked_origins_v1';
+const CF_BLOCKED_TTL_MS = 6 * 60 * 60 * 1000;
+const cfBlockedOriginsMap = new Map<string, number>();
+let cfBlockedHydrated = false;
+
+function hydrateCfBlockedOnce(): void {
+  if (cfBlockedHydrated) return;
+  cfBlockedHydrated = true;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const raw = localStorage.getItem(CF_BLOCKED_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    const now = Date.now();
+    if (parsed && typeof parsed === 'object') {
+      for (const [origin, ts] of Object.entries(parsed)) {
+        const clean = sanitizeSourceOriginUrl(origin);
+        const until = Number(ts || 0);
+        if (clean && until > now) cfBlockedOriginsMap.set(clean, until);
+      }
+    }
+  } catch {}
+}
+
+function persistCfBlocked(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const now = Date.now();
+    const obj: Record<string, number> = {};
+    for (const [origin, until] of cfBlockedOriginsMap.entries()) {
+      if (until > now) obj[origin] = until;
+    }
+    localStorage.setItem(CF_BLOCKED_STORAGE_KEY, JSON.stringify(obj));
+  } catch {}
+}
+
+/**
+ * Remembers origins that returned a Cloudflare JS Challenge on-device so subsequent APK
+ * requests route immediately through the Worker edge proxy instead of stalling on 403.
+ */
+export function markOriginCloudflareBlocked(origin: string, ttlMs = CF_BLOCKED_TTL_MS): void {
+  hydrateCfBlockedOnce();
+  const clean = sanitizeSourceOriginUrl(origin);
+  if (!clean) return;
+  cfBlockedOriginsMap.set(clean, Date.now() + Math.max(60_000, ttlMs));
+  persistCfBlocked();
+}
+
+export function isOriginCloudflareBlocked(origin: string): boolean {
+  hydrateCfBlockedOnce();
+  const clean = sanitizeSourceOriginUrl(origin);
+  if (!clean) return false;
+  const until = cfBlockedOriginsMap.get(clean) || 0;
+  if (until <= Date.now()) {
+    if (until > 0) {
+      cfBlockedOriginsMap.delete(clean);
+      persistCfBlocked();
+    }
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Strict SSRF guard for the Worker edge proxy: allows ONLY hostnames belonging to
+ * registered sources (including disabled CF sources like WitAnime/SpacePowerFan so
+ * Worker can fetch them when APK hits CF 403) or verified auto-healed mirrors.
+ */
+export function isAllowedSourceProxyHost(hostname: string): boolean {
+  const host = String(hostname || '').trim().toLowerCase().replace(/^www\./, '');
+  if (!host || !host.includes('.')) return false;
+  const reg = getSourcesRegistry();
+  for (const src of reg.sources) {
+    for (const rawOrigin of src.origins || []) {
+      try {
+        const h = new URL(rawOrigin).hostname.toLowerCase().replace(/^www\./, '');
+        if (h === host || host.endsWith(`.${h}`)) return true;
+      } catch {}
+    }
+  }
+  for (const redir of getDiscoveredRedirectsSnapshot()) {
+    try {
+      const h = new URL(redir.toOrigin).hostname.toLowerCase().replace(/^www\./, '');
+      if (h === host || host.endsWith(`.${h}`)) return true;
+    } catch {}
+  }
+  return false;
 }
 
 /**

@@ -52,6 +52,7 @@ import {
   getCircuitSnapshot,
   getDiscoveredRedirectsSnapshot,
   getSourcesRegistry,
+  isAllowedSourceProxyHost,
   recordResolvedOriginRedirect,
   resetCircuitBreaker,
   syncSourcesRegistryFromFirestoreRest,
@@ -2628,14 +2629,20 @@ async function runEdgeScheduledMaintenance(env: WorkerEnv): Promise<void> {
       }
     })();
 
-    // 3. Quick source health probe
+    // 3. Full active source health probe + automatic redirect healing persisted to OTAKU_KV
     const probeTask = (async () => {
       try {
+        await syncSourcesRegistryFromFirestoreRest(
+          env.FIREBASE_PROJECT_ID || firebaseConfig.projectId,
+          env.FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId,
+          { forceRefresh: true, timeoutMs: 2500 },
+        ).catch(() => null);
         const results = await probeSourcesRegistryHealth({
-          category: 'anime',
+          category: 'all',
           includeDisabled: false,
           timeoutMs: 3500,
         });
+        await persistHealedRedirectsToKv(env);
         sourcesProbeStatus.total = results.length;
         for (const r of results) {
           if (r.ok && (r.latencyMs || 0) < 3000) sourcesProbeStatus.up += 1;
@@ -3013,6 +3020,85 @@ export default {
           200,
           { 'Cache-Control': 'public, max-age=300' },
         );
+      }
+
+      // Strictly allowlisted Edge source fetch proxy for Android APK Cloudflare JS-challenge bypass
+      if (pathname === '/api/sources/proxy' && method === 'GET') {
+        const targetRaw = String(url.searchParams.get('url') || '').trim();
+        let targetParsed: URL;
+        try {
+          targetParsed = new URL(targetRaw);
+        } catch {
+          return jsonResponse({ ok: false, status: 400, text: '', error: 'Invalid URL' }, 400);
+        }
+        if (
+          targetParsed.protocol !== 'https:' ||
+          isDisallowedPrivateHost(targetParsed.hostname) ||
+          !isAllowedSourceProxyHost(targetParsed.hostname)
+        ) {
+          return jsonResponse(
+            { ok: false, status: 403, text: '', error: 'Host not allowed' },
+            403,
+          );
+        }
+        const rateCheck = checkEdgeRateLimit(request, 'heavy');
+        if (!rateCheck.allowed) {
+          return jsonResponse({ ok: false, status: 429, text: '' }, 429);
+        }
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 9000);
+          try {
+            const upstream = await fetch(targetParsed.toString(), {
+              method: 'GET',
+              redirect: 'follow',
+              headers: {
+                'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+                Accept: 'application/json,text/html,application/xhtml+xml,*/*;q=0.8',
+                'Accept-Language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
+                Referer: `${targetParsed.origin}/`,
+              },
+              signal: ctrl.signal,
+            });
+            const finalUrl = upstream.url || targetParsed.toString();
+            const text = (await upstream.text()).slice(0, 1_500_000);
+            try {
+              const finalOrigin = new URL(finalUrl).origin;
+              if (finalOrigin && finalOrigin !== targetParsed.origin) {
+                const matched = getSourcesRegistry().sources.find((s) =>
+                  (s.origins || []).some((o) => {
+                    try {
+                      return new URL(o).hostname.replace(/^www\./, '') === targetParsed.hostname.replace(/^www\./, '');
+                    } catch {
+                      return false;
+                    }
+                  }),
+                );
+                if (matched) {
+                  recordResolvedOriginRedirect(matched.id, targetParsed.origin, finalOrigin);
+                }
+              }
+            } catch {}
+            return jsonResponse(
+              {
+                ok: upstream.ok,
+                status: upstream.status,
+                url: finalUrl,
+                text,
+              },
+              200,
+              {
+                'Cache-Control': 'public, max-age=120',
+                'X-Source-Proxy': 'edge-worker',
+              },
+            );
+          } finally {
+            clearTimeout(timer);
+          }
+        } catch {
+          return jsonResponse({ ok: false, status: 502, url: targetParsed.toString(), text: '' }, 502);
+        }
       }
 
       // Edge Per-IP Sliding-Window Rate Limiter (protects Worker quotas, Gemini & Firestore)

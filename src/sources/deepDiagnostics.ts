@@ -7,6 +7,8 @@
 
 import {
   getOrderedSources,
+  getSourceOrigins,
+  recordResolvedOriginRedirect,
   sanitizeSourceOriginUrl,
   type MediaCategory,
   type SourceConfig,
@@ -200,6 +202,15 @@ function countWatchAndDownloadFromHtml(html: string): { watch: number; download:
     const u = normUrl(m[1]);
     if (u) watchUrls.add(u);
   }
+  // Anime4Up AJAX server & download buttons (data-a4sl-watch / data-a4sl-download)
+  for (const m of normalized.matchAll(/\bdata-a4sl-watch=["']([^"']+)["']/gi)) {
+    const id = (m[1] || '').trim();
+    if (id) watchUrls.add(`a4sl-watch:${id}`);
+  }
+  for (const m of normalized.matchAll(/\bdata-a4sl-download=["']([^"']+)["']/gi)) {
+    const id = (m[1] || '').trim();
+    if (id) dlUrls.add(`a4sl-dl:${id}`);
+  }
   // Shahiid AJAX server buttons (data-serv="..." in any attribute order)
   for (const m of normalized.matchAll(/<(?:a|li|button)\b([^>]*\bdata-serv=["']([^"']+)["'][^>]*)>/gi)) {
     const attrs = m[1] || '';
@@ -355,6 +366,36 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
               (c?.unlockAt && new Date(c.unlockAt).getTime() > Date.now()),
           ).length;
           if (chs.length > 0) base.stageReached = 'items';
+          const unlockedCh = chs.find(
+            (c) =>
+              !(
+                c?.isPermanentlyLocked === true ||
+                c?.isShortLinkLocked === true ||
+                Number(c?.price || 0) > 0 ||
+                (c?.unlockAt && new Date(c.unlockAt).getTime() > Date.now())
+              ),
+          );
+          const chSlug = String(unlockedCh?.slug || unlockedCh?.number || '').trim();
+          const seriesSlug = String(first.slug || '').trim();
+          if (seriesSlug && chSlug) {
+            const pRes = await fetchStep(
+              `${effOrigin}/series/${encodeURIComponent(seriesSlug)}/${encodeURIComponent(chSlug)}`,
+              headers,
+              timeoutMs,
+            );
+            if (pRes.ok && pRes.text) {
+              const normP = pRes.text.replace(/\\u002F/gi, '/').replace(/\\\//g, '/');
+              const imgs = new Set<string>();
+              for (const im of normP.matchAll(/<img[^>]+(?:data-src|data-lazy-src|data-cfsrc|src)=["'](https?:\/\/[^"']+)["']/gi)) {
+                const s = im[1].trim();
+                if (!/\/upload\/(?:chapter|series)\/featured\/|\/public\/upload\/|logo|avatar|discord|banner|favicon|spinner|loading/i.test(s)) {
+                  imgs.add(s);
+                }
+              }
+              base.samplePagesCount = imgs.size;
+              if (imgs.size > 0) base.stageReached = 'servers_or_pages';
+            }
+          }
         }
       }
       base.ok = base.worksCount > 0;
@@ -547,7 +588,23 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
       if (lockedHints > 0) {
         base.lockedCount = Math.min(chLinks.length || lockedHints, lockedHints);
       }
-      if (chLinks.length > 0) base.stageReached = 'items';
+      if (chLinks.length > 0) {
+        base.stageReached = 'items';
+        const chRes = await fetchStep(chLinks[0], { ...headers, Referer: sampleWorkUrl }, timeoutMs);
+        if (chRes.ok && chRes.text) {
+          const rcIdx = chRes.text.indexOf('reading-content');
+          const slice = rcIdx >= 0 ? chRes.text.slice(rcIdx, rcIdx + 120000) : chRes.text;
+          const imgs = new Set<string>();
+          for (const im of slice.matchAll(/<img[^>]+(?:data-src|data-lazy-src|data-cfsrc|src)=["'](https?:\/\/[^"']+)["']/gi)) {
+            const s = im[1].trim();
+            if (!/logo|avatar|discord|banner|favicon|spinner|loading|gravatar|ads|emoji|icon/i.test(s)) {
+              imgs.add(s);
+            }
+          }
+          base.samplePagesCount = imgs.size;
+          if (imgs.size > 0) base.stageReached = 'servers_or_pages';
+        }
+      }
       if (lockedHints > 0) {
         base.note = `${base.note ? `${base.note} · ` : ''}الموقع يحتوي على فصول مقفلة/مدفوعة`;
       }
@@ -732,7 +789,7 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
 
   const epCandidates = epLinks.filter((u) => !/(?:trailer|teaser|promo|pv|اعلان|إعلان)/i.test(decodePath(u)));
   const orderedEpCandidates = epCandidates.length > 0 ? epCandidates : epLinks;
-  let sampleEpUrls: string[] = orderedEpCandidates.slice(0, 2);
+  let sampleEpUrls: string[] = orderedEpCandidates.slice(0, 3);
   if (sampleEpUrls.length === 0 && animeLinks.length > 0) {
     base.sampleUrl = animeLinks[0];
     const aRes = await fetchStep(animeLinks[0], headers, timeoutMs);
@@ -755,7 +812,7 @@ async function testAnimeSourceDeep(source: SourceConfig, origin: string, timeout
       const innerEps = Array.from(innerSet).slice(0, 60);
       base.episodesOrChaptersCount = innerEps.length;
       if (innerEps.length > 0) {
-        sampleEpUrls = innerEps.slice(0, 2);
+        sampleEpUrls = innerEps.slice(0, 3);
         base.stageReached = 'items';
       }
     }
@@ -836,8 +893,17 @@ export async function runDeepSourcesDiagnostics(options?: {
     const chunk = sources.slice(i, i + concurrency);
     const settled = await Promise.all(
       chunk.map(async (src) => {
-        const origin = sanitizeSourceOriginUrl(src.origins[0]);
-        if (!origin) {
+        const candidateOrigins = Array.from(
+          new Set(
+            [
+              ...getSourceOrigins(src.id, { includeOpenCircuits: true, fallbackOrigins: src.origins }),
+              ...src.origins,
+            ]
+              .map((o) => sanitizeSourceOriginUrl(o))
+              .filter(Boolean),
+          ),
+        );
+        if (candidateOrigins.length === 0) {
           return {
             sourceId: src.id,
             name: src.name,
@@ -857,9 +923,19 @@ export async function runDeepSourcesDiagnostics(options?: {
             checkedAtMs: Date.now(),
           } satisfies SourceDeepTestResult;
         }
-        return src.category === 'manga'
-          ? testMangaSourceDeep(src, origin, timeoutMs, options?.fetcher)
-          : testAnimeSourceDeep(src, origin, timeoutMs, options?.fetcher);
+        let lastRes: SourceDeepTestResult | null = null;
+        for (const origin of candidateOrigins.slice(0, 3)) {
+          const res =
+            src.category === 'manga'
+              ? await testMangaSourceDeep(src, origin, timeoutMs, options?.fetcher)
+              : await testAnimeSourceDeep(src, origin, timeoutMs, options?.fetcher);
+          if (res.ok && res.finalOrigin && res.finalOrigin !== origin) {
+            recordResolvedOriginRedirect(src.id, origin, res.finalOrigin);
+          }
+          lastRes = res;
+          if (res.ok) return res;
+        }
+        return lastRes!;
       }),
     );
     results.push(...settled);

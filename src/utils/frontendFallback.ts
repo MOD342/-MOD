@@ -55,7 +55,9 @@ import {
   getSourceOrigins,
   getSourceReferer,
   isOriginCircuitOpen,
+  isOriginCloudflareBlocked,
   isSourceCircuitOpen,
+  markOriginCloudflareBlocked,
   recordResolvedOriginRedirect,
   recordSourceFailure,
   recordSourceSuccess,
@@ -895,6 +897,59 @@ async function fetchHtmlDirectInClient(targetUrl: string): Promise<string> {
   return fetchTextDirectInClient(targetUrl, 3000);
 }
 
+async function fetchViaWorkerSourceProxy(
+  targetUrl: string,
+  timeoutMs: number,
+): Promise<{ ok: boolean; status: number; url: string; text: string } | null> {
+  try {
+    const base = getEffectivePermanentApiUrl().replace(/\/+$/, '');
+    if (!base) return null;
+    const proxyUrl = `${base}/api/sources/proxy?url=${encodeURIComponent(targetUrl)}`;
+    const nativeHttp = Capacitor.isNativePlatform()
+      ? CapacitorHttp
+      : (typeof window !== 'undefined' && (window as any).Capacitor?.Plugins?.CapacitorHttp) || null;
+    if (nativeHttp && typeof nativeHttp.get === 'function') {
+      const capRes = await nativeHttp.get({
+        url: proxyUrl,
+        headers: { Accept: 'application/json' },
+        connectTimeout: timeoutMs,
+        readTimeout: timeoutMs,
+      });
+      if (Number(capRes?.status || 0) >= 200 && Number(capRes?.status || 0) < 300) {
+        const payload = typeof capRes.data === 'string' ? JSON.parse(capRes.data) : capRes.data;
+        if (payload && typeof payload.text === 'string') {
+          return {
+            ok: Boolean(payload.ok),
+            status: Number(payload.status || 200),
+            url: String(payload.url || targetUrl),
+            text: payload.text,
+          };
+        }
+      }
+    } else {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const res = await fetch(proxyUrl, { signal: ctrl.signal });
+        if (res.ok) {
+          const payload: any = await res.json();
+          if (payload && typeof payload.text === 'string') {
+            return {
+              ok: Boolean(payload.ok),
+              status: Number(payload.status || 200),
+              url: String(payload.url || targetUrl),
+              text: payload.text,
+            };
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  } catch {}
+  return null;
+}
+
 const clientEdgeFetcher: EdgeSourceFetcher = async (targetUrl, init) => {
   const safeParsed = parseSafeEdgePublicUrl(targetUrl);
   if (!safeParsed) {
@@ -907,6 +962,29 @@ const clientEdgeFetcher: EdgeSourceFetcher = async (targetUrl, init) => {
   const startedAt = Date.now();
   const method = (init?.method || 'GET').toUpperCase() as 'GET' | 'POST' | 'HEAD';
   const timeoutMs = init?.timeoutMs || 8000;
+  const sourceCfg = knownSourceId ? getSourceConfig(knownSourceId) : undefined;
+  const shouldPreferWorker =
+    method === 'GET' &&
+    (isOriginCloudflareBlocked(safeParsed.origin) ||
+      (Capacitor.isNativePlatform() && sourceCfg?.preferClientInApk === false));
+
+  if (shouldPreferWorker) {
+    const proxied = await fetchViaWorkerSourceProxy(safeParsed.toString(), timeoutMs);
+    if (proxied && proxied.ok && proxied.text) {
+      if (knownSourceId && !init?.skipCircuitTrip) {
+        let finalOrigin = '';
+        try {
+          finalOrigin = new URL(proxied.url).origin;
+        } catch {}
+        if (finalOrigin && finalOrigin !== safeParsed.origin) {
+          recordResolvedOriginRedirect(knownSourceId, safeParsed.origin, finalOrigin);
+        }
+        recordSourceSuccess(knownSourceId, safeParsed.origin, Date.now() - startedAt);
+      }
+      return proxied;
+    }
+  }
+
   const isMangaDexHost = safeParsed.hostname.toLowerCase() === 'api.mangadex.org';
   const reqHeaders: Record<string, string> = isMangaDexHost
     ? {
@@ -950,6 +1028,16 @@ const clientEdgeFetcher: EdgeSourceFetcher = async (targetUrl, init) => {
         }
       }
       const cfChallenge = detectRealCloudflareChallenge(status, text, hdrs);
+      if (cfChallenge && method === 'GET') {
+        markOriginCloudflareBlocked(safeParsed.origin);
+        const proxied = await fetchViaWorkerSourceProxy(safeParsed.toString(), timeoutMs);
+        if (proxied && proxied.ok && proxied.text) {
+          if (knownSourceId && !init?.skipCircuitTrip) {
+            recordSourceSuccess(knownSourceId, safeParsed.origin, Date.now() - startedAt);
+          }
+          return proxied;
+        }
+      }
       const ok = status >= 200 && status < 400 && !cfChallenge;
       const resolvedUrl = String(capRes?.url || safeParsed.toString());
       if (knownSourceId && !init?.skipCircuitTrip) {

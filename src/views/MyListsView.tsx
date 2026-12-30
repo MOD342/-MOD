@@ -46,6 +46,7 @@ import {
 import { clientCache } from '../utils/clientCache';
 import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import { exportLibraryBackupFile, importLibraryBackupJson } from '../services/backupService';
+import ExternalListImportModal from '../components/ExternalListImportModal';
 import PullToRefresh from '../components/PullToRefresh';
 import { LongPressCopy } from '../components/LongPressCopy';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
@@ -163,6 +164,7 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
   const [listColorInput, setListColorInput] = useState<string>(CUSTOM_LIST_COLORS[0].id);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupStatusMsg, setBackupStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [showExternalImport, setShowExternalImport] = useState(false);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmDeleteListId, setConfirmDeleteListId] = useState<string | null>(null);
   const [savingList, setSavingList] = useState(false);
@@ -788,6 +790,15 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
               >
                 <Upload size={12} /> استيراد
               </button>
+              <button
+                type="button"
+                disabled={backupBusy}
+                onClick={() => setShowExternalImport(true)}
+                title="استيراد قائمة من AniList أو MyAnimeList"
+                className="min-h-[40px] px-2.5 py-1.5 text-[11px] font-bold rounded-xl whitespace-nowrap flex items-center gap-1 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 shrink-0 cursor-pointer transition disabled:opacity-50"
+              >
+                <Layers size={12} /> AniList / MAL
+              </button>
             </div>
 
             {backupStatusMsg && (
@@ -1183,6 +1194,14 @@ export default function MyListsView({ onAnimeClick, onMangaClick }: MyListsViewP
           </div>
         </div>
       </div>
+      <ExternalListImportModal
+        open={showExternalImport}
+        userId={user?.id}
+        onClose={() => setShowExternalImport(false)}
+        onImported={() => {
+          void loadData(false);
+        }}
+      />
     </PullToRefresh>
   );
 }

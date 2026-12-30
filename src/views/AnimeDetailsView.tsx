@@ -25,6 +25,7 @@ import { cleanAnimeTitle, getUnifiedWorkTitle, isGarbageAnimeBadgeTitle } from '
 import { downloadImageInApp } from '../utils/imageDownloadHelper';
 import ContainedArtwork from '../components/ContainedArtwork';
 import { shareContent, buildAnimeSharePayload } from '../utils/shareHelper';
+import { fetchAnimeFillerMap, type EpisodeFillerMap } from '../services/fillerService';
 
 function RecommendationItem({ rec, user, isMod, onDelete }: any) {
   const [likes, setLikes] = useState(rec.likes || 0);
@@ -472,6 +473,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   const [episodeSortDesc, setEpisodeSortDesc] = useState<boolean>(false);
   const [episodePageIdx, setEpisodePageIdx] = useState<number>(0);
   const [showBatchDownloadModal, setShowBatchDownloadModal] = useState<boolean>(false);
+  const [fillerMap, setFillerMap] = useState<EpisodeFillerMap>({});
+  const [hideFillers, setHideFillers] = useState<boolean>(false);
 
   const EPISODES_CHUNK_SIZE = 100;
 
@@ -489,7 +492,21 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
   useEffect(() => {
     setEpisodePageIdx(0);
-  }, [anime?._id, selectedSeasonNum, episodeSortDesc, episodeFilterQuery]);
+  }, [anime?._id, selectedSeasonNum, episodeSortDesc, episodeFilterQuery, hideFillers]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setFillerMap({});
+    setHideFillers(false);
+    const malIdVal = anime?.malId || (/^\d+$/.test(String(anime?._id || '')) ? anime?._id : '');
+    if (activeTab !== 'episodes' || !malIdVal) return;
+    void fetchAnimeFillerMap(malIdVal).then((map) => {
+      if (!cancelled) setFillerMap(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, anime?.malId, anime?._id]);
 
   const prefetchedSeasonKeyRef = React.useRef<string>('');
   const fetchGenerationRef = React.useRef(0);
@@ -3541,7 +3558,12 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
         {activeTab === 'episodes' && (
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
-             {activeSeasonEpisodes && activeSeasonEpisodes.length > 0 && (
+             {activeSeasonEpisodes && activeSeasonEpisodes.length > 0 ? (() => {
+               const fillerCount = activeSeasonEpisodes.reduce((acc: number, ep: any, origIdx: number) => {
+                 const epIdx = normalizeEpisodeNum(ep?.num, origIdx + 1, ep?.title);
+                 return acc + (fillerMap[Math.floor(epIdx)]?.filler ? 1 : 0);
+               }, 0);
+               return (
                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                  {activeSeasonEpisodes.length > 6 && (
                    <input
@@ -3552,7 +3574,20 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                      className="flex-1 min-h-[44px] bg-[#1E1E1E] border border-neutral-800 rounded-xl px-3.5 py-2 text-xs font-bold text-white placeholder-neutral-500 focus:outline-none focus:border-[#FF1744] transition text-right"
                    />
                  )}
-                 <div className="flex items-center gap-2 sm:mr-auto">
+                 <div className="flex items-center gap-2 flex-wrap sm:mr-auto">
+                   {fillerCount > 0 && (
+                     <button
+                       type="button"
+                       onClick={() => setHideFillers((v) => !v)}
+                       className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-black transition shrink-0 cursor-pointer whitespace-nowrap border ${
+                         hideFillers
+                           ? 'bg-amber-500/20 border-amber-400/50 text-amber-300'
+                           : 'bg-[#1E1E1E] border-neutral-800 text-neutral-300 hover:bg-neutral-800'
+                       }`}
+                     >
+                       {hideFillers ? `إظهار الفيلر (${fillerCount})` : `إخفاء الفيلر (${fillerCount})`}
+                     </button>
+                   )}
                    {activeSeasonEpisodes.length > 6 && (
                      <button
                        type="button"
@@ -3572,13 +3607,20 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                    </button>
                  </div>
                </div>
-             )}
+               );
+             })() : null}
              {activeSeasonEpisodes && activeSeasonEpisodes.length > 0 ? (() => {
                const indexed = activeSeasonEpisodes.map((ep: any, origIdx: number) => ({
                  ep,
                  origFallback: origIdx + 1,
                }));
                let list = indexed;
+               if (hideFillers) {
+                 list = list.filter(({ ep, origFallback }) => {
+                   const epIdx = normalizeEpisodeNum(ep?.num, origFallback, ep?.title);
+                   return !fillerMap[Math.floor(epIdx)]?.filler;
+                 });
+               }
                const trimmedQuery = episodeFilterQuery.trim().toLowerCase();
                if (trimmedQuery) {
                  list = list.filter(
@@ -3688,11 +3730,12 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                      {visibleList.map(({ ep, origFallback }, idx) => {
                        const epIdx = normalizeEpisodeNum(ep.num, origFallback, ep.title);
                        const isWatched = isEpisodeWatched(epIdx);
+                       const epFlags = fillerMap[Math.floor(epIdx)];
                        return (
                          <div
                            key={`${ep.id}-${origFallback}-${idx}`}
                            onClick={() => handleEnterEpisode(ep, origFallback)}
-                           className={`cv-row w-full bg-[#1E1E1E] ${isWatched ? 'border-green-500/35' : 'border-neutral-800 hover:border-neutral-700'} rounded-xl ${display.isCoverScreen ? 'p-3' : 'p-4'} flex justify-between items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.99] group shadow-md cursor-pointer relative overflow-hidden`}
+                           className={`cv-row w-full bg-[#1E1E1E] ${isWatched ? 'border-green-500/35' : epFlags?.filler ? 'border-amber-500/30' : 'border-neutral-800 hover:border-neutral-700'} rounded-xl ${display.isCoverScreen ? 'p-3' : 'p-4'} flex justify-between items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.99] group shadow-md cursor-pointer relative overflow-hidden`}
                          >
                            {/* Left Side: Title & Info aligned appropriately */}
                            <div className="flex flex-col text-right dir-rtl min-w-0 pr-1">
@@ -3700,6 +3743,16 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                                <h4 className="font-bold text-white text-sm group-hover:text-red-500 transition line-clamp-1">
                                  {ep.title || `الحلقة ${epIdx}`}
                                </h4>
+                               {epFlags?.filler && (
+                                 <span className="text-[9px] font-black bg-amber-500/15 text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded-md shrink-0">
+                                   فيلر
+                                 </span>
+                               )}
+                               {!epFlags?.filler && epFlags?.recap && (
+                                 <span className="text-[9px] font-black bg-sky-500/15 text-sky-300 border border-sky-500/30 px-1.5 py-0.5 rounded-md shrink-0">
+                                   ملخص
+                                 </span>
+                               )}
                                {isWatched && (
                                  <span className="text-[9px] font-black bg-green-500/15 text-green-400 border-green-500/30 px-1.5 py-0.5 rounded-md shrink-0">
                                    تمت المشاهدة
