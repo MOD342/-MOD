@@ -486,8 +486,11 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   }, [anime?._id, anime?.activeSeason]);
 
   const activeSeasonEpisodes = React.useMemo(() => {
-    if (!anime || anime.status === 'قادم') return [];
-    return Array.isArray(anime.episodes) ? anime.episodes : [];
+    if (!anime) return [];
+    const eps = Array.isArray(anime.episodes) ? anime.episodes : [];
+    if (eps.length > 0) return eps;
+    if (anime.status === 'قادم') return [];
+    return eps;
   }, [anime]);
 
   useEffect(() => {
@@ -706,6 +709,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           return cleanH.some((w) => pool.includes(w));
         })();
         const cachedReleaseYear = Number(cached?.releaseYear || 0);
+        const openedFromRecent = Boolean(getAnimeSlugHint(id)?.fromRecent);
+        const isStaleUpcomingFromRecent = openedFromRecent && isUpcoming && cachedEps.length === 0;
         const isSuspiciousFutureCompleted =
           cachedReleaseYear > new Date().getFullYear() && String(cached?.status || '').includes('مكتمل');
         if (
@@ -713,6 +718,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           cachedHasValidTitle &&
           hintMatchesCache &&
           hasValidEpisodes &&
+          !isStaleUpcomingFromRecent &&
           !isSuspiciousFutureCompleted
         ) {
           setAnime(cached);
@@ -800,9 +806,18 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         const nextDesc = String(normalizedIncoming.description || '');
         const keepArabicDesc = /[\u0600-\u06FF]/.test(prevDesc) && !/[\u0600-\u06FF]/.test(nextDesc);
 
+        const normalizedStatus = (() => {
+          const nextSt = String(normalizedIncoming.status || prev.status || '').trim();
+          if (mergedEps.length > 0 && /قادم|upcoming|not[_ ]yet/i.test(nextSt)) {
+            return 'مستمر';
+          }
+          return nextSt;
+        })();
+
         return {
           ...prev,
           ...normalizedIncoming,
+          ...(normalizedStatus ? { status: normalizedStatus } : {}),
           description: keepArabicDesc ? prevDesc : (nextDesc || prevDesc),
           episodes: mergedEps,
           seasonsList: nextSeasons.length > 0 ? nextSeasons : prevSeasons,
@@ -2457,12 +2472,21 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         const parsedReleaseYear =
           Number(anime.releaseYear || 0) ||
           Number(String(anime.season || '').match(/\b(20\d{2})\b/)?.[1] || 0);
+        const hasPlayableEpisodesNow =
+          activeSeasonEpisodes.length > 0 || (Array.isArray(anime.episodes) && anime.episodes.length > 0);
         const statusLabel = (() => {
           const st = String(anime.status || '').toLowerCase().trim();
-          if (st.includes('not yet') || st.includes('not_yet') || st.includes('upcoming') || st.includes('قادم')) return 'قادم';
-          if (parsedReleaseYear > currentUtcYear) return 'قادم';
-          if (st.includes('now') || st.includes('airing') || st.includes('releasing') || st.includes('ongoing') || st.includes('مستمر') || st.includes('يعرض')) return 'مستمر';
-          if (st.includes('finished') || st.includes('complete') || st.includes('مكتمل') || st.includes('منتهي')) return 'مكتمل';
+          const isExplicitlyUpcoming =
+            st.includes('not yet') || st.includes('not_yet') || st.includes('upcoming') || st.includes('قادم');
+          const isExplicitlyAiring =
+            st.includes('now') || st.includes('airing') || st.includes('releasing') || st.includes('ongoing') || st.includes('مستمر') || st.includes('يعرض');
+          const isExplicitlyFinished =
+            st.includes('finished') || st.includes('complete') || st.includes('مكتمل') || st.includes('منتهي');
+          if (hasPlayableEpisodesNow && isExplicitlyUpcoming) return 'مستمر';
+          if (isExplicitlyUpcoming) return 'قادم';
+          if (isExplicitlyAiring) return 'مستمر';
+          if (isExplicitlyFinished) return 'مكتمل';
+          if (!hasPlayableEpisodesNow && parsedReleaseYear > currentUtcYear) return 'قادم';
           return anime.status || 'مستمر';
         })();
         const effectiveTotalEpisodes = statusLabel === 'قادم'
@@ -2808,13 +2832,28 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   Number(anime.releaseYear || 0) ||
                   Number(String(anime.season || '').match(/\b(20\d{2})\b/)?.[1] || 0);
                 const statusStrMeta = String(anime.status || '').toLowerCase().trim();
-                const isUpcomingAnime =
+                const hasEpsMeta =
+                  activeSeasonEpisodes.length > 0 || (Array.isArray(anime.episodes) && anime.episodes.length > 0);
+                const isStatusUpcomingMeta =
                   statusStrMeta.includes('قادم') ||
                   statusStrMeta.includes('upcoming') ||
                   statusStrMeta.includes('not yet') ||
-                  statusStrMeta.includes('not_yet') ||
-                  parsedYearMeta > new Date().getFullYear();
-                const displayStatusMeta = isUpcomingAnime ? 'قادم' : anime.status;
+                  statusStrMeta.includes('not_yet');
+                const isStatusActiveOrDoneMeta =
+                  statusStrMeta.includes('مستمر') ||
+                  statusStrMeta.includes('airing') ||
+                  statusStrMeta.includes('releasing') ||
+                  statusStrMeta.includes('مكتمل') ||
+                  statusStrMeta.includes('finished');
+                const isUpcomingAnime =
+                  !hasEpsMeta &&
+                  (isStatusUpcomingMeta ||
+                    (!isStatusActiveOrDoneMeta && parsedYearMeta > new Date().getFullYear()));
+                const displayStatusMeta = isUpcomingAnime
+                  ? 'قادم'
+                  : hasEpsMeta && isStatusUpcomingMeta
+                  ? 'مستمر'
+                  : anime.status;
                 const officialEps = Number(anime.totalEpisodes || anime.officialEpisodes || 0);
                 const fallbackEps = Number(anime.episodesCount || 0) || anime.episodes?.length || 0;
                 const isOngoingAnime = !isUpcomingAnime && String(displayStatusMeta || '').includes('مستمر');
@@ -3066,7 +3105,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
               const currentFullTitle = `${anime.englishTitle || ''} ${anime.title || ''}`.trim();
               const currentTitleSeason = extractExplicitSeasonNum(currentFullTitle) || (!isFinalSeasonTitle(currentFullTitle) ? Number(anime.activeSeason) || 1 : null);
-              const currentYear = Number(anime.releaseYear) || 2024;
+              const currentYear = Number(anime.releaseYear) || new Date().getFullYear();
               const currentIsTV = String(anime.type || 'TV').toUpperCase().includes('TV');
 
               const tvTimeline: any[] = [];
@@ -3797,20 +3836,26 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                    <div key={idx} className="h-16 rounded-xl bg-[#1E1E1E] animate-pulse" />
                  ))}
                </div>
-             ) : (
-               <div className="text-center py-10 text-sm font-bold text-neutral-400 bg-[#1E1E1E] rounded-2xl space-y-1.5 p-4">
-                 <p className="text-white font-black">
-                   {anime.status === 'قادم'
-                     ? `هذا الأنمي قادم في ${anime.season || 'الموسم القادم'} ولم يبدأ عرضه بعد!`
-                     : 'لا توجد حلقات متاحة حالياً'}
-                 </p>
-                 {anime.status === 'قادم' && (
-                   <p className="text-xs text-neutral-400">
-                     أضفه إلى قائمة «أنوي مشاهدته» ليصلك تنبيه فور نزول الحلقة الأولى.
+             ) : (() => {
+               const openedFromRecentEmpty = Boolean(getAnimeSlugHint(String(id))?.fromRecent);
+               const showUpcomingNotice = anime.status === 'قادم' && !openedFromRecentEmpty;
+               return (
+                 <div className="text-center py-10 text-sm font-bold text-neutral-400 bg-[#1E1E1E] rounded-2xl space-y-1.5 p-4">
+                   <p className="text-white font-black">
+                     {showUpcomingNotice
+                       ? `هذا الأنمي قادم في ${anime.season || 'الموسم القادم'} ولم يبدأ عرضه بعد!`
+                       : openedFromRecentEmpty && anime.status === 'قادم'
+                       ? 'جاري مزامنة الحلقة الجديدة من المصادر حالياً'
+                       : 'لا توجد حلقات متاحة حالياً'}
                    </p>
-                 )}
-               </div>
-             )}
+                   {showUpcomingNotice && (
+                     <p className="text-xs text-neutral-400">
+                       أضفه إلى قائمة «أنوي مشاهدته» ليصلك تنبيه فور نزول الحلقة الأولى.
+                     </p>
+                   )}
+                 </div>
+               );
+             })()}
           </motion.div>
         )}
 

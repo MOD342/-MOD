@@ -29,7 +29,7 @@ export const CIRCUIT_OPEN_DURATION_MS = 8 * 60 * 1000; // 8 minutes
 export const CIRCUIT_FAILURE_THRESHOLD = 4;
 
 export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
-  version: 3,
+  version: 4,
   updatedAtMs: 1,
   deletedIds: [],
   sources: [
@@ -161,17 +161,6 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       notes: 'مصدر عربي يعمل بثبات على الجهاز والخادم (HTTP 200 مع سيرفرات مشاهدة)',
     },
     {
-      id: 'okanime',
-      name: 'OkAnime (متوقف SSL)',
-      category: 'anime',
-      adapter: 'okanime_html',
-      enabled: false,
-      priority: 9,
-      origins: ['https://ww3.okanime.xyz', 'https://ww4.okanime.xyz', 'https://okanime.xyz'],
-      referer: 'https://ww3.okanime.xyz/',
-      notes: 'معطّل مؤقتاً بسبب خطأ شهادة SSL (525)؛ فعّله عند عودة الدومين',
-    },
-    {
       id: 'witanime',
       name: 'WitAnime (عبر الخادم)',
       category: 'anime',
@@ -285,28 +274,6 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       referer: 'https://dilar.tube/',
       preferClientInApk: true,
       notes: 'معطّل حالياً — واجهة قراءة الفصول تتطلب جلسة مشفرة (426 DH_REQUIRED)',
-    },
-    {
-      id: 'swatmanga',
-      name: 'SwatManga (متوقف)',
-      category: 'manga',
-      adapter: 'mangathemesia_wp',
-      enabled: false,
-      priority: 13,
-      origins: ['https://swatmanga.com', 'https://mangaswat.com'],
-      referer: 'https://swatmanga.com/',
-      notes: 'معطّل حالياً بسبب توقف الموقع عن عرض الفصول لتسريع الجلب',
-    },
-    {
-      id: 'aresnovel',
-      name: 'AresManga / AresNovel (متوقف)',
-      category: 'manga',
-      adapter: 'mangathemesia_wp',
-      enabled: false,
-      priority: 14,
-      origins: ['https://aresnovel.com'],
-      referer: 'https://aresnovel.com/',
-      notes: 'معطّل حالياً لأن الدومين متوقف (نطاق محجوز)',
     },
   ],
 };
@@ -463,7 +430,7 @@ export function normalizeSourcesRegistry(raw: any): SourcesRegistryConfig {
   }
 
   // Preserve custom admin-added sources (skip retired unwanted IDs unless renamed by user)
-  const retiredIds = new Set(['myseed', 'hianime', 'weebcentral', 'mangapill', 'mangafire', 'allanime']);
+  const retiredIds = new Set(['myseed', 'hianime', 'weebcentral', 'mangapill', 'mangafire', 'allanime', 'okanime', 'swatmanga', 'aresnovel']);
   for (const [id, custom] of normalizedIncoming.entries()) {
     if (deletedSet.has(id)) continue;
     if (retiredIds.has(id) && Number(raw.version || 0) < DEFAULT_SOURCES_REGISTRY.version) continue;

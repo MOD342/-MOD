@@ -1181,7 +1181,10 @@ export default function HomeView({
                     rating: ep.rating ?? rawAnimeObj?.rating,
                     type: ep.type || rawAnimeObj?.type,
                     releaseYear: ep.year || rawAnimeObj?.releaseYear,
-                    status: ep.status || rawAnimeObj?.status,
+                    status: (() => {
+                      const st = String(ep.status || rawAnimeObj?.status || '').trim();
+                      return st && !/قادم|upcoming|not[_ ]yet/i.test(st) ? st : 'مستمر';
+                    })(),
                   });
                   onAnimeClick?.(animeTargetId);
                 }}
@@ -1457,64 +1460,56 @@ export default function HomeView({
       </section>
       )}
 
-      {/* 7.5. Quick Browse Buttons (أفضل الأنميات • أفلام الأنمي • الأكثر تقييماً • الأكثر شعبية) */}
-      <section className="px-4 md:px-8">
+      {/* 7.5. Quick Browse Buttons — Single horizontal scrollable row matching MangaHub */}
+      <section className="px-3.5 sm:px-4 md:px-8">
         <div className="max-w-7xl mx-auto">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar snap-x snap-proximity pb-0.5">
             <button
               type="button"
               onClick={onNavigateToTopAnime}
-              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-amber-500/22 to-amber-950/60 hover:from-amber-500/30 text-right flex items-center justify-between gap-2 shadow-md transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
+              className="theme-keep-dark snap-start shrink-0 sm:flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-gradient-to-br from-amber-500/22 to-amber-950/60 hover:from-amber-500/30 text-right flex items-center justify-between gap-2.5 shadow-md transition active:scale-[0.98] whitespace-nowrap cursor-pointer group"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/25 flex items-center justify-center shrink-0">
-                  <Crown size={18} className="text-amber-400" />
-                </div>
-                <span className="text-xs sm:text-sm font-black text-white truncate">أفضل الأنميات</span>
+              <div className="flex items-center gap-2">
+                <Crown size={16} className="text-amber-400 shrink-0" />
+                <span className="text-xs sm:text-[13px] font-black text-white">أفضل الأنميات</span>
               </div>
-              <ChevronLeft size={16} className="text-amber-300/80 shrink-0 transition-transform group-hover:-translate-x-0.5" />
+              <ChevronLeft size={14} className="text-amber-300/80 shrink-0 transition-transform group-hover:-translate-x-0.5" />
             </button>
 
             <button
               type="button"
               onClick={onNavigateToMovies}
-              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-rose-500/22 to-rose-950/60 hover:from-rose-500/30 text-right flex items-center justify-between gap-2 shadow-md transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
+              className="theme-keep-dark snap-start shrink-0 sm:flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-gradient-to-br from-rose-500/22 to-rose-950/60 hover:from-rose-500/30 text-right flex items-center justify-between gap-2.5 shadow-md transition active:scale-[0.98] whitespace-nowrap cursor-pointer group"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-rose-500/25 flex items-center justify-center shrink-0">
-                  <Film size={18} className="text-rose-400" />
-                </div>
-                <span className="text-xs sm:text-sm font-black text-white truncate">أفلام الأنمي</span>
+              <div className="flex items-center gap-2">
+                <Film size={16} className="text-rose-400 shrink-0" />
+                <span className="text-xs sm:text-[13px] font-black text-white">أفلام الأنمي</span>
               </div>
-              <ChevronLeft size={16} className="text-rose-300/80 shrink-0 transition-transform group-hover:-translate-x-0.5" />
+              <ChevronLeft size={14} className="text-rose-300/80 shrink-0 transition-transform group-hover:-translate-x-0.5" />
             </button>
 
             <button
               type="button"
               onClick={() => onNavigateToExploreSort?.('score', 'desc')}
-              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-yellow-500/22 to-neutral-900/90 hover:from-yellow-500/30 text-right flex items-center justify-between gap-2 shadow-md transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
+              className="theme-keep-dark snap-start shrink-0 sm:flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-gradient-to-br from-yellow-500/22 to-neutral-900/90 hover:from-yellow-500/30 text-right flex items-center justify-between gap-2.5 shadow-md transition active:scale-[0.98] whitespace-nowrap cursor-pointer group"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-yellow-500/25 flex items-center justify-center shrink-0">
-                  <Star size={18} className="text-yellow-400" fill="currentColor" />
-                </div>
-                <span className="text-xs sm:text-sm font-black text-white truncate">الأكثر تقييماً</span>
+              <div className="flex items-center gap-2">
+                <Star size={16} className="text-yellow-400 shrink-0" fill="currentColor" />
+                <span className="text-xs sm:text-[13px] font-black text-white">الأكثر تقييماً</span>
               </div>
-              <ChevronLeft size={16} className="text-yellow-300/80 shrink-0 transition-transform group-hover:-translate-x-0.5" />
+              <ChevronLeft size={14} className="text-yellow-300/80 shrink-0 transition-transform group-hover:-translate-x-0.5" />
             </button>
 
             <button
               type="button"
               onClick={() => onNavigateToExploreSort?.('popularity', 'desc')}
-              className="theme-keep-dark min-h-[62px] px-4 py-3 rounded-2xl bg-gradient-to-br from-orange-500/22 to-orange-950/60 hover:from-orange-500/30 text-right flex items-center justify-between gap-2 shadow-md transition hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer group"
+              className="theme-keep-dark snap-start shrink-0 sm:flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-gradient-to-br from-orange-500/22 to-orange-950/60 hover:from-orange-500/30 text-right flex items-center justify-between gap-2.5 shadow-md transition active:scale-[0.98] whitespace-nowrap cursor-pointer group"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-orange-500/25 flex items-center justify-center shrink-0">
-                  <Flame size={18} className="text-orange-400" />
-                </div>
-                <span className="text-xs sm:text-sm font-black text-white truncate">الأكثر شعبية</span>
+              <div className="flex items-center gap-2">
+                <Flame size={16} className="text-orange-400 shrink-0" />
+                <span className="text-xs sm:text-[13px] font-black text-white">الأكثر شعبية</span>
               </div>
-              <ChevronLeft size={16} className="text-orange-300/80 shrink-0 transition-transform group-hover:-translate-x-0.5" />
+              <ChevronLeft size={14} className="text-orange-300/80 shrink-0 transition-transform group-hover:-translate-x-0.5" />
             </button>
           </div>
         </div>
@@ -1704,21 +1699,6 @@ export default function HomeView({
       </section>
       )}
 
-      {/* Community Banner */}
-      {renderStage >= 3 && (
-      <section className="px-4 md:px-8 max-w-7xl mx-auto" id="social_indicator_banner">
-        <div className="bg-gradient-to-r from-neutral-900/90 to-zinc-950/90 rounded-3xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-lg">
-          <div className="text-right">
-            <h4 className="text-white text-xs font-black">
-              مجتمع الأوتاكو ومشاهدة الأنمي المباشرة
-            </h4>
-            <p className="text-[10px] text-neutral-400 mt-1">
-              تصفّح أحدث الحلقات، تابع جدول البث، وشارك تقييماتك وآراءك مع مجتمع الأوتاكو من أي جهاز.
-            </p>
-          </div>
-        </div>
-      </section>
-      )}
 
       {/* 10. Dynamic Legendary Anime Quotes Engine */}
       {renderStage >= 3 && animeSec.quotes && (

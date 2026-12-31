@@ -136,6 +136,7 @@ export default function RewardedVideoAdModal({
   const rewardClaimedRef = useRef(false);
   const vastStartFiredRef = useRef(false);
   const vastCompleteFiredRef = useRef(false);
+  const isChainingVastRef = useRef(false);
   const sessionInitializedRef = useRef(false);
   const minCountdownRef = useRef(baseDuration);
   const onCloseRef = useRef(onClose);
@@ -251,6 +252,7 @@ export default function RewardedVideoAdModal({
     rewardClaimedRef.current = false;
     vastStartFiredRef.current = false;
     vastCompleteFiredRef.current = false;
+    isChainingVastRef.current = false;
 
     let cancelled = false;
 
@@ -621,10 +623,48 @@ export default function RewardedVideoAdModal({
                       vastCompleteFiredRef.current = true;
                       fireVastBeacons(resolvedCompleteBeacons);
                     }
-                    if (!isCompleted && !isNativeStartIoActive) {
-                      playCompletionChime();
-                      grantRewardOnce();
+                    // For batch downloads (autoCloseOnComplete) or finished timer: stop strictly once.
+                    if (autoCloseRef.current || isCompleted || minCountdownRef.current <= 2) {
+                      if (!isCompleted && !isNativeStartIoActive) {
+                        playCompletionChime();
+                        grantRewardOnce();
+                      }
+                      return;
                     }
+                    // For continuous support ads: immediately fetch & play the next fresh VAST ad while countdown continues!
+                    const mon = monetizationRef.current;
+                    const rem = remoteAdsRef.current;
+                    const nextVastUrl = (
+                      mon.vastTagUrl?.trim() ||
+                      (rem.enabled && rem.provider !== 'off' ? rem.vastTagUrl?.trim() : '') ||
+                      ''
+                    ).trim();
+                    if (!nextVastUrl || isChainingVastRef.current) return;
+                    isChainingVastRef.current = true;
+                    void resolveVastVideoAd(nextVastUrl, rem.frameOrigin)
+                      .then((nextAd) => {
+                        if (
+                          rewardClaimedRef.current ||
+                          !nextAd?.videoUrl
+                        ) {
+                          if (!rewardClaimedRef.current) setResolvedVideoUrl('');
+                          return;
+                        }
+                        vastStartFiredRef.current = false;
+                        vastCompleteFiredRef.current = false;
+                        setResolvedVideoUrl(nextAd.videoUrl);
+                        setResolvedClickUrl(nextAd.clickThroughUrl || '');
+                        setResolvedAdTitle(nextAd.title || '');
+                        setResolvedStartBeacons(nextAd.startTracking || []);
+                        setResolvedCompleteBeacons(nextAd.completeTracking || []);
+                        fireVastBeacons(nextAd.impressions);
+                      })
+                      .catch(() => {
+                        if (!rewardClaimedRef.current) setResolvedVideoUrl('');
+                      })
+                      .finally(() => {
+                        isChainingVastRef.current = false;
+                      });
                   }}
                   onError={() => {
                     // Do NOT reset or jump countdown upward on a media error — just fall back gracefully!

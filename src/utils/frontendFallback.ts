@@ -547,7 +547,7 @@ function mapMediaToCard(m: any) {
     episodesCount: cardEpisodes,
     episode: String(Math.max(1, latestEp)),
     episodeNumber: String(Math.max(1, latestEp)),
-    releaseYear: String(m.seasonYear || 2025),
+    releaseYear: m.seasonYear ? String(m.seasonYear) : '',
     season: (m.season || 'winter').toLowerCase(),
     format: m.format || undefined,
     countryOfOrigin: m.countryOfOrigin ? String(m.countryOfOrigin).toUpperCase() : undefined,
@@ -2347,8 +2347,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 status: dubDetails.status || 'مكتمل',
                 type: aniMedia?.format || 'TV',
                 episodesCount: String(dubDetails.episodes.length),
-                releaseYear: String(dubDetails.year || aniMedia?.seasonYear || 2025),
-                season: `${aniMedia?.season || 'WINTER'} ${aniMedia?.seasonYear || 2025}`,
+                releaseYear: dubDetails.year || aniMedia?.seasonYear ? String(dubDetails.year || aniMedia?.seasonYear) : '',
+                season: aniMedia?.seasonYear ? `${aniMedia?.season || 'WINTER'} ${aniMedia.seasonYear}` : (aniMedia?.season || 'WINTER'),
                 characters: [],
                 related: [],
                 relatedGraphVersion: 3,
@@ -2594,7 +2594,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           const posterUrl = media.coverImage?.extraLarge || media.coverImage?.large || '';
           const isUpcoming = media.status === 'NOT_YET_RELEASED';
           const isReleasing = media.status === 'RELEASING';
-          const statusAr = isUpcoming ? 'قادم' : isReleasing ? 'مستمر' : 'مكتمل';
+          let statusAr = isUpcoming ? 'قادم' : isReleasing ? 'مستمر' : 'مكتمل';
 
           const detailsTitleCandidates: string[] = [];
           const pushCandTitle = (raw: unknown) => {
@@ -2616,7 +2616,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           let scrapedSlug = slugHint || (!isPureNum && !isAlPrefixed && !effectiveIdPart.startsWith('search-') ? effectiveIdPart : '');
           const realScrapedEps: any[] = [];
 
-          if (!isUpcoming && typeof DOMParser !== 'undefined') {
+          if ((!isUpcoming || Boolean(slugHint)) && typeof DOMParser !== 'undefined') {
             try {
               const tryParseOkAnimePage = (html: string, slugVal: string) => {
                 if (!html || !html.includes('/episode/')) return;
@@ -2745,7 +2745,12 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           let episodesList: any[] = [];
           let totalEps = 0;
 
-          if (isUpcoming) {
+          const effectivelyUpcoming = isUpcoming && realScrapedEps.length === 0;
+          if (isUpcoming && realScrapedEps.length > 0) {
+            statusAr = 'مستمر';
+          }
+
+          if (effectivelyUpcoming) {
             episodesList = [];
             totalEps = 0;
           } else if (realScrapedEps.length > 0) {
@@ -3303,8 +3308,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               status: statusAr,
               type: media.format || 'TV',
               episodesCount: String(episodesList.length),
-              releaseYear: String(media.seasonYear || 2025),
-              season: `${media.season || 'WINTER'} ${media.seasonYear || 2025}`,
+              releaseYear: media.seasonYear ? String(media.seasonYear) : '',
+              season: media.seasonYear ? `${media.season || 'WINTER'} ${media.seasonYear}` : (media.season || 'WINTER'),
               studio: media.studios?.nodes?.[0]?.name || undefined,
               duration: media.duration ? `${media.duration} دقيقة` : undefined,
               characters,
@@ -3423,8 +3428,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 status: isUpc ? 'قادم' : isAir ? 'مستمر' : 'مكتمل',
                 type: jData.type || 'TV',
                 episodesCount: String(jEps.length),
-                releaseYear: String(jData.year || 2025),
-                season: `${jData.season || 'WINTER'} ${jData.year || 2025}`,
+                releaseYear: jData.year ? String(jData.year) : '',
+                season: jData.year ? `${jData.season || 'WINTER'} ${jData.year}` : (jData.season || 'WINTER'),
                 studio: Array.isArray(jData.studios) && jData.studios[0]?.name ? jData.studios[0].name : undefined,
                 duration: jData.duration || undefined,
                 characters: jChars,
@@ -3580,7 +3585,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               posterUrl: m.coverImage?.extraLarge || m.coverImage?.large || '',
               score: m.averageScore ? Number((m.averageScore / 10).toFixed(1)) : 8.2,
               episodes: m.nextAiringEpisode?.episode ? Math.max(1, m.nextAiringEpisode.episode - 1) : 1,
-              year: m.seasonYear || 2025,
+              year: m.seasonYear || undefined,
               season: m.season ? m.season.toLowerCase() : 'fall',
               type: m.format || 'TV',
               broadcast: { time: bTime, day: bDay },
@@ -3615,7 +3620,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         images: { jpg: { large_image_url: a.posterUrl, image_url: a.posterUrl } },
         score: a.rating,
         episodes: a.episodes,
-        year: Number(a.releaseYear) || 2025,
+        year: Number(a.releaseYear) || undefined,
         broadcast: { time: `${17 + (idx % 6)}:00`, day: a.broadcastDay },
         genres: a.genres.map(g => ({ name: g })),
         studios: [{ name: 'MAPPA / Ufotable' }],

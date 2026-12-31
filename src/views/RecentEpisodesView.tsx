@@ -281,7 +281,10 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                         rating: ep.rating ?? rawAnimeObj?.rating,
                         type: ep.type || rawAnimeObj?.type,
                         releaseYear: ep.year || rawAnimeObj?.releaseYear,
-                        status: ep.status || rawAnimeObj?.status,
+                        status: (() => {
+                          const st = String(ep.status || rawAnimeObj?.status || '').trim();
+                          return st && !/قادم|upcoming|not[_ ]yet/i.test(st) ? st : 'مستمر';
+                        })(),
                       });
                       onAnimeClick(animeTargetId);
                     }}
@@ -373,7 +376,10 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                       rating: ep.rating ?? rawAnimeObj?.rating,
                       type: ep.type || rawAnimeObj?.type,
                       releaseYear: ep.year || rawAnimeObj?.releaseYear,
-                      status: ep.status || rawAnimeObj?.status,
+                      status: (() => {
+                        const st = String(ep.status || rawAnimeObj?.status || '').trim();
+                        return st && !/قادم|upcoming|not[_ ]yet/i.test(st) ? st : 'مستمر';
+                      })(),
                     });
                     onAnimeClick(animeTargetId);
                   }}

@@ -119,7 +119,7 @@ export default function DailyVastInterstitialModal({
   };
 
   const skipThreshold = adData
-    ? Math.max(3, Math.min(8, adData.skipOffsetSeconds || 5))
+    ? Math.max(3, Math.min(15, duration, adData.skipOffsetSeconds || 5))
     : 5;
   if (elapsed >= skipThreshold) {
     skipUnlockedRef.current = true;

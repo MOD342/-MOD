@@ -800,7 +800,7 @@ router.get(
       // 3. Construct or enrich `data` with catalogData
       if (!data) {
         if (catalogData) {
-          const yr = catalogData.year || 2025;
+          const yr = catalogData.year || undefined;
           const statusAr = normalizeArabicStatus(catalogData.status);
           const totalCatalogEps =
             statusAr === "قادم"
@@ -928,9 +928,15 @@ router.get(
       // IMPORTANT: Never use planned total (12/24/25) to fabricate un-aired future episodes for ongoing anime!
       if (data) {
         if (!Array.isArray(data.episodes)) data.episodes = [];
-        const isUpcoming =
+        const hasRealScrapedBeforeCheck = data.episodes.length > 0;
+        const isUpcomingRaw =
           data.status === "قادم" ||
           /not yet|upcoming|قادم/i.test(String(catalogData?.status || ""));
+        const isUpcoming = isUpcomingRaw && !hasRealScrapedBeforeCheck;
+
+        if (isUpcomingRaw && hasRealScrapedBeforeCheck) {
+          data.status = "مستمر";
+        }
 
         if (isUpcoming) {
           data.episodes = [];

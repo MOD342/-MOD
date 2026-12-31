@@ -991,7 +991,7 @@ function mapJikanToEdgeMedia(j: any): any | null {
     episodes: j.episodes || null,
     status,
     season: j.season ? String(j.season).toUpperCase() : 'WINTER',
-    seasonYear: j.year || j.aired?.prop?.from?.year || new Date().getFullYear(),
+    seasonYear: j.year || j.aired?.prop?.from?.year || undefined,
     averageScore: j.score ? Math.round(Number(j.score) * 10) : 84,
     genres: Array.isArray(j.genres) ? j.genres.map((g: any) => g.name).filter(Boolean) : [],
     format: j.type || 'TV',
@@ -1010,7 +1010,7 @@ function mapKitsuToEdgeMedia(k: any, explicitMalId?: number): any | null {
   if (!attr) return null;
   const rawStatus = String(attr.status || '').toLowerCase();
   const status = rawStatus === 'finished' ? 'FINISHED' : rawStatus === 'upcoming' ? 'NOT_YET_RELEASED' : 'RELEASING';
-  const year = attr.startDate ? Number(String(attr.startDate).slice(0, 4)) : new Date().getFullYear();
+  const year = attr.startDate ? Number(String(attr.startDate).slice(0, 4)) : undefined;
   const startMonth = attr.startDate ? Number(String(attr.startDate).slice(5, 7)) : 0;
   const derivedSeason =
     startMonth >= 1 && startMonth <= 3
@@ -1040,7 +1040,7 @@ function mapKitsuToEdgeMedia(k: any, explicitMalId?: number): any | null {
     episodes: attr.episodeCount || null,
     status,
     season: derivedSeason,
-    seasonYear: Number.isFinite(year) ? year : new Date().getFullYear(),
+    seasonYear: year && Number.isFinite(year) ? year : undefined,
     averageScore: attr.averageRating ? Math.round(Number(attr.averageRating)) : null,
     genres: Array.isArray(attr.genres) ? attr.genres : [],
     format: String(attr.subtype || 'TV').toUpperCase(),
@@ -2491,10 +2491,14 @@ export async function handleEdgeAnimeDetails(
       : '');
   const bannerUrl = distinctMediaBanner;
   const curUtcYear = new Date().getUTCFullYear();
+  const hasStartedByDate = Boolean(media?.startDate?.year) && !isFutureFuzzyDate(media?.startDate);
   const isMediaFuture =
     media?.status === 'NOT_YET_RELEASED' ||
     isFutureFuzzyDate(media?.startDate) ||
-    Boolean(media?.seasonYear && Number(media.seasonYear) > curUtcYear);
+    (!hasStartedByDate &&
+      media?.status !== 'RELEASING' &&
+      media?.status !== 'FINISHED' &&
+      Boolean(media?.seasonYear && Number(media.seasonYear) > curUtcYear));
   const rawCandidateStatus = directDubbedData?.status
     ? normalizeArabicStatus(directDubbedData.status)
     : media?.status
@@ -2523,6 +2527,11 @@ export async function handleEdgeAnimeDetails(
       : multiSourceEps.length > 0
       ? multiSourceEps
       : [];
+
+  // Never contradict real playable episodes (e.g. Winter 2027 pre-air Ep 1 released in late Dec 2026)
+  if (statusAr === 'قادم' && realScrapedEps.length > 0) {
+    statusAr = 'مستمر';
+  }
 
   const preferredSlug =
     directDubbedData?.slug ||
@@ -2920,9 +2929,15 @@ export async function handleEdgeAnimeDetails(
   if (!isDirectDubbed && malDetails) {
     const malFutureStart = isFutureFuzzyDate(malDetails.start_date);
     const malFutureEnd = isFutureFuzzyDate(malDetails.end_date);
-    if (malDetails.status === 'not_yet_aired' || malFutureStart) {
+    if ((malDetails.status === 'not_yet_aired' || malFutureStart) && realScrapedEps.length === 0) {
       statusAr = 'قادم';
       finalEpisodes = [];
+    } else if (
+      (malDetails.status === 'not_yet_aired' || malFutureStart) &&
+      realScrapedEps.length > 0 &&
+      statusAr === 'قادم'
+    ) {
+      statusAr = 'مستمر';
     } else if (statusAr === 'مكتمل' && (malDetails.status === 'currently_airing' || malFutureEnd)) {
       statusAr = 'مستمر';
       const nextEpNum = Number(media?.nextAiringEpisode?.episode || 0);
@@ -3137,7 +3152,12 @@ export async function handleEdgeAnimeDetails(
     : undefined;
   const malStudio = malDetails?.studios?.[0]?.name || undefined;
   const hasRealAniListMedia = Boolean(media?.id);
-  const finalSeasonYear = (!hasRealAniListMedia && malYear) || effectiveMeta?.seasonYear || malYear || directDubbedData?.year || 2025;
+  const finalSeasonYear =
+    (!hasRealAniListMedia && malDetails?.start_season?.year) ||
+    effectiveMeta?.seasonYear ||
+    malYear ||
+    directDubbedData?.year ||
+    undefined;
   const finalSeasonName = (!hasRealAniListMedia && malSeasonUpper) || effectiveMeta?.season || malSeasonUpper || 'WINTER';
   const officialTotalEps =
     Number(media?.episodes || 0) ||
@@ -3186,8 +3206,8 @@ export async function handleEdgeAnimeDetails(
     type: effectiveMeta?.format || 'TV',
     episodesCount: statusAr === 'قادم' ? 0 : finalEpisodes.length,
     ...(officialTotalEps > 0 ? { totalEpisodes: officialTotalEps, officialEpisodes: officialTotalEps } : {}),
-    releaseYear: String(finalSeasonYear),
-    season: `${finalSeasonName} ${finalSeasonYear}`,
+    releaseYear: finalSeasonYear ? String(finalSeasonYear) : '',
+    season: finalSeasonYear ? `${finalSeasonName} ${finalSeasonYear}` : finalSeasonName,
     studio: (effectiveMeta?.studios?.nodes?.[0]?.name && effectiveMeta.studios.nodes[0].name !== 'Studio'
       ? effectiveMeta.studios.nodes[0].name
       : malStudio) || 'Studio',
@@ -6067,10 +6087,14 @@ function mapAniListCardEdge(m: any) {
     : '';
   const posterUrl = m.coverImage?.extraLarge || m.coverImage?.large || '';
   const curUtcYear = new Date().getUTCFullYear();
+  const hasCardStarted = Boolean(m.startDate?.year) && !isFutureFuzzyDate(m.startDate);
   const isFutureCard =
     m.status === 'NOT_YET_RELEASED' ||
     isFutureFuzzyDate(m.startDate) ||
-    Boolean(m.seasonYear && Number(m.seasonYear) > curUtcYear);
+    (!hasCardStarted &&
+      m.status !== 'RELEASING' &&
+      m.status !== 'FINISHED' &&
+      Boolean(m.seasonYear && Number(m.seasonYear) > curUtcYear));
   const rating = m.averageScore
     ? Number((m.averageScore / 10).toFixed(1))
     : isFutureCard

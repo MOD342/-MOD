@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   LogOut,
-  ChevronLeft,
   Star,
   Coins,
   LayoutGrid,
@@ -15,8 +14,6 @@ import { cleanTitleName } from '../data/storeItems';
 import { useStoreCatalog } from '../services/storeCatalogService';
 import { useDeviceDisplay } from '../hooks/useDeviceDisplay';
 import { useDownloadQueue } from '../services/downloadManagerService';
-import { watchHistoryService } from '../services/listService';
-import { mangaListService } from '../services/mangaListService';
 import { MAX_ACCOUNT_LEVEL, getRequiredXpForLevel } from '../utils/progressionEngine';
 import CutoutHeaderBar from '../components/CutoutHeaderBar';
 import UserAvatarWithFrame from '../components/UserAvatarWithFrame';
@@ -103,6 +100,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
   // Safe equipped items calculations
   const equipped = useMemo(() => {
     const avatarId = userData?.equippedAvatar || null;
+    const bannerId = userData?.equippedBanner || null;
     const frameId = userData?.equippedFrame || null;
     const auraId = userData?.equippedAura || null;
     const titleId = userData?.equippedTitle || null;
@@ -110,6 +108,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
 
     return {
       avatar: resolveItem(avatarId),
+      banner: resolveItem(bannerId),
       frame: resolveItem(frameId),
       aura: resolveItem(auraId),
       title: resolveItem(titleId),
@@ -123,23 +122,15 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
   const levelProgress = Math.min(100, Math.max(0, (currentXp / xpNeededForNext) * 100));
 
   const avatarImg = equipped.avatar?.img || user?.photoURL || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.id || 'Felix'}`;
-  const historyTotalCount = useMemo(() => {
-    const watchCount = watchHistoryService.getLocalHistory(user?.id, userData?.privacySettings).length;
-    const readCount = mangaListService.getReadingHistory(user?.id, userData?.privacySettings).length;
-    return watchCount + readCount;
-  }, [user?.id, userData?.privacySettings]);
+  const bannerImg = equipped.banner?.img || '';
 
-  const latestWatchItem = useMemo(() => {
-    const list = watchHistoryService.getLocalHistory(user?.id, userData?.privacySettings);
-    return Array.isArray(list) && list.length > 0 ? list[0] : null;
-  }, [user?.id, userData?.privacySettings]);
-
-  // تصنيفات مرتبة ومنسقة بتسميات موجزة من كلمة واحدة لتتسع بثلاثة أعمدة بوضوح
+  // تصنيفات مرتبة ومنسقة بتسميات موجزة لتتسع بثلاثة أعمدة بوضوح
   const categories = [
     {
       title: 'حسابي',
       items: [
         { id: 'profile', label: 'ملفي' },
+        { id: 'history', label: 'سجل المشاهدة' },
         { id: 'account_settings', label: 'الإعدادات' },
         { id: 'profile_appearance', label: 'المظهر' },
         { id: 'favorites', label: 'المفضلة' },
@@ -217,10 +208,25 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
             onPointerDown={() => preloadViewChunk('profile')}
             onMouseEnter={() => preloadViewChunk('profile')}
             onClick={() => onNavigate('profile')}
-            className="bg-[#111115] hover:bg-[#16161c] rounded-2xl p-3.5 flex flex-col gap-3 shadow-lg cursor-pointer transition-colors"
+            className={`relative overflow-hidden rounded-2xl p-3.5 flex flex-col gap-3 shadow-lg cursor-pointer transition-colors ${
+              bannerImg ? 'theme-keep-dark bg-[#0d0d13]' : 'bg-[#111115] hover:bg-[#16161c]'
+            }`}
             id="user_authenticated_profile"
           >
-            <div className="flex items-center justify-between gap-3">
+            {bannerImg && (
+              <>
+                <img
+                  src={bannerImg}
+                  alt={equipped.banner?.name || 'غلاف الحساب'}
+                  className={`absolute inset-0 w-full h-full object-cover object-center pointer-events-none ${equipped.banner?.imageStyle || ''}`}
+                />
+                <div
+                  className="absolute inset-0 bg-gradient-to-l from-black/85 via-black/70 to-black/55 pointer-events-none"
+                  aria-hidden="true"
+                />
+              </>
+            )}
+            <div className="relative z-10 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 {/* الصورة الشخصية */}
                 <div className="relative shrink-0">
@@ -277,7 +283,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
             </div>
 
             {/* شريط الخبرة المدمج */}
-            <div className="flex items-center gap-2.5 pt-2 border-t border-white/5">
+            <div className="relative z-10 flex items-center gap-2.5 pt-2 border-t border-white/10">
               <span className="text-[10px] text-neutral-400 font-medium shrink-0">
                 {currentLevel >= MAX_ACCOUNT_LEVEL ? 'المستوى 100 (القمة)' : `المستوى ${currentLevel}`}
               </span>
@@ -317,34 +323,6 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* اختصار سجل المشاهدة والقراءة */}
-      <button
-        type="button"
-        id="btn_more_continue_history"
-        onPointerDown={() => preloadViewChunk('history')}
-        onMouseEnter={() => preloadViewChunk('history')}
-        onClick={() => onNavigate('history')}
-        className="w-full min-h-[60px] border-b border-white/10 hover:bg-white/[0.03] px-1 py-3 flex items-center justify-between gap-3 text-right transition-colors active:scale-[0.99] cursor-pointer"
-      >
-        <div className="flex items-center gap-3 min-w-0">
-          <MoreTileEmojiArt id="history" className="w-10 h-10 shrink-0" />
-          <div className="min-w-0">
-            <h3 className="text-white font-bold text-sm truncate">سجل المشاهدة والقراءة</h3>
-            <p className="text-[11px] text-neutral-400 truncate tabular-nums">
-              {latestWatchItem
-                ? `آخر مشاهدة: ${latestWatchItem.title} · الحلقة ${latestWatchItem.lastEpisode} (${historyTotalCount})`
-                : historyTotalCount > 0
-                  ? `${historyTotalCount} عناصر محفوظة للاستكمال`
-                  : 'استعرض آخر الحلقات والفصول التي شاهدتها'}
-            </p>
-          </div>
-        </div>
-        <div className="shrink-0 text-neutral-300 flex items-center gap-1 text-xs font-bold">
-          <span>سجل المشاهدة</span>
-          <ChevronLeft size={16} />
-        </div>
-      </button>
 
       {/* الأقسام والأزرار المدمجة برسومات إيموجي ملونة */}
       <div

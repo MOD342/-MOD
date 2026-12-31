@@ -979,7 +979,7 @@ const SLUG_HINTS_STORAGE_KEY = 'otaku_anime_slug_hints_v1';
 const RECENT_TITLES_IDX_KEY = 'otaku_recent_titles_idx_v1';
 const animeSlugHintsMap = new Map<
   string,
-  { okanimeSlug?: string; title?: string; recentTitle?: string; anilistId?: number | string }
+  { okanimeSlug?: string; title?: string; recentTitle?: string; anilistId?: number | string; fromRecent?: boolean }
 >();
 const recentTitlesByIdMap = new Map<string, string>();
 let recentTitlesIdxLoaded = false;
@@ -1129,6 +1129,7 @@ export function rememberAnimeSlugHint(
     title: cleanHintTitle || prev?.title,
     recentTitle: hint.fromRecent && cleanHintTitle ? cleanHintTitle : prev?.recentTitle,
     anilistId: hint.anilistId || prev?.anilistId,
+    fromRecent: Boolean(hint.fromRecent || prev?.fromRecent),
   };
   animeSlugHintsMap.set(key, merged);
   if (cleanHintTitle || hint.posterUrl) {
@@ -1174,7 +1175,7 @@ export function rememberAnimeSlugHint(
 
 export function getAnimeSlugHint(
   id: string | number,
-): { okanimeSlug?: string; title?: string; recentTitle?: string; anilistId?: number | string } | null {
+): { okanimeSlug?: string; title?: string; recentTitle?: string; anilistId?: number | string; fromRecent?: boolean } | null {
   const key = String(id || '').trim();
   if (!key) return null;
   const mem = animeSlugHintsMap.get(key);
