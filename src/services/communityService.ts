@@ -11,6 +11,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   startAfter,
   updateDoc,
   where,
@@ -85,10 +86,19 @@ export interface CommunityComment {
   authorAvatar: string;
   authorFrame?: string | null;
   authorBadge?: string | null;
+  parentCommentId?: string | null;
+  replyToName?: string | null;
+  likesCount: number;
   text: string;
   isSpoiler: boolean;
   createdAtMs: number;
   createdAt?: any;
+}
+
+export interface BlockedCommunityUser {
+  id: string;
+  displayName?: string;
+  createdAtMs?: number;
 }
 
 export interface CommunityCategoryMeta {
@@ -635,13 +645,13 @@ export async function voteOnCommunityPoll(
   }
 }
 
-export async function fetchCommunityComments(postId: string, maxItems = 30): Promise<CommunityComment[]> {
+export async function fetchCommunityComments(postId: string, maxItems = 60): Promise<CommunityComment[]> {
   try {
     const snap = await getDocs(
       query(
         collection(db, 'communityPosts', postId, 'comments'),
         orderBy('createdAt', 'asc'),
-        limit(maxItems),
+        limit(Math.min(100, Math.max(10, maxItems))),
       ),
     );
     return snap.docs.map((d) => {
@@ -654,6 +664,9 @@ export async function fetchCommunityComments(postId: string, maxItems = 30): Pro
         authorAvatar: String(data.authorAvatar || ''),
         authorFrame: data.authorFrame ? String(data.authorFrame) : null,
         authorBadge: data.authorBadge ? String(data.authorBadge) : null,
+        parentCommentId: data.parentCommentId ? String(data.parentCommentId) : null,
+        replyToName: data.replyToName ? String(data.replyToName) : null,
+        likesCount: Math.max(0, Number(data.likesCount || 0)),
         text: String(data.text || ''),
         isSpoiler: Boolean(data.isSpoiler),
         createdAtMs: toTimestampMs(data.createdAt),
@@ -665,6 +678,53 @@ export async function fetchCommunityComments(postId: string, maxItems = 30): Pro
   }
 }
 
+export async function fetchUserLikedCommentIds(
+  postId: string,
+  commentIds: string[],
+  userId?: string | null,
+): Promise<Set<string>> {
+  const liked = new Set<string>();
+  if (!userId || !postId || commentIds.length === 0) return liked;
+  const slice = commentIds.slice(0, 40);
+  await Promise.allSettled(
+    slice.map(async (commentId) => {
+      const snap = await getDoc(
+        doc(db, 'communityPosts', postId, 'comments', commentId, 'likes', userId),
+      ).catch(() => null);
+      if (snap?.exists()) liked.add(commentId);
+    }),
+  );
+  return liked;
+}
+
+export async function toggleCommunityCommentLike(
+  postId: string,
+  commentId: string,
+  userId: string,
+  currentlyLiked: boolean,
+): Promise<boolean> {
+  const commentRef = doc(db, 'communityPosts', postId, 'comments', commentId);
+  const likeRef = doc(db, 'communityPosts', postId, 'comments', commentId, 'likes', userId);
+  const batch = writeBatch(db);
+  if (currentlyLiked) {
+    batch.delete(likeRef);
+    batch.update(commentRef, { likesCount: increment(-1) });
+  } else {
+    batch.set(likeRef, { userId, createdAt: serverTimestamp() });
+    batch.update(commentRef, { likesCount: increment(1) });
+  }
+  try {
+    await batch.commit();
+    return !currentlyLiked;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `communityPosts/${postId}/comments/${commentId}/likes/${userId}`,
+    );
+  }
+}
+
 export async function addCommunityComment(input: {
   postId: string;
   authorId: string;
@@ -672,6 +732,9 @@ export async function addCommunityComment(input: {
   authorAvatar: string;
   authorFrame?: string | null;
   authorBadge?: string | null;
+  parentCommentId?: string | null;
+  replyToName?: string | null;
+  parentAuthorId?: string | null;
   text: string;
   isSpoiler?: boolean;
   postAuthorId?: string;
@@ -684,13 +747,20 @@ export async function addCommunityComment(input: {
   const newCommentRef = doc(commentsCol);
   const postRef = doc(db, 'communityPosts', input.postId);
 
-  const payload = {
+  const cleanParentId = input.parentCommentId ? String(input.parentCommentId).trim().slice(0, 128) : null;
+  const cleanReplyToName =
+    cleanParentId && input.replyToName ? String(input.replyToName).trim().slice(0, 100) : null;
+
+  const payload: Record<string, any> = {
     postId: input.postId,
     authorId: input.authorId,
     authorName: (input.authorName || 'عضو').slice(0, 100),
     authorAvatar: String(input.authorAvatar || '').slice(0, 800),
     authorFrame: input.authorFrame ? String(input.authorFrame).slice(0, 120) : null,
     authorBadge: input.authorBadge ? String(input.authorBadge).slice(0, 120) : null,
+    parentCommentId: cleanParentId,
+    replyToName: cleanReplyToName,
+    likesCount: 0,
     text: cleanText,
     isSpoiler: Boolean(input.isSpoiler),
     createdAt: serverTimestamp(),
@@ -704,8 +774,9 @@ export async function addCommunityComment(input: {
     const authorDisplay = payload.authorName || 'عضو';
     const snippet = cleanText.replace(/\s+/g, ' ').slice(0, 70);
     const notifiedIds = new Set<string>([input.authorId]);
-    const postAuthorId = String((input as any).postAuthorId || '').trim();
-    const explicitMentions = (input as any).explicitMentions as Record<string, string> | undefined;
+    const postAuthorId = String(input.postAuthorId || '').trim();
+    const parentAuthorId = String(input.parentAuthorId || '').trim();
+    const explicitMentions = input.explicitMentions;
 
     void (async () => {
       try {
@@ -730,6 +801,22 @@ export async function addCommunityComment(input: {
         );
       } catch {}
 
+      if (cleanParentId && parentAuthorId && !notifiedIds.has(parentAuthorId)) {
+        notifiedIds.add(parentAuthorId);
+        try {
+          await notificationsService.createUserNotification(parentAuthorId, {
+            title: '↩️ رد جديد على تعليقك',
+            body: `${authorDisplay}: "${snippet}"`,
+            type: 'social',
+            imageUrl: payload.authorAvatar || undefined,
+            linkTo: `community_post:${input.postId}`,
+            dedupeKey: `comment_reply:${newCommentRef.id}:${parentAuthorId}`,
+            dedupeCooldownMs: 24 * 60 * 60 * 1000,
+            metadata: { postId: input.postId, commentId: newCommentRef.id, parentCommentId: cleanParentId, kind: 'reply' },
+          });
+        } catch {}
+      }
+
       if (postAuthorId && !notifiedIds.has(postAuthorId)) {
         try {
           await notificationsService.createUserNotification(postAuthorId, {
@@ -748,7 +835,17 @@ export async function addCommunityComment(input: {
 
     return {
       id: newCommentRef.id,
-      ...payload,
+      postId: payload.postId,
+      authorId: payload.authorId,
+      authorName: payload.authorName,
+      authorAvatar: payload.authorAvatar,
+      authorFrame: payload.authorFrame,
+      authorBadge: payload.authorBadge,
+      parentCommentId: cleanParentId,
+      replyToName: cleanReplyToName,
+      likesCount: 0,
+      text: payload.text,
+      isSpoiler: payload.isSpoiler,
       createdAtMs: Date.now(),
     };
   } catch (err) {
@@ -891,7 +988,6 @@ export async function toggleFollowUser(
       await deleteDoc(followerMirrorRef).catch(() => {});
       return false;
     }
-    const { setDoc } = await import('firebase/firestore');
     await setDoc(ref, {
       targetUserId,
       createdAt: serverTimestamp(),
@@ -919,6 +1015,154 @@ export async function toggleFollowUser(
   }
 }
 
+export async function fetchAllUserFollowingIds(userId: string): Promise<Set<string>> {
+  const result = new Set<string>();
+  if (!userId) return result;
+  try {
+    const snap = await getDocs(query(collection(db, 'users', userId, 'following'), limit(100)));
+    snap.docs.forEach((d) => result.add(d.id));
+  } catch {
+    // Graceful empty set if unavailable
+  }
+  return result;
+}
+
+export async function fetchFollowingCommunityPosts(
+  followingIds: Set<string>,
+  category?: CommunityPostCategory | 'all',
+): Promise<CommunityPost[]> {
+  if (!followingIds || followingIds.size === 0) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'communityPosts'), orderBy('createdAt', 'desc'), limit(60)),
+    );
+    return snap.docs
+      .map(mapDocToPost)
+      .filter((p) => followingIds.has(p.authorId))
+      .filter((p) => !category || category === 'all' || p.category === category);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'communityPosts');
+  }
+}
+
+export async function fetchUserSavedPostIds(userId: string): Promise<Set<string>> {
+  const saved = new Set<string>();
+  if (!userId) return saved;
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'users', userId, 'savedPosts'), orderBy('createdAt', 'desc'), limit(100)),
+    );
+    snap.docs.forEach((d) => saved.add(d.id));
+  } catch {
+    try {
+      const snap = await getDocs(query(collection(db, 'users', userId, 'savedPosts'), limit(100)));
+      snap.docs.forEach((d) => saved.add(d.id));
+    } catch {}
+  }
+  return saved;
+}
+
+export async function fetchSavedCommunityPosts(
+  userId: string,
+  category?: CommunityPostCategory | 'all',
+): Promise<CommunityPost[]> {
+  if (!userId) return [];
+  try {
+    let savedIds: string[] = [];
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'users', userId, 'savedPosts'), orderBy('createdAt', 'desc'), limit(50)),
+      );
+      savedIds = snap.docs.map((d) => d.id);
+    } catch {
+      const snap = await getDocs(query(collection(db, 'users', userId, 'savedPosts'), limit(50)));
+      savedIds = snap.docs.map((d) => d.id);
+    }
+    if (savedIds.length === 0) return [];
+    const results: CommunityPost[] = [];
+    for (let i = 0; i < savedIds.length; i += 10) {
+      const chunk = savedIds.slice(i, i + 10);
+      const settled = await Promise.all(chunk.map((id) => fetchCommunityPostById(id)));
+      settled.forEach((p) => {
+        if (p && (!category || category === 'all' || p.category === category)) {
+          results.push(p);
+        }
+      });
+    }
+    return results;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, `users/${userId}/savedPosts`);
+  }
+}
+
+export async function toggleSaveCommunityPost(
+  userId: string,
+  postId: string,
+  currentlySaved: boolean,
+): Promise<boolean> {
+  if (!userId || !postId) return currentlySaved;
+  const ref = doc(db, 'users', userId, 'savedPosts', postId);
+  try {
+    if (currentlySaved) {
+      await deleteDoc(ref);
+      return false;
+    }
+    await setDoc(ref, {
+      postId,
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${userId}/savedPosts/${postId}`);
+  }
+}
+
+export async function fetchUserBlockedUsers(userId: string): Promise<BlockedCommunityUser[]> {
+  if (!userId) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'users', userId, 'blockedUsers'), limit(100)));
+    return snap.docs.map((d) => {
+      const data: any = d.data() || {};
+      return {
+        id: d.id,
+        displayName: data.displayName ? String(data.displayName) : undefined,
+        createdAtMs: data.createdAt ? toTimestampMs(data.createdAt) : undefined,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function blockCommunityUser(
+  userId: string,
+  targetUserId: string,
+  displayName?: string,
+): Promise<void> {
+  if (!userId || !targetUserId || userId === targetUserId) return;
+  const ref = doc(db, 'users', userId, 'blockedUsers', targetUserId);
+  const payload: Record<string, any> = {
+    targetUserId,
+    createdAt: serverTimestamp(),
+  };
+  const cleanName = String(displayName || '').trim().slice(0, 100);
+  if (cleanName) payload.displayName = cleanName;
+  try {
+    await setDoc(ref, payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `users/${userId}/blockedUsers/${targetUserId}`);
+  }
+}
+
+export async function unblockCommunityUser(userId: string, targetUserId: string): Promise<void> {
+  if (!userId || !targetUserId) return;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'blockedUsers', targetUserId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `users/${userId}/blockedUsers/${targetUserId}`);
+  }
+}
+
 export async function reportCommunityPost(
   postId: string,
   reporterId: string,
@@ -930,6 +1174,27 @@ export async function reportCommunityPost(
       contentId: postId,
       reportedBy: reporterId,
       reason: reason.trim().slice(0, 400) || 'محتوى مخالف',
+      status: 'pending',
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, 'reports');
+  }
+}
+
+export async function reportCommunityComment(
+  postId: string,
+  commentId: string,
+  reporterId: string,
+  reason: string,
+): Promise<void> {
+  try {
+    await addDoc(collection(db, 'reports'), {
+      targetType: 'communityComment',
+      contentId: commentId,
+      postId,
+      reportedBy: reporterId,
+      reason: reason.trim().slice(0, 400) || 'تعليق مخالف',
       status: 'pending',
       createdAt: serverTimestamp(),
     });

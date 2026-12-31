@@ -524,7 +524,7 @@
     },
     "CommunityComment": {
       "title": "CommunityComment",
-      "description": "Reply comment on a CommunityPost",
+      "description": "Reply comment on a CommunityPost with optional nested reply reference and likes count",
       "type": "object",
       "properties": {
         "postId": { "type": "string", "maxLength": 128 },
@@ -533,11 +533,24 @@
         "authorAvatar": { "type": "string", "maxLength": 800 },
         "authorFrame": { "type": "string", "maxLength": 120 },
         "authorBadge": { "type": "string", "maxLength": 120 },
+        "parentCommentId": { "type": "string", "maxLength": 128 },
+        "replyToName": { "type": "string", "maxLength": 100 },
+        "likesCount": { "type": "number" },
         "text": { "type": "string", "maxLength": 600 },
         "isSpoiler": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["postId", "authorId", "authorName", "text", "isSpoiler", "createdAt"]
+    },
+    "CommunityCommentLike": {
+      "title": "CommunityCommentLike",
+      "description": "Per-user like marker on a CommunityComment",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "createdAt"]
     },
     "CommunityLike": {
       "title": "CommunityLike",
@@ -589,6 +602,27 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["followerId", "createdAt"]
+    },
+    "UserSavedPost": {
+      "title": "UserSavedPost",
+      "description": "Bookmarked community post marker stored inside the user's subcollection",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "createdAt"]
+    },
+    "UserBlocked": {
+      "title": "UserBlocked",
+      "description": "Blocked/muted user marker stored inside the user's subcollection",
+      "type": "object",
+      "properties": {
+        "targetUserId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetUserId", "createdAt"]
     }
   },
   "firestore": {
@@ -714,7 +748,11 @@
     },
     "/communityPosts/{postId}/comments/{commentId}": {
       "schema": "CommunityComment",
-      "description": "Lazy-loaded comments on a community post"
+      "description": "Lazy-loaded comments and nested replies on a community post"
+    },
+    "/communityPosts/{postId}/comments/{commentId}/likes/{userId}": {
+      "schema": "CommunityCommentLike",
+      "description": "Per-user like state on a community comment"
     },
     "/communityPosts/{postId}/likes/{userId}": {
       "schema": "CommunityLike",
@@ -735,6 +773,14 @@
     "/users/{userId}/followers/{followerId}": {
       "schema": "UserFollower",
       "description": "Mirror list of followers of userId used to deliver new community post notifications"
+    },
+    "/users/{userId}/savedPosts/{postId}": {
+      "schema": "UserSavedPost",
+      "description": "Community posts bookmarked by userId"
+    },
+    "/users/{userId}/blockedUsers/{targetUserId}": {
+      "schema": "UserBlocked",
+      "description": "Users blocked or muted by userId in the community"
     }
   }
 }

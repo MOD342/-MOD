@@ -576,6 +576,30 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isSignedIn() && (request.auth.uid == followerId || isOwner(userId));
     }
+
+    match /users/{userId}/savedPosts/{postId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isNotBanned() && isValidId(postId)
+        && incoming().keys().hasAll(['postId', 'createdAt'])
+        && incoming().keys().hasOnly(['postId', 'createdAt'])
+        && incoming().postId == postId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/blockedUsers/{targetUserId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isNotBanned() && isValidId(targetUserId)
+        && targetUserId != request.auth.uid
+        && incoming().keys().hasAll(['targetUserId', 'createdAt'])
+        && incoming().keys().hasOnly(['targetUserId', 'displayName', 'createdAt'])
+        && incoming().targetUserId == targetUserId
+        && (!incoming().keys().hasAny(['displayName']) || (incoming().displayName is string && incoming().displayName.size() <= 100))
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isOwner(userId);
+    }
     
     match /bannedUsers/{userId} {
       allow read: if true;
@@ -1166,18 +1190,48 @@ service cloud.firestore {
         allow read: if true;
         allow create: if isSignedIn() && isNotBanned() && isValidId(commentId)
           && incoming().keys().hasAll(['postId', 'authorId', 'authorName', 'authorAvatar', 'text', 'isSpoiler', 'createdAt'])
-          && incoming().keys().hasOnly(['postId', 'authorId', 'authorName', 'authorAvatar', 'authorFrame', 'authorBadge', 'text', 'isSpoiler', 'createdAt'])
+          && incoming().keys().hasOnly(['postId', 'authorId', 'authorName', 'authorAvatar', 'authorFrame', 'authorBadge', 'parentCommentId', 'replyToName', 'likesCount', 'text', 'isSpoiler', 'createdAt'])
           && incoming().postId == postId
           && incoming().authorId == request.auth.uid
           && incoming().authorName is string && incoming().authorName.size() > 0 && incoming().authorName.size() <= 100
           && incoming().authorAvatar is string && incoming().authorAvatar.size() <= 800
           && (!incoming().keys().hasAny(['authorFrame']) || incoming().authorFrame == null || (incoming().authorFrame is string && incoming().authorFrame.size() <= 120))
           && (!incoming().keys().hasAny(['authorBadge']) || incoming().authorBadge == null || (incoming().authorBadge is string && incoming().authorBadge.size() <= 120))
+          && (!incoming().keys().hasAny(['parentCommentId']) || incoming().parentCommentId == null || (incoming().parentCommentId is string && incoming().parentCommentId.size() <= 128))
+          && (!incoming().keys().hasAny(['replyToName']) || incoming().replyToName == null || (incoming().replyToName is string && incoming().replyToName.size() <= 100))
+          && (!incoming().keys().hasAny(['likesCount']) || incoming().likesCount == 0)
           && incoming().text is string && incoming().text.size() > 0 && incoming().text.size() <= 600
           && incoming().isSpoiler is bool
           && incoming().createdAt == request.time;
-        allow update: if false;
+        allow update: if isSignedIn() && isNotBanned() && isValidId(commentId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
+          && incoming().likesCount is int && incoming().likesCount >= 0
+          && (
+            (
+              ((!existing().keys().hasAny(['likesCount']) && incoming().likesCount == 1)
+                || (existing().keys().hasAny(['likesCount']) && incoming().likesCount == existing().likesCount + 1))
+              && !exists(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
+              && existsAfter(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
+            )
+            || (
+              existing().keys().hasAny(['likesCount'])
+              && incoming().likesCount == existing().likesCount - 1
+              && exists(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
+              && !existsAfter(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
+            )
+          );
         allow delete: if isSignedIn() && (existing().authorId == request.auth.uid || isModeratorAuth());
+
+        match /likes/{userId} {
+          allow read: if isSignedIn();
+          allow create: if isSignedIn() && isNotBanned() && userId == request.auth.uid
+            && incoming().keys().hasAll(['userId', 'createdAt'])
+            && incoming().keys().hasOnly(['userId', 'createdAt'])
+            && incoming().userId == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow update: if false;
+          allow delete: if isSignedIn() && userId == request.auth.uid;
+        }
       }
     }
   }

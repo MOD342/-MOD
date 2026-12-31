@@ -29,13 +29,14 @@ export default function ContainedArtwork({
   smartWideFallback = false,
   onErrorFallback,
 }: ContainedArtworkProps) {
-  const [currentSrc, setCurrentSrc] = useState<string>(src || fallbackSrc);
+  const normalizedSrc = typeof src === 'string' && src.trim() ? src.trim() : fallbackSrc;
+  const [currentSrc, setCurrentSrc] = useState<string>(normalizedSrc);
   const [isNonWide, setIsNonWide] = useState(false);
 
   useEffect(() => {
-    setCurrentSrc(src || fallbackSrc);
+    setCurrentSrc(normalizedSrc);
     setIsNonWide(false);
-  }, [src, fallbackSrc]);
+  }, [normalizedSrc]);
 
   const handleLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
     if (!smartWideFallback) return;

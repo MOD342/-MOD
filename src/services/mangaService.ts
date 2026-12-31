@@ -3685,14 +3685,26 @@ export const mangaService = {
               const chSlug = String(readableCh.slug || `chapter-${chNumStr}`).trim();
               const meta = getOriginMeta(oCode, "MANGA");
               const titleClean = cleanAnimeTitle(String(p.postTitle)) || String(p.postTitle).trim();
-              const coverRaw = String(p.featuredImage || "").trim();
+              const coverRaw = String(
+                p.featuredImage || p.coverImage || p.thumbnail || p.image || p.poster || "",
+              ).trim();
+              let coverAbs = "";
+              if (coverRaw && !/^data:/i.test(coverRaw)) {
+                try {
+                  coverAbs = coverRaw.startsWith("//")
+                    ? `https:${coverRaw}`
+                    : new URL(coverRaw, host).toString();
+                } catch {
+                  coverAbs = "";
+                }
+              }
 
               out.push({
                 id: `azora:${p.slug}:${chNumStr}`,
                 mangaId: `azora-series::${p.slug}`,
                 mangadexId: null,
                 title: titleClean,
-                posterUrl: coverRaw ? buildImageProxyUrl(coverRaw) : "",
+                posterUrl: coverAbs && /^https?:\/\//i.test(coverAbs) ? buildImageProxyUrl(coverAbs) : "",
                 chapterId: `azora::${p.slug}::${chSlug}`,
                 chapterNum: chNumStr,
                 chapterNumber: Number.isFinite(chNum) ? chNum : parseFloat(chNumStr) || 0,
@@ -3758,10 +3770,34 @@ export const mangaService = {
                 $(boxEl).find("img").first().attr("alt")?.trim() ||
                 slug.replace(/-/g, " ");
               const titleClean = cleanAnimeTitle(titleRaw) || titleRaw;
-              const rawImg =
-                $(boxEl).find("img").first().attr("src") ||
-                $(boxEl).find("img").first().attr("data-src") ||
-                "";
+              const imgEl = $(boxEl).find("img").first();
+              const srcsetRaw =
+                imgEl.attr("data-srcset") || imgEl.attr("srcset") || "";
+              const srcsetFirst = srcsetRaw
+                ? srcsetRaw.split(",")[0]?.trim().split(/\s+/)[0] || ""
+                : "";
+              const candidateImgs = [
+                imgEl.attr("data-lazy-src"),
+                imgEl.attr("data-original"),
+                imgEl.attr("data-src"),
+                imgEl.attr("data-url"),
+                imgEl.attr("src"),
+                srcsetFirst,
+              ];
+              let resolvedImg = "";
+              for (const c of candidateImgs) {
+                const val = String(c || "").trim();
+                if (!val || /^data:/i.test(val) || /blank\.(gif|png)|placeholder|loader/i.test(val)) continue;
+                try {
+                  const abs = val.startsWith("//") ? `https:${val}` : new URL(val, host).toString();
+                  if (/^https?:\/\//i.test(abs)) {
+                    resolvedImg = abs;
+                    break;
+                  }
+                } catch {
+                  // ignore malformed url
+                }
+              }
 
               const oCode: "KR" | "CN" = "KR";
               if (safeOrigin !== "ALL" && oCode !== safeOrigin) return;
@@ -3773,7 +3809,7 @@ export const mangaService = {
                 mangaId: `olympus-series::${slug}`,
                 mangadexId: null,
                 title: titleClean,
-                posterUrl: rawImg ? buildImageProxyUrl(rawImg) : "",
+                posterUrl: resolvedImg ? buildImageProxyUrl(resolvedImg) : "",
                 chapterId: `olympus::${slug}::${chNumStr}`,
                 chapterNum: chNumStr,
                 chapterNumber: chNum,
@@ -3919,11 +3955,14 @@ export const mangaService = {
 
       const merged = Array.from(byKey.values())
         .sort((a, b) => new Date(b.publishAt).getTime() - new Date(a.publishAt).getTime())
-        .slice(0, 30);
+        .slice(0, 36);
+
+      const hasMore =
+        azoraList.length >= 12 || olympusList.length >= 10 || mdArList.length >= 12 || merged.length >= 12;
 
       const result = {
         items: merged,
-        hasNextPage: merged.length >= 12,
+        hasNextPage: hasMore,
         currentPage: safePage,
       };
       if (merged.length > 0) {

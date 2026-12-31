@@ -303,7 +303,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                       <ContainedArtwork
                         src={epPoster}
                         alt={cleanTitle}
-                        loading="lazy"
+                        loading={idx < 30 ? 'eager' : 'lazy'}
                         className="w-full h-full"
                         imgClassName="group-hover:scale-105 transition-transform duration-300"
                         onErrorFallback={(cur) => (cur.includes('-poster.') ? cur.replace('-poster.', '-thumbnail.') : null)}
@@ -397,7 +397,7 @@ export default function RecentEpisodesView({ onBack, onAnimeClick }: { onBack: (
                   <ContainedArtwork
                     src={epPoster}
                     alt={cleanTitle}
-                    loading="lazy"
+                    loading={idx < 30 ? 'eager' : 'lazy'}
                     className="w-full h-full"
                     imgClassName="group-hover:scale-105 transition-transform duration-500"
                     onErrorFallback={(cur) => (cur.includes('-poster.') ? cur.replace('-poster.', '-thumbnail.') : null)}

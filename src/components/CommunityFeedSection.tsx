@@ -24,6 +24,14 @@ import {
   UserCheck,
   Download,
   ImageOff,
+  Bookmark,
+  Ban,
+  Search,
+  X,
+  Reply,
+  Flame,
+  Clock,
+  Users,
 } from 'lucide-react';
 import {
   COMMUNITY_CATEGORIES,
@@ -32,20 +40,32 @@ import {
   MAX_POST_CONTENT_LEN,
   POST_COOLDOWN_MS,
   addCommunityComment,
+  blockCommunityUser,
   deleteCommunityComment,
   deleteCommunityPost,
+  fetchAllUserFollowingIds,
   fetchCommunityComments,
   fetchCommunityPostById,
   fetchCommunityPosts,
+  fetchFollowingCommunityPosts,
+  fetchSavedCommunityPosts,
+  fetchUserBlockedUsers,
   fetchUserFollowingSet,
+  fetchUserLikedCommentIds,
   fetchUserPostInteractions,
+  fetchUserSavedPostIds,
   getLinkedWorkKindLabel,
+  reportCommunityComment,
   reportCommunityPost,
   setCommunityPostReaction,
+  toggleCommunityCommentLike,
   toggleCommunityPostPin,
   toggleFollowUser,
+  toggleSaveCommunityPost,
+  unblockCommunityUser,
   updateCommunityPost,
   voteOnCommunityPoll,
+  type BlockedCommunityUser,
   type CommunityComment,
   type CommunityPost,
   type CommunityPostCategory,
@@ -181,6 +201,9 @@ export default function CommunityFeedSection({
 
   const isStaff = userRole === 'owner' || userRole === 'admin' || userRole === 'moderator';
 
+  const [feedScope, setFeedScope] = useState<'all' | 'following' | 'saved'>('all');
+  const [sortMode, setSortMode] = useState<'newest' | 'popular'>('newest');
+  const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<CommunityPostCategory | 'all'>(
     initialCategory || 'all',
   );
@@ -197,8 +220,12 @@ export default function CommunityFeedSection({
 
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [dislikedIds, setDislikedIds] = useState<Set<string>>(new Set());
+  const [savedPostIds, setSavedPostIds] = useState<Set<string>>(new Set());
+  const [blockedUsers, setBlockedUsers] = useState<BlockedCommunityUser[]>([]);
+  const [blockedModalOpen, setBlockedModalOpen] = useState(false);
   const [followingIds, setFollowingIds] = useState<Set<string>>(new Set());
   const [followBusyId, setFollowBusyId] = useState<string | null>(null);
+  const [saveBusyId, setSaveBusyId] = useState<string | null>(null);
   const [votesByPost, setVotesByPost] = useState<Record<string, number>>({});
   const [revealedSpoilers, setRevealedSpoilers] = useState<Set<string>>(new Set());
   const [expandedPostIds, setExpandedPostIds] = useState<Set<string>>(new Set());
@@ -207,16 +234,27 @@ export default function CommunityFeedSection({
   const [openMenuPostId, setOpenMenuPostId] = useState<string | null>(null);
   const [openCommentsPostId, setOpenCommentsPostId] = useState<string | null>(null);
   const [commentsByPost, setCommentsByPost] = useState<Record<string, CommunityComment[]>>({});
+  const [likedCommentsByPost, setLikedCommentsByPost] = useState<Record<string, Set<string>>>({});
   const [loadingCommentsId, setLoadingCommentsId] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
   const [commentSpoiler, setCommentSpoiler] = useState(false);
+  const [replyTarget, setReplyTarget] = useState<{
+    postId: string;
+    rootCommentId: string;
+    replyToName: string;
+    targetAuthorId: string;
+  } | null>(null);
   const [sendingComment, setSendingComment] = useState(false);
   const commentInputRef = React.useRef<HTMLInputElement | null>(null);
   const [commentMentionToken, setCommentMentionToken] = useState<ActiveMentionToken | null>(null);
   const commentMentionsRef = React.useRef<Record<string, string>>({});
 
   const [lightboxState, setLightboxState] = useState<{ src: string; caption?: string } | null>(null);
-  const [reportingPostId, setReportingPostId] = useState<string | null>(null);
+  const [reportTarget, setReportTarget] = useState<
+    | { kind: 'post'; postId: string }
+    | { kind: 'comment'; postId: string; commentId: string }
+    | null
+  >(null);
   const [reportReason, setReportReason] = useState('');
   const [sendingReport, setSendingReport] = useState(false);
 
@@ -229,6 +267,11 @@ export default function CommunityFeedSection({
   const [editMentionToken, setEditMentionToken] = useState<ActiveMentionToken | null>(null);
 
   const [lastPostAtMs, setLastPostAtMs] = useState(0);
+
+  const blockedUserIds = useMemo(
+    () => new Set(blockedUsers.map((u) => u.id)),
+    [blockedUsers],
+  );
 
   const handleMentionClick = useCallback(
     async (handle: string) => {
@@ -255,46 +298,103 @@ export default function CommunityFeedSection({
     return () => document.removeEventListener('click', onDocClick);
   }, [openMenuPostId]);
 
+  // Load user-specific bookmarks & blocked users when signed in
+  useEffect(() => {
+    if (!user?.uid) {
+      setSavedPostIds(new Set());
+      setBlockedUsers([]);
+      if (feedScope !== 'all') setFeedScope('all');
+      return;
+    }
+    let cancelled = false;
+    Promise.all([
+      fetchUserSavedPostIds(user.uid),
+      fetchUserBlockedUsers(user.uid),
+    ]).then(([saved, blocked]) => {
+      if (cancelled) return;
+      setSavedPostIds(saved);
+      setBlockedUsers(blocked);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid]);
+
   const loadFeed = useCallback(
-    async (opts?: { append?: boolean; cat?: CommunityPostCategory | 'all' }) => {
+    async (opts?: {
+      append?: boolean;
+      cat?: CommunityPostCategory | 'all';
+      scope?: 'all' | 'following' | 'saved';
+    }) => {
       const append = Boolean(opts?.append);
       const cat = opts?.cat ?? categoryFilter;
+      const scope = opts?.scope ?? feedScope;
       if (append) setLoadingMore(true);
       else setLoading(true);
       setError('');
 
       try {
-        const res = await fetchCommunityPosts({
-          category: cat,
-          pageSize: 15,
-          cursor: append ? lastCursor : null,
-        });
+        let fetchedPosts: CommunityPost[] = [];
+        let nextCursor: QueryDocumentSnapshot | null = null;
+        let nextHasMore = false;
+
+        if (scope === 'following') {
+          if (!user?.uid) {
+            setPosts([]);
+            setHasMore(false);
+            setLastCursor(null);
+            return;
+          }
+          const allFollowing = await fetchAllUserFollowingIds(user.uid);
+          setFollowingIds(allFollowing);
+          fetchedPosts = await fetchFollowingCommunityPosts(allFollowing, cat);
+        } else if (scope === 'saved') {
+          if (!user?.uid) {
+            setPosts([]);
+            setHasMore(false);
+            setLastCursor(null);
+            return;
+          }
+          fetchedPosts = await fetchSavedCommunityPosts(user.uid, cat);
+        } else {
+          const res = await fetchCommunityPosts({
+            category: cat,
+            pageSize: 15,
+            cursor: append ? lastCursor : null,
+          });
+          fetchedPosts = res.posts;
+          nextCursor = res.lastCursor;
+          nextHasMore = res.hasMore;
+        }
+
         setPosts((prev) => {
-          if (!append) return res.posts;
+          if (!append) return fetchedPosts;
           const seen = new Set(prev.map((p) => p.id));
-          return [...prev, ...res.posts.filter((p) => !seen.has(p.id))];
+          return [...prev, ...fetchedPosts.filter((p) => !seen.has(p.id))];
         });
         registerMentionCandidates(
-          res.posts.map((p) => ({
+          fetchedPosts.map((p) => ({
             uid: p.authorId,
             displayName: p.authorName,
             photoURL: p.authorAvatar,
             role: p.authorRole,
           })),
         );
-        setLastCursor(res.lastCursor);
-        setHasMore(res.hasMore);
+        setLastCursor(nextCursor);
+        setHasMore(nextHasMore);
 
-        if (user?.uid && res.posts.length > 0) {
+        if (user?.uid && fetchedPosts.length > 0) {
           const [inter, following] = await Promise.all([
             fetchUserPostInteractions(
-              res.posts.map((p) => p.id),
+              fetchedPosts.map((p) => p.id),
               user.uid,
             ),
-            fetchUserFollowingSet(
-              user.uid,
-              res.posts.map((p) => p.authorId),
-            ),
+            scope === 'following'
+              ? Promise.resolve(new Set<string>())
+              : fetchUserFollowingSet(
+                  user.uid,
+                  fetchedPosts.map((p) => p.authorId),
+                ),
           ]);
           setLikedIds((prev) => {
             const next = new Set(append ? prev : []);
@@ -306,13 +406,15 @@ export default function CommunityFeedSection({
             inter.dislikedIds.forEach((id) => next.add(id));
             return next;
           });
-          setFollowingIds((prev) => {
-            const next = new Set(append ? prev : []);
-            following.forEach((id) => next.add(id));
-            return next;
-          });
+          if (scope !== 'following') {
+            setFollowingIds((prev) => {
+              const next = new Set(append ? prev : []);
+              following.forEach((id) => next.add(id));
+              return next;
+            });
+          }
           setVotesByPost((prev) => (append ? { ...prev, ...inter.votesByPost } : inter.votesByPost));
-        } else if (!append) {
+        } else if (!append && !user?.uid) {
           setLikedIds(new Set());
           setDislikedIds(new Set());
           setFollowingIds(new Set());
@@ -326,12 +428,34 @@ export default function CommunityFeedSection({
         setLoadingMore(false);
       }
     },
-    [categoryFilter, lastCursor, user?.uid],
+    [categoryFilter, feedScope, lastCursor, user?.uid],
   );
 
   useEffect(() => {
-    void loadFeed({ append: false, cat: categoryFilter });
-  }, [categoryFilter, user?.uid, refreshSignal]);
+    void loadFeed({ append: false, cat: categoryFilter, scope: feedScope });
+  }, [categoryFilter, feedScope, user?.uid, refreshSignal]);
+
+  const visiblePosts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = posts.filter((p) => {
+      if (blockedUserIds.has(p.authorId)) return false;
+      if (!q) return true;
+      const hay = `${p.content} ${p.authorName} ${p.linkedWork?.title || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+    if (sortMode === 'popular') {
+      return [...filtered].sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        const aVotes = a.poll ? a.poll.counts.reduce((acc, n) => acc + n, 0) : 0;
+        const bVotes = b.poll ? b.poll.counts.reduce((acc, n) => acc + n, 0) : 0;
+        const aScore = a.likesCount * 2 + a.commentsCount * 3 + aVotes - (a.dislikesCount || 0);
+        const bScore = b.likesCount * 2 + b.commentsCount * 3 + bVotes - (b.dislikesCount || 0);
+        if (bScore !== aScore) return bScore - aScore;
+        return b.createdAtMs - a.createdAtMs;
+      });
+    }
+    return filtered;
+  }, [posts, blockedUserIds, searchQuery, sortMode]);
 
   const handleOpenComposer = () => {
     if (!user) {
@@ -468,6 +592,74 @@ export default function CommunityFeedSection({
     }
   };
 
+  const handleToggleSavePost = async (postId: string) => {
+    if (!user) {
+      void signIn('login');
+      return;
+    }
+    if (saveBusyId === postId) return;
+    const wasSaved = savedPostIds.has(postId);
+    setSaveBusyId(postId);
+    setSavedPostIds((prev) => {
+      const next = new Set(prev);
+      if (wasSaved) next.delete(postId);
+      else next.add(postId);
+      return next;
+    });
+    if (wasSaved && feedScope === 'saved') {
+      setPosts((prev) => prev.filter((p) => p.id !== postId));
+    }
+    try {
+      const isNowSaved = await toggleSaveCommunityPost(user.uid, postId, wasSaved);
+      showToast(isNowSaved ? 'تم حفظ المنشور في المحفوظات.' : 'تمت إزالة المنشور من المحفوظات.');
+    } catch {
+      setSavedPostIds((prev) => {
+        const next = new Set(prev);
+        if (wasSaved) next.add(postId);
+        else next.delete(postId);
+        return next;
+      });
+      showToast('تعذر تحديث حالة الحفظ.');
+    } finally {
+      setSaveBusyId(null);
+    }
+  };
+
+  const handleBlockUser = async (targetUserId: string, displayName?: string) => {
+    setOpenMenuPostId(null);
+    if (!user) {
+      void signIn('login');
+      return;
+    }
+    if (!targetUserId || targetUserId === user.uid) return;
+    const prevList = blockedUsers;
+    setBlockedUsers((curr) =>
+      curr.some((u) => u.id === targetUserId)
+        ? curr
+        : [{ id: targetUserId, displayName, createdAtMs: Date.now() }, ...curr],
+    );
+    try {
+      await blockCommunityUser(user.uid, targetUserId, displayName);
+      showToast('تم حظر العضو وإخفاء منشوراته.');
+    } catch {
+      setBlockedUsers(prevList);
+      showToast('تعذر حظر العضو حالياً.');
+    }
+  };
+
+  const handleUnblockUser = async (targetUserId: string) => {
+    if (!user || !targetUserId) return;
+    const prevList = blockedUsers;
+    setBlockedUsers((curr) => curr.filter((u) => u.id !== targetUserId));
+    try {
+      await unblockCommunityUser(user.uid, targetUserId);
+      showToast('تم إلغاء حظر العضو.');
+    } catch {
+      setBlockedUsers(prevList);
+      showToast('تعذر إلغاء الحظر حالياً.');
+    }
+  };
+
   const handleSharePost = async (post: CommunityPost) => {
     const payload = buildCommunityPostSharePayload({
       id: post.id,
@@ -503,15 +695,17 @@ export default function CommunityFeedSection({
   const handleToggleComments = async (postId: string) => {
     if (openCommentsPostId === postId) {
       setOpenCommentsPostId(null);
+      setReplyTarget(null);
       return;
     }
     setOpenCommentsPostId(postId);
     setCommentDraft('');
     setCommentSpoiler(false);
+    setReplyTarget(null);
     if (!commentsByPost[postId]) {
       setLoadingCommentsId(postId);
       try {
-        const items = await fetchCommunityComments(postId, 30);
+        const items = await fetchCommunityComments(postId, 60);
         setCommentsByPost((prev) => ({ ...prev, [postId]: items }));
         registerMentionCandidates(
           items.map((c) => ({
@@ -520,10 +714,28 @@ export default function CommunityFeedSection({
             photoURL: c.authorAvatar,
           })),
         );
+        if (user?.uid && items.length > 0) {
+          const likedSet = await fetchUserLikedCommentIds(
+            postId,
+            items.map((c) => c.id),
+            user.uid,
+          );
+          setLikedCommentsByPost((prev) => ({ ...prev, [postId]: likedSet }));
+        }
       } catch {
         showToast('تعذر تحميل التعليقات.');
       } finally {
         setLoadingCommentsId(null);
+      }
+    } else if (user?.uid && !likedCommentsByPost[postId]) {
+      const existing = commentsByPost[postId];
+      if (existing.length > 0) {
+        const likedSet = await fetchUserLikedCommentIds(
+          postId,
+          existing.map((c) => c.id),
+          user.uid,
+        );
+        setLikedCommentsByPost((prev) => ({ ...prev, [postId]: likedSet }));
       }
     }
   };
@@ -578,6 +790,7 @@ export default function CommunityFeedSection({
     const text = commentDraft.trim();
     if (!text || sendingComment) return;
     const targetPost = posts.find((p) => p.id === postId);
+    const activeReply = replyTarget && replyTarget.postId === postId ? replyTarget : null;
     setSendingComment(true);
     try {
       const created = await addCommunityComment({
@@ -587,6 +800,9 @@ export default function CommunityFeedSection({
         authorAvatar: userData?.photoURL || user.photoURL || '',
         authorFrame: userData?.activeFrame || userData?.equippedFrame || null,
         authorBadge: userData?.activeBadge || null,
+        parentCommentId: activeReply?.rootCommentId || null,
+        replyToName: activeReply?.replyToName || null,
+        parentAuthorId: activeReply?.targetAuthorId || null,
         text,
         isSpoiler: commentSpoiler,
         postAuthorId: targetPost?.authorId,
@@ -601,12 +817,54 @@ export default function CommunityFeedSection({
       );
       setCommentDraft('');
       setCommentSpoiler(false);
+      setReplyTarget(null);
       setCommentMentionToken(null);
       commentMentionsRef.current = {};
     } catch {
       showToast('تعذر إرسال التعليق.');
     } finally {
       setSendingComment(false);
+    }
+  };
+
+  const handleToggleCommentLike = async (postId: string, comment: CommunityComment) => {
+    if (!user) {
+      void signIn('login');
+      return;
+    }
+    const currentSet = likedCommentsByPost[postId] || new Set<string>();
+    const wasLiked = currentSet.has(comment.id);
+    const delta = wasLiked ? -1 : 1;
+
+    setLikedCommentsByPost((prev) => {
+      const next = new Set(prev[postId] || []);
+      if (wasLiked) next.delete(comment.id);
+      else next.add(comment.id);
+      return { ...prev, [postId]: next };
+    });
+    setCommentsByPost((prev) => ({
+      ...prev,
+      [postId]: (prev[postId] || []).map((c) =>
+        c.id === comment.id ? { ...c, likesCount: Math.max(0, c.likesCount + delta) } : c,
+      ),
+    }));
+
+    try {
+      await toggleCommunityCommentLike(postId, comment.id, user.uid, wasLiked);
+    } catch {
+      setLikedCommentsByPost((prev) => {
+        const next = new Set(prev[postId] || []);
+        if (wasLiked) next.add(comment.id);
+        else next.delete(comment.id);
+        return { ...prev, [postId]: next };
+      });
+      setCommentsByPost((prev) => ({
+        ...prev,
+        [postId]: (prev[postId] || []).map((c) =>
+          c.id === comment.id ? { ...c, likesCount: comment.likesCount } : c,
+        ),
+      }));
+      showToast('تعذر تحديث الإعجاب بالتعليق.');
     }
   };
 
@@ -697,11 +955,24 @@ export default function CommunityFeedSection({
   };
 
   const handleSendReport = async () => {
-    if (!user || !reportingPostId || sendingReport) return;
+    if (!user || !reportTarget || sendingReport) return;
     setSendingReport(true);
     try {
-      await reportCommunityPost(reportingPostId, user.uid, reportReason || 'محتوى مخالف');
-      setReportingPostId(null);
+      if (reportTarget.kind === 'comment') {
+        await reportCommunityComment(
+          reportTarget.postId,
+          reportTarget.commentId,
+          user.uid,
+          reportReason || 'تعليق مخالف',
+        );
+      } else {
+        await reportCommunityPost(
+          reportTarget.postId,
+          user.uid,
+          reportReason || 'محتوى مخالف',
+        );
+      }
+      setReportTarget(null);
       setReportReason('');
       showToast('تم إرسال البلاغ للإدارة، شكراً لك.');
     } catch {
@@ -719,13 +990,121 @@ export default function CommunityFeedSection({
         </div>
       )}
 
-      {/* فلاتر التصنيفات */}
-      <div className="px-3 md:px-4 py-2.5 border-b border-white/10">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-2xl mx-auto">
+      {/* شريط النطاق + الفرز + المحظورين */}
+      <div className="px-3 md:px-4 pt-2.5 pb-2 border-b border-white/10 space-y-2">
+        <div className="max-w-2xl mx-auto flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setFeedScope('all')}
+              className={`min-h-[34px] px-3 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer ${
+                feedScope === 'all'
+                  ? 'bg-white text-black'
+                  : 'bg-[#12141c] text-neutral-300 hover:text-white'
+              }`}
+            >
+              عام
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!user) {
+                  void signIn('login');
+                  return;
+                }
+                setFeedScope('following');
+              }}
+              className={`min-h-[34px] px-3 rounded-xl text-xs font-black whitespace-nowrap inline-flex items-center gap-1 transition cursor-pointer ${
+                feedScope === 'following'
+                  ? 'bg-white text-black'
+                  : 'bg-[#12141c] text-neutral-300 hover:text-white'
+              }`}
+            >
+              <Users size={13} />
+              <span>المتابَعون</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!user) {
+                  void signIn('login');
+                  return;
+                }
+                setFeedScope('saved');
+              }}
+              className={`min-h-[34px] px-3 rounded-xl text-xs font-black whitespace-nowrap inline-flex items-center gap-1 transition cursor-pointer ${
+                feedScope === 'saved'
+                  ? 'bg-white text-black'
+                  : 'bg-[#12141c] text-neutral-300 hover:text-white'
+              }`}
+            >
+              <Bookmark size={13} className={feedScope === 'saved' ? 'fill-current' : ''} />
+              <span>المحفوظات</span>
+              {savedPostIds.size > 0 && (
+                <span className="tabular-nums opacity-75">({savedPostIds.size})</span>
+              )}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSortMode((m) => (m === 'newest' ? 'popular' : 'newest'))}
+              title={sortMode === 'newest' ? 'الترتيب: الأحدث' : 'الترتيب: الأكثر تفاعلاً'}
+              className={`min-h-[34px] px-2.5 rounded-xl text-[11px] font-black whitespace-nowrap inline-flex items-center gap-1 transition cursor-pointer ${
+                sortMode === 'popular'
+                  ? 'bg-amber-500/20 text-amber-400'
+                  : 'bg-[#12141c] text-neutral-300 hover:text-white'
+              }`}
+            >
+              {sortMode === 'popular' ? <Flame size={13} /> : <Clock size={13} />}
+              <span>{sortMode === 'popular' ? 'الأكثر تفاعلاً' : 'الأحدث'}</span>
+            </button>
+
+            {user && blockedUsers.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setBlockedModalOpen(true)}
+                className="min-h-[34px] px-2.5 rounded-xl text-[11px] font-black whitespace-nowrap inline-flex items-center gap-1 bg-rose-500/15 text-rose-400 hover:bg-rose-500/25 transition cursor-pointer"
+              >
+                <Ban size={12} />
+                <span className="tabular-nums">{blockedUsers.length}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* شريط البحث داخل المنشورات */}
+        <div className="max-w-2xl mx-auto relative">
+          <Search
+            size={14}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none"
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="ابحث في المنشورات، أسماء الأعضاء، أو الأعمال..."
+            className="w-full h-9 bg-[#12141c] rounded-xl pr-9 pl-8 text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:ring-1 focus:ring-purple-500"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="مسح البحث"
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+
+        {/* فلاتر التصنيفات */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-2xl mx-auto pt-0.5">
           <button
             type="button"
             onClick={() => setCategoryFilter('all')}
-            className={`min-h-[36px] px-3.5 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer shrink-0 ${
+            className={`min-h-[34px] px-3.5 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer shrink-0 ${
               categoryFilter === 'all'
                 ? 'bg-purple-600 text-white'
                 : 'bg-[#12141c] text-neutral-300 hover:text-white'
@@ -740,7 +1119,7 @@ export default function CommunityFeedSection({
                 key={cat.id}
                 type="button"
                 onClick={() => setCategoryFilter(cat.id)}
-                className={`min-h-[36px] px-3.5 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer shrink-0 ${
+                className={`min-h-[34px] px-3.5 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer shrink-0 ${
                   active
                     ? cat.activeClass
                     : 'bg-[#12141c] text-neutral-300 hover:text-white'
@@ -773,28 +1152,61 @@ export default function CommunityFeedSection({
             إعادة المحاولة
           </button>
         </div>
-      ) : posts.length === 0 ? (
+      ) : visiblePosts.length === 0 ? (
         <div className="text-center py-16 space-y-3 px-4 max-w-2xl mx-auto">
           <MessageSquare size={38} className="mx-auto text-neutral-400 opacity-60" />
-          <p className="text-sm font-black text-white">لا توجد منشورات في هذا التصنيف بعد</p>
-          <p className="text-xs font-bold text-neutral-400">
-            كن أول من يفتح نقاشاً أو يشارك توصية لأنمي أو مانهوا
+          <p className="text-sm font-black text-white">
+            {searchQuery.trim()
+              ? 'لا توجد منشورات تطابق بحثك'
+              : feedScope === 'following'
+                ? 'لا توجد منشورات من الأعضاء الذين تتابعهم بعد'
+                : feedScope === 'saved'
+                  ? 'لا توجد منشورات محفوظة بعد'
+                  : 'لا توجد منشورات في هذا التصنيف بعد'}
           </p>
-          <button
-            type="button"
-            onClick={handleOpenComposer}
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black cursor-pointer"
-          >
-            <Plus size={14} />
-            اكتب أول منشور
-          </button>
+          <p className="text-xs font-bold text-neutral-400">
+            {searchQuery.trim()
+              ? 'جرّب كلمات أخرى أو امسح البحث'
+              : feedScope === 'following'
+                ? 'تابع أعضاء من الخلاصة العامة لتظهر منشوراتهم هنا'
+                : feedScope === 'saved'
+                  ? 'اضغط على أيقونة الحفظ في أي منشور لتعود إليه لاحقاً'
+                  : 'كن أول من يفتح نقاشاً أو يشارك توصية لأنمي أو مانهوا'}
+          </p>
+          {searchQuery.trim() ? (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black cursor-pointer"
+            >
+              مسح البحث
+            </button>
+          ) : feedScope === 'all' ? (
+            <button
+              type="button"
+              onClick={handleOpenComposer}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black cursor-pointer"
+            >
+              <Plus size={14} />
+              اكتب أول منشور
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setFeedScope('all')}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black cursor-pointer"
+            >
+              تصفح الخلاصة العامة
+            </button>
+          )}
         </div>
       ) : (
         <div className="max-w-2xl mx-auto w-full">
-          {posts.map((post, postIdx) => {
+          {visiblePosts.map((post, postIdx) => {
             const catMeta = COMMUNITY_CATEGORY_MAP[post.category] || COMMUNITY_CATEGORY_MAP.discussion;
             const liked = likedIds.has(post.id);
             const disliked = dislikedIds.has(post.id);
+            const saved = savedPostIds.has(post.id);
             const isOwner = Boolean(user && post.authorId === user.uid);
             const isFollowing = followingIds.has(post.authorId);
             const myVote = votesByPost[post.id];
@@ -921,22 +1333,32 @@ export default function CommunityFeedSection({
                             </button>
                           )}
                           {!isOwner && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuPostId(null);
-                                if (!user) {
-                                  void signIn('login');
-                                  return;
-                                }
-                                setReportingPostId(post.id);
-                                setReportReason('');
-                              }}
-                              className="w-full px-3.5 py-2.5 text-right text-xs font-bold text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 cursor-pointer"
-                            >
-                              <Flag size={14} />
-                              <span>إبلاغ عن المنشور</span>
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuPostId(null);
+                                  if (!user) {
+                                    void signIn('login');
+                                    return;
+                                  }
+                                  setReportTarget({ kind: 'post', postId: post.id });
+                                  setReportReason('');
+                                }}
+                                className="w-full px-3.5 py-2.5 text-right text-xs font-bold text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 cursor-pointer"
+                              >
+                                <Flag size={14} />
+                                <span>إبلاغ عن المنشور</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleBlockUser(post.authorId, post.authorName)}
+                                className="w-full px-3.5 py-2.5 text-right text-xs font-bold text-neutral-300 hover:bg-rose-500/10 hover:text-rose-400 flex items-center gap-2 cursor-pointer"
+                              >
+                                <Ban size={14} />
+                                <span>حظر العضو</span>
+                              </button>
+                            </>
                           )}
                         </div>
                       )}
@@ -1147,18 +1569,18 @@ export default function CommunityFeedSection({
                   )}
                 </div>
 
-                {/* شريط التفاعل بنمط فيسبوك: إعجاب · عدم إعجاب · تعليق · مشاركة */}
-                <div className="grid grid-cols-4 border-t border-white/10">
+                {/* شريط التفاعل: إعجاب · عدم إعجاب · تعليق · حفظ · مشاركة */}
+                <div className="grid grid-cols-5 border-t border-white/10">
                   <button
                     type="button"
                     onClick={() => void handleReaction(post, 'like')}
-                    className={`min-h-[44px] flex items-center justify-center gap-1.5 text-xs font-bold transition cursor-pointer ${
+                    className={`min-h-[44px] flex items-center justify-center gap-1 text-[11px] font-bold transition cursor-pointer ${
                       liked
                         ? 'text-purple-500'
                         : 'text-neutral-300 hover:bg-[#12141c]'
                     }`}
                   >
-                    <ThumbsUp size={15} className={liked ? 'fill-current' : ''} />
+                    <ThumbsUp size={14} className={liked ? 'fill-current' : ''} />
                     <span className="tabular-nums">
                       {post.likesCount > 0 ? post.likesCount : 'إعجاب'}
                     </span>
@@ -1167,13 +1589,13 @@ export default function CommunityFeedSection({
                   <button
                     type="button"
                     onClick={() => void handleReaction(post, 'dislike')}
-                    className={`min-h-[44px] flex items-center justify-center gap-1.5 text-xs font-bold transition cursor-pointer ${
+                    className={`min-h-[44px] flex items-center justify-center gap-1 text-[11px] font-bold transition cursor-pointer ${
                       disliked
                         ? 'text-rose-500'
                         : 'text-neutral-300 hover:bg-[#12141c]'
                     }`}
                   >
-                    <ThumbsDown size={15} className={disliked ? 'fill-current' : ''} />
+                    <ThumbsDown size={14} className={disliked ? 'fill-current' : ''} />
                     <span className="tabular-nums">
                       {(post.dislikesCount || 0) > 0 ? post.dislikesCount : 'عدم'}
                     </span>
@@ -1182,13 +1604,13 @@ export default function CommunityFeedSection({
                   <button
                     type="button"
                     onClick={() => void handleToggleComments(post.id)}
-                    className={`min-h-[44px] flex items-center justify-center gap-1.5 text-xs font-bold transition cursor-pointer ${
+                    className={`min-h-[44px] flex items-center justify-center gap-1 text-[11px] font-bold transition cursor-pointer ${
                       commentsOpen
                         ? 'text-sky-400'
                         : 'text-neutral-300 hover:bg-[#12141c]'
                     }`}
                   >
-                    <MessageCircle size={15} />
+                    <MessageCircle size={14} />
                     <span className="tabular-nums">
                       {post.commentsCount > 0 ? post.commentsCount : 'تعليق'}
                     </span>
@@ -1196,132 +1618,289 @@ export default function CommunityFeedSection({
 
                   <button
                     type="button"
-                    onClick={() => void handleSharePost(post)}
-                    className="min-h-[44px] flex items-center justify-center gap-1.5 text-xs font-bold text-neutral-300 hover:bg-[#12141c] transition cursor-pointer"
+                    disabled={saveBusyId === post.id}
+                    onClick={() => void handleToggleSavePost(post.id)}
+                    className={`min-h-[44px] flex items-center justify-center gap-1 text-[11px] font-bold transition cursor-pointer disabled:opacity-50 ${
+                      saved
+                        ? 'text-amber-400'
+                        : 'text-neutral-300 hover:bg-[#12141c]'
+                    }`}
                   >
-                    <Share2 size={15} />
+                    <Bookmark size={14} className={saved ? 'fill-current' : ''} />
+                    <span>{saved ? 'محفوظ' : 'حفظ'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleSharePost(post)}
+                    className="min-h-[44px] flex items-center justify-center gap-1 text-[11px] font-bold text-neutral-300 hover:bg-[#12141c] transition cursor-pointer"
+                  >
+                    <Share2 size={14} />
                     <span>مشاركة</span>
                   </button>
                 </div>
 
-                {/* التعليقات المحمّلة عند الطلب */}
-                {commentsOpen && (
-                  <div className="px-3.5 sm:px-4 py-3 space-y-2.5 border-t border-white/10 bg-[#0b0c12]">
-                    {loadingCommentsId === post.id ? (
-                      <div className="flex items-center justify-center py-4 text-neutral-400">
-                        <Loader2 size={18} className="animate-spin text-purple-500" />
-                      </div>
-                    ) : comments.length === 0 ? (
-                      <p className="text-xs font-bold text-neutral-400 text-center py-2">
-                        لا توجد تعليقات بعد — اكتب أول تعليق
-                      </p>
-                    ) : (
-                      <div className="space-y-2 max-h-72 overflow-y-auto pl-0.5">
-                        {comments.map((c) => {
-                          const canDelComment = Boolean(user && (c.authorId === user.uid || isStaff));
-                          return (
-                            <div
-                              key={c.id}
-                              className="p-2.5 rounded-xl bg-[#12141c] flex items-start justify-between gap-2"
-                            >
-                              <div className="min-w-0 flex-1 space-y-0.5">
-                                <div className="flex items-center gap-1.5 text-[11px]">
-                                  <span className="font-black text-white">{c.authorName}</span>
-                                  <span aria-hidden="true" className="text-neutral-500">·</span>
-                                  <span className="text-neutral-400">
-                                    {formatRelativeTimeAr(c.createdAtMs)}
-                                  </span>
-                                </div>
-                                <p className="text-xs text-neutral-200 leading-relaxed whitespace-pre-wrap break-words" dir="auto">
-                                  {renderTextWithMentions(
-                                    c.text,
-                                    (handle) => void handleMentionClick(handle),
-                                  )}
-                                </p>
-                              </div>
-                              {canDelComment && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteComment(post.id, c.id)}
-                                  className="text-neutral-400 hover:text-rose-500 p-1 cursor-pointer shrink-0"
-                                >
-                                  <Trash2 size={12} />
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                {/* التعليقات والردود المتداخلة المحمّلة عند الطلب */}
+                {commentsOpen && (() => {
+                  const unblockedComments = comments.filter(
+                    (c) => !blockedUserIds.has(c.authorId),
+                  );
+                  const commentIdSet = new Set(unblockedComments.map((c) => c.id));
+                  const topLevelComments = unblockedComments.filter(
+                    (c) => !c.parentCommentId || !commentIdSet.has(c.parentCommentId),
+                  );
+                  const repliesByParent = new Map<string, CommunityComment[]>();
+                  unblockedComments.forEach((c) => {
+                    if (c.parentCommentId && commentIdSet.has(c.parentCommentId)) {
+                      const arr = repliesByParent.get(c.parentCommentId) || [];
+                      arr.push(c);
+                      repliesByParent.set(c.parentCommentId, arr);
+                    }
+                  });
+                  const likedSet = likedCommentsByPost[post.id] || new Set<string>();
+                  const activeReplyForPost =
+                    replyTarget && replyTarget.postId === post.id ? replyTarget : null;
 
-                    <div className="relative flex items-center gap-2">
-                      <MentionAutocompletePopup
-                        queryText={commentMentionToken ? commentMentionToken.query : null}
-                        excludeUid={user?.uid}
-                        onSelect={(candidate: MentionUserCandidate) => {
-                          if (!commentMentionToken) return;
-                          const { nextText, nextCursor } = applyMentionSelection(
-                            commentDraft,
-                            commentMentionToken,
-                            candidate,
-                          );
-                          commentMentionsRef.current[candidate.handle.toLowerCase()] = candidate.uid;
-                          commentMentionsRef.current[candidate.displayName.toLowerCase()] =
-                            candidate.uid;
-                          setCommentDraft(nextText.slice(0, MAX_COMMENT_LEN));
-                          setCommentMentionToken(null);
-                          requestAnimationFrame(() => {
-                            commentInputRef.current?.focus();
-                            commentInputRef.current?.setSelectionRange(nextCursor, nextCursor);
-                          });
-                        }}
-                      />
-                      <input
-                        ref={commentInputRef}
-                        type="text"
-                        value={commentDraft}
-                        onChange={(e) => {
-                          const val = e.target.value.slice(0, MAX_COMMENT_LEN);
-                          setCommentDraft(val);
-                          setCommentMentionToken(detectActiveMention(val, e.target.selectionStart));
-                        }}
-                        onClick={(e) =>
-                          setCommentMentionToken(
-                            detectActiveMention(commentDraft, e.currentTarget.selectionStart),
-                          )
-                        }
-                        onKeyUp={(e) =>
-                          setCommentMentionToken(
-                            detectActiveMention(commentDraft, e.currentTarget.selectionStart),
-                          )
-                        }
-                        onBlur={() => setTimeout(() => setCommentMentionToken(null), 160)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault();
-                            void handleSendComment(post.id);
-                          }
-                        }}
-                        placeholder={
-                          user ? 'اكتب تعليقاً... (استخدم @ للإشارة)' : 'سجّل دخولك للتعليق'
-                        }
-                        className="flex-1 bg-[#12141c] rounded-xl px-3 py-2.5 text-xs text-white placeholder:text-neutral-400 focus:outline-none focus:ring-1 focus:ring-purple-500"
-                      />
-                      <button
-                        type="button"
-                        disabled={sendingComment}
-                        onClick={() => void handleSendComment(post.id)}
-                        className="w-10 h-10 rounded-xl bg-purple-600 hover:bg-purple-500 text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
+                  const renderCommentCard = (
+                    c: CommunityComment,
+                    rootCommentId: string,
+                    isReply: boolean,
+                  ) => {
+                    const canDelComment = Boolean(user && (c.authorId === user.uid || isStaff));
+                    const isCommentOwner = Boolean(user && c.authorId === user.uid);
+                    const isCommentLiked = likedSet.has(c.id);
+                    return (
+                      <div
+                        key={c.id}
+                        className={`p-2.5 rounded-xl space-y-1.5 ${
+                          isReply ? 'bg-[#171923]' : 'bg-[#12141c]'
+                        }`}
                       >
-                        {sendingComment ? (
-                          <Loader2 size={14} className="animate-spin" />
-                        ) : (
-                          <Send size={14} />
-                        )}
-                      </button>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center gap-1.5 text-[11px] flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => onUserClick?.(c.authorId)}
+                                className="font-black text-white hover:text-purple-400 transition cursor-pointer"
+                              >
+                                {c.authorName}
+                              </button>
+                              {isReply && c.replyToName && (
+                                <span className="text-[10px] font-bold text-purple-400">
+                                  ↩ {c.replyToName}
+                                </span>
+                              )}
+                              <span aria-hidden="true" className="text-neutral-500">·</span>
+                              <span className="text-neutral-400">
+                                {formatRelativeTimeAr(c.createdAtMs)}
+                              </span>
+                            </div>
+                            <p
+                              className="text-xs text-neutral-200 leading-relaxed whitespace-pre-wrap break-words"
+                              dir="auto"
+                            >
+                              {renderTextWithMentions(
+                                c.text,
+                                (handle) => void handleMentionClick(handle),
+                              )}
+                            </p>
+                          </div>
+                          {canDelComment && (
+                            <button
+                              type="button"
+                              aria-label="حذف التعليق"
+                              onClick={() => void handleDeleteComment(post.id, c.id)}
+                              className="text-neutral-400 hover:text-rose-500 p-1 cursor-pointer shrink-0"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-3 text-[11px] font-bold">
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleCommentLike(post.id, c)}
+                            className={`inline-flex items-center gap-1 transition cursor-pointer ${
+                              isCommentLiked
+                                ? 'text-purple-400'
+                                : 'text-neutral-400 hover:text-white'
+                            }`}
+                          >
+                            <ThumbsUp size={11} className={isCommentLiked ? 'fill-current' : ''} />
+                            <span className="tabular-nums">
+                              {c.likesCount > 0 ? c.likesCount : 'إعجاب'}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!user) {
+                                void signIn('login');
+                                return;
+                              }
+                              setReplyTarget({
+                                postId: post.id,
+                                rootCommentId,
+                                replyToName: c.authorName,
+                                targetAuthorId: c.authorId,
+                              });
+                              requestAnimationFrame(() => commentInputRef.current?.focus());
+                            }}
+                            className="inline-flex items-center gap-1 text-neutral-400 hover:text-sky-400 transition cursor-pointer"
+                          >
+                            <Reply size={11} />
+                            <span>رد</span>
+                          </button>
+
+                          {!isCommentOwner && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!user) {
+                                  void signIn('login');
+                                  return;
+                                }
+                                setReportTarget({
+                                  kind: 'comment',
+                                  postId: post.id,
+                                  commentId: c.id,
+                                });
+                                setReportReason('');
+                              }}
+                              className="inline-flex items-center gap-1 text-neutral-500 hover:text-rose-400 transition cursor-pointer"
+                            >
+                              <Flag size={10} />
+                              <span>إبلاغ</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  };
+
+                  return (
+                    <div className="px-3.5 sm:px-4 py-3 space-y-2.5 border-t border-white/10 bg-[#0b0c12]">
+                      {loadingCommentsId === post.id ? (
+                        <div className="flex items-center justify-center py-4 text-neutral-400">
+                          <Loader2 size={18} className="animate-spin text-purple-500" />
+                        </div>
+                      ) : topLevelComments.length === 0 ? (
+                        <p className="text-xs font-bold text-neutral-400 text-center py-2">
+                          لا توجد تعليقات بعد — اكتب أول تعليق
+                        </p>
+                      ) : (
+                        <div className="space-y-2 max-h-80 overflow-y-auto pl-0.5">
+                          {topLevelComments.map((root) => {
+                            const replies = repliesByParent.get(root.id) || [];
+                            return (
+                              <div key={root.id} className="space-y-1.5">
+                                {renderCommentCard(root, root.id, false)}
+                                {replies.length > 0 && (
+                                  <div className="mr-4 pr-2.5 border-r-2 border-purple-500/30 space-y-1.5">
+                                    {replies.map((reply) =>
+                                      renderCommentCard(reply, root.id, true),
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {activeReplyForPost && (
+                        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-purple-600/15 text-[11px] font-bold text-purple-300">
+                          <span className="inline-flex items-center gap-1.5 truncate">
+                            <Reply size={12} />
+                            <span>رد على {activeReplyForPost.replyToName}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setReplyTarget(null)}
+                            className="text-purple-300 hover:text-white cursor-pointer shrink-0"
+                            aria-label="إلغاء الرد"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="relative flex items-center gap-2">
+                        <MentionAutocompletePopup
+                          queryText={commentMentionToken ? commentMentionToken.query : null}
+                          excludeUid={user?.uid}
+                          onSelect={(candidate: MentionUserCandidate) => {
+                            if (!commentMentionToken) return;
+                            const { nextText, nextCursor } = applyMentionSelection(
+                              commentDraft,
+                              commentMentionToken,
+                              candidate,
+                            );
+                            commentMentionsRef.current[candidate.handle.toLowerCase()] = candidate.uid;
+                            commentMentionsRef.current[candidate.displayName.toLowerCase()] =
+                              candidate.uid;
+                            setCommentDraft(nextText.slice(0, MAX_COMMENT_LEN));
+                            setCommentMentionToken(null);
+                            requestAnimationFrame(() => {
+                              commentInputRef.current?.focus();
+                              commentInputRef.current?.setSelectionRange(nextCursor, nextCursor);
+                            });
+                          }}
+                        />
+                        <input
+                          ref={commentInputRef}
+                          type="text"
+                          value={commentDraft}
+                          onChange={(e) => {
+                            const val = e.target.value.slice(0, MAX_COMMENT_LEN);
+                            setCommentDraft(val);
+                            setCommentMentionToken(detectActiveMention(val, e.target.selectionStart));
+                          }}
+                          onClick={(e) =>
+                            setCommentMentionToken(
+                              detectActiveMention(commentDraft, e.currentTarget.selectionStart),
+                            )
+                          }
+                          onKeyUp={(e) =>
+                            setCommentMentionToken(
+                              detectActiveMention(commentDraft, e.currentTarget.selectionStart),
+                            )
+                          }
+                          onBlur={() => setTimeout(() => setCommentMentionToken(null), 160)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              void handleSendComment(post.id);
+                            }
+                          }}
+                          placeholder={
+                            activeReplyForPost
+                              ? `اكتب رداً على ${activeReplyForPost.replyToName}...`
+                              : user
+                                ? 'اكتب تعليقاً... (استخدم @ للإشارة)'
+                                : 'سجّل دخولك للتعليق'
+                          }
+                          className="flex-1 bg-[#12141c] rounded-xl px-3 py-2.5 text-xs text-white placeholder:text-neutral-400 focus:outline-none focus:ring-1 focus:ring-purple-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={sendingComment}
+                          onClick={() => void handleSendComment(post.id)}
+                          className="w-10 h-10 rounded-xl bg-purple-600 hover:bg-purple-500 text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          {sendingComment ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <Send size={14} />
+                          )}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
               </article>
               {showFeedAdAfter && (
                 <div className="w-full border-b-[6px] border-white/[0.06]">
@@ -1477,18 +2056,74 @@ export default function CommunityFeedSection({
         </div>
       )}
 
-      {/* نافذة الإبلاغ */}
-      {reportingPostId && (
+      {/* نافذة إدارة الأعضاء المحظورين */}
+      {blockedModalOpen && (
         <div
           className="fixed inset-0 z-[85] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
           dir="rtl"
-          onClick={() => setReportingPostId(null)}
+          onClick={() => setBlockedModalOpen(false)}
         >
           <div
             className="w-full max-w-sm bg-[#12141c] text-white rounded-2xl p-4 space-y-3 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-sm font-black text-white">الإبلاغ عن منشور</h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-white inline-flex items-center gap-1.5">
+                <Ban size={15} className="text-rose-400" />
+                <span>الأعضاء المحظورون ({blockedUsers.length})</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setBlockedModalOpen(false)}
+                className="text-neutral-400 hover:text-white cursor-pointer"
+                aria-label="إغلاق"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            {blockedUsers.length === 0 ? (
+              <p className="text-xs font-bold text-neutral-400 text-center py-4">
+                لا يوجد أعضاء محظورون حالياً
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {blockedUsers.map((bu) => (
+                  <div
+                    key={bu.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#1a1a24]"
+                  >
+                    <span className="text-xs font-bold text-white truncate">
+                      {bu.displayName || `عضو (${bu.id.slice(0, 6)})`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleUnblockUser(bu.id)}
+                      className="px-2.5 py-1 rounded-lg bg-purple-600/20 hover:bg-purple-600/35 text-purple-300 text-[11px] font-black shrink-0 cursor-pointer"
+                    >
+                      إلغاء الحظر
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* نافذة الإبلاغ الموحّدة (منشور أو تعليق) */}
+      {reportTarget && (
+        <div
+          className="fixed inset-0 z-[85] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          dir="rtl"
+          onClick={() => setReportTarget(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-[#12141c] text-white rounded-2xl p-4 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-sm font-black text-white">
+              {reportTarget.kind === 'comment' ? 'الإبلاغ عن تعليق' : 'الإبلاغ عن منشور'}
+            </h3>
             <textarea
               value={reportReason}
               onChange={(e) => setReportReason(e.target.value.slice(0, 400))}
@@ -1499,7 +2134,7 @@ export default function CommunityFeedSection({
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setReportingPostId(null)}
+                onClick={() => setReportTarget(null)}
                 className="px-4 py-2 rounded-xl bg-[#1a1a24] text-neutral-300 text-xs font-black cursor-pointer"
               >
                 إلغاء

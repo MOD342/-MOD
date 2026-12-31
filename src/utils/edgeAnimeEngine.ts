@@ -6324,7 +6324,7 @@ async function enrichRecentEpisodesPostersEdge(items: any[]): Promise<any[]> {
         !titleToSearch.has(rawTitle)
       ) {
         titleToSearch.set(rawTitle, searchKey);
-        if (!uniqueTitles.includes(searchKey) && uniqueTitles.length < 22) {
+        if (!uniqueTitles.includes(searchKey) && uniqueTitles.length < 48) {
           uniqueTitles.push(searchKey);
         }
       }
@@ -6343,30 +6343,40 @@ async function enrichRecentEpisodesPostersEdge(items: any[]): Promise<any[]> {
           ).catch(() => null)
         : Promise.resolve(null);
 
-    const byTitlePromise =
-      uniqueTitles.length > 0
-        ? (() => {
-            const varDecls = uniqueTitles.map((_, i) => `$s${i}: String`).join(', ');
-            const queryFields = uniqueTitles
-              .map(
-                (_, i) => `q${i}: Page(page: 1, perPage: 3) {
-                  media(search: $s${i}, type: ANIME, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
-                    id idMal format countryOfOrigin seasonYear averageScore status genres
-                    title { english romaji }
-                    coverImage { extraLarge large }
-                  }
-                }`,
-              )
-              .join('\n');
-            const vars: Record<string, string> = {};
-            uniqueTitles.forEach((t, i) => {
-              vars[`s${i}`] = t;
-            });
-            return queryAniListEdge(`query (${varDecls}) { ${queryFields} }`, vars).catch(() => null);
-          })()
-        : Promise.resolve(null);
+    const TITLE_CHUNK_SIZE = 16;
+    const titleChunks: string[][] = [];
+    for (let idx = 0; idx < uniqueTitles.length; idx += TITLE_CHUNK_SIZE) {
+      titleChunks.push(uniqueTitles.slice(idx, idx + TITLE_CHUNK_SIZE));
+    }
 
-    const [idData, titleData] = await Promise.all([byIdPromise, byTitlePromise]);
+    const byTitleChunksPromise =
+      titleChunks.length > 0
+        ? Promise.all(
+            titleChunks.map((chunk) => {
+              const varDecls = chunk.map((_, i) => `$s${i}: String`).join(', ');
+              const queryFields = chunk
+                .map(
+                  (_, i) => `q${i}: Page(page: 1, perPage: 3) {
+                    media(search: $s${i}, type: ANIME, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+                      id idMal format countryOfOrigin seasonYear averageScore status genres
+                      title { english romaji }
+                      coverImage { extraLarge large }
+                    }
+                  }`,
+                )
+                .join('\n');
+              const vars: Record<string, string> = {};
+              chunk.forEach((t, i) => {
+                vars[`s${i}`] = t;
+              });
+              return queryAniListEdge(`query (${varDecls}) { ${queryFields} }`, vars)
+                .then((data) => ({ chunk, data }))
+                .catch(() => ({ chunk, data: null }));
+            }),
+          )
+        : Promise.resolve([] as { chunk: string[]; data: any }[]);
+
+    const [idData, titleChunkResults] = await Promise.all([byIdPromise, byTitleChunksPromise]);
 
     const bestMatchById = new Map<number, any>();
     for (const m of (idData?.Page?.media || []) as any[]) {
@@ -6374,9 +6384,10 @@ async function enrichRecentEpisodesPostersEdge(items: any[]): Promise<any[]> {
     }
 
     const bestMatchBySearch = new Map<string, any>();
-    if (titleData) {
-      uniqueTitles.forEach((searchTitle, i) => {
-        const list: any[] = Array.isArray(titleData[`q${i}`]?.media) ? titleData[`q${i}`].media : [];
+    for (const { chunk, data } of titleChunkResults) {
+      if (!data) continue;
+      chunk.forEach((searchTitle, i) => {
+        const list: any[] = Array.isArray(data[`q${i}`]?.media) ? data[`q${i}`].media : [];
         if (list.length === 0) return;
         const seasonHint = extractTargetSeasonNumberEdge(searchTitle);
         const wantsMovie = /\b(movie|film)\b/i.test(searchTitle);
@@ -6390,6 +6401,13 @@ async function enrichRecentEpisodesPostersEdge(items: any[]): Promise<any[]> {
         if (scored[0]) bestMatchBySearch.set(searchTitle, scored[0]);
       });
     }
+
+    const normalizePosterEdge = (raw: unknown): string => {
+      const s = String(raw || '').trim();
+      if (!s || /^data:/i.test(s)) return '';
+      const abs = s.startsWith('//') ? `https:${s}` : s;
+      return abs.replace('/cover/medium/', '/cover/large/');
+    };
 
     return items
       .map((item) => {
@@ -6414,14 +6432,32 @@ async function enrichRecentEpisodesPostersEdge(items: any[]): Promise<any[]> {
           return null;
         }
         const rawHiResPoster = matched?.coverImage?.extraLarge || matched?.coverImage?.large || '';
-        const hiResPoster = rawHiResPoster ? String(rawHiResPoster).replace('/cover/medium/', '/cover/large/') : '';
-        if (!matched) return item;
+        const hiResPoster = normalizePosterEdge(rawHiResPoster);
+        const existingPoster =
+          normalizePosterEdge(item.imageUrl) ||
+          normalizePosterEdge(item.posterUrl) ||
+          normalizePosterEdge(item.thumbnailUrl) ||
+          normalizePosterEdge(typeof item.animeId === 'object' && item.animeId ? item.animeId.posterUrl || item.animeId.thumbnailUrl : '');
+
+        if (!matched) {
+          if (existingPoster && (!item.posterUrl || item.posterUrl !== existingPoster)) {
+            const prevObj = typeof item.animeId === 'object' && item.animeId !== null ? item.animeId : null;
+            return {
+              ...item,
+              imageUrl: existingPoster,
+              posterUrl: existingPoster,
+              thumbnailUrl: existingPoster,
+              animeId: prevObj ? { ...prevObj, posterUrl: existingPoster, thumbnailUrl: existingPoster } : item.animeId,
+            };
+          }
+          return item;
+        }
 
         const resolvedMal = matched.idMal ? String(matched.idMal) : '';
         const canonicalId = resolvedMal || `al-${matched.id}`;
         const prevAnimeObj = typeof item.animeId === 'object' && item.animeId !== null ? item.animeId : null;
         const ratingVal = matched.averageScore ? Number((matched.averageScore / 10).toFixed(1)) : item.rating;
-        const finalPoster = hiResPoster || item.imageUrl || item.posterUrl || '';
+        const finalPoster = hiResPoster || existingPoster || '';
         return {
           ...item,
           mal_id: resolvedMal || item.mal_id,
@@ -6445,8 +6481,8 @@ async function enrichRecentEpisodesPostersEdge(items: any[]): Promise<any[]> {
                 thumbnailUrl: finalPoster,
                 rating: ratingVal,
                 type: matched.format || prevAnimeObj.type,
-            }
-          : canonicalId || item.animeId,
+              }
+            : canonicalId || item.animeId,
         };
       })
       .filter(Boolean);
@@ -8185,6 +8221,39 @@ export async function handleEdgeMangaRecentChapters(url: URL): Promise<Response>
     source: 'azora' | 'olympus' | 'mangadex';
   };
 
+  const resolveChapterCoverUrl = (raw: unknown, baseOrigin: string): string => {
+    const val = String(raw || '').trim();
+    if (!val || /^data:/i.test(val)) return '';
+    try {
+      const abs = val.startsWith('//') ? `https:${val}` : new URL(val, baseOrigin).toString();
+      return /^https?:\/\//i.test(abs) ? abs : '';
+    } catch {
+      return '';
+    }
+  };
+
+  const extractHtmlImgUrl = (chunk: string, baseOrigin: string): string => {
+    const imgTag = chunk.match(/<img\b[^>]*>/i)?.[0] || '';
+    if (!imgTag) return '';
+    const attrNames = ['data-lazy-src', 'data-original', 'data-src', 'data-url', 'src'];
+    for (const attr of attrNames) {
+      const re = new RegExp(`\\b${attr}=["']([^"']+)["']`, 'i');
+      const found = imgTag.match(re)?.[1]?.trim();
+      if (found && !/^data:/i.test(found) && !/blank\.(gif|png)|placeholder|loader/i.test(found)) {
+        const resolved = resolveChapterCoverUrl(found, baseOrigin);
+        if (resolved) return resolved;
+      }
+    }
+    const srcsetVal =
+      imgTag.match(/\b(?:data-srcset|srcset)=["']([^"']+)["']/i)?.[1]?.trim() || '';
+    if (srcsetVal) {
+      const firstCandidate = srcsetVal.split(',')[0]?.trim().split(/\s+/)[0] || '';
+      const resolved = resolveChapterCoverUrl(firstCandidate, baseOrigin);
+      if (resolved) return resolved;
+    }
+    return '';
+  };
+
   const fetchAzora = async (): Promise<EdgeRecentChapter[]> => {
     const azOrigin = getPrimaryAzoraOrigin();
     if (!azOrigin || isOriginCircuitOpen(azOrigin)) return [];
@@ -8210,12 +8279,16 @@ export async function handleEdgeMangaRecentChapters(url: URL): Promise<Response>
         : String(readableCh.slug || '').replace(/[^\d.]/g, '') || '1';
       const chSlug = String(readableCh.slug || `chapter-${chNumStr}`).trim();
       const meta = getEdgeMangaOriginMeta(oCode, 'MANGA');
+      const coverAbs = resolveChapterCoverUrl(
+        p.featuredImage || p.coverImage || p.thumbnail || p.image || p.poster,
+        azOrigin,
+      );
       out.push({
         id: `azora:${p.slug}:${chNumStr}`,
         mangaId: `azora-series::${p.slug}`,
         mangadexId: null,
         title: cleanAnimeTitle(String(p.postTitle)) || String(p.postTitle).trim(),
-        posterUrl: p.featuredImage ? buildEdgeMangaImageProxyUrl(String(p.featuredImage)) : '',
+        posterUrl: coverAbs ? buildEdgeMangaImageProxyUrl(coverAbs) : '',
         chapterId: `azora::${p.slug}::${chSlug}`,
         chapterNum: chNumStr,
         chapterNumber: Number.isFinite(chNum) ? chNum : parseFloat(chNumStr) || 0,
@@ -8235,55 +8308,59 @@ export async function handleEdgeMangaRecentChapters(url: URL): Promise<Response>
 
   const fetchOlympus = async (): Promise<EdgeRecentChapter[]> => {
     if (safeOrigin === 'JP') return [];
-    const olOrigin = getOlympusOrigins()[0] || 'https://fareeqx.com';
-    if (!olOrigin || isOriginCircuitOpen(olOrigin)) return [];
-    const html = await fetchSiteHtml(safePage > 1 ? `${olOrigin}/?page=${safePage}` : `${olOrigin}/`, 4800).catch(() => '');
-    if (!html) return [];
-    const zoneMatch = html.match(/<div\b[^>]*class=["'][^"']*last-chapter[^"']*["'][^>]*>([\s\S]*)/i);
-    const zone = (zoneMatch?.[1] || html).slice(0, 120000);
-    const boxBlocks = zone.split(/<div\b[^>]*class=["'][^"']*\bbox\b[^"']*["'][^>]*>/i).slice(1, 30);
-    const out: EdgeRecentChapter[] = [];
-    const seen = new Set<string>();
-    for (const block of boxBlocks) {
-      const chunk = block.slice(0, 3200);
-      if (/رواية/.test(chunk)) continue;
-      const serMatch = chunk.match(/href=["']https?:\/\/[^"']+\/series\/([^/"'#?]+)["']/i);
-      const chMatch = chunk.match(/href=["']https?:\/\/[^"']+\/series\/([^/"']+)\/(\d+(?:\.\d+)?)["']/i);
-      if (!chMatch) continue;
-      const slug = serMatch?.[1] || chMatch[1];
-      const chNumStr = chMatch[2];
-      const chNum = parseFloat(chNumStr);
-      if (!slug || !Number.isFinite(chNum) || seen.has(slug)) continue;
-      seen.add(slug);
-      const titleRaw =
-        stripTags(chunk.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i)?.[1] || '') ||
-        decodeHtmlEntities(chunk.match(/<img[^>]+alt=["']([^"']+)["']/i)?.[1] || '') ||
-        slug.replace(/-/g, ' ');
-      const imgUrl = chunk.match(/<img[^>]+(?:src|data-src)=["'](https?:[^"']+)["']/i)?.[1]?.trim() || '';
-      const oCode: 'KR' | 'CN' = 'KR';
-      if (safeOrigin !== 'ALL' && oCode !== safeOrigin) continue;
-      const meta = getEdgeMangaOriginMeta(oCode, 'MANGA');
-      out.push({
-        id: `olympus:${slug}:${chNumStr}`,
-        mangaId: `olympus-series::${slug}`,
-        mangadexId: null,
-        title: cleanAnimeTitle(titleRaw) || titleRaw,
-        posterUrl: imgUrl ? buildEdgeMangaImageProxyUrl(imgUrl) : '',
-        chapterId: `olympus::${slug}::${chNumStr}`,
-        chapterNum: chNumStr,
-        chapterNumber: chNum,
-        chapterTitle: `الفصل ${chNumStr}`,
-        language: 'ar',
-        languageLabel: 'عربي',
-        countryOfOrigin: oCode,
-        mediaFormat: meta.mediaFormat,
-        originLabel: meta.originLabel,
-        defaultReadingMode: meta.defaultReadingMode,
-        publishAt: new Date(Date.now() - out.length * 60_000).toISOString(),
-        source: 'olympus',
-      });
+    const origins = getOlympusOrigins();
+    const candidates = origins.filter((h) => h && !isOriginCircuitOpen(h));
+    for (const olOrigin of candidates.length > 0 ? candidates : origins) {
+      if (!olOrigin) continue;
+      const html = await fetchSiteHtml(safePage > 1 ? `${olOrigin}/?page=${safePage}` : `${olOrigin}/`, 4800).catch(() => '');
+      if (!html) continue;
+      const zoneMatch = html.match(/<div\b[^>]*class=["'][^"']*last-chapter[^"']*["'][^>]*>([\s\S]*)/i);
+      const zone = (zoneMatch?.[1] || html).slice(0, 140000);
+      const boxBlocks = zone.split(/<div\b[^>]*class=["'][^"']*\bbox\b[^"']*["'][^>]*>/i).slice(1, 32);
+      const out: EdgeRecentChapter[] = [];
+      const seen = new Set<string>();
+      for (const block of boxBlocks) {
+        const chunk = block.slice(0, 3600);
+        if (/رواية/.test(chunk)) continue;
+        const serMatch = chunk.match(/href=["'](?:https?:\/\/[^"']+)?\/series\/([^/"'#?]+)["']/i);
+        const chMatch = chunk.match(/href=["'](?:https?:\/\/[^"']+)?\/series\/([^/"']+)\/(\d+(?:\.\d+)?)["']/i);
+        if (!chMatch) continue;
+        const slug = serMatch?.[1] || chMatch[1];
+        const chNumStr = chMatch[2];
+        const chNum = parseFloat(chNumStr);
+        if (!slug || !Number.isFinite(chNum) || seen.has(slug)) continue;
+        seen.add(slug);
+        const titleRaw =
+          stripTags(chunk.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i)?.[1] || '') ||
+          decodeHtmlEntities(chunk.match(/<img[^>]+alt=["']([^"']+)["']/i)?.[1] || '') ||
+          slug.replace(/-/g, ' ');
+        const imgUrl = extractHtmlImgUrl(chunk, olOrigin);
+        const oCode: 'KR' | 'CN' = 'KR';
+        if (safeOrigin !== 'ALL' && oCode !== safeOrigin) continue;
+        const meta = getEdgeMangaOriginMeta(oCode, 'MANGA');
+        out.push({
+          id: `olympus:${slug}:${chNumStr}`,
+          mangaId: `olympus-series::${slug}`,
+          mangadexId: null,
+          title: cleanAnimeTitle(titleRaw) || titleRaw,
+          posterUrl: imgUrl ? buildEdgeMangaImageProxyUrl(imgUrl) : '',
+          chapterId: `olympus::${slug}::${chNumStr}`,
+          chapterNum: chNumStr,
+          chapterNumber: chNum,
+          chapterTitle: `الفصل ${chNumStr}`,
+          language: 'ar',
+          languageLabel: 'عربي',
+          countryOfOrigin: oCode,
+          mediaFormat: meta.mediaFormat,
+          originLabel: meta.originLabel,
+          defaultReadingMode: meta.defaultReadingMode,
+          publishAt: new Date(Date.now() - out.length * 60_000).toISOString(),
+          source: 'olympus',
+        });
+      }
+      if (out.length > 0) return out;
     }
-    return out;
+    return [];
   };
 
   const fetchMdRecent = async (lang: 'ar' | 'en'): Promise<EdgeRecentChapter[]> => {
@@ -8382,11 +8459,50 @@ export async function handleEdgeMangaRecentChapters(url: URL): Promise<Response>
     }
     const items = Array.from(byKey.values())
       .sort((a, b) => new Date(b.publishAt).getTime() - new Date(a.publishAt).getTime())
-      .slice(0, 30);
+      .slice(0, 36);
+
+    // Backfill any missing chapter covers via a single batched AniList MANGA query
+    const missingPosterIndices = items
+      .map((item, idx) => (!item.posterUrl && item.title ? idx : -1))
+      .filter((idx) => idx >= 0)
+      .slice(0, 18);
+    if (missingPosterIndices.length > 0) {
+      const searchTitles = missingPosterIndices.map((idx) =>
+        normalizeConfusableLatin(cleanAnimeTitle(items[idx].title) || items[idx].title).trim(),
+      );
+      const varDecls = searchTitles.map((_, i) => `$m${i}: String`).join(', ');
+      const fields = searchTitles
+        .map(
+          (_, i) =>
+            `m${i}: Page(page: 1, perPage: 1) { media(search: $m${i}, type: MANGA, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) { coverImage { extraLarge large } } }`,
+        )
+        .join('\n');
+      const vars: Record<string, string> = {};
+      searchTitles.forEach((t, i) => {
+        vars[`m${i}`] = t;
+      });
+      const alData = await queryAniListEdge(`query (${varDecls}) { ${fields} }`, vars).catch(() => null);
+      if (alData) {
+        missingPosterIndices.forEach((itemIdx, i) => {
+          const media = alData[`m${i}`]?.media?.[0];
+          const cover = media?.coverImage?.extraLarge || media?.coverImage?.large || '';
+          if (cover) {
+            items[itemIdx] = {
+              ...items[itemIdx],
+              posterUrl: String(cover).replace('/cover/medium/', '/cover/large/'),
+            };
+          }
+        });
+      }
+    }
+
+    const hasMore =
+      azList.length >= 12 || olList.length >= 10 || mdAr.length >= 12 || items.length >= 12;
+
     return edgeJson({
       success: true,
       data: items,
-      pagination: { has_next_page: items.length >= 12, current_page: safePage },
+      pagination: { has_next_page: hasMore, current_page: safePage },
     });
   } catch {
     return edgeJson({ success: false, hybridFallback: true, data: [] }, 200, { 'X-Hybrid-Fallback': '1' });

@@ -174,6 +174,12 @@ export default function MangaHubView({
     const cached = clientCache.get<any>('client_manga_recent_chapters_v2_ALL');
     return !(Array.isArray(cached?.items) && cached.items.length > 0);
   });
+  const [recentChaptersPage, setRecentChaptersPage] = useState(1);
+  const [recentChaptersHasNext, setRecentChaptersHasNext] = useState(() => {
+    const cached = clientCache.get<any>('client_manga_recent_chapters_v2_ALL');
+    return typeof cached?.hasNextPage === 'boolean' ? cached.hasNextPage : true;
+  });
+  const [recentChaptersLoadingMore, setRecentChaptersLoadingMore] = useState(false);
 
   const [mangaCuration, setMangaCuration] = useState<{
     pinnedManga: any[];
@@ -453,10 +459,12 @@ export default function MangaHubView({
     async (targetOrigin: OriginTab, forceBypass = false) => {
       const cacheKey = `client_manga_recent_chapters_v2_${targetOrigin}`;
       if (!forceBypass) {
-        const cached = clientCache.get<{ items: any[]; fetchedAt: number }>(cacheKey);
+        const cached = clientCache.get<{ items: any[]; fetchedAt: number; hasNextPage?: boolean }>(cacheKey);
         if (cached && Array.isArray(cached.items) && cached.items.length > 0) {
           const arOnlyCached = cached.items.filter((ch: any) => ch?.language !== 'en');
           setRecentChapters(arOnlyCached);
+          setRecentChaptersPage(1);
+          setRecentChaptersHasNext(typeof cached.hasNextPage === 'boolean' ? cached.hasNextPage : arOnlyCached.length >= 12);
           setRecentChaptersFetchedAt(cached.fetchedAt || Date.now());
           setRecentChaptersLoading(false);
           if (Date.now() - (cached.fetchedAt || 0) < 3 * 60 * 1000) {
@@ -484,6 +492,10 @@ export default function MangaHubView({
           const arOnlyItems = (json?.success && Array.isArray(json.data) ? json.data : []).filter(
             (ch: any) => ch?.language !== 'en',
           );
+          const nextAvailable =
+            typeof json?.pagination?.has_next_page === 'boolean'
+              ? json.pagination.has_next_page
+              : arOnlyItems.length >= 12;
           if (arOnlyItems.length > 0) {
             const now = Date.now();
             cloudCatalogService.rememberMangaHintsBatch(
@@ -499,10 +511,18 @@ export default function MangaHubView({
               })),
             );
             setRecentChapters(arOnlyItems);
+            setRecentChaptersPage(1);
+            setRecentChaptersHasNext(nextAvailable);
             setRecentChaptersFetchedAt(now);
-            clientCache.set(cacheKey, { items: arOnlyItems, fetchedAt: now }, 10 * 60 * 1000);
+            clientCache.set(
+              cacheKey,
+              { items: arOnlyItems, fetchedAt: now, hasNextPage: nextAvailable },
+              10 * 60 * 1000,
+            );
           } else if (forceBypass) {
             setRecentChapters([]);
+            setRecentChaptersPage(1);
+            setRecentChaptersHasNext(false);
           }
         }
       } catch {
@@ -513,6 +533,60 @@ export default function MangaHubView({
     },
     [],
   );
+
+  const handleLoadMoreRecentChapters = async () => {
+    if (recentChaptersLoadingMore || !recentChaptersHasNext) return;
+    setRecentChaptersLoadingMore(true);
+    const nextPage = recentChaptersPage + 1;
+    try {
+      const qs = new URLSearchParams({ origin, page: String(nextPage) });
+      const res = await fetch(`/api/manga/recent-chapters?${qs.toString()}`);
+      if (!res.ok) return;
+      const json = await res.json();
+      const fetched = (json?.success && Array.isArray(json.data) ? json.data : []).filter(
+        (ch: any) => ch?.language !== 'en',
+      );
+      if (fetched.length > 0) {
+        cloudCatalogService.rememberMangaHintsBatch(
+          fetched.map((ch: any) => ({
+            _id: ch.mangaId,
+            mangadexId: ch.mangadexId,
+            title: ch.title,
+            posterUrl: ch.posterUrl,
+            countryOfOrigin: ch.countryOfOrigin,
+            mediaFormat: ch.mediaFormat,
+            originLabel: ch.originLabel,
+            defaultReadingMode: ch.defaultReadingMode,
+          })),
+        );
+      }
+      let addedCount = 0;
+      setRecentChapters((prev) => {
+        const seen = new Set(prev.map((c) => String(c.id || `${c.mangaId}:${c.chapterNum}`)));
+        const seenSeries = new Set(prev.map((c) => `${c.mangaId}:${c.chapterNum}`));
+        const extra = fetched.filter((c: any) => {
+          const idKey = String(c.id || `${c.mangaId}:${c.chapterNum}`);
+          const sKey = `${c.mangaId}:${c.chapterNum}`;
+          if (seen.has(idKey) || seenSeries.has(sKey)) return false;
+          seen.add(idKey);
+          seenSeries.add(sKey);
+          return true;
+        });
+        addedCount = extra.length;
+        return extra.length > 0 ? [...prev, ...extra] : prev;
+      });
+      setRecentChaptersPage(nextPage);
+      const serverHasMore =
+        typeof json?.pagination?.has_next_page === 'boolean'
+          ? json.pagination.has_next_page
+          : fetched.length >= 12;
+      setRecentChaptersHasNext(serverHasMore && addedCount > 0);
+    } catch {
+      // ignore load more error silently
+    } finally {
+      setRecentChaptersLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     void loadHub(origin, false);
@@ -1622,8 +1696,8 @@ export default function MangaHubView({
                             }}
                             className={
                               isListMode
-                                ? 'cv-auto w-full cursor-pointer group flex items-stretch bg-neutral-900/90 hover:bg-neutral-800/85 rounded-xl transition-colors overflow-hidden text-right min-h-[112px] shadow-md'
-                                : 'cv-auto theme-keep-dark cursor-pointer group relative aspect-[3/4] w-full bg-neutral-950 md:rounded-2xl text-right overflow-hidden shadow-md'
+                                ? 'w-full cursor-pointer group flex items-stretch bg-neutral-900/90 hover:bg-neutral-800/85 rounded-xl transition-colors overflow-hidden text-right min-h-[112px] shadow-md'
+                                : 'theme-keep-dark cursor-pointer group relative aspect-[3/4] w-full bg-neutral-950 md:rounded-2xl text-right overflow-hidden shadow-md'
                             }
                           >
                             {isListMode ? (
@@ -1633,7 +1707,7 @@ export default function MangaHubView({
                                     <ContainedArtwork
                                       src={ch.posterUrl}
                                       alt={ch.title}
-                                      loading="lazy"
+                                      loading={idx < 36 ? 'eager' : 'lazy'}
                                       className="w-full h-full"
                                       imgClassName="group-hover:scale-105 transition-transform duration-300"
                                     />
@@ -1660,7 +1734,7 @@ export default function MangaHubView({
                                   <ContainedArtwork
                                     src={ch.posterUrl}
                                     alt={ch.title}
-                                    loading="lazy"
+                                    loading={idx < 36 ? 'eager' : 'lazy'}
                                     className="w-full h-full"
                                     imgClassName="group-hover:scale-105 transition-transform duration-300"
                                   />
@@ -1878,15 +1952,21 @@ export default function MangaHubView({
                   </div>
                 )}
 
-                {hasNextPage && (
+                {(updatesTab === 'recent_chapters'
+                  ? recentChaptersHasNext && recentChapters.length > 0
+                  : hasNextPage && filteredLatest.length > 0) && (
                   <div className="flex justify-center pt-4 pb-2">
                     <button
                       type="button"
-                      onClick={handleLoadMore}
-                      disabled={loadingMore}
-                      className="min-h-[44px] px-6 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-xs font-black text-white shadow-md flex items-center gap-2 transition cursor-pointer"
+                      onClick={
+                        updatesTab === 'recent_chapters'
+                          ? () => void handleLoadMoreRecentChapters()
+                          : () => void handleLoadMore()
+                      }
+                      disabled={updatesTab === 'recent_chapters' ? recentChaptersLoadingMore : loadingMore}
+                      className="min-h-[44px] px-6 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-xs font-black text-white shadow-md flex items-center gap-2 transition cursor-pointer disabled:opacity-60"
                     >
-                      {loadingMore ? (
+                      {(updatesTab === 'recent_chapters' ? recentChaptersLoadingMore : loadingMore) ? (
                         <>
                           <Loader2 size={15} className="animate-spin" />
                           <span>جاري التحميل...</span>
