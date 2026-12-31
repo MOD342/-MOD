@@ -57,7 +57,7 @@ export const AdminOverviewTab: React.FC = () => {
                 setWorkspace("community");
                 setCommSubTab("members");
               }}
-              className="min-h-[96px] bg-[#121215] hover:bg-zinc-900/80 rounded-2xl p-4 text-right transition cursor-pointer group"
+              className="min-h-[96px] bg-app-surface hover:bg-zinc-900/80 rounded-2xl p-4 text-right transition cursor-pointer group"
             >
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-zinc-400">إجمالي الأعضاء</span>
@@ -77,7 +77,7 @@ export const AdminOverviewTab: React.FC = () => {
                 setWorkspace("moderation");
                 setModSubTab("reports");
               }}
-              className="min-h-[96px] bg-[#121215] hover:bg-zinc-900/80 rounded-2xl p-4 text-right transition cursor-pointer group"
+              className="min-h-[96px] bg-app-surface hover:bg-zinc-900/80 rounded-2xl p-4 text-right transition cursor-pointer group"
             >
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-zinc-400">البلاغات المعلّقة</span>
@@ -98,7 +98,7 @@ export const AdminOverviewTab: React.FC = () => {
                 setModSubTab("recommendations");
                 setRecStatusFilter("pending");
               }}
-              className="min-h-[96px] bg-[#121215] hover:bg-zinc-900/80 rounded-2xl p-4 text-right transition cursor-pointer group"
+              className="min-h-[96px] bg-app-surface hover:bg-zinc-900/80 rounded-2xl p-4 text-right transition cursor-pointer group"
             >
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-zinc-400">توصيات بانتظار الاعتماد</span>
@@ -118,7 +118,7 @@ export const AdminOverviewTab: React.FC = () => {
                 setWorkspace("moderation");
                 setModSubTab("suggestions");
               }}
-              className="min-h-[96px] bg-[#121215] hover:bg-zinc-900/80 rounded-2xl p-4 text-right transition cursor-pointer group"
+              className="min-h-[96px] bg-app-surface hover:bg-zinc-900/80 rounded-2xl p-4 text-right transition cursor-pointer group"
             >
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-zinc-400">التذاكر والشكاوى</span>
@@ -140,7 +140,7 @@ export const AdminOverviewTab: React.FC = () => {
             style={display.isBookPosture ? { gap: "var(--fold-hinge-gap, 24px)" } : undefined}
           >
             {/* Quick Access Grid */}
-            <div className="lg:col-span-2 bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="lg:col-span-2 bg-app-surface rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
                 <h2 className="text-sm font-black text-white flex items-center gap-2">
                   <Activity size={16} className="text-[#FF1744]" />
@@ -330,7 +330,7 @@ export const AdminOverviewTab: React.FC = () => {
             </div>
 
             {/* Level Distribution Card */}
-            <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="border-b border-zinc-800/80 pb-3 flex items-center justify-between">
                 <h2 className="text-sm font-black text-white">توزيع مستويات الأعضاء</h2>
                 <span className="text-xs text-zinc-500 font-bold tabular-nums">{statsMetrics.totalUsers} عضو</span>

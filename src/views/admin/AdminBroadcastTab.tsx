@@ -237,7 +237,7 @@ function doPost(e) {
             style={display.isBookPosture ? { gap: 'var(--fold-hinge-gap, 28px)' } : undefined}
           >
             {/* Composer Form */}
-            <div className={`${display.isBookPosture ? '' : 'lg:col-span-2'} bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4`}>
+            <div className={`${display.isBookPosture ? '' : 'lg:col-span-2'} bg-app-surface rounded-2xl p-4 sm:p-5 space-y-4`}>
               <div className="border-b border-zinc-800/80 pb-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-black text-white">إرسال إشعار تفاعلي</h2>
@@ -508,13 +508,13 @@ function doPost(e) {
             </div>
 
             {/* Live Notification Card Preview */}
-            <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4 h-fit">
+            <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-4 h-fit">
               <div className="border-b border-zinc-800/80 pb-3">
                 <h3 className="text-sm font-black text-white">معاينة حية للإشعار</h3>
                 <p className="text-[11px] text-zinc-400 mt-0.5">كيف سيظهر الإشعار في صفحة إشعارات العضو</p>
               </div>
 
-              <div className="bg-[#141414] rounded-2xl p-3.5 flex items-start gap-3">
+              <div className="bg-app-surface rounded-2xl p-3.5 flex items-start gap-3">
                 {notifImageUrl || selectedNotifAnime?.posterUrl ? (
                   <img
                     src={notifImageUrl || selectedNotifAnime?.posterUrl}
@@ -542,7 +542,7 @@ function doPost(e) {
             </div>
 
             {/* Dedicated App Gmail Dispatch Card */}
-            <div className={`${display.isBookPosture ? '' : 'lg:col-span-3'} bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4`}>
+            <div className={`${display.isBookPosture ? '' : 'lg:col-span-3'} bg-app-surface rounded-2xl p-4 sm:p-5 space-y-4`}>
               <div className="border-b border-zinc-800/80 pb-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-xl bg-[#FF1744]/10 text-[#FF1744] flex items-center justify-center shrink-0">
@@ -796,7 +796,7 @@ function doPost(e) {
                     </div>
                     <pre
                       dir="ltr"
-                      className="p-3 rounded-xl bg-[#07070c] text-[11px] text-sky-200 font-mono overflow-x-auto leading-relaxed"
+                      className="p-3 rounded-xl bg-app-canvas text-[11px] text-sky-200 font-mono overflow-x-auto leading-relaxed"
                     >
                       {APPS_SCRIPT_CODE}
                     </pre>
@@ -804,8 +804,8 @@ function doPost(e) {
                 )}
 
                 {/* Visual Live Preview of the Branded Email Card */}
-                <div className="bg-[#06060b] rounded-2xl p-3 sm:p-5">
-                  <div className="max-w-xl mx-auto bg-[#0e0e16] rounded-3xl overflow-hidden shadow-2xl">
+                <div className="bg-app-canvas rounded-2xl p-3 sm:p-5">
+                  <div className="max-w-xl mx-auto bg-app-surface rounded-3xl overflow-hidden shadow-2xl">
                     <div
                       className="h-1"
                       style={{ background: 'linear-gradient(90deg, #FF1744 0%, #38bdf8 100%)' }}
@@ -818,7 +818,7 @@ function doPost(e) {
                         <img
                           src="./app_icon.png"
                           alt="شعار اوتاكو MOD"
-                          className="w-12 h-12 rounded-2xl border-2 border-[#FF1744]/50 object-cover shrink-0 bg-[#151520]"
+                          className="w-12 h-12 rounded-2xl border-2 border-[#FF1744]/50 object-cover shrink-0 bg-app-surface"
                         />
                         <div className="min-w-0">
                           <div className="text-sm sm:text-base font-black text-white truncate">اوتاكو MOD</div>
@@ -874,7 +874,7 @@ function doPost(e) {
                           ].map((f) => (
                             <div
                               key={f.n}
-                              className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#13131f]"
+                              className="flex items-start gap-2.5 p-2.5 rounded-xl bg-app-surface"
                             >
                               <div className="w-7 h-7 rounded-lg bg-[#FF1744]/15 text-rose-300 text-[11px] font-black flex items-center justify-center shrink-0">
                                 {f.n}
@@ -907,7 +907,7 @@ function doPost(e) {
                       </div>
                     </div>
 
-                    <div className="px-5 py-3 bg-[#09090f] border-t border-[#1e1e2c] text-center text-[11px] text-zinc-500">
+                    <div className="px-5 py-3 bg-app-canvas border-t border-[#1e1e2c] text-center text-[11px] text-zinc-500">
                       © {new Date().getFullYear()} اوتاكو MOD • جميع الحقوق محفوظة
                     </div>
                   </div>

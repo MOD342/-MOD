@@ -12,6 +12,9 @@ export interface ResolvedVastVideoAd {
 }
 
 export const DAILY_VAST_OPEN_STORAGE_KEY = 'otaku_daily_vast_open_day_v1';
+export const FIRST_SEEN_DAY_STORAGE_KEY = 'otaku_first_seen_day_v1';
+export const ENGAGED_ACTIONS_STORAGE_KEY = 'otaku_engaged_actions_v1';
+const MIN_ENGAGED_ACTIONS_BEFORE_DAILY_AD = 2;
 
 function getTodayKey(): string {
   const now = new Date();
@@ -21,10 +24,33 @@ function getTodayKey(): string {
   return `${y}-${m}-${d}`;
 }
 
+export function recordUserEngagement(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (!localStorage.getItem(FIRST_SEEN_DAY_STORAGE_KEY)) {
+      localStorage.setItem(FIRST_SEEN_DAY_STORAGE_KEY, getTodayKey());
+    }
+    const prev = Math.max(0, parseInt(localStorage.getItem(ENGAGED_ACTIONS_STORAGE_KEY) || '0', 10) || 0);
+    if (prev < 100) {
+      localStorage.setItem(ENGAGED_ACTIONS_STORAGE_KEY, String(prev + 1));
+    }
+  } catch {}
+}
+
 export function shouldShowDailyVastOpenToday(): boolean {
   try {
     if (typeof localStorage === 'undefined') return false;
-    return localStorage.getItem(DAILY_VAST_OPEN_STORAGE_KEY) !== getTodayKey();
+    const today = getTodayKey();
+    const firstSeen = localStorage.getItem(FIRST_SEEN_DAY_STORAGE_KEY);
+    if (!firstSeen) {
+      localStorage.setItem(FIRST_SEEN_DAY_STORAGE_KEY, today);
+      return false;
+    }
+    // Keep Day 1 completely free of startup video interstitials so new users fall in love with the app first
+    if (firstSeen === today) return false;
+    const engagedCount = Math.max(0, parseInt(localStorage.getItem(ENGAGED_ACTIONS_STORAGE_KEY) || '0', 10) || 0);
+    if (engagedCount < MIN_ENGAGED_ACTIONS_BEFORE_DAILY_AD) return false;
+    return localStorage.getItem(DAILY_VAST_OPEN_STORAGE_KEY) !== today;
   } catch {
     return false;
   }

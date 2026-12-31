@@ -42,7 +42,7 @@ export function MascotLoadingScreen({ authLoading, onComplete }: MascotLoadingSc
   return (
     <ViewportPortal>
       <div
-        className="fixed inset-0 bg-[#050508] z-[999999] flex flex-col items-center justify-center p-6 select-none overflow-hidden"
+        className="fixed inset-0 bg-app-canvas z-[999999] flex flex-col items-center justify-center p-6 select-none overflow-hidden"
         style={{
           height: 'var(--vv-height, 100dvh)',
           paddingTop: 'calc(var(--safe-top, 0px) + 1.5rem)',
@@ -53,7 +53,7 @@ export function MascotLoadingScreen({ authLoading, onComplete }: MascotLoadingSc
         <div className="relative max-w-xs w-full flex flex-col items-center text-center gap-6 z-10">
           <div className="relative w-28 h-28">
             <div className="absolute -inset-2 rounded-[2rem] bg-gradient-to-tr from-[#FF1744]/25 via-purple-600/20 to-blue-600/25 blur-xl" />
-            <div className="relative w-full h-full bg-[#0b0b10] rounded-[1.75rem] p-1.5 overflow-hidden flex items-center justify-center shadow-2xl">
+            <div className="relative w-full h-full bg-app-surface rounded-[1.75rem] p-1.5 overflow-hidden flex items-center justify-center shadow-2xl">
               {iconError ? (
                 <div className="w-full h-full bg-gradient-to-br from-[#FF1744] via-purple-700 to-blue-800 rounded-[1.35rem] flex flex-col items-center justify-center text-white">
                   <Sparkles className="text-yellow-300 mb-1" size={30} />
@@ -241,7 +241,7 @@ export function MascotOfflineScreen({ onOpenDownloads }: MascotOfflineScreenProp
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.94, y: 20 }}
               transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-              className="w-full max-w-sm bg-[#101016] rounded-3xl p-5 sm:p-6 shadow-[0_24px_60px_rgba(0,0,0,0.9)] relative overflow-hidden text-center"
+              className="w-full max-w-sm bg-app-surface rounded-3xl p-5 sm:p-6 shadow-[0_24px_60px_rgba(0,0,0,0.9)] relative overflow-hidden text-center"
               style={{
                 maxHeight:
                   'calc(var(--vv-height, 100dvh) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 2rem)',

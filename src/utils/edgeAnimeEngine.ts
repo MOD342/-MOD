@@ -114,7 +114,7 @@ const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
 function inferEdgeKnownSourceId(hostname: string): string {
   const h = (hostname || '').toLowerCase();
   if (h.includes('okanime')) return 'okanime';
-  if (h.includes('animee4up') || h.includes('anime4up') || h.includes('zby630s') || h.includes('yxqyziq') || h.includes('xnvnex4')) return 'anime4up';
+  if (h.includes('animee4up') || h.includes('anime4up') || h.includes('zldct67') || h.includes('zby630s') || h.includes('yxqyziq') || h.includes('xnvnex4')) return 'anime4up';
   if (h.includes('animenest')) return 'animenest';
   if (h.includes('animetna')) return 'animetna';
   if (h.includes('ristoanime')) return 'ristoanime';

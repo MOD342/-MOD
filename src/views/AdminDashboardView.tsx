@@ -2393,7 +2393,7 @@ export default function AdminDashboardView({
   // Loading & Unauthorized States
   if (role === null) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center p-6" dir="rtl">
+      <div className="min-h-screen bg-app-canvas flex items-center justify-center p-6" dir="rtl">
         <div className="flex flex-col items-center gap-3">
           <div className="w-9 h-9 border-2 border-[#FF1744] border-t-transparent rounded-full animate-spin" />
           <p className="text-zinc-400 text-xs font-bold">جاري التحقق من صلاحيات الإدارة...</p>
@@ -2404,8 +2404,8 @@ export default function AdminDashboardView({
 
   if (role === 'user' && !isDirectStaff) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center p-6" dir="rtl">
-        <div className="bg-[#121215] p-7 rounded-2xl text-center max-w-sm w-full space-y-4">
+      <div className="min-h-screen bg-app-canvas flex items-center justify-center p-6" dir="rtl">
+        <div className="bg-app-surface p-7 rounded-2xl text-center max-w-sm w-full space-y-4">
           <div className="w-12 h-12 rounded-2xl bg-rose-500/10 flex items-center justify-center mx-auto text-rose-500">
             <ShieldAlert size={24} />
           </div>
@@ -2449,7 +2449,7 @@ export default function AdminDashboardView({
       : allUsers.slice(0, 6);
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100 pb-24 font-sans" dir="rtl">
+    <div className="min-h-screen bg-app-canvas text-zinc-100 pb-24 font-sans" dir="rtl">
       {/* Top Command Bar */}
       <header
         className="sticky top-0 z-40 bg-[#09090b]/95 backdrop-blur-md border-b border-zinc-800/80"

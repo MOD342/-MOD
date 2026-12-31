@@ -53,7 +53,7 @@ export default function MentionAutocompletePopup({
 
   return (
     <div
-      className={`absolute ${positionClassName} z-50 bg-[#12141c] border border-white/10 rounded-2xl shadow-2xl overflow-hidden max-h-56 overflow-y-auto`}
+      className={`absolute ${positionClassName} z-50 bg-app-surface border border-white/10 rounded-2xl shadow-2xl overflow-hidden max-h-56 overflow-y-auto`}
       dir="rtl"
     >
       <div className="px-3 py-1.5 border-b border-white/10 flex items-center justify-between text-[11px] font-bold text-neutral-400">
@@ -79,7 +79,7 @@ export default function MentionAutocompletePopup({
                 e.preventDefault();
                 onSelect(u);
               }}
-              className="w-full px-3 py-2 flex items-center gap-2.5 text-right hover:bg-[#1a1a24] transition cursor-pointer"
+              className="w-full px-3 py-2 flex items-center gap-2.5 text-right hover:bg-app-surface-2 transition cursor-pointer"
             >
               {u.photoURL ? (
                 <img

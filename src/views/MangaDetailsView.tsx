@@ -901,7 +901,7 @@ export default function MangaDetailsView({
           const tabsBar = (
             <div
               ref={mangaTabsRef}
-              className="flex gap-1.5 p-1 rounded-xl bg-[#0f0f13] overflow-x-auto hide-scrollbar"
+              className="flex gap-1.5 p-1 rounded-xl bg-app-surface overflow-x-auto hide-scrollbar"
             >
               {[
                 { id: 'info', label: 'البيانات' },
@@ -1405,7 +1405,7 @@ export default function MangaDetailsView({
                       value={chapterQuery}
                       onChange={(e) => setChapterQuery(e.target.value)}
                       placeholder="ابحث برقم الفصل أو عنوانه..."
-                      className="w-full min-h-[44px] bg-[#0f0f13] border border-neutral-800 rounded-xl pr-9 pl-3 text-xs font-bold text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400"
+                      className="w-full min-h-[44px] bg-app-surface border border-neutral-800 rounded-xl pr-9 pl-3 text-xs font-bold text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400"
                     />
                   </div>
                   <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
@@ -1456,7 +1456,7 @@ export default function MangaDetailsView({
                       disabled={chaptersLoading}
                       title="تحديث قائمة الفصول"
                       aria-label="تحديث قائمة الفصول"
-                      className="flex-1 sm:flex-none min-h-[44px] min-w-[44px] px-3 rounded-xl bg-[#0f0f13] hover:bg-neutral-800 text-xs font-black text-neutral-200 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                      className="flex-1 sm:flex-none min-h-[44px] min-w-[44px] px-3 rounded-xl bg-app-surface hover:bg-neutral-800 text-xs font-black text-neutral-200 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
                     >
                       <RefreshCw size={15} className={chaptersLoading ? 'animate-spin text-amber-400' : ''} />
                       <span className="hidden sm:inline">تحديث</span>
@@ -1466,7 +1466,7 @@ export default function MangaDetailsView({
                       onClick={() => setSortDesc((p) => !p)}
                       title={sortDesc ? 'الأحدث أولاً' : 'الأقدم أولاً'}
                       aria-label={sortDesc ? 'الأحدث أولاً' : 'الأقدم أولاً'}
-                      className="flex-1 sm:flex-none min-h-[44px] min-w-[44px] px-3 rounded-xl bg-[#0f0f13] hover:bg-neutral-800 text-xs font-black text-neutral-200 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      className="flex-1 sm:flex-none min-h-[44px] min-w-[44px] px-3 rounded-xl bg-app-surface hover:bg-neutral-800 text-xs font-black text-neutral-200 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
                       <ArrowUpDown size={15} />
                       <span className="hidden sm:inline">{sortDesc ? 'الأحدث' : 'الأقدم'}</span>
@@ -1598,7 +1598,7 @@ export default function MangaDetailsView({
                                   onClick={() => setChapterPageIdx(chunkIdx)}
                                   className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-black shrink-0 transition cursor-pointer whitespace-nowrap tabular-nums ${
                                     isActiveChunk
-                                      ? 'bg-amber-400 border-amber-400 text-black shadow-md shadow-amber-500/15' : 'bg-[#0f0f13] border-neutral-800 text-neutral-300 hover:border-neutral-600 hover:text-white'}`}
+                                      ? 'bg-amber-400 border-amber-400 text-black shadow-md shadow-amber-500/15' : 'bg-app-surface border-neutral-800 text-neutral-300 hover:border-neutral-600 hover:text-white'}`}
                                 >
                                   <span dir="ltr">{tab.label}</span>
                                 </button>
@@ -1631,7 +1631,7 @@ export default function MangaDetailsView({
                                 className={`cv-row rounded-xl p-3 flex items-center justify-between gap-2 transition ${
                                   isCurrentResume
                                     ? 'bg-amber-500/10 border-amber-400/70' : read
-                                    ? 'bg-[#0f0f13] border-emerald-500/30 opacity-85' : 'bg-[#0f0f13] border-neutral-800 hover:border-amber-400/50'}`}
+                                    ? 'bg-app-surface border-emerald-500/30 opacity-85' : 'bg-app-surface border-neutral-800 hover:border-amber-400/50'}`}
                               >
                                 <button
                                   type="button"
@@ -1717,7 +1717,7 @@ export default function MangaDetailsView({
                   initial={{ opacity: 0, y: 24 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 24 }}
-                  className="relative w-full sm:max-w-md bg-[#0f0f13] rounded-t-3xl sm:rounded-3xl p-5 space-y-4 z-10 max-h-[85dvh] overflow-y-auto"
+                  className="relative w-full sm:max-w-md bg-app-surface rounded-t-3xl sm:rounded-3xl p-5 space-y-4 z-10 max-h-[85dvh] overflow-y-auto"
                 >
                   <div className="flex items-center justify-between">
                     <h3 className="text-base font-black text-white">إضافة إلى مكتبة القراءة</h3>
@@ -1819,7 +1819,7 @@ export default function MangaDetailsView({
                     initial={{ opacity: 0, scale: 0.94, y: 12 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.94, y: 12 }}
-                    className="relative w-full max-w-md bg-[#0f0f13] rounded-3xl p-5 space-y-4 z-10 shadow-2xl"
+                    className="relative w-full max-w-md bg-app-surface rounded-3xl p-5 space-y-4 z-10 shadow-2xl"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-2.5">

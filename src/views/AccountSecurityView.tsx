@@ -574,7 +574,7 @@ export default function AccountSecurityView({
 
   return (
     <div
-      className="min-h-[var(--vv-height,100dvh)] bg-[#07070b] text-white pb-24 font-sans text-right"
+      className="min-h-[var(--vv-height,100dvh)] bg-app-canvas text-white pb-24 font-sans text-right"
       dir="rtl"
     >
       {/* Clean Sticky Header */}
@@ -586,7 +586,7 @@ export default function AccountSecurityView({
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={onBack}
-              className="w-11 h-11 rounded-xl bg-[#111118] hover:bg-[#191923] flex items-center justify-center text-white transition cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-xl bg-app-surface hover:bg-app-surface-hover flex items-center justify-center text-white transition cursor-pointer shrink-0"
               aria-label="رجوع"
             >
               <ChevronRight size={20} />
@@ -610,7 +610,7 @@ export default function AccountSecurityView({
 
         {/* Organized Settings Category Tabs */}
         <div className="max-w-5xl mx-auto px-4 pb-3">
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#101016] rounded-xl">
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-app-surface rounded-xl">
             {settingsTabs.map((tab) => {
               const Icon = tab.icon;
               const active = settingsTab === tab.id;
@@ -647,7 +647,7 @@ export default function AccountSecurityView({
             />
 
             {/* Performance & Storage */}
-            <section className="bg-[#101016] rounded-2xl p-4 sm:p-5 space-y-3.5">
+            <section className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-3.5">
               <div className="flex items-center gap-2 border-b border-white/[0.06] pb-3">
                 <Database size={17} className="text-amber-400 shrink-0" />
                 <div>
@@ -670,7 +670,7 @@ export default function AccountSecurityView({
                   setDataSaver(next);
                   setDataSaverEnabled(next);
                 }}
-                className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] rounded-xl px-4 py-3 text-right transition cursor-pointer"
+                className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-app-canvas hover:bg-white/[0.03] rounded-xl px-4 py-3 text-right transition cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400 shrink-0">
@@ -696,7 +696,7 @@ export default function AccountSecurityView({
                 </div>
               </button>
 
-              <div className="bg-[#08080c] rounded-xl px-4 py-3.5 space-y-3">
+              <div className="bg-app-canvas rounded-xl px-4 py-3.5 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -753,7 +753,7 @@ export default function AccountSecurityView({
               </div>
 
               {/* Local/Cloud JSON Library Backup & Restore */}
-              <div className="bg-[#08080c] rounded-xl px-4 py-3.5 space-y-3">
+              <div className="bg-app-canvas rounded-xl px-4 py-3.5 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-xs font-black text-white">نسخة احتياطية واستيراد المكتبة (JSON)</div>
@@ -808,7 +808,7 @@ export default function AccountSecurityView({
             {/* Notifications & System Alerts Preferences */}
             <section
               id="settings_notifications_section"
-              className="bg-[#101016] rounded-2xl p-4 sm:p-5 space-y-4"
+              className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
                 <div className="flex items-center gap-2">
@@ -865,7 +865,7 @@ export default function AccountSecurityView({
               )}
 
               {/* OS Permission Quick Actions */}
-              <div className="flex flex-wrap items-center gap-2 bg-[#08080c] rounded-xl p-3">
+              <div className="flex flex-wrap items-center gap-2 bg-app-canvas rounded-xl p-3">
                 {osNotifStatus !== 'granted' && osNotifStatus !== 'unsupported' && (
                   <button
                     type="button"
@@ -960,7 +960,7 @@ export default function AccountSecurityView({
                   });
                   setNotifPrefs(updated);
                 }}
-                className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] rounded-xl px-4 py-3 text-right transition cursor-pointer"
+                className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-app-canvas hover:bg-white/[0.03] rounded-xl px-4 py-3 text-right transition cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-lg bg-[#FF1744]/12 flex items-center justify-center text-[#FF1744] shrink-0">
@@ -1002,7 +1002,7 @@ export default function AccountSecurityView({
                 ].map((group) => (
                   <div
                     key={group.key}
-                    className="bg-[#08080c] rounded-xl p-3.5 space-y-2.5"
+                    className="bg-app-canvas rounded-xl p-3.5 space-y-2.5"
                   >
                     <div className="text-xs font-black text-white">{group.title}</div>
                     <div className="grid grid-cols-3 gap-1.5">
@@ -1075,7 +1075,7 @@ export default function AccountSecurityView({
                         } as Partial<NotificationPreferences>);
                         setNotifPrefs(updated);
                       }}
-                      className="w-full min-h-[58px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] rounded-xl px-3.5 py-2.5 text-right transition cursor-pointer"
+                      className="w-full min-h-[58px] flex items-center justify-between gap-3 bg-app-canvas hover:bg-white/[0.03] rounded-xl px-3.5 py-2.5 text-right transition cursor-pointer"
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-black text-white">{item.title}</div>
@@ -1107,7 +1107,7 @@ export default function AccountSecurityView({
                     });
                     setNotifPrefs(updated);
                   }}
-                  className="w-full min-h-[62px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] rounded-xl px-4 py-3 text-right transition cursor-pointer"
+                  className="w-full min-h-[62px] flex items-center justify-between gap-3 bg-app-canvas hover:bg-white/[0.03] rounded-xl px-4 py-3 text-right transition cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-9 h-9 rounded-lg bg-purple-500/12 flex items-center justify-center text-purple-400 shrink-0">
@@ -1134,7 +1134,7 @@ export default function AccountSecurityView({
                 </button>
 
                 {Capacitor.isNativePlatform() && batteryOptExempt !== null && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#08080c] rounded-xl px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-app-canvas rounded-xl px-4 py-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-9 h-9 rounded-lg bg-amber-500/12 flex items-center justify-center text-amber-400 shrink-0">
                         <BatteryCharging size={16} />
@@ -1199,7 +1199,7 @@ export default function AccountSecurityView({
                   setPersonalizedAds(next);
                   setPersonalizedAdsEnabled(next);
                 }}
-                className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] rounded-xl px-4 py-3 text-right transition cursor-pointer"
+                className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-app-canvas hover:bg-white/[0.03] rounded-xl px-4 py-3 text-right transition cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-lg bg-sky-500/10 flex items-center justify-center text-sky-400 shrink-0">
@@ -1255,7 +1255,7 @@ export default function AccountSecurityView({
         {/* ==================== TAB 2: ACCOUNT & SECURITY ==================== */}
         {settingsTab === 'account' && (
           !user ? (
-            <div className="max-w-lg mx-auto bg-[#101016] rounded-3xl p-6 sm:p-7 text-center space-y-5 shadow-xl">
+            <div className="max-w-lg mx-auto bg-app-surface rounded-3xl p-6 sm:p-7 text-center space-y-5 shadow-xl">
               <div className="w-14 h-14 mx-auto rounded-2xl bg-[#FF1744]/12 flex items-center justify-center text-[#FF1744]">
                 <User size={26} />
               </div>
@@ -1342,13 +1342,13 @@ export default function AccountSecurityView({
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="اكتب اسمك..."
-                    className="w-full min-h-[44px] bg-[#08080c] border border-white/10 focus:border-purple-500 rounded-xl px-3.5 text-sm text-white outline-none transition"
+                    className="w-full min-h-[44px] bg-app-canvas border border-white/10 focus:border-purple-500 rounded-xl px-3.5 text-sm text-white outline-none transition"
                   />
                 </div>
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-neutral-300 block">مُعرّف الحساب (@Username)</label>
-                  <div className="flex items-center min-h-[44px] bg-[#08080c] focus-within:border-purple-500 rounded-xl overflow-hidden transition">
+                  <div className="flex items-center min-h-[44px] bg-app-canvas focus-within:border-purple-500 rounded-xl overflow-hidden transition">
                     <span className="px-3.5 text-neutral-400 font-mono text-sm bg-white/[0.03] h-full flex items-center border-l border-white/[0.06]">
                       @
                     </span>
@@ -1391,7 +1391,7 @@ export default function AccountSecurityView({
                   )}
                 </div>
 
-                <div className="bg-[#08080c] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2">
+                <div className="bg-app-canvas rounded-xl px-3.5 py-3 flex items-center justify-between gap-2">
                   <span className="text-xs text-neutral-400 font-bold shrink-0">البريد الحالي</span>
                   <span className="text-xs sm:text-sm font-mono font-bold text-white truncate select-all" dir="ltr">
                     {user.email || 'غير مرتبط ببريد'}
@@ -1413,7 +1413,7 @@ export default function AccountSecurityView({
                       type="button"
                       disabled={securityLoading}
                       onClick={handleCheckVerification}
-                      className="min-h-[44px] bg-[#181822] hover:bg-[#222230] disabled:opacity-50 text-emerald-400 text-xs font-black rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
+                      className="min-h-[44px] bg-app-surface-2 hover:bg-app-surface-hover disabled:opacity-50 text-emerald-400 text-xs font-black rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <CheckCircle2 size={15} />
                       <span>تحقق من التفعيل</span>
@@ -1425,7 +1425,7 @@ export default function AccountSecurityView({
                   <button
                     type="button"
                     onClick={() => setOpenSection(openSection === 'email' ? 'none' : 'email')}
-                    className="w-full min-h-[44px] flex items-center justify-between px-3 rounded-xl bg-[#08080c] hover:bg-white/[0.04] text-xs font-black text-neutral-200 transition cursor-pointer"
+                    className="w-full min-h-[44px] flex items-center justify-between px-3 rounded-xl bg-app-canvas hover:bg-white/[0.04] text-xs font-black text-neutral-200 transition cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
                       <Edit2 size={14} className="text-purple-400" />
@@ -1446,7 +1446,7 @@ export default function AccountSecurityView({
                         value={newEmailInput}
                         onChange={(e) => setNewEmailInput(e.target.value)}
                         placeholder="new-email@example.com"
-                        className="w-full min-h-[44px] bg-[#08080c] border border-white/10 focus:border-purple-500 rounded-xl px-3.5 text-sm text-white font-mono outline-none text-left"
+                        className="w-full min-h-[44px] bg-app-canvas border border-white/10 focus:border-purple-500 rounded-xl px-3.5 text-sm text-white font-mono outline-none text-left"
                       />
                       <div className="relative">
                         <input
@@ -1455,7 +1455,7 @@ export default function AccountSecurityView({
                           value={emailCurrentPassword}
                           onChange={(e) => setEmailCurrentPassword(e.target.value)}
                           placeholder="كلمة المرور الحالية"
-                          className="w-full min-h-[44px] bg-[#08080c] border border-white/10 focus:border-purple-500 rounded-xl px-3.5 pl-11 text-sm text-white outline-none text-right"
+                          className="w-full min-h-[44px] bg-app-canvas border border-white/10 focus:border-purple-500 rounded-xl px-3.5 pl-11 text-sm text-white outline-none text-right"
                         />
                         <button
                           type="button"
@@ -1478,7 +1478,7 @@ export default function AccountSecurityView({
                   <button
                     type="button"
                     onClick={() => setOpenSection(openSection === 'password' ? 'none' : 'password')}
-                    className="w-full min-h-[44px] flex items-center justify-between px-3 rounded-xl bg-[#08080c] hover:bg-white/[0.04] text-xs font-black text-neutral-200 transition cursor-pointer"
+                    className="w-full min-h-[44px] flex items-center justify-between px-3 rounded-xl bg-app-canvas hover:bg-white/[0.04] text-xs font-black text-neutral-200 transition cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
                       <KeyRound size={14} className="text-[#FF1744]" />
@@ -1499,7 +1499,7 @@ export default function AccountSecurityView({
                           value={currentPasswordInput}
                           onChange={(e) => setCurrentPasswordInput(e.target.value)}
                           placeholder="كلمة المرور الحالية"
-                          className="w-full min-h-[44px] bg-[#08080c] border border-white/10 focus:border-[#FF1744] rounded-xl px-3.5 pl-11 text-sm text-white outline-none text-right"
+                          className="w-full min-h-[44px] bg-app-canvas border border-white/10 focus:border-[#FF1744] rounded-xl px-3.5 pl-11 text-sm text-white outline-none text-right"
                         />
                         <button
                           type="button"
@@ -1517,7 +1517,7 @@ export default function AccountSecurityView({
                           value={newPasswordInput}
                           onChange={(e) => setNewPasswordInput(e.target.value)}
                           placeholder="كلمة المرور الجديدة"
-                          className="w-full min-h-[44px] bg-[#08080c] border border-white/10 focus:border-[#FF1744] rounded-xl px-3.5 text-sm text-white outline-none text-right"
+                          className="w-full min-h-[44px] bg-app-canvas border border-white/10 focus:border-[#FF1744] rounded-xl px-3.5 text-sm text-white outline-none text-right"
                         />
                         <input
                           type={showPassFields ? 'text' : 'password'}
@@ -1526,7 +1526,7 @@ export default function AccountSecurityView({
                           value={confirmNewPasswordInput}
                           onChange={(e) => setConfirmNewPasswordInput(e.target.value)}
                           placeholder="تأكيد كلمة المرور"
-                          className="w-full min-h-[44px] bg-[#08080c] border border-white/10 focus:border-[#FF1744] rounded-xl px-3.5 text-sm text-white outline-none text-right"
+                          className="w-full min-h-[44px] bg-app-canvas border border-white/10 focus:border-[#FF1744] rounded-xl px-3.5 text-sm text-white outline-none text-right"
                         />
                       </div>
                       <div className="flex flex-col sm:flex-row gap-2">
@@ -1599,7 +1599,7 @@ export default function AccountSecurityView({
                           key={item.field}
                           type="button"
                           onClick={() => handleTogglePrivacy(item.field)}
-                          className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-[#08080c] hover:bg-white/[0.03] rounded-xl px-4 py-3 text-right transition cursor-pointer"
+                          className="w-full min-h-[60px] flex items-center justify-between gap-3 bg-app-canvas hover:bg-white/[0.03] rounded-xl px-4 py-3 text-right transition cursor-pointer"
                         >
                           <div className="min-w-0">
                             <div className="text-xs font-black text-white">{item.title}</div>
@@ -1692,7 +1692,7 @@ export default function AccountSecurityView({
         >
           <form
             onSubmit={handleConfirmDeleteAccount}
-            className="relative w-full max-w-md bg-[#0f0f15] rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl text-right"
+            className="relative w-full max-w-md bg-app-surface rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl text-right"
           >
             <button
               type="button"
@@ -1734,12 +1734,12 @@ export default function AccountSecurityView({
                   value={deletePasswordInput}
                   onChange={(e) => setDeletePasswordInput(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full min-h-[44px] bg-[#07070b] border border-white/10 focus:border-red-500 rounded-xl px-3.5 text-sm text-white outline-none text-left"
+                  className="w-full min-h-[44px] bg-app-canvas border border-white/10 focus:border-red-500 rounded-xl px-3.5 text-sm text-white outline-none text-left"
                 />
               </div>
             )}
 
-            <label className="flex items-start gap-2.5 bg-[#07070b] rounded-xl p-3 cursor-pointer select-none">
+            <label className="flex items-start gap-2.5 bg-app-canvas rounded-xl p-3 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={deleteConfirmChecked}

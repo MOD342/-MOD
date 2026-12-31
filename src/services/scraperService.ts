@@ -118,6 +118,9 @@ export class ScraperService {
     if (IS_EXTERNAL_FETCH_DISABLED) {
       throw new Error('External web scraping is paused.');
     }
+    if (!isSourceEnabled('okanime')) {
+      throw new Error('OkAnime source is disabled');
+    }
 
     const candidates: string[] = [];
     if (/^https?:\/\//i.test(path)) {
@@ -838,7 +841,7 @@ export class ScraperService {
       }));
     }
 
-    const cacheKey = `recent_episodes_okanime_primary_v4_page_${safePage}`;
+    const cacheKey = `recent_episodes_active_v5_page_${safePage}`;
     const hasBadRecentTitle = (arr?: AnimeItem[] | null) =>
       !arr ||
       arr.length === 0 ||
@@ -859,13 +862,14 @@ export class ScraperService {
       const validItems: AnimeItem[] = [];
       const seenSlugs = new Set<string>();
 
-      // الترتيب التلقائي حسب أولوية السجل المركزي وقاطع الدائرة (Anime4Up ثم OkAnime عند الحاجة)
+      // الترتيب التلقائي حسب أولوية السجل المركزي وقاطع الدائرة (المصادر النشطة فقط)
+      const okActive = isSourceEnabled('okanime') && !isSourceCircuitOpen('okanime');
       const a4uPriority = getSourceConfig('anime4up')?.priority ?? 1;
       const okPriority = getSourceConfig('okanime')?.priority ?? 9;
-      const tryOkFirst = !isSourceCircuitOpen('okanime') && okPriority < a4uPriority;
+      const tryOkFirst = okActive && okPriority < a4uPriority;
 
       const tryFetchOkanimeRecent = async () => {
-        if (isSourceCircuitOpen('okanime')) return;
+        if (!isSourceEnabled('okanime') || isSourceCircuitOpen('okanime')) return;
         const okPath = safePage > 1 ? `/recently-uploaded-episodes?page=${safePage}` : '/recently-uploaded-episodes';
         const okHtml = await this.fetchOkanimeHtml(okPath, 6000).catch(() => '');
         if (!okHtml) return;
@@ -1435,7 +1439,7 @@ export class ScraperService {
     if (cached !== null) return cached;
 
     return this.coalesceScrape(cacheKey, async () => {
-      if (isSourceCircuitOpen('okanime')) return null;
+      if (!isSourceEnabled('okanime') || isSourceCircuitOpen('okanime')) return null;
       const trySearchOk = async (qStr: string): Promise<string | null> => {
         try {
           const okHtml = await this.fetchOkanimeHtml(`/search?q=${encodeURIComponent(qStr)}`, 2800);
@@ -1636,6 +1640,9 @@ export class ScraperService {
     // 1. المحاولة من الموقع الأساسي #1: ww3.okanime.xyz
     let okanimeResult: any = null;
     try {
+      if (!isSourceEnabled('okanime') || isSourceCircuitOpen('okanime')) {
+        throw new Error('OkAnime disabled');
+      }
       const okHtml = await this.fetchOkanimeHtml(`/anime/${cleanSlug}`, 2800);
       const $ok = cheerio.load(okHtml);
       const parsed = this.parseOkanimeDocument($ok, cleanSlug);
@@ -2137,7 +2144,7 @@ export class ScraperService {
       } else {
         let globalAltEpTargets: string[] = [];
         const runAutoScrape = async () => {
-          const okanimePromise = (!isSourceCircuitOpen('okanime') && (resolvedPrimarySlug || directEpPath || candidateTitles.length > 0))
+          const okanimePromise = (isSourceEnabled('okanime') && !isSourceCircuitOpen('okanime') && (resolvedPrimarySlug || directEpPath || candidateTitles.length > 0))
             ? this.extractOkanimeEpisodeServers(
                 resolvedPrimarySlug,
                 epNum,
@@ -2178,7 +2185,7 @@ export class ScraperService {
           let nestSettled = !(isSourceEnabled('animenest') && !isSourceCircuitOpen('animenest') && candidateTitles.length > 0);
           let ristoSettled = !(isSourceEnabled('ristoanime') && !isSourceCircuitOpen('ristoanime') && candidateTitles.length > 0);
 
-          // Race all 6 active Arabic sources concurrently; wait for Anime4Up + AnimeNest + RistoAnime before early exit
+          // Race all active Arabic sources concurrently; wait for Anime4Up + AnimeNest + RistoAnime before early exit
           await new Promise<void>((resolve) => {
             let settled = 0;
             let done = false;
@@ -2190,7 +2197,7 @@ export class ScraperService {
               clearTimeout(hardTimer);
               resolve();
             };
-            const hardTimer = setTimeout(finish, 8800);
+            const hardTimer = setTimeout(finish, 7200);
 
             const checkEarlyReady = () => {
               settled += 1;
@@ -2277,7 +2284,7 @@ export class ScraperService {
 
               const gotNewTitles = candidateTitles.length > prevCount;
               const retryOkPromise =
-                watchServers.length === 0 && !okanimeMissingEpFlag
+                isSourceEnabled('okanime') && !isSourceCircuitOpen('okanime') && watchServers.length === 0 && !okanimeMissingEpFlag
                   ? (async () => {
                       if (!resolvedPrimarySlug && candidateTitles.length > 0) {
                         const slugMatches = await Promise.all(

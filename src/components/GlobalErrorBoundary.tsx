@@ -105,10 +105,10 @@ export class GlobalErrorBoundary extends Component<
 
       return (
         <div
-          className="min-h-[100dvh] bg-[#060608] text-zinc-100 flex items-center justify-center p-5 font-sans"
+          className="min-h-[100dvh] bg-app-canvas text-zinc-100 flex items-center justify-center p-5 font-sans"
           dir="rtl"
         >
-          <div className="max-w-md w-full bg-[#111116] rounded-3xl p-6 sm:p-7 shadow-2xl text-center space-y-5">
+          <div className="max-w-md w-full bg-app-surface rounded-3xl p-6 sm:p-7 shadow-2xl text-center space-y-5">
             <RecoveryIllustration />
 
             <div className="space-y-2">
@@ -221,10 +221,10 @@ export class ViewErrorBoundary extends Component<
 
       return (
         <div
-          className="min-h-[75dvh] bg-[#060608] text-zinc-100 flex items-center justify-center p-5 font-sans"
+          className="min-h-[75dvh] bg-app-canvas text-zinc-100 flex items-center justify-center p-5 font-sans"
           dir="rtl"
         >
-          <div className="max-w-md w-full bg-[#111116] rounded-3xl p-6 shadow-2xl space-y-5 text-center">
+          <div className="max-w-md w-full bg-app-surface rounded-3xl p-6 shadow-2xl space-y-5 text-center">
             <RecoveryIllustration />
 
             <div className="space-y-1.5">

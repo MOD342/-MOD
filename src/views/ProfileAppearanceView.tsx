@@ -143,7 +143,7 @@ export default function ProfileAppearanceView({
 
   return (
     <div
-      className="min-h-[var(--vv-height,100dvh)] bg-[#07070b] text-white pb-24 font-sans text-right"
+      className="min-h-[var(--vv-height,100dvh)] bg-app-canvas text-white pb-24 font-sans text-right"
       dir="rtl"
     >
       {/* Header */}
@@ -155,7 +155,7 @@ export default function ProfileAppearanceView({
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={onBack}
-              className="w-11 h-11 rounded-xl bg-[#111118] hover:bg-[#191923] flex items-center justify-center text-white transition cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-xl bg-app-surface hover:bg-app-surface-hover flex items-center justify-center text-white transition cursor-pointer shrink-0"
               aria-label="رجوع"
             >
               <ChevronRight size={20} />
@@ -184,7 +184,7 @@ export default function ProfileAppearanceView({
       <main className="max-w-5xl mx-auto px-4 pt-5 space-y-5">
         {/* Live Interactive Cinematic Preview Card */}
         <section className="theme-keep-dark rounded-2xl overflow-hidden bg-[#0d0d13] shadow-2xl">
-          <div className="relative h-44 sm:h-52 w-full bg-[#060609] transition-all duration-300 overflow-hidden">
+          <div className="relative h-44 sm:h-52 w-full bg-[#07070b] transition-all duration-300 overflow-hidden">
             {equipped.banner?.img ? (
               <img
                 src={equipped.banner.img}
@@ -342,7 +342,7 @@ export default function ProfileAppearanceView({
                 onClick={() => setActiveTab(tab.id)}
                 className={`min-h-[42px] px-3.5 rounded-xl text-xs font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                   active
-                    ? 'bg-purple-600 text-white border-purple-500 shadow-md' : 'bg-[#101016] text-neutral-400 hover:text-white'}`}
+                    ? 'bg-purple-600 text-white border-purple-500 shadow-md' : 'bg-app-surface text-neutral-400 hover:text-white'}`}
               >
                 <IconComp size={14} />
                 <span>{tab.label}</span>
@@ -372,7 +372,7 @@ export default function ProfileAppearanceView({
                     onClick={() => updateField({ avatarAlignment: opt.id }, 'avatarAlignment')}
                     className={`min-h-[44px] rounded-xl text-xs font-black transition cursor-pointer ${
                       avatarAlignment === opt.id
-                        ? 'bg-purple-600/20 border-purple-500 text-purple-300' : 'bg-[#08080c] text-neutral-400 hover:text-white'}`}
+                        ? 'bg-purple-600/20 border-purple-500 text-purple-300' : 'bg-app-canvas text-neutral-400 hover:text-white'}`}
                   >
                     {opt.label}
                   </button>
@@ -388,7 +388,7 @@ export default function ProfileAppearanceView({
                   onClick={() => updateField({ equippedAvatar: null }, 'equippedAvatar')}
                   className={`snap-start shrink-0 w-16 h-16 rounded-xl text-[11px] font-black flex items-center justify-center text-center px-1 cursor-pointer transition ${
                     !userData?.equippedAvatar
-                      ? 'border-pink-500 bg-pink-500/15 text-pink-300' : 'border-white/[0.08] bg-[#08080c] text-neutral-400'}`}
+                      ? 'border-pink-500 bg-pink-500/15 text-pink-300' : 'border-white/[0.08] bg-app-canvas text-neutral-400'}`}
                 >
                   الافتراضية
                 </button>
@@ -427,7 +427,7 @@ export default function ProfileAppearanceView({
                   onClick={() => updateField({ equippedFrame: null }, 'equippedFrame')}
                   className={`min-h-[76px] p-2 rounded-xl text-xs font-black flex flex-col items-center justify-center gap-1.5 cursor-pointer transition ${
                     !userData?.equippedFrame
-                      ? 'border-amber-500 bg-amber-500/15 text-amber-300' : 'border-white/[0.08] bg-[#08080c] text-neutral-400'}`}
+                      ? 'border-amber-500 bg-amber-500/15 text-amber-300' : 'border-white/[0.08] bg-app-canvas text-neutral-400'}`}
                 >
                   <div className="w-7 h-7 rounded-full border-2 border-neutral-600" />
                   <span>دائرة قياسية</span>
@@ -440,10 +440,10 @@ export default function ProfileAppearanceView({
                       onClick={() => updateField({ equippedFrame: item.id }, 'equippedFrame')}
                       className={`min-h-[92px] p-2.5 rounded-xl flex flex-col items-center justify-center gap-2 cursor-pointer transition ${
                         active
-                          ? 'border-amber-500 bg-amber-500/15 text-white' : 'border-white/[0.08] bg-[#08080c] text-neutral-300'}`}
+                          ? 'border-amber-500 bg-amber-500/15 text-white' : 'border-white/[0.08] bg-app-canvas text-neutral-300'}`}
                     >
                       <div className="relative w-10 h-10 flex items-center justify-center">
-                        <div className={`w-full h-full ${getAvatarShapeClass(item.avatarShape)} bg-[#12121a] `} />
+                        <div className={`w-full h-full ${getAvatarShapeClass(item.avatarShape)} bg-app-surface `} />
                         <FrameArtworkLayer frame={item} compact />
                       </div>
                       <span className="text-[11px] font-bold truncate max-w-full">{item.name}</span>
@@ -463,7 +463,7 @@ export default function ProfileAppearanceView({
                   onClick={() => updateField({ equippedBanner: null }, 'equippedBanner')}
                   className={`h-24 rounded-xl text-xs font-black flex items-center justify-center cursor-pointer transition ${
                     !userData?.equippedBanner
-                      ? 'border-purple-500 bg-purple-600/15 text-purple-300' : 'border-white/[0.08] bg-[#08080c] text-neutral-400 hover:text-white'}`}
+                      ? 'border-purple-500 bg-purple-600/15 text-purple-300' : 'border-white/[0.08] bg-app-canvas text-neutral-400 hover:text-white'}`}
                 >
                   الغلاف الأساسي
                 </button>
@@ -502,7 +502,7 @@ export default function ProfileAppearanceView({
                   onClick={() => updateField({ equippedTitle: null }, 'equippedTitle')}
                   className={`min-h-[46px] px-3 rounded-xl text-xs font-black cursor-pointer transition ${
                     !userData?.equippedTitle
-                      ? 'border-purple-500 bg-purple-500/15 text-purple-300' : 'border-white/[0.08] bg-[#08080c] text-neutral-400'}`}
+                      ? 'border-purple-500 bg-purple-500/15 text-purple-300' : 'border-white/[0.08] bg-app-canvas text-neutral-400'}`}
                 >
                   بدون
                 </button>
@@ -514,7 +514,7 @@ export default function ProfileAppearanceView({
                       onClick={() => updateField({ equippedTitle: item.id }, 'equippedTitle')}
                       className={`min-h-[46px] px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer transition ${
                         active
-                          ? 'border-purple-500 bg-purple-500/15 text-white' : 'border-white/[0.08] bg-[#08080c] text-neutral-300'}`}
+                          ? 'border-purple-500 bg-purple-500/15 text-white' : 'border-white/[0.08] bg-app-canvas text-neutral-300'}`}
                     >
                       {item.icon && <item.icon size={13} className="shrink-0" />}
                       <span className="truncate">{cleanTitleName(item.name)}</span>
@@ -553,7 +553,7 @@ export default function ProfileAppearanceView({
                   aria-label="إزالة الشارة"
                   className={`min-h-[54px] rounded-xl text-xs font-black flex items-center justify-center cursor-pointer transition ${
                     !userData?.equippedBadge
-                      ? 'border-amber-500 bg-amber-500/15 text-amber-300' : 'border-white/[0.08] bg-[#08080c] text-neutral-400'}`}
+                      ? 'border-amber-500 bg-amber-500/15 text-amber-300' : 'border-white/[0.08] bg-app-canvas text-neutral-400'}`}
                 >
                   بدون
                 </button>
@@ -567,7 +567,7 @@ export default function ProfileAppearanceView({
                       aria-label={item.name}
                       className={`min-h-[54px] rounded-xl flex items-center justify-center cursor-pointer transition ${
                         active
-                          ? 'border-amber-500 bg-amber-500/15 text-white ring-1 ring-amber-500/40' : 'border-white/[0.08] bg-[#08080c] text-neutral-300'}`}
+                          ? 'border-amber-500 bg-amber-500/15 text-white ring-1 ring-amber-500/40' : 'border-white/[0.08] bg-app-canvas text-neutral-300'}`}
                     >
                       {item.icon &&
                         React.createElement(item.icon, {
@@ -614,7 +614,7 @@ export default function ProfileAppearanceView({
                 onClick={() => updateField({ equippedCommentCard: null }, 'equippedCommentCard')}
                 className={`min-h-[56px] px-4 rounded-xl text-xs font-black text-right flex items-center justify-between cursor-pointer transition ${
                   !userData?.equippedCommentCard
-                    ? 'border-sky-500 bg-sky-500/15 text-sky-300' : 'border-white/[0.08] bg-[#08080c] text-neutral-400'}`}
+                    ? 'border-sky-500 bg-sky-500/15 text-sky-300' : 'border-white/[0.08] bg-app-canvas text-neutral-400'}`}
               >
                 <span>البطاقة الكلاسيكية</span>
                 {!userData?.equippedCommentCard && <CheckCircle2 size={16} />}
@@ -626,7 +626,7 @@ export default function ProfileAppearanceView({
                     key={item.id}
                     onClick={() => updateField({ equippedCommentCard: item.id }, 'equippedCommentCard')}
                     className={`relative overflow-hidden min-h-[56px] px-4 rounded-xl text-right flex items-center justify-between gap-2 cursor-pointer transition ${
-                      item.commentCardStyle ||'bg-[#08080c]'} ${active ? 'ring-2 ring-sky-500 border-sky-400' : 'border-white/10'}`}
+                      item.commentCardStyle ||'bg-app-canvas'} ${active ? 'ring-2 ring-sky-500 border-sky-400' : 'border-white/10'}`}
                   >
                     <CommentCardDecorLayer card={item} />
                     <div className="min-w-0 relative z-10">

@@ -27,6 +27,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { isStaffEmail } from '../services/moderationService';
 import { recordEpisodeWatch } from '../services/gamificationService';
 import { watchHistoryService } from '../services/listService';
+import { recordUserEngagement } from '../services/vastVideoService';
 import { recordTelemetryError } from '../utils/errorTelemetry';
 import { db } from '../firebase';
 import {
@@ -725,6 +726,40 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
       }
     };
   }, [extractedStream?.url, extractedStream?.type, preferDirectPlayer, iframeReloadSeed, resolvedIframeUrl, activeServerUrl]);
+
+  // Mark meaningful app engagement once the user actually opens an episode to watch
+  useEffect(() => {
+    if (episode?.id) {
+      recordUserEngagement();
+    }
+  }, [episode?.id]);
+
+  // Auto-failover stall watchdog: if a direct MP4/HLS stream hangs with no frame after 9s, switch automatically
+  useEffect(() => {
+    if (!preferDirectPlayer || !extractedStream?.url || deadServerError || extractingStream) return;
+    const stallTimer = window.setTimeout(() => {
+      const el = videoRef.current;
+      if (!el || el.readyState >= 2 || el.currentTime > 0.25) return;
+      if (resolvedIframeUrl) {
+        setPreferDirectPlayer(false);
+        setActionNotice('تأخر البث المباشر، تم التحويل تلقائياً إلى مشغل السيرفر المدمج.');
+        return;
+      }
+      if (!activeServerUrl) return;
+      const failedUrl = String(activeServerUrl);
+      failedServerUrlsRef.current.add(failedUrl);
+      const pool = serversRef.current || servers;
+      const nextWatch = pool.find(
+        (s: any) => s && s.category !== 'download' && s.url && !failedServerUrlsRef.current.has(s.url),
+      );
+      if (nextWatch?.url) {
+        manualServerSelectedRef.current = false;
+        setActionNotice(`تأخر السيرفر الحالي، تم التبديل تلقائياً إلى «${nextWatch.name || 'سيرفر بديل'}».`);
+        handleServerSelect(nextWatch.url, false, pool);
+      }
+    }, 9000);
+    return () => window.clearTimeout(stallTimer);
+  }, [preferDirectPlayer, extractedStream?.url, deadServerError, extractingStream, resolvedIframeUrl, activeServerUrl, iframeReloadSeed]);
 
   const handleSelectHlsLevel = React.useCallback((levelIndex: number) => {
     setSelectedHlsLevel(levelIndex);

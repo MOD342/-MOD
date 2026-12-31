@@ -609,7 +609,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
 
       {/* Main Segmented Workspace Tabs (>= 44px height) */}
       <div
-        className={`grid ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-3'} gap-2 bg-[#111115] p-1.5 rounded-2xl `}
+        className={`grid ${display.isCoverScreen ? 'grid-cols-1' : 'grid-cols-3'} gap-2 bg-app-surface p-1.5 rounded-2xl `}
         id="support_tabs_bar"
       >
         <button
@@ -1179,7 +1179,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
             {/* Official Telegram Channels Grid */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
               {/* Tech Support */}
-              <div className="bg-[#111115] hover:border-sky-500/30 p-4 sm:p-5 rounded-2xl flex flex-col justify-between gap-4 transition">
+              <div className="bg-app-surface hover:border-sky-500/30 p-4 sm:p-5 rounded-2xl flex flex-col justify-between gap-4 transition">
                 <div className="space-y-2">
                   <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-400 flex items-center justify-center">
                     <MessageCircle size={20} />
@@ -1200,7 +1200,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
               </div>
 
               {/* Community Group */}
-              <div className="bg-[#111115] hover:border-emerald-500/30 p-4 sm:p-5 rounded-2xl flex flex-col justify-between gap-4 transition">
+              <div className="bg-app-surface hover:border-emerald-500/30 p-4 sm:p-5 rounded-2xl flex flex-col justify-between gap-4 transition">
                 <div className="space-y-2">
                   <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
                     <Users size={20} />
@@ -1221,7 +1221,7 @@ export default function SupportPortalView({ onBack, initialTab = 'tickets' }: Su
               </div>
 
               {/* Owner / Financial Support */}
-              <div className="bg-[#111115] hover:border-yellow-500/40 p-4 sm:p-5 rounded-2xl flex flex-col justify-between gap-4 transition">
+              <div className="bg-app-surface hover:border-yellow-500/40 p-4 sm:p-5 rounded-2xl flex flex-col justify-between gap-4 transition">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="w-10 h-10 rounded-xl bg-yellow-500/10 text-yellow-400 flex items-center justify-center">

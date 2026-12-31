@@ -180,7 +180,7 @@ export default function LegalAboutView({
 
   return (
     <div
-      className="min-h-[var(--vv-height,100dvh)] bg-[#07070b] text-white pb-24 font-sans text-right"
+      className="min-h-[var(--vv-height,100dvh)] bg-app-canvas text-white pb-24 font-sans text-right"
       dir="rtl"
       id="legal_about_screen"
     >
@@ -194,7 +194,7 @@ export default function LegalAboutView({
             <button
               type="button"
               onClick={onBack}
-              className="w-11 h-11 rounded-xl bg-[#111118] hover:bg-[#191923] flex items-center justify-center text-white transition cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-xl bg-app-surface hover:bg-app-surface-2 flex items-center justify-center text-white transition cursor-pointer shrink-0"
               aria-label="رجوع"
             >
               <ChevronRight size={20} />
@@ -212,7 +212,7 @@ export default function LegalAboutView({
 
         {/* Section Tabs */}
         <div className="max-w-4xl mx-auto px-4 pb-3">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-[#101016] p-1.5 rounded-2xl">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-app-surface p-1.5 rounded-2xl">
             {tabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeSection === tab.id;
@@ -377,7 +377,7 @@ export default function LegalAboutView({
               <button
                 type="button"
                 onClick={() => setActiveSection('privacy')}
-                className="bg-[#101016] hover:bg-[#171722] hover:border-emerald-500/40 rounded-2xl p-4 text-right transition cursor-pointer flex items-center gap-3"
+                className="bg-app-surface hover:bg-app-surface-2 hover:border-emerald-500/40 rounded-2xl p-4 text-right transition cursor-pointer flex items-center gap-3"
               >
                 <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0">
                   <ShieldCheck size={18} />
@@ -391,7 +391,7 @@ export default function LegalAboutView({
               <button
                 type="button"
                 onClick={() => setActiveSection('terms')}
-                className="bg-[#101016] hover:bg-[#171722] hover:border-purple-500/40 rounded-2xl p-4 text-right transition cursor-pointer flex items-center gap-3"
+                className="bg-app-surface hover:bg-app-surface-2 hover:border-purple-500/40 rounded-2xl p-4 text-right transition cursor-pointer flex items-center gap-3"
               >
                 <div className="w-10 h-10 rounded-xl bg-purple-500/10 text-purple-400 flex items-center justify-center shrink-0">
                   <FileText size={18} />
@@ -405,7 +405,7 @@ export default function LegalAboutView({
               <button
                 type="button"
                 onClick={() => setActiveSection('data_safety')}
-                className="bg-[#101016] hover:bg-[#171722] hover:border-sky-500/40 rounded-2xl p-4 text-right transition cursor-pointer flex items-center gap-3"
+                className="bg-app-surface hover:bg-app-surface-2 hover:border-sky-500/40 rounded-2xl p-4 text-right transition cursor-pointer flex items-center gap-3"
               >
                 <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-400 flex items-center justify-center shrink-0">
                   <Database size={18} />
@@ -565,7 +565,7 @@ export default function LegalAboutView({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="bg-[#08080c] rounded-xl p-3.5 space-y-1.5">
+                <div className="bg-app-canvas rounded-xl p-3.5 space-y-1.5">
                   <div className="flex items-center gap-1.5 font-black text-emerald-400">
                     <CheckCircle2 size={14} />
                     <span>تشفير أثناء النقل</span>
@@ -575,7 +575,7 @@ export default function LegalAboutView({
                   </p>
                 </div>
 
-                <div className="bg-[#08080c] rounded-xl p-3.5 space-y-1.5">
+                <div className="bg-app-canvas rounded-xl p-3.5 space-y-1.5">
                   <div className="flex items-center gap-1.5 font-black text-emerald-400">
                     <UserCheck size={14} />
                     <span>أذونات دنيا محترمة للخصوصية</span>
@@ -585,7 +585,7 @@ export default function LegalAboutView({
                   </p>
                 </div>
 
-                <div className="bg-[#08080c] rounded-xl p-3.5 space-y-1.5">
+                <div className="bg-app-canvas rounded-xl p-3.5 space-y-1.5">
                   <div className="flex items-center gap-1.5 font-black text-sky-400">
                     <ShieldCheck size={14} />
                     <span>شفافية الإعلانات والتخزين</span>
@@ -595,7 +595,7 @@ export default function LegalAboutView({
                   </p>
                 </div>
 
-                <div className="bg-[#08080c] rounded-xl p-3.5 space-y-1.5">
+                <div className="bg-app-canvas rounded-xl p-3.5 space-y-1.5">
                   <div className="flex items-center gap-1.5 font-black text-purple-400">
                     <Database size={14} />
                     <span>تحكم كامل بالمجتمع والخصوصية</span>
@@ -649,7 +649,7 @@ export default function LegalAboutView({
             onClick={() => setWebPreviewSlug(null)}
           >
             <div
-              className="w-full max-w-2xl bg-[#0e0e14] rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[88dvh]"
+              className="w-full max-w-2xl bg-app-surface rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[88dvh]"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="px-4 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3">
@@ -664,7 +664,7 @@ export default function LegalAboutView({
                 </button>
               </div>
 
-              <div className="px-4 py-3 bg-[#14141d] border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
+              <div className="px-4 py-3 bg-app-surface border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
                 <code
                   dir="ltr"
                   className="text-[11px] font-mono text-sky-300 bg-black/40 px-2.5 py-1.5 rounded-lg truncate max-w-full flex-1"
@@ -701,7 +701,7 @@ export default function LegalAboutView({
                 </div>
               </div>
 
-              <div className="flex-1 min-h-[300px] bg-[#07070b] overflow-hidden">
+              <div className="flex-1 min-h-[300px] bg-app-canvas overflow-hidden">
                 {loadingPreview ? (
                   <div className="h-[340px] flex items-center justify-center text-xs font-bold text-neutral-400">
                     جاري تحميل معاينة الصفحة...

@@ -24,6 +24,7 @@ import { mangaListService } from '../services/mangaListService';
 import { recordChapterRead } from '../services/gamificationService';
 import { downloadManagerService } from '../services/downloadManagerService';
 import { cloudCatalogService } from '../services/cloudCatalogService';
+import { recordUserEngagement } from '../services/vastVideoService';
 import { getComments, addComment, type Comment } from '../services/animeInteractionService';
 import ViewportPortal from '../components/ViewportPortal';
 import AnimeCommentItem from '../components/AnimeCommentItem';
@@ -412,6 +413,7 @@ export default function MangaReaderView({
 
   useEffect(() => {
     void loadPages();
+    recordUserEngagement();
     return () => {
       revokeBlobUrls();
     };
@@ -420,16 +422,17 @@ export default function MangaReaderView({
   const preloadedImagesRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const prefetchedChapterIdRef = useRef<string | null>(null);
 
-  // Preload previous + upcoming pages (with retained decode cache) & next chapter when near end
+  // Preload previous + upcoming pages (with retained decode cache) & next chapter at 70% progress
   useEffect(() => {
     if (pages.length === 0) return;
     const dataSaver = getDataSaverEnabled() || prefs.quality === 'saver';
-    const aheadCount = dataSaver ? 1 : isDoublePageActive ? 5 : 4;
+    const aheadCount = dataSaver ? 1 : isDoublePageActive ? 6 : 5;
+    const maxCacheSize = dataSaver ? 16 : 36;
     const cache = preloadedImagesRef.current;
 
     const warmImageUrl = (rawUrl?: string) => {
       if (!rawUrl || rawUrl.startsWith('blob:') || cache.has(rawUrl)) return;
-      while (cache.size >= 24) {
+      while (cache.size >= maxCacheSize) {
         const oldestKey = cache.keys().next().value;
         if (oldestKey === undefined) break;
         cache.delete(oldestKey);
@@ -450,10 +453,11 @@ export default function MangaReaderView({
       warmImageUrl(pages[currentPage - 1 + offset]?.url);
     }
 
+    const prefetchTriggerPage = Math.max(1, Math.min(pages.length - 1, Math.floor(pages.length * 0.7)));
     if (
       !dataSaver &&
       nextChapter?.id &&
-      currentPage >= Math.max(1, pages.length - 3) &&
+      currentPage >= prefetchTriggerPage &&
       prefetchedChapterIdRef.current !== String(nextChapter.id)
     ) {
       const targetChapterId = String(nextChapter.id);
@@ -466,7 +470,7 @@ export default function MangaReaderView({
         )
         .then((nextPages) => {
           if (Array.isArray(nextPages)) {
-            for (const p of nextPages.slice(0, 2)) {
+            for (const p of nextPages.slice(0, 6)) {
               warmImageUrl(p?.url);
             }
           }

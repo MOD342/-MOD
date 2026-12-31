@@ -309,7 +309,7 @@ export default function ProfileView({
 
   if (isCurrentUser && !user) {
     return (
-      <div className="bg-[#07070b] min-h-screen text-xs font-sans text-right select-none max-w-4xl mx-auto border-x border-white/[0.06] relative pb-16 pt-16 px-4 sm:px-6 flex flex-col items-center justify-center" dir="rtl">
+      <div className="bg-app-canvas min-h-screen text-xs font-sans text-right select-none max-w-4xl mx-auto border-x border-white/[0.06] relative pb-16 pt-16 px-4 sm:px-6 flex flex-col items-center justify-center" dir="rtl">
         {onBack && (
           <div className="theme-keep-dark absolute top-4 right-4 z-40">
             <button
@@ -323,7 +323,7 @@ export default function ProfileView({
           </div>
         )}
 
-        <div className="w-full max-w-md bg-[#0e0e14] rounded-3xl p-6 sm:p-7 shadow-2xl space-y-6">
+        <div className="w-full max-w-md bg-app-surface rounded-3xl p-6 sm:p-7 shadow-2xl space-y-6">
           <div className="flex flex-col items-center text-center space-y-3">
             <div className="w-16 h-16 rounded-2xl bg-[#FF1744]/12 flex items-center justify-center text-[#FF1744]">
               <User size={30} />
@@ -363,7 +363,7 @@ export default function ProfileView({
             <button
               type="button"
               onClick={() => signIn('register')}
-              className="w-full min-h-[46px] bg-[#161620] hover:bg-[#1d1d2a] text-white font-bold px-4 rounded-xl text-xs transition flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[46px] bg-app-surface-2 hover:bg-app-surface-hover text-white font-bold px-4 rounded-xl text-xs transition flex items-center justify-center gap-2 cursor-pointer"
             >
               <UserPlus size={15} />
               <span>إنشاء حساب جديد مجاناً</span>
@@ -378,7 +378,7 @@ export default function ProfileView({
 
   return (
     <PullToRefresh onRefresh={() => fetchProfile(true)}>
-      <div className="bg-[#000000] min-h-screen text-xs font-sans text-right select-none w-full max-w-6xl mx-auto border-x border-[#1a1a1a]/70 relative pb-12 overflow-x-hidden" dir="rtl">
+      <div className="bg-app-canvas min-h-screen text-xs font-sans text-right select-none w-full max-w-6xl mx-auto border-x border-[#1a1a1a]/70 relative pb-12 overflow-x-hidden" dir="rtl">
 
         {/* Top Floating Controls */}
         {(onBack || (isCurrentUser && onOpenAccountSettings)) && (() => {
@@ -685,7 +685,7 @@ export default function ProfileView({
           )}
 
           {/* Clean Level XP Bar */}
-          <div className="mt-3.5 w-full bg-[#09090d] rounded-xl p-3 relative overflow-hidden">
+          <div className="mt-3.5 w-full bg-app-canvas rounded-xl p-3 relative overflow-hidden">
             {!showHistory && (
               <div className="absolute inset-0 bg-[#09090d]/95 backdrop-blur-sm z-30 flex items-center justify-center gap-1.5">
                 <Lock size={13} className="text-amber-400" />
@@ -732,7 +732,7 @@ export default function ProfileView({
         <div className={useTwoPaneProfile ? 'lg:col-span-7 xl:col-span-8 pt-1 lg:pt-4' : ''}>
         {/* 3 Clean Primary Tabs */}
         <div className={`${useTwoPaneProfile ? 'mb-4' : 'px-4 mb-4'}`}>
-          <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#09090d] rounded-xl">
+          <div className="grid grid-cols-3 gap-1.5 p-1 bg-app-canvas rounded-xl">
             {[
               { id: 'stats', label: 'الإحصائيات' },
               {
@@ -1141,7 +1141,7 @@ export default function ProfileView({
                 className="space-y-4"
               >
                 {/* Sub-tabs */}
-                <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#09090d] rounded-xl">
+                <div className="grid grid-cols-3 gap-1.5 p-1 bg-app-canvas rounded-xl">
                   <button
                     onClick={() => { setActiveAchievementTab('all'); setAchievementsLimit(30); }}
                     className={`min-h-[38px] px-2 rounded-lg text-xs font-black transition cursor-pointer ${
@@ -1176,7 +1176,7 @@ export default function ProfileView({
                       onClick={() => { setSelectedCategory(key); setAchievementsLimit(30); }}
                       className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                         selectedCategory === key
-                          ? 'bg-[#1a1a24] text-white border-purple-500/40' : 'bg-black/40 text-neutral-400 hover:text-white'}`}
+                          ? 'bg-app-surface-2 text-white border-purple-500/40' : 'bg-black/40 text-neutral-400 hover:text-white'}`}
                     >
                       {label}
                     </button>
@@ -1190,7 +1190,7 @@ export default function ProfileView({
                       return (
                         <div
                           key={ach.id}
-                          className={` rounded-xl p-3 flex flex-col justify-between gap-2 text-right bg-[#09090d] ${
+                          className={` rounded-xl p-3 flex flex-col justify-between gap-2 text-right bg-app-canvas ${
                             unlocked ? 'border-amber-500/35' : 'border-white/10'}`}
                         >
                           <div className="flex items-start justify-between gap-2">
@@ -1254,7 +1254,7 @@ export default function ProfileView({
                   <div className="flex justify-center pt-1">
                     <button
                       onClick={() => setAchievementsLimit(prev => prev + 30)}
-                      className="min-h-[40px] px-5 bg-[#111118] hover:bg-[#191923] rounded-xl text-xs font-black text-white transition flex items-center gap-2 cursor-pointer"
+                      className="min-h-[40px] px-5 bg-app-surface hover:bg-app-surface-hover rounded-xl text-xs font-black text-white transition flex items-center gap-2 cursor-pointer"
                     >
                       <span>عرض المزيد ({filteredAchievements.length - achievementsLimit}+)</span>
                       <ChevronDown size={14} />

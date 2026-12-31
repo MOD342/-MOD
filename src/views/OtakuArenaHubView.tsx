@@ -1042,7 +1042,7 @@ export default function OtakuArenaHubView({
   }, [leaders, leaderFilter, selectedLeaderGameId, myGameHighScores, user?.id]);
 
   return (
-    <div className="min-h-screen bg-[#06060a] text-white pb-28 font-sans text-right select-none" dir="rtl">
+    <div className="min-h-screen bg-app-canvas text-white pb-28 font-sans text-right select-none" dir="rtl">
       {/* مشغل الفضاءات البصرية الكاملة للألعاب وطور القصة */}
       {activeVisualGame && (
         <VisualAnimeGamesSpace
@@ -1067,7 +1067,7 @@ export default function OtakuArenaHubView({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
               style={{ top: 'calc(var(--cutout-header-top, var(--safe-top, 0px)) + 0.35rem)' }}
-              className="fixed left-1/2 -translate-x-1/2 z-[9998] bg-[#14141f] text-white text-xs font-bold px-4 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2 pointer-events-none"
+              className="fixed left-1/2 -translate-x-1/2 z-[9998] bg-app-surface text-white text-xs font-bold px-4 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2 pointer-events-none"
             >
               <Sparkles size={15} className="text-[#FF1744] shrink-0" />
               <span>{statusMessage}</span>
@@ -1096,7 +1096,7 @@ export default function OtakuArenaHubView({
             <div className="flex items-center gap-2.5 justify-self-start min-w-0">
               <button
                 onClick={onBack}
-                className="w-9 h-9 rounded-xl bg-[#13131c] flex items-center justify-center text-neutral-300 hover:text-white transition cursor-pointer shrink-0"
+                className="w-9 h-9 rounded-xl bg-app-surface flex items-center justify-center text-neutral-300 hover:text-white transition cursor-pointer shrink-0"
                 aria-label="رجوع"
               >
                 <ChevronRight size={19} />
@@ -1146,7 +1146,7 @@ export default function OtakuArenaHubView({
           </div>
 
           {/* التبويبات الأربعة للفضاءات الموحدة */}
-          <div className="grid grid-cols-4 gap-1.5 bg-[#101018] p-1 rounded-2xl">
+          <div className="grid grid-cols-4 gap-1.5 bg-app-surface p-1 rounded-2xl">
             {[
               { id: 'games', label: 'الألعاب والحلبة', icon: Swords },
               { id: 'tournaments', label: 'مدرج البطولات', icon: Trophy },
@@ -1347,7 +1347,7 @@ export default function OtakuArenaHubView({
             </div>
 
             {/* 2. طور القصة والمراحل المتدرجة (Story Campaign & Hero/Store Unlocks) */}
-            <div className="bg-[#101018] border-2 border-amber-500/30 rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-2xl">
+            <div className="bg-app-surface border-2 border-amber-500/30 rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-2xl">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs sm:text-sm font-black text-white flex items-center gap-2">
@@ -1379,7 +1379,7 @@ export default function OtakuArenaHubView({
                           ? 'bg-gradient-to-b from-emerald-950/35 to-[#0c0d14] border-emerald-500/50'
                           : isUnlocked
                           ? 'bg-gradient-to-b from-[#1a1528] to-[#0d0d16] border-amber-400/60 shadow-[0_0_25px_rgba(245,158,11,0.15)]'
-                          : 'bg-[#0b0b12] border-white/5 opacity-55'
+                          : 'bg-app-surface border-white/5 opacity-55'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -1644,7 +1644,7 @@ export default function OtakuArenaHubView({
                             ? 'bg-red-950/20 border-red-900/40 opacity-50'
                             : player.id === user?.id
                             ? 'bg-[#1a1325] border-[#FF1744] shadow-[0_0_20px_rgba(255,23,68,0.2)]'
-                            : 'bg-[#141420] border-white/10'
+                            : 'bg-[#101018] border-white/10'
                         }`}
                       >
                         <div className="relative">
@@ -1721,7 +1721,7 @@ export default function OtakuArenaHubView({
                         <span className="text-[#FF1744] font-mono">⏱️ {roundTimer}s</span>
                       </div>
 
-                      <div className="bg-[#141422] rounded-2xl p-4 flex flex-col sm:flex-row items-center gap-4">
+                      <div className="bg-app-surface rounded-2xl p-4 flex flex-col sm:flex-row items-center gap-4">
                         <div className="w-28 h-32 rounded-2xl overflow-hidden bg-black shrink-0 border-2 border-[#FF1744]/40">
                           <img
                             src={qItem.imageUrl}
@@ -1744,7 +1744,7 @@ export default function OtakuArenaHubView({
                               <button
                                 key={idx}
                                 onClick={() => handleArenaStrike(idx)}
-                                className="bg-[#1e1e30] hover:bg-[#FF1744] text-white rounded-xl py-2.5 px-3 text-xs font-black text-right transition active:scale-95 cursor-pointer flex items-center justify-between"
+                                className="bg-app-surface-2 hover:bg-[#FF1744] text-white rounded-xl py-2.5 px-3 text-xs font-black text-right transition active:scale-95 cursor-pointer flex items-center justify-between"
                               >
                                 <span>{opt}</span>
                                 <Swords size={13} className="text-[#FF1744]" />
@@ -1882,7 +1882,7 @@ export default function OtakuArenaHubView({
                       openRooms.map((r) => (
                         <div
                           key={r.id}
-                          className="bg-[#161622] rounded-xl p-2.5 flex items-center justify-between gap-2"
+                          className="bg-app-surface-2 rounded-xl p-2.5 flex items-center justify-between gap-2"
                         >
                           <div className="min-w-0">
                             <div className="text-xs font-black text-white truncate">
@@ -1929,7 +1929,7 @@ export default function OtakuArenaHubView({
                     return (
                     <div
                       key={member.id}
-                      className="w-40 shrink-0 bg-[#161622] rounded-2xl p-2.5 flex flex-col items-center text-center gap-2"
+                      className="w-40 shrink-0 bg-app-surface-2 rounded-2xl p-2.5 flex flex-col items-center text-center gap-2"
                     >
                       <div onClick={() => onUserClick?.(member.id)} className="cursor-pointer">
                         <UserAvatarWithFrame
@@ -1941,7 +1941,7 @@ export default function OtakuArenaHubView({
                           frame={mFrame}
                           sizeClass="w-12 h-12"
                           imageStyle={mAvatar?.imageStyle || ''}
-                          backdropClass="bg-[#161622]"
+                          backdropClass="bg-app-surface-2"
                           fallbackBorderClass="ring-2 ring-[#FF1744]/40"
                           compact
                         />
@@ -2059,7 +2059,7 @@ export default function OtakuArenaHubView({
                   <div
                     key={node.step}
                     className={`rounded-2xl p-3 flex flex-col justify-between gap-1.5 ${
-                      node.status ==='active' ? 'bg-[#FF1744]/20 border-[#FF1744] text-white shadow-lg' : node.status ==='completed' ? 'bg-[#151520] border-emerald-500/30 text-neutral-300' : 'bg-[#0c0c14] text-neutral-500'}`}
+                      node.status ==='active' ? 'bg-[#FF1744]/20 border-[#FF1744] text-white shadow-lg' : node.status ==='completed' ? 'bg-app-surface border-emerald-500/30 text-neutral-300' : 'bg-app-surface text-neutral-500'}`}
                   >
                     <div className="flex items-center justify-between text-[10px] font-black">
                       <span>{node.label}</span>
@@ -2090,7 +2090,7 @@ export default function OtakuArenaHubView({
                       onClick={() => handlePickTournamentChampion(c.id)}
                       className={`w-24 shrink-0 p-2 rounded-2xl text-center transition cursor-pointer flex flex-col items-center gap-1.5 ${
                         isPicked
-                          ? 'bg-amber-500/20 border-amber-400 text-white scale-105' : 'bg-[#161622] text-neutral-300'}`}
+                          ? 'bg-amber-500/20 border-amber-400 text-white scale-105' : 'bg-app-surface-2 text-neutral-300'}`}
                     >
                       <img
                         src={c.image}
@@ -2125,7 +2125,7 @@ export default function OtakuArenaHubView({
                   return (
                     <div
                       key={matchKey}
-                      className="bg-[#161622] rounded-2xl p-3 space-y-2"
+                      className="bg-app-surface-2 rounded-2xl p-3 space-y-2"
                     >
                       <div className="grid grid-cols-2 gap-2 items-center">
                         {[
@@ -2139,7 +2139,7 @@ export default function OtakuArenaHubView({
                               onClick={() => handleVoteBracketMatch(matchKey, f.id)}
                               className={`p-2 rounded-xl text-right transition cursor-pointer flex items-center gap-2 ${
                                 votedThis
-                                  ? 'bg-[#FF1744]/25 border-[#FF1744] text-white' : 'bg-[#0f0f18] text-neutral-200'}`}
+                                  ? 'bg-[#FF1744]/25 border-[#FF1744] text-white' : 'bg-app-surface text-neutral-200'}`}
                             >
                               <img
                                 src={f.image}
@@ -2194,7 +2194,7 @@ export default function OtakuArenaHubView({
                       className={`p-3 rounded-2xl border text-right transition cursor-pointer flex items-center justify-between gap-3 ${
                         isMyFaction
                           ? `${fac.bg} ${fac.border} text-white`
-                          : 'bg-[#161622] border-white/5 text-neutral-300'
+                          : 'bg-app-surface-2 border-white/5 text-neutral-300'
                       }`}
                     >
                       <div className="min-w-0">
@@ -2268,7 +2268,7 @@ export default function OtakuArenaHubView({
                             showNotice('أخطأت الهدف! حاول مجدداً.');
                           }
                         }}
-                        className="bg-[#181826] hover:bg-[#FF1744] text-white rounded-xl py-2 px-3 text-xs font-bold transition cursor-pointer"
+                        className="bg-app-surface-2 hover:bg-[#FF1744] text-white rounded-xl py-2 px-3 text-xs font-bold transition cursor-pointer"
                       >
                         {opt}
                       </button>
@@ -2278,14 +2278,14 @@ export default function OtakuArenaHubView({
               </div>
 
               {/* إطلاق تحدي أو مواجهة VS في الساحة */}
-              <div className="bg-[#101018] rounded-3xl p-4 space-y-3">
+              <div className="bg-app-surface rounded-3xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-black text-white">أطلق صيحة تحدي أو مواجهة VS</span>
                   <div className="flex gap-1.5">
                     <button
                       onClick={() => setNewPostType('challenge')}
                       className={`px-3 py-1 rounded-xl text-xs font-bold cursor-pointer ${
-                        newPostType === 'challenge' ? 'bg-[#FF1744] text-white' : 'bg-[#171722] text-neutral-400'
+                        newPostType === 'challenge' ? 'bg-[#FF1744] text-white' : 'bg-app-surface-2 text-neutral-400'
                       }`}
                     >
                       تحدي حلبة ⚔️
@@ -2293,7 +2293,7 @@ export default function OtakuArenaHubView({
                     <button
                       onClick={() => setNewPostType('poll')}
                       className={`px-3 py-1 rounded-xl text-xs font-bold cursor-pointer ${
-                        newPostType === 'poll' ? 'bg-[#FF1744] text-white' : 'bg-[#171722] text-neutral-400'
+                        newPostType === 'poll' ? 'bg-[#FF1744] text-white' : 'bg-app-surface-2 text-neutral-400'
                       }`}
                     >
                       بطاقة VS 🔥
@@ -2311,7 +2311,7 @@ export default function OtakuArenaHubView({
                         ? 'اكتب رسالتك للمتحدين...'
                         : 'عنوان المواجهة (مثال: لوفي ضد ناروتو)...'
                     }
-                    className="flex-1 bg-[#161622] border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-[#FF1744]"
+                    className="flex-1 bg-app-surface-2 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-[#FF1744]"
                   />
                   <button
                     onClick={handlePublishArenaPost}
@@ -2329,14 +2329,14 @@ export default function OtakuArenaHubView({
                       value={pollOptA}
                       onChange={(e) => setPollOptA(e.target.value)}
                       placeholder="البطل الأول 🔥"
-                      className="bg-[#161622] border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                      className="bg-app-surface-2 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
                     />
                     <input
                       type="text"
                       value={pollOptB}
                       onChange={(e) => setPollOptB(e.target.value)}
                       placeholder="البطل الثاني ⚡"
-                      className="bg-[#161622] border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                      className="bg-app-surface-2 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
                     />
                   </div>
                 )}
@@ -2352,7 +2352,7 @@ export default function OtakuArenaHubView({
                   return (
                     <div
                       key={`arena-post-${post.id || pIdx}-${pIdx}`}
-                      className="bg-[#101018] rounded-3xl p-4 space-y-3"
+                      className="bg-app-surface rounded-3xl p-4 space-y-3"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5">
@@ -2415,7 +2415,7 @@ export default function OtakuArenaHubView({
                             <button
                               onClick={() => handleVotePoll(post, 'A')}
                               className={`p-3 rounded-2xl text-right transition cursor-pointer ${
-                                votedPolls[post.id] ==='A' ? 'bg-[#FF1744]/25 border-[#FF1744] text-white' : 'bg-[#161622] text-neutral-200'}`}
+                                votedPolls[post.id] ==='A' ? 'bg-[#FF1744]/25 border-[#FF1744] text-white' : 'bg-app-surface-2 text-neutral-200'}`}
                             >
                               <div className="flex justify-between text-xs font-black">
                                 <span>{post.optionA}</span>
@@ -2425,7 +2425,7 @@ export default function OtakuArenaHubView({
                             <button
                               onClick={() => handleVotePoll(post, 'B')}
                               className={`p-3 rounded-2xl text-right transition cursor-pointer ${
-                                votedPolls[post.id] ==='B' ? 'bg-amber-500/25 border-amber-400 text-white' : 'bg-[#161622] text-neutral-200'}`}
+                                votedPolls[post.id] ==='B' ? 'bg-amber-500/25 border-amber-400 text-white' : 'bg-app-surface-2 text-neutral-200'}`}
                             >
                               <div className="flex justify-between text-xs font-black">
                                 <span>{post.optionB}</span>
@@ -2475,7 +2475,7 @@ export default function OtakuArenaHubView({
                       className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer ${
                         selectedLeaderGameId === 'all' && leaderFilter === f.id
                           ? 'bg-[#FF1744] text-white'
-                          : 'bg-[#161622] text-neutral-400 hover:text-white'
+                          : 'bg-app-surface-2 text-neutral-400 hover:text-white'
                       }`}
                     >
                       {f.label}
@@ -2489,7 +2489,7 @@ export default function OtakuArenaHubView({
                 <button
                   onClick={() => setSelectedLeaderGameId('all')}
                   className={`px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0 transition cursor-pointer ${
-                    selectedLeaderGameId ==='all' ? 'bg-amber-500 text-black border-amber-400' : 'bg-[#161622] text-neutral-300'}`}
+                    selectedLeaderGameId ==='all' ? 'bg-amber-500 text-black border-amber-400' : 'bg-app-surface-2 text-neutral-300'}`}
                 >
                   🌐 جميع الألعاب
                 </button>
@@ -2501,7 +2501,7 @@ export default function OtakuArenaHubView({
                       onClick={() => setSelectedLeaderGameId(gm.id)}
                       className={`px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0 transition cursor-pointer flex items-center gap-1.5 ${
                         isSel
-                          ? 'bg-[#FF1744] text-white border-[#FF1744] shadow-md' : 'bg-[#161622] text-neutral-300 hover:text-white'}`}
+                          ? 'bg-[#FF1744] text-white border-[#FF1744] shadow-md' : 'bg-app-surface-2 text-neutral-300 hover:text-white'}`}
                     >
                       <span>{gm.titleAr}</span>
                     </button>
@@ -2530,7 +2530,7 @@ export default function OtakuArenaHubView({
                       className={`rounded-3xl p-3 flex flex-col items-center text-center gap-2 border-2 ${
                         isFirst
                           ? 'bg-gradient-to-b from-amber-500/25 via-[#161624] to-[#101018] border-yellow-400 pb-6 shadow-[0_0_30px_rgba(250,204,21,0.15)]'
-                          : 'bg-[#101018] border-white/10'
+                          : 'bg-app-surface border-white/10'
                       }`}
                     >
                       <div className="relative cursor-pointer" onClick={() => onUserClick?.(u.id)}>
@@ -2542,7 +2542,7 @@ export default function OtakuArenaHubView({
                           }
                           frame={u.equippedFrame ? resolveStoreItemById(u.equippedFrame) : null}
                           sizeClass={isFirst ? 'w-16 h-16' : 'w-13 h-13'}
-                          backdropClass="bg-[#101018]"
+                          backdropClass="bg-app-surface"
                           fallbackBorderClass={isFirst ? 'ring-2 ring-yellow-400' : 'ring-1 ring-white/20'}
                           compact={!isFirst}
                         />
@@ -2623,7 +2623,7 @@ export default function OtakuArenaHubView({
                           }
                           frame={u.equippedFrame ? resolveStoreItemById(u.equippedFrame) : null}
                           sizeClass="w-10 h-10"
-                          backdropClass="bg-[#101018]"
+                          backdropClass="bg-app-surface"
                           fallbackBorderClass="border border-white/15"
                           compact
                         />

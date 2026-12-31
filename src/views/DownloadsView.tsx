@@ -690,7 +690,7 @@ export default function DownloadsView({
                   onClick={() => setFilter(tab.id)}
                   className={`min-h-[38px] px-2 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer whitespace-nowrap truncate tabular-nums ${
                     active
-                      ? 'bg-[#1f1f29] text-white shadow-sm'
+                      ? 'bg-app-surface-2 text-white shadow-sm'
                       : 'text-neutral-400 hover:text-neutral-200'
                   }`}
                 >
@@ -1121,7 +1121,7 @@ export default function DownloadsView({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md bg-[#111116] border-t rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl max-h-[86dvh] overflow-y-auto"
+              className="w-full sm:max-w-md bg-app-surface border-t rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl max-h-[86dvh] overflow-y-auto"
               style={{ paddingBottom: 'calc(var(--safe-bottom, 0px) + 1.25rem)' }}
             >
               <div className="w-10 h-1 bg-white/15 rounded-full mx-auto sm:hidden" />

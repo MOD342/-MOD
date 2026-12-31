@@ -185,7 +185,7 @@ export default function CharactersView({
 
   return (
     <PullToRefresh onRefresh={() => loadCharacters(true, 1, false)}>
-      <div className="min-h-screen bg-[#060608] text-white font-sans pb-28 select-none" dir="rtl">
+      <div className="min-h-screen bg-app-canvas text-white font-sans pb-28 select-none" dir="rtl">
         <div
           ref={headerRef}
           style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
@@ -206,7 +206,7 @@ export default function CharactersView({
                   type="button"
                   onClick={closeSearchMode}
                   aria-label="إغلاق البحث"
-                  className="w-10 h-10 rounded-xl bg-[#1a1a24] hover:bg-purple-600/15 flex items-center justify-center text-white transition cursor-pointer shrink-0"
+                  className="w-10 h-10 rounded-xl bg-app-surface-2 hover:bg-purple-600/15 flex items-center justify-center text-white transition cursor-pointer shrink-0"
                 >
                   <ArrowRight size={18} />
                 </button>
@@ -217,7 +217,7 @@ export default function CharactersView({
                     value={characterSearch}
                     onChange={(e) => setCharacterSearch(e.target.value)}
                     placeholder="ابحث عن شخصية..."
-                    className="w-full h-10 bg-[#1a1a24] border border-white/10 focus:border-purple-500 rounded-xl pr-3.5 pl-9 text-sm text-white placeholder:text-neutral-400 focus:outline-none transition"
+                    className="w-full h-10 bg-app-surface-2 border border-white/10 focus:border-purple-500 rounded-xl pr-3.5 pl-9 text-sm text-white placeholder:text-neutral-400 focus:outline-none transition"
                   />
                   {characterSearch && (
                     <button
@@ -239,7 +239,7 @@ export default function CharactersView({
                       type="button"
                       onClick={onBack}
                       aria-label="رجوع"
-                      className="w-10 h-10 rounded-xl bg-[#1a1a24] hover:bg-purple-600/15 flex items-center justify-center text-white transition cursor-pointer shrink-0"
+                      className="w-10 h-10 rounded-xl bg-app-surface-2 hover:bg-purple-600/15 flex items-center justify-center text-white transition cursor-pointer shrink-0"
                     >
                       <ArrowRight size={18} />
                     </button>
@@ -257,7 +257,7 @@ export default function CharactersView({
                     className={`h-10 px-3 rounded-xl flex items-center gap-1.5 text-xs font-black transition cursor-pointer border ${
                       charFilter !== 'all'
                         ? 'bg-purple-600 border-purple-600 text-white'
-                        : 'bg-[#1a1a24] border-white/10 text-neutral-200 hover:border-purple-500/40'
+                        : 'bg-app-surface-2 border-white/10 text-neutral-200 hover:border-purple-500/40'
                     }`}
                   >
                     <SlidersHorizontal size={15} />
@@ -268,7 +268,7 @@ export default function CharactersView({
                     type="button"
                     onClick={() => setSearchOpen(true)}
                     aria-label="بحث"
-                    className="w-10 h-10 rounded-xl bg-[#1a1a24] border border-white/10 hover:border-purple-500/40 flex items-center justify-center text-neutral-200 hover:text-white transition cursor-pointer"
+                    className="w-10 h-10 rounded-xl bg-app-surface-2 border border-white/10 hover:border-purple-500/40 flex items-center justify-center text-neutral-200 hover:text-white transition cursor-pointer"
                   >
                     <Search size={17} />
                   </button>
@@ -289,8 +289,8 @@ export default function CharactersView({
                     key={i}
                     className={
                       isListMode
-                        ? 'h-32 bg-[#12141c] rounded-2xl animate-pulse'
-                        : 'aspect-[2/3] bg-[#12141c] animate-pulse border-[0.5px] border-black/20'
+                        ? 'h-32 bg-app-surface rounded-2xl animate-pulse'
+                        : 'aspect-[2/3] bg-app-surface animate-pulse border-[0.5px] border-black/20'
                     }
                   />
                 ))}
@@ -500,7 +500,7 @@ export default function CharactersView({
               <div
                 onClick={(e) => e.stopPropagation()}
                 dir="rtl"
-                className="w-full sm:max-w-sm bg-[#12141c] border-t sm:border border-white/10 rounded-t-3xl sm:rounded-3xl p-4 pb-6 space-y-3 shadow-2xl"
+                className="w-full sm:max-w-sm bg-app-surface border-t sm:border border-white/10 rounded-t-3xl sm:rounded-3xl p-4 pb-6 space-y-3 shadow-2xl"
               >
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-black text-white">تصفية الشخصيات</h2>
@@ -528,7 +528,7 @@ export default function CharactersView({
                         className={`w-full h-11 px-4 rounded-xl flex items-center justify-between text-xs font-black transition cursor-pointer ${
                           active
                             ? 'bg-purple-600 text-white'
-                            : 'bg-[#1a1a24] text-neutral-200 hover:bg-purple-600/15'
+                            : 'bg-app-surface-2 text-neutral-200 hover:bg-purple-600/15'
                         }`}
                       >
                         <span>{opt.label}</span>

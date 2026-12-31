@@ -258,7 +258,7 @@ export default function CharacterDetailsView({
   if (!activeChar) {
     return (
       <div
-        className="min-h-screen bg-[#060608] text-white flex flex-col items-center justify-center p-6 gap-4"
+        className="min-h-screen bg-app-canvas text-white flex flex-col items-center justify-center p-6 gap-4"
         dir="rtl"
       >
         <User size={40} className="text-neutral-500" />
@@ -287,7 +287,7 @@ export default function CharacterDetailsView({
   const visibleAppearances = showAllAppearances ? appearancesList : appearancesList.slice(0, 8);
 
   return (
-    <div className="min-h-screen bg-[#060608] text-white pb-28 font-sans" dir="rtl">
+    <div className="min-h-screen bg-app-canvas text-white pb-28 font-sans" dir="rtl">
       {/* Sticky Top Header */}
       <header
         style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
@@ -299,7 +299,7 @@ export default function CharacterDetailsView({
               type="button"
               onClick={onBack}
               aria-label="رجوع"
-              className="w-10 h-10 rounded-xl bg-[#1a1a24] hover:bg-purple-600/15 flex items-center justify-center text-white transition cursor-pointer shrink-0"
+              className="w-10 h-10 rounded-xl bg-app-surface-2 hover:bg-purple-600/15 flex items-center justify-center text-white transition cursor-pointer shrink-0"
             >
               <ArrowRight size={18} />
             </button>

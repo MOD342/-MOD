@@ -448,7 +448,7 @@ export const AdminPlatformTab: React.FC = () => {
           {platformSubTab === "slider" && (
             <div className="space-y-5">
               {/* SECTION A: ANIME HOME BANNER */}
-              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-5">
+              <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
                   <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-[#FF1744]/15 text-[#FF1744] flex items-center justify-center shrink-0">
@@ -714,7 +714,7 @@ export const AdminPlatformTab: React.FC = () => {
               </div>
 
               {/* SECTION B: MANGA & MANHWA HOME BANNER */}
-              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-5">
+              <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
                   <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0">
@@ -984,7 +984,7 @@ export const AdminPlatformTab: React.FC = () => {
           {platformSubTab === "homes" && (
             <div className="space-y-5">
               {/* Main Dual-Home Toggles & Default Landing */}
-              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-5">
+              <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-5">
                 <div className="border-b border-zinc-800/80 pb-3">
                   <h2 className="text-sm font-black text-white">إدارة الشاشتين الرئيسيتين (الأنمي والمانجا)</h2>
                   <p className="text-xs text-zinc-400 mt-0.5">
@@ -1215,7 +1215,7 @@ export const AdminPlatformTab: React.FC = () => {
             };
 
             return (
-              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-5">
+              <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-zinc-800/80 pb-3">
                   <div>
                     <h2 className="text-sm font-black text-white">تثبيت وإخفاء الأعمال (الأنمي والمانجا والمانهوا)</h2>
@@ -1523,7 +1523,7 @@ export const AdminPlatformTab: React.FC = () => {
 
               {/* Clean inner navigation for Ads & Links */}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-1 p-1 bg-[#121215] rounded-xl overflow-x-auto hide-scrollbar">
+                <div className="flex items-center gap-1 p-1 bg-app-surface rounded-xl overflow-x-auto hide-scrollbar">
                   {[
                     { id: "startio" as const, label: "Start.io والمواقع" },
                     { id: "rewards" as const, label: "المكافآت" },
@@ -1557,7 +1557,7 @@ export const AdminPlatformTab: React.FC = () => {
 
               {/* PANEL 1: Start.io Master & Per-Location Controls */}
               {adsSubTab === "startio" && (
-                <div className="bg-[#121215] rounded-2xl p-5 sm:p-6 space-y-6">
+                <div className="bg-app-surface rounded-2xl p-5 sm:p-6 space-y-6">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-white/10">
                     <div className="space-y-1">
                       <h2 className="text-sm font-black text-white">إعلانات Start.io الافتراضية</h2>
@@ -1689,7 +1689,7 @@ export const AdminPlatformTab: React.FC = () => {
 
               {/* PANEL 2: Rewards & Ad Behavior */}
               {adsSubTab === "rewards" && (
-                <div className="bg-[#121215] rounded-2xl p-5 sm:p-6 space-y-6">
+                <div className="bg-app-surface rounded-2xl p-5 sm:p-6 space-y-6">
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
                     <div>
                       <label className="block text-xs text-zinc-400 font-bold mb-1.5">المدة (ث)</label>
@@ -1788,7 +1788,7 @@ export const AdminPlatformTab: React.FC = () => {
 
               {/* PANEL 3: Web / Fallback & Remote Adsterra Sources */}
               {adsSubTab === "fallback" && (
-                <div className="bg-[#121215] rounded-2xl p-5 sm:p-6 space-y-5">
+                <div className="bg-app-surface rounded-2xl p-5 sm:p-6 space-y-5">
                   {remoteAdsConfig && setRemoteAdsConfig && (
                     <div className="rounded-2xl bg-zinc-950/85 p-4 sm:p-5 space-y-4 border border-amber-500/20">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2286,7 +2286,7 @@ export const AdminPlatformTab: React.FC = () => {
 
               {/* PANEL 4: Support Links */}
               {adsSubTab === "links" && (
-                <div className="bg-[#121215] rounded-2xl p-5 sm:p-6 space-y-5">
+                <div className="bg-app-surface rounded-2xl p-5 sm:p-6 space-y-5">
                   <div>
                     <h2 className="text-sm font-black text-white">روابط التواصل والدعم الرسمية</h2>
                     <p className="text-xs text-zinc-400 mt-0.5">
@@ -2465,7 +2465,7 @@ export const AdminPlatformTab: React.FC = () => {
 
             return (
               <div className="space-y-5">
-                <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4">
+                <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
                     <div className="flex items-center gap-2.5">
                       <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
@@ -2726,7 +2726,7 @@ export const AdminPlatformTab: React.FC = () => {
                 </div>
 
                 {/* Existing Custom Items List */}
-                <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-3">
+                <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-3">
                   <h3 className="text-xs font-black text-white">العناصر المخصصة الحالية ({list.length})</h3>
                   {list.length === 0 ? (
                     <div className="py-10 text-center text-xs text-zinc-500">
@@ -2933,7 +2933,7 @@ export const AdminPlatformTab: React.FC = () => {
             return (
               <div className="space-y-5">
                 {/* Summary & Global Actions Card */}
-                <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4">
+                <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-4">
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div className="space-y-1">
                       <h2 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
@@ -3090,7 +3090,7 @@ export const AdminPlatformTab: React.FC = () => {
                     return (
                       <div
                         key={src.id}
-                        className={`bg-[#121215] rounded-2xl p-4 space-y-3.5 transition ${
+                        className={`bg-app-surface rounded-2xl p-4 space-y-3.5 transition ${
                           !src.enabled
                             ? "border-zinc-800/60 opacity-65"
                             : hasOpenCircuit
@@ -3256,7 +3256,7 @@ export const AdminPlatformTab: React.FC = () => {
                 </div>
 
                 {/* Add Custom Source / Mirror Card */}
-                <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4">
+                <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-4">
                   <div className="flex items-center gap-2">
                     <Plus size={16} className="text-emerald-400" />
                     <h3 className="text-sm font-black text-white">إضافة مصدر مخصص أو موقع مرآة جديد</h3>
@@ -3366,7 +3366,7 @@ export const AdminPlatformTab: React.FC = () => {
               SUB-TAB 4: SCRAPER QUEUE
              ============================================================ */}
           {platformSubTab === "queue" && (
-            <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-5">
+            <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-3">
                 <div>
                   <h2 className="text-sm font-black text-white">محرك مهام السحب والـ Caching</h2>
@@ -3487,7 +3487,7 @@ export const AdminPlatformTab: React.FC = () => {
           {platformSubTab === "maintenance" && (
             <div className="space-y-4">
               {/* Global Permanent API URL Control Card */}
-              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-800/80 pb-3">
                   <div className="flex items-start gap-2.5 min-w-0">
                     <div className="w-9 h-9 rounded-xl bg-cyan-500/15 text-cyan-400 flex items-center justify-center shrink-0">
@@ -3595,7 +3595,7 @@ export const AdminPlatformTab: React.FC = () => {
               {(role === "owner" || role === "admin") && <AdminSecretsChecklistCard />}
 
               {/* High-Concurrency Smart RAM Micro-Cache Engine */}
-              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -3680,7 +3680,7 @@ export const AdminPlatformTab: React.FC = () => {
               </div>
 
               {/* Full Local + Server + Cloud Cache Flush Card */}
-              <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="bg-app-surface rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <h2 className="text-sm font-black text-cyan-400 flex items-center gap-2">
                     <Trash2 size={16} />
@@ -3707,7 +3707,7 @@ export const AdminPlatformTab: React.FC = () => {
                 style={display.isBookPosture ? { gap: "var(--fold-hinge-gap, 24px)" } : undefined}
               >
                 {/* Reset Season XP & Coins */}
-                <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4 flex flex-col justify-between">
+                <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-4 flex flex-col justify-between">
                   <div>
                     <h2 className="text-sm font-black text-amber-400 flex items-center gap-2">
                       <RefreshCw size={16} />
@@ -3753,7 +3753,7 @@ export const AdminPlatformTab: React.FC = () => {
                 </div>
 
                 {/* Full Factory Wipe for Official Launch */}
-                <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-4 flex flex-col justify-between">
+                <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-4 flex flex-col justify-between">
                   <div>
                     <h2 className="text-sm font-black text-rose-400 flex items-center gap-2">
                       <AlertTriangle size={16} />

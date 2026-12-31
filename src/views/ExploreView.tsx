@@ -760,7 +760,7 @@ export default function ExploreView({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -4 }}
                     transition={{ duration: 0.14 }}
-                    className="absolute top-full mt-1.5 inset-x-0 z-50 bg-[#0f0f14] rounded-2xl shadow-2xl shadow-black/90 overflow-hidden max-h-[65dvh] overflow-y-auto"
+                    className="absolute top-full mt-1.5 inset-x-0 z-50 bg-app-surface rounded-2xl shadow-2xl shadow-black/90 overflow-hidden max-h-[65dvh] overflow-y-auto"
                   >
                     {query.trim().length < 2 ? (
                       <div className="p-3 space-y-2.5">

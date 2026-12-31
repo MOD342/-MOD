@@ -77,7 +77,7 @@ export const AdminModerationTab: React.FC = () => {
         {workspace === 'moderation' && (
           <div className="space-y-5">
             {/* Sub-Tabs Selector */}
-            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar bg-[#121215] p-1.5 rounded-2xl">
+            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar bg-app-surface p-1.5 rounded-2xl">
               <button
                 type="button"
                 onClick={() => setModSubTab('live_content')}
@@ -159,7 +159,7 @@ export const AdminModerationTab: React.FC = () => {
 
             {/* SUB-TAB 2.0: LIVE CONTENT INSPECTOR (المراقبة الحية للمحتوى والتحديد المتعدد) */}
             {modSubTab === 'live_content' && (
-              <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
+              <div className="bg-app-surface rounded-2xl p-5 space-y-4">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-zinc-800/80 pb-4">
                   <div>
                     <h2 className="text-sm font-black text-white">المراقبة الحية للمحتوى المنشور (تحديد وإدارة فورية)</h2>
@@ -432,7 +432,7 @@ export const AdminModerationTab: React.FC = () => {
 
             {/* SUB-TAB 2.1: REPORTS */}
             {modSubTab === 'reports' && (
-              <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
+              <div className="bg-app-surface rounded-2xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-4">
                   <div>
                     <h2 className="text-sm font-black text-white">مراجعة البلاغات والمخالفات</h2>
@@ -591,7 +591,7 @@ export const AdminModerationTab: React.FC = () => {
 
             {/* SUB-TAB 2.2: RECOMMENDATIONS */}
             {modSubTab === 'recommendations' && (
-              <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
+              <div className="bg-app-surface rounded-2xl p-5 space-y-4">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-zinc-800/80 pb-4">
                   <div>
                     <h2 className="text-sm font-black text-white">مراجعة واعتماد توصيات الأنمي</h2>
@@ -888,7 +888,7 @@ export const AdminModerationTab: React.FC = () => {
 
             {/* SUB-TAB 2.3: SUGGESTIONS & COMPLAINTS */}
             {modSubTab === 'suggestions' && (
-              <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
+              <div className="bg-app-surface rounded-2xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-4">
                   <div>
                     <h2 className="text-sm font-black text-white">صندوق المقترحات والشكاوى</h2>
@@ -1079,7 +1079,7 @@ export const AdminModerationTab: React.FC = () => {
 
             {/* SUB-TAB 2.4: AUDIT LOGS (سجل نشاط المشرفين) */}
             {modSubTab === 'audit' && (
-              <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
+              <div className="bg-app-surface rounded-2xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-4">
                   <div>
                     <h2 className="text-sm font-black text-white">سجل نشاط المشرفين والعمليات (Audit Log)</h2>

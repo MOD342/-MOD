@@ -343,7 +343,7 @@ export default function AnimeCommentsView({
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={onBack}
-              className="w-9 h-9 bg-[#1E1E1E] rounded-xl flex items-center justify-center text-neutral-300 hover:text-white transition hover:bg-neutral-800 shrink-0 cursor-pointer"
+              className="w-9 h-9 bg-app-surface rounded-xl flex items-center justify-center text-neutral-300 hover:text-white transition hover:bg-neutral-800 shrink-0 cursor-pointer"
             >
               <ArrowRight size={18} />
             </button>
@@ -452,7 +452,7 @@ export default function AnimeCommentsView({
                   <div className="pt-4 flex justify-center">
                     <button
                       onClick={() => setVisibleCount(prev => prev + 25)}
-                      className="min-h-[40px] px-5 bg-[#121218] hover:bg-[#1a1a24] rounded-xl text-xs font-black text-neutral-200 transition flex items-center gap-2 cursor-pointer"
+                      className="min-h-[40px] px-5 bg-app-surface hover:bg-app-surface-2 rounded-xl text-xs font-black text-neutral-200 transition flex items-center gap-2 cursor-pointer"
                     >
                       <span>عرض تعليقات أقدم ({mainComments.length - visibleCount}+)</span>
                       <ChevronDown size={14} />

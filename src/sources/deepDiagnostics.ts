@@ -202,10 +202,14 @@ function countWatchAndDownloadFromHtml(html: string): { watch: number; download:
     const u = normUrl(m[1]);
     if (u) watchUrls.add(u);
   }
-  // Anime4Up AJAX server & download buttons (data-a4sl-watch / data-a4sl-download)
+  // Anime4Up AJAX server & download buttons (data-a4sl-watch / data-watch / data-a4sl-download)
   for (const m of normalized.matchAll(/\bdata-a4sl-watch=["']([^"']+)["']/gi)) {
     const id = (m[1] || '').trim();
     if (id) watchUrls.add(`a4sl-watch:${id}`);
+  }
+  for (const m of normalized.matchAll(/\bdata-watch=["']([^"']+)["']/gi)) {
+    const val = (m[1] || '').trim();
+    if (val) watchUrls.add(`data-watch:${val}`);
   }
   for (const m of normalized.matchAll(/\bdata-a4sl-download=["']([^"']+)["']/gi)) {
     const id = (m[1] || '').trim();
@@ -578,34 +582,72 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
     const wRes = await fetchStep(sampleWorkUrl, headers, timeoutMs);
     if (wRes.ok && wRes.text) {
       base.sampleWorkTitle = stripTags(wRes.text.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
-      const chLinks = uniqueMatches(
+      let chLinks = uniqueMatches(
         wRes.text,
         /href=["'](https?:\/\/[^"']+\/(?:series|manga|chapter|comic)\/[^"'?#]*?(?:\d+(?:\.\d+)?)\/?)["']/gi,
         100,
       ).filter((u) => u !== sampleWorkUrl && !/\/(?:page|genre|tag)\//i.test(u));
+
+      // Madara WP sites (e.g. 3asq) often load the full chapter list via POST /ajax/chapters/
+      if (source.adapter === 'madara_wp' && chLinks.length <= 1) {
+        const cleanSeriesUrl = sampleWorkUrl.replace(/\/+$/, '');
+        const ajaxRes = await fetchStep(
+          `${cleanSeriesUrl}/ajax/chapters/`,
+          { ...headers, Referer: sampleWorkUrl, 'X-Requested-With': 'XMLHttpRequest' },
+          timeoutMs,
+          { method: 'POST', body: '' },
+        );
+        if (ajaxRes.ok && ajaxRes.text) {
+          const ajaxChLinks = uniqueMatches(
+            ajaxRes.text,
+            /href=["'](https?:\/\/[^"']+\/(?:series|manga|chapter|comic)\/[^"'?#]*?(?:\d+(?:\.\d+)?)\/?)["']/gi,
+            100,
+          ).filter((u) => u !== sampleWorkUrl && !/\/(?:page|genre|tag)\//i.test(u));
+          if (ajaxChLinks.length > chLinks.length) {
+            chLinks = ajaxChLinks;
+          }
+        }
+      }
+
       base.episodesOrChaptersCount = chLinks.length;
       const lockedHints = (wRes.text.match(/\b(?:locked|is-locked|premium-chapter|coin-lock|vip-chapter)\b|fa-lock|مدفوع|بعملات/gi) || []).length;
       if (lockedHints > 0) {
         base.lockedCount = Math.min(chLinks.length || lockedHints, lockedHints);
       }
-      if (chLinks.length > 0 && !( !customFetcher && !source.enabled )) {
+      if (chLinks.length > 0 && !(!customFetcher && !source.enabled)) {
         base.stageReached = 'items';
-        const chRes = await fetchStep(chLinks[0], { ...headers, Referer: sampleWorkUrl }, timeoutMs);
-        if (chRes.ok && chRes.text) {
-          const rcIdx = chRes.text.indexOf('reading-content');
-          const slice = rcIdx >= 0 ? chRes.text.slice(rcIdx, rcIdx + 120000) : chRes.text;
+        // Probe newest first, then fall back to an older chapter (skips locked/VIP newest chapters on Olympus)
+        const probeCandidates =
+          chLinks.length > 1 && customFetcher
+            ? [chLinks[0], chLinks[chLinks.length - 1]]
+            : [chLinks[0]];
+        for (const chUrl of probeCandidates) {
+          const chRes = await fetchStep(chUrl, { ...headers, Referer: sampleWorkUrl }, timeoutMs);
+          if (!chRes.ok || !chRes.text) continue;
+          // Locked VIP chapters on Olympus redirect back to /series/<slug>
+          if (chRes.url && chRes.url.replace(/\/+$/, '') === sampleWorkUrl.replace(/\/+$/, '')) {
+            continue;
+          }
+          const markerIdx = ['reading-content', 'image_list', 'viewer-cnt', 'readerarea', 'id="all"']
+            .map((mk) => chRes.text.indexOf(mk))
+            .filter((idx) => idx >= 0)
+            .sort((a, b) => a - b)[0];
+          const slice = markerIdx !== undefined ? chRes.text.slice(markerIdx, markerIdx + 160000) : chRes.text;
           const imgs = new Set<string>();
-          for (const im of slice.matchAll(/<img[^>]+(?:data-src|data-lazy-src|data-cfsrc|data-full-url|src)=["']([^"']+)["']/gi)) {
+          for (const im of slice.matchAll(/<img[^>]+(?:data-src|data-lazy-src|data-cfsrc|data-full-url|data-original|src)=["']([^"']+)["']/gi)) {
             let s = im[1].trim();
             if (!s || s.startsWith('data:')) continue;
             if (s.startsWith('//')) s = `https:${s}`;
             else if (s.startsWith('/')) s = `${r.finalOrigin || origin}${s}`;
             if (!/^https?:\/\//i.test(s)) continue;
-            if (/logo|avatar|discord|banner|favicon|spinner|loading|gravatar|ads|emoji|icon|thumb|cover|poster/i.test(s)) continue;
+            if (/logo|avatar|discord|banner|favicon|spinner|loading|gravatar|ads|emoji|icon|teamx\.(?:png|jpg|webp)|\/images\/logo|cover\.(?:png|jpg|webp)/i.test(s)) continue;
             imgs.add(s);
           }
-          base.samplePagesCount = imgs.size;
-          if (imgs.size > 0) base.stageReached = 'servers_or_pages';
+          if (imgs.size > 0) {
+            base.samplePagesCount = imgs.size;
+            base.stageReached = 'servers_or_pages';
+            break;
+          }
         }
       } else if (chLinks.length > 0) {
         base.stageReached = 'items';

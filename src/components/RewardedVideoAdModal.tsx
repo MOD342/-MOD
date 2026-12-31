@@ -595,7 +595,7 @@ export default function RewardedVideoAdModal({
             id="rewarded_video_ad_modal"
           >
             {/* Full-Viewport In-App Ad Stage */}
-            <div className="relative flex-1 w-full flex flex-col justify-between bg-[#07070b] overflow-hidden">
+            <div className="relative flex-1 w-full flex flex-col justify-between bg-black overflow-hidden">
               {/* Layer 1: Direct Video / Resolved VAST Video OR Canvas Showcase */}
               {activeVideoSrc ? (
                 <video
@@ -840,7 +840,7 @@ export default function RewardedVideoAdModal({
                   </div>
                 ) : shouldEmbedSponsorFrame ? (
                   /* In-App Sandboxed Sponsor Frame (loads sponsor inside app without opening browser!) */
-                  <div className="w-full max-w-4xl flex-1 max-h-[72vh] flex flex-col bg-[#111116] rounded-2xl overflow-hidden shadow-2xl">
+                  <div className="w-full max-w-4xl flex-1 max-h-[72vh] flex flex-col bg-app-surface rounded-2xl overflow-hidden shadow-2xl">
                     <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-zinc-950 border-b border-white/10 text-xs">
                       <div className="flex items-center gap-2 text-zinc-300 font-bold truncate">
                         <ShieldCheck size={14} className="text-emerald-400 shrink-0" />
@@ -968,7 +968,7 @@ export default function RewardedVideoAdModal({
                     initial={{ scale: 0.94, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
                     exit={{ scale: 0.94, opacity: 0 }}
-                    className="w-full max-w-sm bg-[#121218] rounded-2xl p-5 space-y-4 text-right shadow-2xl"
+                    className="w-full max-w-sm bg-app-surface rounded-2xl p-5 space-y-4 text-right shadow-2xl"
                   >
                     <div className="flex items-center gap-2.5 text-amber-400">
                       <AlertTriangle size={20} className="shrink-0" />

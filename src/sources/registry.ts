@@ -29,7 +29,7 @@ export const CIRCUIT_OPEN_DURATION_MS = 8 * 60 * 1000; // 8 minutes
 export const CIRCUIT_FAILURE_THRESHOLD = 4;
 
 export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
-  version: 4,
+  version: 5,
   updatedAtMs: 1,
   deletedIds: [],
   sources: [
@@ -41,8 +41,8 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       adapter: 'arabic_html',
       enabled: true,
       priority: 1,
-      origins: ['https://4b.zby630s.shop', 'https://4v.yxqyziq.shop', 'https://animee4up.com', 'https://w1.anime4up.rest', 'https://4x.xnvnex4.shop'],
-      referer: 'https://4b.zby630s.shop/',
+      origins: ['https://4n.zldct67.shop', 'https://4b.zby630s.shop', 'https://4v.yxqyziq.shop', 'https://animee4up.com', 'https://w1.anime4up.rest', 'https://4x.xnvnex4.shop'],
+      referer: 'https://4n.zldct67.shop/',
       notes: 'المصدر العربي الأساسي الأسرع للحلقات الحديثة والأنميات (يبدّل نطاقاته الفرعية تلقائياً)',
     },
     {
@@ -85,11 +85,11 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       name: 'EgyDead (مترجم ومدبلج)',
       category: 'anime',
       adapter: 'arabic_html',
-      enabled: true,
+      enabled: false,
       priority: 3,
       origins: ['https://tv12.egydead.live', 'https://tv10.egydead.live'],
       referer: 'https://tv12.egydead.live/',
-      notes: 'مصدر عربي للمترجم والمدبلج (قسم أنمي داخل موقع أفلام ومسلسلات؛ جلب السيرفرات عبر POST View=1)',
+      notes: 'معطّل حالياً — محمي بتحدي Cloudflare JS Challenge 403 على الجهاز والخادم',
     },
     {
       id: 'ristoanime',
@@ -206,7 +206,8 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       priority: 3,
       origins: ['https://azorafly.com', 'https://azoramoon.com'],
       referer: 'https://azorafly.com/',
-      notes: 'azoramoon.com يحوّل تلقائياً إلى azorafly.com — API مباشر، بعض الفصول الحديثة مدفوعة',
+      preferClientInApk: true,
+      notes: 'azoramoon.com يحوّل تلقائياً إلى azorafly.com — يعمل مباشرة داخل APK (HTTP 200) بينما يواجه 429 من الخادم',
     },
     {
       id: '3asq',
@@ -250,7 +251,8 @@ export const DEFAULT_SOURCES_REGISTRY: SourcesRegistryConfig = {
       priority: 7,
       origins: ['https://lavascans.com'],
       referer: 'https://lavascans.com/',
-      notes: 'مصدر مانهوا عربي نشط بدون Cloudflare — بعض الفصول الحديثة مقفلة/بعملات',
+      preferClientInApk: false,
+      notes: 'تحدي Cloudflare JS Challenge 403 على الجهاز — يُوجَّه عبر الخادم بانتظار إعادة الفحص الفعلي بعد إصلاح حد subrequests',
     },
     {
       id: 'mangadex',
@@ -406,6 +408,11 @@ export function normalizeSourcesRegistry(raw: any): SourcesRegistryConfig {
       : [],
   );
 
+  const incomingVersion = Number(raw.version || 0);
+  const needsSchemaMigration = incomingVersion < DEFAULT_SOURCES_REGISTRY.version;
+  // Sources whose default enabled flag was intentionally migrated in v5
+  const v5EnabledMigrationIds = new Set(['egydead', 'witanime']);
+
   // Merge built-in sources with admin overrides, respecting admin deletions (deletedIds)
   const merged: SourceConfig[] = [];
   const seenIds = new Set<string>();
@@ -414,15 +421,29 @@ export function normalizeSourcesRegistry(raw: any): SourcesRegistryConfig {
     if (deletedSet.has(base.id)) continue;
     const override = normalizedIncoming.get(base.id);
     if (override) {
-      const mergedOrigins = Array.from(
-        new Set([...(override.origins.length > 0 ? override.origins : []), ...base.origins]),
-      );
-      merged.push({
-        ...base,
-        ...override,
-        origins: mergedOrigins.length > 0 ? mergedOrigins : base.origins,
-        referer: override.referer || `${(mergedOrigins[0] || base.origins[0])}/`,
-      });
+      if (needsSchemaMigration) {
+        const mergedOrigins = Array.from(new Set([...base.origins, ...override.origins]));
+        const nextEnabled =
+          incomingVersion < 5 && v5EnabledMigrationIds.has(base.id) ? base.enabled : override.enabled;
+        merged.push({
+          ...override,
+          ...base,
+          enabled: nextEnabled,
+          priority: override.priority ?? base.priority,
+          origins: mergedOrigins.length > 0 ? mergedOrigins : base.origins,
+          referer: base.referer || `${(mergedOrigins[0] || base.origins[0])}/`,
+        });
+      } else {
+        const mergedOrigins = Array.from(
+          new Set([...(override.origins.length > 0 ? override.origins : []), ...base.origins]),
+        );
+        merged.push({
+          ...base,
+          ...override,
+          origins: mergedOrigins.length > 0 ? mergedOrigins : base.origins,
+          referer: override.referer || `${(mergedOrigins[0] || base.origins[0])}/`,
+        });
+      }
     } else {
       merged.push(base);
     }

@@ -121,7 +121,7 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
     perksRoadmap.length > 0 ? Math.min(100, Math.round((unlockedNodesCount / perksRoadmap.length) * 100)) : 0;
 
   return (
-    <div className="h-full min-h-[var(--vv-height,100dvh)] bg-[#07070b] flex flex-col font-sans text-right" dir="rtl">
+    <div className="h-full min-h-[var(--vv-height,100dvh)] bg-app-canvas flex flex-col font-sans text-right" dir="rtl">
       {/* Header */}
       <header
         style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
@@ -131,7 +131,7 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
           <div className="flex items-center gap-3">
             <button
               onClick={onBack}
-              className="w-11 h-11 rounded-xl bg-[#111118] flex items-center justify-center hover:bg-[#191923] transition cursor-pointer"
+              className="w-11 h-11 rounded-xl bg-app-surface flex items-center justify-center hover:bg-app-surface-2 transition cursor-pointer"
               aria-label="رجوع"
             >
               <ChevronRight size={20} className="text-white" />

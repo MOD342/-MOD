@@ -1216,8 +1216,8 @@ export default function App() {
 
   if (banInfo && banInfo.isBanned) {
     return (
-      <div className="min-h-screen bg-[#070707] text-white flex flex-col items-center justify-center p-6 text-center select-none" dir="rtl">
-        <div className="bg-[#121212] border border-red-500/20 max-w-md w-full rounded-2xl p-8 space-y-6 shadow-2xl relative overflow-hidden">
+      <div className="min-h-screen bg-app-canvas text-white flex flex-col items-center justify-center p-6 text-center select-none" dir="rtl">
+        <div className="bg-app-surface border border-red-500/20 max-w-md w-full rounded-2xl p-8 space-y-6 shadow-2xl relative overflow-hidden">
           <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-red-600 via-orange-500 to-red-600 animate-pulse"></div>
           <div className="w-20 h-20 bg-red-600/10 border border-red-500/15 rounded-full flex items-center justify-center mx-auto text-4xl shadow-lg ring-4 ring-red-600/5">
             🚫
@@ -1228,7 +1228,7 @@ export default function App() {
             <p className="text-xs text-neutral-400 leading-relaxed">لقد تم تعليق حسابك نهائياً من دخول منصة أوتاكو هاب لمخالفتك شروط وقواعد الاستخدام والآداب العامة.</p>
           </div>
 
-          <div className="bg-[#0b0b0b] border border-white/5 rounded-xl p-4 text-right space-y-2">
+          <div className="bg-app-surface border border-white/5 rounded-xl p-4 text-right space-y-2">
             <span className="text-[10px] font-bold text-neutral-500 block uppercase tracking-wider font-mono">سبب الحظر الإداري:</span>
             <p className="text-sm font-bold text-red-400 leading-relaxed">{banInfo.reason || 'مخالفة معايير مجتمع أوتاكو هاب وتكرار السلوكيات السلبية والسبام.'}</p>
           </div>

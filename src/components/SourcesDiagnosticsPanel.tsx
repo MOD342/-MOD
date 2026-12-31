@@ -421,31 +421,62 @@ export default function SourcesDiagnosticsPanel({
     try {
       const headers = await getAuthHeaders();
       const targetUrl = resolveApiUrl('/api/system/sources-deep-test');
-      const res = await fetch(targetUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          sourceId,
-          category: categoryFilter,
-          refresh: true,
-        }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        setDeepError(
-          json?.message || `تعذر تنفيذ الفحص عبر الخادم (HTTP ${res.status}).`,
-        );
+
+      const invokeOne = async (targetSourceId: string | undefined, refreshRegistry: boolean) => {
+        const res = await fetch(targetUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            sourceId: targetSourceId,
+            category: categoryFilter,
+            refresh: refreshRegistry,
+          }),
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json?.success) {
+          throw new Error(
+            json?.message || `تعذر تنفيذ الفحص عبر الخادم (HTTP ${res.status}).`,
+          );
+        }
+        if (json.runtime) setDeepRuntime(String(json.runtime));
+        const items: SourceDeepTestResult[] = Array.isArray(json.results) ? json.results : [];
+        if (items.length > 0) {
+          setDeepResults((prev) => {
+            const next = { ...prev };
+            for (const item of items) {
+              next[item.sourceId] = item;
+            }
+            return next;
+          });
+        }
+      };
+
+      if (sourceId) {
+        await invokeOne(sourceId, true);
         return;
       }
-      if (json.runtime) setDeepRuntime(String(json.runtime));
-      const items: SourceDeepTestResult[] = Array.isArray(json.results) ? json.results : [];
-      setDeepResults((prev) => {
-        const next = { ...prev };
-        for (const item of items) {
-          next[item.sourceId] = item;
-        }
-        return next;
+
+      // Run per-source in small batches so Cloudflare Workers never exceeds the 50-subrequest cap per invocation.
+      const targets = getOrderedSources(categoryFilter === 'all' ? undefined : categoryFilter, {
+        includeDisabled: true,
       });
+      const batchErrors: string[] = [];
+      const concurrency = 2;
+      for (let i = 0; i < targets.length; i += concurrency) {
+        const batch = targets.slice(i, i + concurrency);
+        await Promise.all(
+          batch.map(async (src, offset) => {
+            try {
+              await invokeOne(src.id, i === 0 && offset === 0);
+            } catch (err: any) {
+              batchErrors.push(`${src.id}: ${err?.message || 'فشل'}`);
+            }
+          }),
+        );
+      }
+      if (batchErrors.length > 0) {
+        setDeepError(`تعذر فحص ${batchErrors.length} مصدر عبر الخادم (${batchErrors.slice(0, 2).join(' · ')}).`);
+      }
     } catch (err: any) {
       setDeepError(err?.message || 'فشل الاتصال بنقطة الفحص العميق.');
     } finally {

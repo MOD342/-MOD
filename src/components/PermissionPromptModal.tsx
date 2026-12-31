@@ -215,7 +215,7 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: 12 }}
           transition={{ duration: 0.16, ease: 'easeOut' }}
-          className="relative w-full max-w-md bg-[#0a0a0f] rounded-3xl p-5 sm:p-6 shadow-2xl flex flex-col gap-5 overflow-hidden z-10 my-auto max-h-[88dvh] overflow-y-auto"
+          className="relative w-full max-w-md bg-app-canvas rounded-3xl p-5 sm:p-6 shadow-2xl flex flex-col gap-5 overflow-hidden z-10 my-auto max-h-[88dvh] overflow-y-auto"
         >
           <div className="absolute -top-24 -left-24 w-48 h-48 rounded-full bg-[#FF1744]/10 blur-3xl pointer-events-none" />
           <div className="absolute -bottom-24 -right-24 w-48 h-48 rounded-full bg-blue-500/10 blur-3xl pointer-events-none" />
@@ -267,7 +267,7 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
                   </p>
                 </div>
 
-                <div className="bg-[#101017] rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                <div className="bg-app-surface rounded-2xl p-3.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-xl bg-orange-500/10 flex items-center justify-center text-orange-400 text-xs font-black shrink-0">
                       🔔
@@ -322,7 +322,7 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
                   </p>
                 </div>
 
-                <div className="bg-[#101017] rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                <div className="bg-app-surface rounded-2xl p-3.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-400 shrink-0">
                       <Smartphone size={16} />
@@ -374,7 +374,7 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
                 className="text-center space-y-4 py-2 flex flex-col items-center justify-center"
               >
                 <div className="w-20 h-20 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-400 p-0.5 flex items-center justify-center shadow-lg shadow-emerald-500/10 relative">
-                  <div className="w-full h-full bg-[#0a0a0f] rounded-full flex items-center justify-center text-emerald-400">
+                  <div className="w-full h-full bg-app-canvas rounded-full flex items-center justify-center text-emerald-400">
                     <ShieldCheck size={42} />
                   </div>
                 </div>

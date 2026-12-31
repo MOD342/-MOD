@@ -130,7 +130,7 @@ export const GeometricAvatar = ({
       avatarUrl={avatarUrl}
       frame={frame}
       sizeClass={size}
-      backdropClass="bg-[#06060a]"
+      backdropClass="bg-app-canvas"
       fallbackBorderClass="border-2 border-neutral-800"
     />
   );
@@ -965,7 +965,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
       const stageAvatarUrl = previewData.avatarUrl;
       return (
         <div
-          className={`w-full ${large ? 'h-64 p-8' : 'h-52 px-4 pt-6 pb-14'} bg-[#08080e] flex items-center justify-center relative overflow-hidden`}
+          className={`w-full ${large ? 'h-64 p-8' : 'h-52 px-4 pt-6 pb-14'} bg-app-canvas flex items-center justify-center relative overflow-hidden`}
         >
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06)_0%,transparent_65%)] pointer-events-none" />
           <GeometricAvatar
@@ -980,7 +980,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
     if (item.type === 'comment_card') {
       return (
         <div
-          className={`w-full ${large ? 'p-5 min-h-[156px]' : 'min-h-[172px] px-3 pt-9 pb-12'} bg-[#09090e] flex items-center justify-center overflow-hidden`}
+          className={`w-full ${large ? 'p-5 min-h-[156px]' : 'min-h-[172px] px-3 pt-9 pb-12'} bg-app-canvas flex items-center justify-center overflow-hidden`}
         >
           <div
             className={`relative overflow-hidden w-full rounded-xl p-3.5 ${item.commentCardStyle ||'bg-neutral-900 border-neutral-800'}`}
@@ -1071,7 +1071,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
       const IconComp = item.icon || Sparkles;
       return (
         <div
-          className={`w-full ${large ? 'h-40 p-5' : 'h-44 px-3.5 pt-8 pb-12'} bg-[#0a0a0f] flex items-center justify-center`}
+          className={`w-full ${large ? 'h-40 p-5' : 'h-44 px-3.5 pt-8 pb-12'} bg-app-canvas flex items-center justify-center`}
         >
           <div className="w-full rounded-xl bg-white/[0.03] px-3 py-2.5 flex items-center justify-center gap-2 min-w-0">
             <IconComp size={15} className={`${item.color || 'text-amber-400'} shrink-0`} />
@@ -1089,7 +1089,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
     const IconComp = item.icon || (item.type === 'booster' ? Zap : Sparkles);
     return (
       <div
-        className={`w-full ${large ? 'h-40' : 'h-44 pb-10 pt-5'} bg-[#0a0a0f] flex items-center justify-center`}
+        className={`w-full ${large ? 'h-40' : 'h-44 pb-10 pt-5'} bg-app-canvas flex items-center justify-center`}
       >
         <div
           className={`w-14 h-14 rounded-2xl ${item.bg ||'bg-white/[0.04]'} ${item.border ||'border-white/10'} flex items-center justify-center`}
@@ -1123,7 +1123,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
   return (
     <PullToRefresh onRefresh={handleRefreshStore}>
     <div
-      className="min-h-[var(--vv-height,100dvh)] w-full bg-[#060608] text-neutral-100 pb-28 font-sans text-right select-none"
+      className="min-h-[var(--vv-height,100dvh)] w-full bg-app-canvas text-neutral-100 pb-28 font-sans text-right select-none"
       dir="rtl"
     >
       {/* Toast Notification Banner */}
@@ -1394,7 +1394,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                   }}
                   className={`min-h-[40px] px-4 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
                     active
-                      ? 'bg-white text-black' : 'bg-[#101015] text-neutral-400 hover:text-white'}`}
+                      ? 'bg-white text-black' : 'bg-app-surface text-neutral-400 hover:text-white'}`}
                 >
                   {tab.label}
                 </button>
@@ -1413,7 +1413,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="ابحث بالاسم أو الأنمي..."
-                className="w-full min-h-[42px] bg-[#101015] border border-white/[0.08] focus:border-white/25 rounded-xl pr-10 pl-9 text-xs text-white placeholder:text-neutral-500 outline-none transition"
+                className="w-full min-h-[42px] bg-app-surface border border-white/[0.08] focus:border-white/25 rounded-xl pr-10 pl-9 text-xs text-white placeholder:text-neutral-500 outline-none transition"
               />
               {searchQuery && (
                 <button
@@ -1434,13 +1434,13 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                 title="ترتيب العناصر"
                 className={`w-[42px] h-[42px] rounded-xl flex items-center justify-center transition cursor-pointer ${
                   sortBy !=='default'|| sortMenuOpen
-                    ? 'bg-white text-black' : 'bg-[#101015] text-neutral-300 hover:text-white'}`}
+                    ? 'bg-white text-black' : 'bg-app-surface text-neutral-300 hover:text-white'}`}
               >
                 <ArrowUpDown size={17} />
               </button>
 
               {sortMenuOpen && (
-                <div className="absolute left-0 top-full mt-2 w-48 rounded-2xl bg-[#12121a] shadow-2xl p-1.5 z-50 space-y-0.5">
+                <div className="absolute left-0 top-full mt-2 w-48 rounded-2xl bg-app-surface shadow-2xl p-1.5 z-50 space-y-0.5">
                   {[
                     { id: 'default', label: 'الترتيب الافتراضي' },
                     { id: 'popularity_desc', label: 'الأعلى شعبية وقيمة' },
@@ -1646,7 +1646,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                           setPreviewItem(item);
                           setDetailItem(item);
                         }}
-                        className="rounded-2xl bg-[#101015] hover:border-amber-400/50 p-3 flex flex-col justify-between gap-2.5 cursor-pointer transition hover:-translate-y-0.5"
+                        className="rounded-2xl bg-app-surface hover:border-amber-400/50 p-3 flex flex-col justify-between gap-2.5 cursor-pointer transition hover:-translate-y-0.5"
                       >
                         <div className="flex items-center justify-between text-xs font-bold">
                           <span className="text-rose-400 font-mono tabular-nums">
@@ -1763,7 +1763,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                             setPreviewItem(item);
                             setDetailItem(item);
                           }}
-                          className="relative rounded-2xl bg-[#101015] hover:border-amber-400/50 overflow-hidden aspect-[4/3] cursor-pointer group transition hover:-translate-y-0.5"
+                          className="relative rounded-2xl bg-app-surface hover:border-amber-400/50 overflow-hidden aspect-[4/3] cursor-pointer group transition hover:-translate-y-0.5"
                         >
                           {item.img && (
                             <img
@@ -1925,7 +1925,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                           setPreviewItem(item);
                           setDetailItem(item);
                         }}
-                        className={`relative rounded-2xl bg-[#101015] transition duration-200 overflow-hidden cursor-pointer group hover:-translate-y-0.5 ${
+                        className={`relative rounded-2xl bg-app-surface transition duration-200 overflow-hidden cursor-pointer group hover:-translate-y-0.5 ${
                           spanWideInMixedGrid ? 'col-span-2' : ''} ${
                           equipped
                             ? 'border-emerald-500/55 ring-1 ring-emerald-500/20' : 'border-white/[0.08]'}`}
@@ -2056,7 +2056,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
                   <div className="flex justify-center pt-2">
                     <button
                       onClick={() => setDisplayLimit((prev) => prev + 40)}
-                      className="min-h-[44px] px-6 rounded-xl bg-[#101015] hover:bg-white/[0.06] text-xs font-bold text-neutral-200 transition cursor-pointer tabular-nums"
+                      className="min-h-[44px] px-6 rounded-xl bg-app-surface hover:bg-white/[0.06] text-xs font-bold text-neutral-200 transition cursor-pointer tabular-nums"
                     >
                       عرض المزيد (+{Math.min(40, filteredItems.length - displayLimit)})
                     </button>
@@ -2083,7 +2083,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-[#101015] rounded-t-3xl sm:rounded-3xl max-w-md w-full overflow-hidden shadow-2xl"
+              className="bg-app-surface rounded-t-3xl sm:rounded-3xl max-w-md w-full overflow-hidden shadow-2xl"
               style={{
                 maxHeight: 'calc(var(--vv-height, 100dvh) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 1rem)',
               }}
@@ -2341,7 +2341,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-[#101015] rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl overflow-y-auto"
+              className="bg-app-surface rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl overflow-y-auto"
               style={{
                 maxHeight: 'calc(var(--vv-height, 100dvh) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 2rem)',
               }}

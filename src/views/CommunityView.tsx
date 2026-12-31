@@ -374,7 +374,7 @@ export default function CommunityView({
                 </span>
               )}
               {seasonLabel && (
-                <span className="bg-[#1a1a24] text-neutral-300 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+                <span className="bg-app-surface-2 text-neutral-300 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
                   <Calendar size={10} className="text-sky-500" />
                   {seasonLabel}
                 </span>
@@ -397,7 +397,7 @@ export default function CommunityView({
                 {anime.genres.slice(0, 3).map((g: string, gi: number) => (
                   <span
                     key={gi}
-                    className="text-[10px] font-bold text-neutral-300 bg-[#1a1a24] px-2 py-0.5 rounded"
+                    className="text-[10px] font-bold text-neutral-300 bg-app-surface-2 px-2 py-0.5 rounded"
                   >
                     {GENRE_TRANSLATIONS[g] || g}
                   </span>
@@ -463,7 +463,7 @@ export default function CommunityView({
 
   return (
     <PullToRefresh onRefresh={handleRefreshActiveTab}>
-      <div className="min-h-screen bg-[#060608] text-white font-sans pb-28 select-none" dir="rtl">
+      <div className="min-h-screen bg-app-canvas text-white font-sans pb-28 select-none" dir="rtl">
         {/* الشريط العلوي النظيف والموحد لجميع الثيمات */}
         <div
           ref={communityHeaderRef}
@@ -489,7 +489,7 @@ export default function CommunityView({
                       else onBack?.();
                     }}
                     aria-label="رجوع"
-                    className="w-10 h-10 rounded-xl bg-[#1a1a24] hover:bg-purple-600/15 flex items-center justify-center text-white transition cursor-pointer shrink-0"
+                    className="w-10 h-10 rounded-xl bg-app-surface-2 hover:bg-purple-600/15 flex items-center justify-center text-white transition cursor-pointer shrink-0"
                   >
                     <ArrowRight size={18} />
                   </button>
@@ -563,7 +563,7 @@ export default function CommunityView({
                       setSelectedFeedCategory('all');
                       setActiveTab('feed');
                     }}
-                    className="p-4 rounded-2xl bg-[#12141c] border border-white/10 hover:border-purple-500/50 text-right flex flex-col justify-between gap-4 transition active:scale-[0.99] cursor-pointer"
+                    className="p-4 rounded-2xl bg-app-surface border border-white/10 hover:border-purple-500/50 text-right flex flex-col justify-between gap-4 transition active:scale-[0.99] cursor-pointer"
                   >
                     <div className="flex items-center justify-between">
                       <div className="w-11 h-11 rounded-xl bg-purple-600/15 text-purple-400 flex items-center justify-center">
@@ -582,7 +582,7 @@ export default function CommunityView({
                   <button
                     type="button"
                     onClick={() => setActiveTab('discover')}
-                    className="p-4 rounded-2xl bg-[#12141c] border border-white/10 hover:border-sky-500/50 text-right flex flex-col justify-between gap-4 transition active:scale-[0.99] cursor-pointer"
+                    className="p-4 rounded-2xl bg-app-surface border border-white/10 hover:border-sky-500/50 text-right flex flex-col justify-between gap-4 transition active:scale-[0.99] cursor-pointer"
                   >
                     <div className="flex items-center justify-between">
                       <div className="w-11 h-11 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center">
@@ -601,7 +601,7 @@ export default function CommunityView({
                   <button
                     type="button"
                     onClick={() => setActiveTab('hall_of_fame')}
-                    className="p-4 rounded-2xl bg-[#12141c] border border-white/10 hover:border-amber-500/50 text-right flex flex-col justify-between gap-4 transition active:scale-[0.99] cursor-pointer"
+                    className="p-4 rounded-2xl bg-app-surface border border-white/10 hover:border-amber-500/50 text-right flex flex-col justify-between gap-4 transition active:scale-[0.99] cursor-pointer"
                   >
                     <div className="flex items-center justify-between">
                       <div className="w-11 h-11 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center">
@@ -643,7 +643,7 @@ export default function CommunityView({
                           setSelectedFeedCategory(cat.id);
                           setActiveTab('feed');
                         }}
-                        className="p-3.5 rounded-2xl bg-[#12141c] border border-white/10 hover:border-purple-500/40 text-right flex flex-col gap-2.5 transition active:scale-[0.99] cursor-pointer"
+                        className="p-3.5 rounded-2xl bg-app-surface border border-white/10 hover:border-purple-500/40 text-right flex flex-col gap-2.5 transition active:scale-[0.99] cursor-pointer"
                       >
                         <div className="flex items-center justify-between w-full">
                           <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${iconMeta.cls}`}>
@@ -694,7 +694,7 @@ export default function CommunityView({
                         className={`min-h-[98px] p-3 rounded-2xl border text-right transition-all cursor-pointer flex flex-col justify-between gap-2 ${
                           isSelected
                             ? `${mood.selectedBg} shadow-md`
-                            : 'bg-[#12141c] border-white/10 text-white hover:border-purple-500/40'
+                            : 'bg-app-surface border-white/10 text-white hover:border-purple-500/40'
                         }`}
                       >
                         <div className="flex items-center justify-between w-full">
@@ -762,7 +762,7 @@ export default function CommunityView({
                               type="button"
                               onClick={handleSpinRandomPick}
                               disabled={spinningRoulette}
-                              className="inline-flex items-center gap-1 text-[11px] font-black px-2.5 py-1 rounded-xl bg-[#1a1a24] hover:bg-purple-600/15 text-white transition cursor-pointer active:scale-95"
+                              className="inline-flex items-center gap-1 text-[11px] font-black px-2.5 py-1 rounded-xl bg-app-surface-2 hover:bg-purple-600/15 text-white transition cursor-pointer active:scale-95"
                             >
                               <Shuffle
                                 size={12}
@@ -798,7 +798,7 @@ export default function CommunityView({
                               spotlightAnime.season,
                               spotlightAnime.releaseYear || spotlightAnime.year,
                             ) && (
-                              <span className="bg-[#1a1a24] text-neutral-300 text-[10px] font-bold px-2 py-0.5 rounded">
+                              <span className="bg-app-surface-2 text-neutral-300 text-[10px] font-bold px-2 py-0.5 rounded">
                                 {getArabicSeasonLabel(
                                   spotlightAnime.season,
                                   spotlightAnime.releaseYear || spotlightAnime.year,
@@ -818,7 +818,7 @@ export default function CommunityView({
                             {(spotlightAnime.genres || []).slice(0, 3).map((g: string, i: number) => (
                               <span
                                 key={i}
-                                className="text-[10px] font-bold text-neutral-300 bg-[#1a1a24] px-2 py-0.5 rounded"
+                                className="text-[10px] font-bold text-neutral-300 bg-app-surface-2 px-2 py-0.5 rounded"
                               >
                                 {GENRE_TRANSLATIONS[g] || g}
                               </span>
@@ -861,8 +861,8 @@ export default function CommunityView({
                         key={i}
                         className={
                           isListMode
-                            ? 'h-32 bg-[#12141c] rounded-2xl animate-pulse'
-                            : 'aspect-[2/3] bg-[#12141c] animate-pulse border-[0.5px] border-black/20'
+                            ? 'h-32 bg-app-surface rounded-2xl animate-pulse'
+                            : 'aspect-[2/3] bg-app-surface animate-pulse border-[0.5px] border-black/20'
                         }
                       />
                     ))}
@@ -918,7 +918,7 @@ export default function CommunityView({
                         className={`min-h-[38px] px-3.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
                           active
                             ? 'bg-amber-600 text-white shadow-sm'
-                            : 'bg-[#12141c] text-neutral-300 hover:text-white border border-white/10'
+                            : 'bg-app-surface text-neutral-300 hover:text-white border border-white/10'
                         }`}
                       >
                         <Icon size={13} />
@@ -937,8 +937,8 @@ export default function CommunityView({
                         key={i}
                         className={
                           isListMode
-                            ? 'h-32 bg-[#12141c] rounded-2xl animate-pulse'
-                            : 'aspect-[2/3] bg-[#12141c] animate-pulse border-[0.5px] border-black/20'
+                            ? 'h-32 bg-app-surface rounded-2xl animate-pulse'
+                            : 'aspect-[2/3] bg-app-surface animate-pulse border-[0.5px] border-black/20'
                         }
                       />
                     ))}

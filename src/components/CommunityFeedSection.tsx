@@ -136,7 +136,7 @@ function CommunityImageItem({
   if (failed) {
     return (
       <div
-        className={`w-full flex flex-col items-center justify-center gap-2 bg-[#1a1a24] text-neutral-400 ${
+        className={`w-full flex flex-col items-center justify-center gap-2 bg-app-surface-2 text-neutral-400 ${
           single ? 'h-56' : 'aspect-[4/3]'
         }`}
       >
@@ -1000,7 +1000,7 @@ export default function CommunityFeedSection({
               className={`min-h-[34px] px-3 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer ${
                 feedScope === 'all'
                   ? 'bg-white text-black'
-                  : 'bg-[#12141c] text-neutral-300 hover:text-white'
+                  : 'bg-app-surface text-neutral-300 hover:text-white'
               }`}
             >
               عام
@@ -1017,7 +1017,7 @@ export default function CommunityFeedSection({
               className={`min-h-[34px] px-3 rounded-xl text-xs font-black whitespace-nowrap inline-flex items-center gap-1 transition cursor-pointer ${
                 feedScope === 'following'
                   ? 'bg-white text-black'
-                  : 'bg-[#12141c] text-neutral-300 hover:text-white'
+                  : 'bg-app-surface text-neutral-300 hover:text-white'
               }`}
             >
               <Users size={13} />
@@ -1035,7 +1035,7 @@ export default function CommunityFeedSection({
               className={`min-h-[34px] px-3 rounded-xl text-xs font-black whitespace-nowrap inline-flex items-center gap-1 transition cursor-pointer ${
                 feedScope === 'saved'
                   ? 'bg-white text-black'
-                  : 'bg-[#12141c] text-neutral-300 hover:text-white'
+                  : 'bg-app-surface text-neutral-300 hover:text-white'
               }`}
             >
               <Bookmark size={13} className={feedScope === 'saved' ? 'fill-current' : ''} />
@@ -1054,7 +1054,7 @@ export default function CommunityFeedSection({
               className={`min-h-[34px] px-2.5 rounded-xl text-[11px] font-black whitespace-nowrap inline-flex items-center gap-1 transition cursor-pointer ${
                 sortMode === 'popular'
                   ? 'bg-amber-500/20 text-amber-400'
-                  : 'bg-[#12141c] text-neutral-300 hover:text-white'
+                  : 'bg-app-surface text-neutral-300 hover:text-white'
               }`}
             >
               {sortMode === 'popular' ? <Flame size={13} /> : <Clock size={13} />}
@@ -1085,7 +1085,7 @@ export default function CommunityFeedSection({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="ابحث في المنشورات، أسماء الأعضاء، أو الأعمال..."
-            className="w-full h-9 bg-[#12141c] rounded-xl pr-9 pl-8 text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:ring-1 focus:ring-purple-500"
+            className="w-full h-9 bg-app-surface rounded-xl pr-9 pl-8 text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:ring-1 focus:ring-purple-500"
           />
           {searchQuery && (
             <button
@@ -1107,7 +1107,7 @@ export default function CommunityFeedSection({
             className={`min-h-[34px] px-3.5 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer shrink-0 ${
               categoryFilter === 'all'
                 ? 'bg-purple-600 text-white'
-                : 'bg-[#12141c] text-neutral-300 hover:text-white'
+                : 'bg-app-surface text-neutral-300 hover:text-white'
             }`}
           >
             الكل
@@ -1122,7 +1122,7 @@ export default function CommunityFeedSection({
                 className={`min-h-[34px] px-3.5 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer shrink-0 ${
                   active
                     ? cat.activeClass
-                    : 'bg-[#12141c] text-neutral-300 hover:text-white'
+                    : 'bg-app-surface text-neutral-300 hover:text-white'
                 }`}
               >
                 {cat.label}
@@ -1232,7 +1232,9 @@ export default function CommunityFeedSection({
               <React.Fragment key={post.id}>
               <article
                 id={`community-post-${post.id}`}
-                className={`w-full bg-[#060608] border-b-[6px] border-white/[0.06] pt-3.5 pb-0 space-y-2.5 transition-all duration-500 ${
+                className={`w-full bg-app-canvas border-b-[6px] border-white/[0.06] pt-3.5 pb-0 space-y-2.5 transition-all duration-500 ${
+                  openMenuPostId === post.id ? '' : 'cv-card'
+                } ${
                   highlightedPostId === post.id ? 'ring-2 ring-inset ring-purple-500/80 bg-purple-600/5' : ''
                 }`}
               >
@@ -1275,7 +1277,7 @@ export default function CommunityFeedSection({
                         onClick={() => void handleToggleFollow(post.authorId)}
                         className={`min-h-[34px] px-3 rounded-lg text-xs font-black inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-50 ${
                           isFollowing
-                            ? 'bg-[#1a1a24] text-neutral-200 hover:text-white'
+                            ? 'bg-app-surface-2 text-neutral-200 hover:text-white'
                             : 'bg-purple-600/15 text-purple-400 hover:bg-purple-600/25'
                         }`}
                       >
@@ -1292,7 +1294,7 @@ export default function CommunityFeedSection({
                           e.stopPropagation();
                           setOpenMenuPostId((curr) => (curr === post.id ? null : post.id));
                         }}
-                        className="w-9 h-9 rounded-full hover:bg-[#1a1a24] text-neutral-400 hover:text-white flex items-center justify-center transition cursor-pointer"
+                        className="w-9 h-9 rounded-full hover:bg-app-surface-2 text-neutral-400 hover:text-white flex items-center justify-center transition cursor-pointer"
                       >
                         <MoreHorizontal size={18} />
                       </button>
@@ -1300,13 +1302,13 @@ export default function CommunityFeedSection({
                       {menuOpen && (
                         <div
                           onClick={(e) => e.stopPropagation()}
-                          className="absolute left-0 top-10 z-30 min-w-[160px] rounded-xl bg-[#12141c] shadow-2xl border border-white/10 py-1.5 overflow-hidden"
+                          className="absolute left-0 top-10 z-30 min-w-[160px] rounded-xl bg-app-surface shadow-2xl border border-white/10 py-1.5 overflow-hidden"
                         >
                           {isOwner && (
                             <button
                               type="button"
                               onClick={() => handleStartEdit(post)}
-                              className="w-full px-3.5 py-2.5 text-right text-xs font-bold text-white hover:bg-[#1a1a24] flex items-center gap-2 cursor-pointer"
+                              className="w-full px-3.5 py-2.5 text-right text-xs font-bold text-white hover:bg-app-surface-2 flex items-center gap-2 cursor-pointer"
                             >
                               <Pencil size={14} className="text-sky-400" />
                               <span>تعديل المنشور</span>
@@ -1316,7 +1318,7 @@ export default function CommunityFeedSection({
                             <button
                               type="button"
                               onClick={() => void handleTogglePin(post)}
-                              className="w-full px-3.5 py-2.5 text-right text-xs font-bold text-white hover:bg-[#1a1a24] flex items-center gap-2 cursor-pointer"
+                              className="w-full px-3.5 py-2.5 text-right text-xs font-bold text-white hover:bg-app-surface-2 flex items-center gap-2 cursor-pointer"
                             >
                               <Pin size={14} className="text-amber-400" />
                               <span>{post.pinned ? 'إلغاء التثبيت' : 'تثبيت المنشور'}</span>
@@ -1374,7 +1376,7 @@ export default function CommunityFeedSection({
                       onClick={() =>
                         setRevealedSpoilers((prev) => new Set(prev).add(post.id))
                       }
-                      className="w-full py-8 px-4 bg-[#12141c] flex flex-col items-center justify-center gap-2 text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
+                      className="w-full py-8 px-4 bg-app-surface flex flex-col items-center justify-center gap-2 text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
                     >
                       <EyeOff size={22} />
                       <span className="text-xs font-black">تحذير: يحتوي هذا المنشور على حرق</span>
@@ -1470,7 +1472,7 @@ export default function CommunityFeedSection({
                               onMangaClick?.(post.linkedWork!.id);
                             }
                           }}
-                          className="w-full flex items-center gap-3 px-3.5 sm:px-4 py-2.5 bg-[#12141c] hover:bg-[#1a1a24] transition cursor-pointer text-right"
+                          className="w-full flex items-center gap-3 px-3.5 sm:px-4 py-2.5 bg-app-surface hover:bg-app-surface-2 transition cursor-pointer text-right"
                         >
                           <div className="w-12 h-16 rounded-lg overflow-hidden bg-neutral-900 shrink-0">
                             {post.linkedWork.posterUrl && (
@@ -1536,12 +1538,12 @@ export default function CommunityFeedSection({
                                 type="button"
                                 disabled={hasVoted}
                                 onClick={() => void handleVotePoll(post, idx)}
-                                className={`relative w-full overflow-hidden rounded-xl bg-[#12141c] text-right px-3 py-2.5 text-xs font-black transition ${
+                                className={`relative w-full overflow-hidden rounded-xl bg-app-surface text-right px-3 py-2.5 text-xs font-black transition ${
                                   votedThis
                                     ? 'ring-1 ring-purple-500 text-white'
                                     : hasVoted
                                       ? 'text-neutral-300'
-                                      : 'text-white hover:bg-[#1a1a24] cursor-pointer'
+                                      : 'text-white hover:bg-app-surface-2 cursor-pointer'
                                 }`}
                               >
                                 {hasVoted && (
@@ -1577,7 +1579,7 @@ export default function CommunityFeedSection({
                     className={`min-h-[44px] flex items-center justify-center gap-1 text-[11px] font-bold transition cursor-pointer ${
                       liked
                         ? 'text-purple-500'
-                        : 'text-neutral-300 hover:bg-[#12141c]'
+                        : 'text-neutral-300 hover:bg-app-surface'
                     }`}
                   >
                     <ThumbsUp size={14} className={liked ? 'fill-current' : ''} />
@@ -1592,7 +1594,7 @@ export default function CommunityFeedSection({
                     className={`min-h-[44px] flex items-center justify-center gap-1 text-[11px] font-bold transition cursor-pointer ${
                       disliked
                         ? 'text-rose-500'
-                        : 'text-neutral-300 hover:bg-[#12141c]'
+                        : 'text-neutral-300 hover:bg-app-surface'
                     }`}
                   >
                     <ThumbsDown size={14} className={disliked ? 'fill-current' : ''} />
@@ -1607,7 +1609,7 @@ export default function CommunityFeedSection({
                     className={`min-h-[44px] flex items-center justify-center gap-1 text-[11px] font-bold transition cursor-pointer ${
                       commentsOpen
                         ? 'text-sky-400'
-                        : 'text-neutral-300 hover:bg-[#12141c]'
+                        : 'text-neutral-300 hover:bg-app-surface'
                     }`}
                   >
                     <MessageCircle size={14} />
@@ -1623,7 +1625,7 @@ export default function CommunityFeedSection({
                     className={`min-h-[44px] flex items-center justify-center gap-1 text-[11px] font-bold transition cursor-pointer disabled:opacity-50 ${
                       saved
                         ? 'text-amber-400'
-                        : 'text-neutral-300 hover:bg-[#12141c]'
+                        : 'text-neutral-300 hover:bg-app-surface'
                     }`}
                   >
                     <Bookmark size={14} className={saved ? 'fill-current' : ''} />
@@ -1633,7 +1635,7 @@ export default function CommunityFeedSection({
                   <button
                     type="button"
                     onClick={() => void handleSharePost(post)}
-                    className="min-h-[44px] flex items-center justify-center gap-1 text-[11px] font-bold text-neutral-300 hover:bg-[#12141c] transition cursor-pointer"
+                    className="min-h-[44px] flex items-center justify-center gap-1 text-[11px] font-bold text-neutral-300 hover:bg-app-surface transition cursor-pointer"
                   >
                     <Share2 size={14} />
                     <span>مشاركة</span>
@@ -1673,7 +1675,7 @@ export default function CommunityFeedSection({
                       <div
                         key={c.id}
                         className={`p-2.5 rounded-xl space-y-1.5 ${
-                          isReply ? 'bg-[#171923]' : 'bg-[#12141c]'
+                          isReply ? 'bg-app-surface-2' : 'bg-app-surface'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -1782,7 +1784,7 @@ export default function CommunityFeedSection({
                   };
 
                   return (
-                    <div className="px-3.5 sm:px-4 py-3 space-y-2.5 border-t border-white/10 bg-[#0b0c12]">
+                    <div className="px-3.5 sm:px-4 py-3 space-y-2.5 border-t border-white/10 bg-app-surface">
                       {loadingCommentsId === post.id ? (
                         <div className="flex items-center justify-center py-4 text-neutral-400">
                           <Loader2 size={18} className="animate-spin text-purple-500" />
@@ -1883,7 +1885,7 @@ export default function CommunityFeedSection({
                                 ? 'اكتب تعليقاً... (استخدم @ للإشارة)'
                                 : 'سجّل دخولك للتعليق'
                           }
-                          className="flex-1 bg-[#12141c] rounded-xl px-3 py-2.5 text-xs text-white placeholder:text-neutral-400 focus:outline-none focus:ring-1 focus:ring-purple-500"
+                          className="flex-1 bg-app-surface rounded-xl px-3 py-2.5 text-xs text-white placeholder:text-neutral-400 focus:outline-none focus:ring-1 focus:ring-purple-500"
                         />
                         <button
                           type="button"
@@ -1964,7 +1966,7 @@ export default function CommunityFeedSection({
           <form
             onSubmit={handleSaveEdit}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-[#12141c] text-white rounded-2xl p-4 space-y-3 shadow-2xl"
+            className="w-full max-w-md bg-app-surface text-white rounded-2xl p-4 space-y-3 shadow-2xl"
           >
             <h3 className="text-sm font-black text-white">تعديل المنشور</h3>
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
@@ -1976,7 +1978,7 @@ export default function CommunityFeedSection({
                   className={`min-h-[32px] px-3 rounded-lg text-xs font-black whitespace-nowrap shrink-0 cursor-pointer ${
                     editCategory === cat.id
                       ? cat.activeClass
-                      : 'bg-[#1a1a24] text-neutral-300'
+                      : 'bg-app-surface-2 text-neutral-300'
                   }`}
                 >
                   {cat.label}
@@ -2024,7 +2026,7 @@ export default function CommunityFeedSection({
                 onBlur={() => setTimeout(() => setEditMentionToken(null), 160)}
                 rows={5}
                 dir="auto"
-                className="w-full resize-none bg-[#1a1a24] rounded-xl p-3 text-sm text-white placeholder:text-neutral-400 focus:outline-none focus:ring-1 focus:ring-purple-500"
+                className="w-full resize-none bg-app-surface-2 rounded-xl p-3 text-sm text-white placeholder:text-neutral-400 focus:outline-none focus:ring-1 focus:ring-purple-500"
               />
             </div>
             <label className="flex items-center gap-2 text-xs font-bold text-neutral-300 cursor-pointer">
@@ -2040,7 +2042,7 @@ export default function CommunityFeedSection({
               <button
                 type="button"
                 onClick={() => setEditingPost(null)}
-                className="px-4 py-2 rounded-xl bg-[#1a1a24] text-neutral-300 text-xs font-black cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-app-surface-2 text-neutral-300 text-xs font-black cursor-pointer"
               >
                 إلغاء
               </button>
@@ -2064,7 +2066,7 @@ export default function CommunityFeedSection({
           onClick={() => setBlockedModalOpen(false)}
         >
           <div
-            className="w-full max-w-sm bg-[#12141c] text-white rounded-2xl p-4 space-y-3 shadow-2xl"
+            className="w-full max-w-sm bg-app-surface text-white rounded-2xl p-4 space-y-3 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -2090,7 +2092,7 @@ export default function CommunityFeedSection({
                 {blockedUsers.map((bu) => (
                   <div
                     key={bu.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#1a1a24]"
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-app-surface-2"
                   >
                     <span className="text-xs font-bold text-white truncate">
                       {bu.displayName || `عضو (${bu.id.slice(0, 6)})`}
@@ -2118,7 +2120,7 @@ export default function CommunityFeedSection({
           onClick={() => setReportTarget(null)}
         >
           <div
-            className="w-full max-w-sm bg-[#12141c] text-white rounded-2xl p-4 space-y-3 shadow-2xl"
+            className="w-full max-w-sm bg-app-surface text-white rounded-2xl p-4 space-y-3 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-sm font-black text-white">
@@ -2129,13 +2131,13 @@ export default function CommunityFeedSection({
               onChange={(e) => setReportReason(e.target.value.slice(0, 400))}
               rows={3}
               placeholder="اذكر سبب الإبلاغ (حرق غير محجوب، سبام، إساءة...)"
-              className="w-full resize-none bg-[#1a1a24] rounded-xl p-2.5 text-xs text-white placeholder:text-neutral-400 focus:outline-none focus:ring-1 focus:ring-rose-500"
+              className="w-full resize-none bg-app-surface-2 rounded-xl p-2.5 text-xs text-white placeholder:text-neutral-400 focus:outline-none focus:ring-1 focus:ring-rose-500"
             />
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setReportTarget(null)}
-                className="px-4 py-2 rounded-xl bg-[#1a1a24] text-neutral-300 text-xs font-black cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-app-surface-2 text-neutral-300 text-xs font-black cursor-pointer"
               >
                 إلغاء
               </button>

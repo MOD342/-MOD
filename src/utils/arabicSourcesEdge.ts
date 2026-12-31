@@ -139,7 +139,7 @@ export const getStarDimaOrigin = () => getPrimarySourceOrigin('stardima', STARDI
 
 function inferArabicSourceId(urlOrHost: string): string {
   const h = (urlOrHost || '').toLowerCase();
-  if (h.includes('animee4up') || h.includes('anime4up') || h.includes('zby630s') || h.includes('yxqyziq') || h.includes('xnvnex4')) return 'anime4up';
+  if (h.includes('animee4up') || h.includes('anime4up') || h.includes('zldct67') || h.includes('zby630s') || h.includes('yxqyziq') || h.includes('xnvnex4')) return 'anime4up';
   if (h.includes('animenest')) return 'animenest';
   if (h.includes('animetna')) return 'animetna';
   if (h.includes('ristoanime')) return 'ristoanime';

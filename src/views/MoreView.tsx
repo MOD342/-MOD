@@ -302,7 +302,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
             initial={{ opacity: 0, y: 8 }} 
             animate={{ opacity: 1, y: 0 }} 
             exit={{ opacity: 0, y: -8 }}
-            className="bg-[#111115] rounded-2xl p-4 flex items-center justify-between gap-3 shadow-lg"
+            className="bg-app-surface rounded-2xl p-4 flex items-center justify-between gap-3 shadow-lg"
             id="user_anonymous_welcome"
           >
             <div className="flex items-center gap-3 min-w-0">
@@ -370,7 +370,7 @@ export default function MoreView({ onNavigate }: MoreViewProps) {
                           onNavigate(item.id);
                         }
                       }}
-                      className="group relative overflow-hidden min-h-[92px] bg-[#161620] hover:bg-[#1e1e2b] rounded-2xl py-2 px-2 flex flex-col items-center justify-between gap-1 transition-all duration-200 active:scale-95 cursor-pointer"
+                      className="group relative overflow-hidden min-h-[92px] bg-app-surface-2 hover:bg-app-surface-2 rounded-2xl py-2 px-2 flex flex-col items-center justify-between gap-1 transition-all duration-200 active:scale-95 cursor-pointer"
                       id={`btn_more_menu_${item.id}`}
                     >
                       <div

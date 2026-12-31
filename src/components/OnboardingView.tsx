@@ -126,7 +126,7 @@ export default function OnboardingView({ onComplete }: OnboardingViewProps) {
 
   return (
     <div
-      className="fixed inset-0 z-[99990] bg-[#060608] text-white flex flex-col justify-between overflow-y-auto overflow-x-hidden select-none font-sans transition-colors duration-300"
+      className="fixed inset-0 z-[99990] bg-app-canvas text-white flex flex-col justify-between overflow-y-auto overflow-x-hidden select-none font-sans transition-colors duration-300"
       style={{
         paddingTop: 'calc(var(--safe-top, 0px) + 0.75rem)',
         paddingBottom: 'calc(var(--safe-bottom, 0px) + 1rem)',
@@ -334,8 +334,8 @@ export default function OnboardingView({ onComplete }: OnboardingViewProps) {
                       onClick={() => setThemeMode(opt.id)}
                       className={`group rounded-2xl p-3.5 sm:p-4 text-right border transition-all cursor-pointer flex flex-col justify-between gap-3.5 min-h-[156px] ${
                         isSelected
-                          ? 'bg-[#181822] border-[#FF1744] ring-2 ring-[#FF1744]/35 shadow-lg'
-                          : 'bg-[#101016] border-white/10 hover:border-white/25'
+                          ? 'bg-app-surface-2 border-[#FF1744] ring-2 ring-[#FF1744]/35 shadow-lg'
+                          : 'bg-app-surface border-white/10 hover:border-white/25'
                       }`}
                     >
                       {/* Animated Mini UI Swatch Preview */}
@@ -436,8 +436,8 @@ export default function OnboardingView({ onComplete }: OnboardingViewProps) {
                   onClick={() => setSelectedHome('anime')}
                   className={`group rounded-3xl overflow-hidden text-right border transition-all cursor-pointer flex flex-col ${
                     selectedHome === 'anime'
-                      ? 'bg-[#181822] border-[#FF1744] ring-2 ring-[#FF1744]/40 shadow-2xl'
-                      : 'bg-[#101016] border-white/10 hover:border-white/25'
+                      ? 'bg-app-surface-2 border-[#FF1744] ring-2 ring-[#FF1744]/40 shadow-2xl'
+                      : 'bg-app-surface border-white/10 hover:border-white/25'
                   }`}
                 >
                   <div className="theme-keep-dark relative w-full aspect-[4/3] sm:aspect-[16/10] bg-neutral-900 overflow-hidden">
@@ -491,8 +491,8 @@ export default function OnboardingView({ onComplete }: OnboardingViewProps) {
                   onClick={() => setSelectedHome('manga')}
                   className={`group rounded-3xl overflow-hidden text-right border transition-all cursor-pointer flex flex-col ${
                     selectedHome === 'manga'
-                      ? 'bg-[#181822] border-amber-500 ring-2 ring-amber-500/40 shadow-2xl'
-                      : 'bg-[#101016] border-white/10 hover:border-white/25'
+                      ? 'bg-app-surface-2 border-amber-500 ring-2 ring-amber-500/40 shadow-2xl'
+                      : 'bg-app-surface border-white/10 hover:border-white/25'
                   }`}
                 >
                   <div className="theme-keep-dark relative w-full aspect-[4/3] sm:aspect-[16/10] bg-neutral-900 overflow-hidden">
@@ -550,7 +550,7 @@ export default function OnboardingView({ onComplete }: OnboardingViewProps) {
             <button
               type="button"
               onClick={() => goToStep((step - 1) as 0 | 1)}
-              className="min-h-[48px] px-5 py-2.5 rounded-2xl bg-[#101016] hover:bg-[#181822] border border-white/10 text-sm font-black text-white inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[48px] px-5 py-2.5 rounded-2xl bg-app-surface hover:bg-app-surface-2 border border-white/10 text-sm font-black text-white inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ChevronRight size={18} />
               <span>السابق</span>

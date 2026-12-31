@@ -122,7 +122,7 @@ export const AdminCommunityTab: React.FC = () => {
         {workspace === 'community' && (
           <div className="space-y-5">
             {/* Sub-Tabs Selector */}
-            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar bg-[#121215] p-1.5 rounded-2xl">
+            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar bg-app-surface p-1.5 rounded-2xl">
               <button
                 type="button"
                 onClick={() => setCommSubTab('members')}
@@ -176,7 +176,7 @@ export const AdminCommunityTab: React.FC = () => {
 
             {/* SUB-TAB 3.1: MEMBERS DIRECTORY */}
             {commSubTab === 'members' && (
-              <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
+              <div className="bg-app-surface rounded-2xl p-5 space-y-4">
                 {/* Search & Filters */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className="relative">
@@ -630,7 +630,7 @@ export const AdminCommunityTab: React.FC = () => {
             {commSubTab === 'roles' && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 {/* Assign Role Card */}
-                <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
+                <div className="bg-app-surface rounded-2xl p-5 space-y-4">
                   <div>
                     <h2 className="text-sm font-black text-white">تعيين أو تعديل رتبة عضو</h2>
                     <p className="text-[11px] text-zinc-400 mt-0.5">ترقية عضو إلى مشرف أو مدير أو سحب الرتبة</p>
@@ -713,7 +713,7 @@ export const AdminCommunityTab: React.FC = () => {
                 </div>
 
                 {/* Current Staff List */}
-                <div className="bg-[#121215] rounded-2xl p-5 space-y-4">
+                <div className="bg-app-surface rounded-2xl p-5 space-y-4">
                   <div>
                     <h2 className="text-sm font-black text-white">طاقم الإشراف الحالي</h2>
                     <p className="text-[11px] text-zinc-400 mt-0.5">التحكم في الصلاحيات الفرعية أو إعفاء المشرفين</p>
@@ -896,7 +896,7 @@ export const AdminCommunityTab: React.FC = () => {
                 }
               };
               return (
-                <div className="bg-[#121215] rounded-2xl p-4 sm:p-5 space-y-5">
+                <div className="bg-app-surface rounded-2xl p-4 sm:p-5 space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
                     <div>
                       <h2 className="text-sm font-black text-white flex items-center gap-2">
@@ -1065,7 +1065,7 @@ export const AdminCommunityTab: React.FC = () => {
             {commSubTab === 'promos' && (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 {/* Create Promo Code + Active Codes List */}
-                <div className="lg:col-span-2 bg-[#121215] rounded-2xl p-5 space-y-5">
+                <div className="lg:col-span-2 bg-app-surface rounded-2xl p-5 space-y-5">
                   <div className="border-b border-zinc-800/80 pb-3">
                     <h2 className="text-sm font-black text-white flex items-center gap-2">
                       <Ticket size={16} className="text-amber-400" />
@@ -1192,7 +1192,7 @@ export const AdminCommunityTab: React.FC = () => {
                 </div>
 
                 {/* Mass Grant Card */}
-                <div className="bg-[#121215] rounded-2xl p-5 space-y-4 h-fit">
+                <div className="bg-app-surface rounded-2xl p-5 space-y-4 h-fit">
                   <div className="border-b border-zinc-800/80 pb-3">
                     <h3 className="text-sm font-black text-white flex items-center gap-2">
                       <Gift size={16} className="text-[#FF1744]" />

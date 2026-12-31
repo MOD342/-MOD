@@ -265,7 +265,7 @@ export function AppLayout({
                       sizeClass="w-8 h-8"
                       imageStyle={navAvatarItem?.imageStyle || ''}
                       alt="Profile"
-                      backdropClass="bg-[#07070b]"
+                      backdropClass="bg-app-canvas"
                       fallbackBorderClass="border border-purple-500/40"
                       compact
                     />
@@ -366,7 +366,7 @@ export function AppLayout({
                     sizeClass={isCompactSideRail ? 'w-8 h-8' : 'w-9 h-9'}
                     imageStyle={navAvatarItem?.imageStyle || ''}
                     alt="Profile"
-                    backdropClass="bg-[#07070b]"
+                    backdropClass="bg-app-canvas"
                     fallbackBorderClass="border border-purple-500/40"
                     compact
                   />

@@ -381,7 +381,7 @@ export default function CommunityPostComposerModal({
         <form
           onSubmit={handleSubmit}
           onClick={(e) => e.stopPropagation()}
-          className="w-full sm:max-w-xl max-h-[90vh] bg-[#12141c] text-white rounded-t-3xl sm:rounded-3xl border border-white/10 shadow-2xl flex flex-col overflow-hidden"
+          className="w-full sm:max-w-xl max-h-[90vh] bg-app-surface text-white rounded-t-3xl sm:rounded-3xl border border-white/10 shadow-2xl flex flex-col overflow-hidden"
         >
           <div className="flex items-center justify-between px-4 py-3.5 border-b border-white/10 shrink-0">
             <h2 className="text-base font-black text-white">منشور جديد في المجتمع</h2>
@@ -389,7 +389,7 @@ export default function CommunityPostComposerModal({
               type="button"
               onClick={resetAndClose}
               aria-label="إغلاق"
-              className="w-9 h-9 rounded-xl bg-[#1a1a24] hover:bg-rose-600/20 text-neutral-300 hover:text-rose-500 flex items-center justify-center transition cursor-pointer"
+              className="w-9 h-9 rounded-xl bg-app-surface-2 hover:bg-rose-600/20 text-neutral-300 hover:text-rose-500 flex items-center justify-center transition cursor-pointer"
             >
               <X size={18} />
             </button>
@@ -409,7 +409,7 @@ export default function CommunityPostComposerModal({
                       className={`min-h-[34px] px-3 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer shrink-0 ${
                         active
                           ? `${cat.activeClass} shadow-sm`
-                          : 'bg-[#1a1a24] text-neutral-300 hover:text-white'
+                          : 'bg-app-surface-2 text-neutral-300 hover:text-white'
                       }`}
                     >
                       {cat.label}
@@ -417,7 +417,7 @@ export default function CommunityPostComposerModal({
                   );
                 })}
               </div>
-              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#181b26] border border-white/5 text-[11px] font-bold text-neutral-300">
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-app-surface-2 border border-white/5 text-[11px] font-bold text-neutral-300">
                 <span>{templateMeta.hint}</span>
                 <span className="text-purple-400 font-black shrink-0">{templateMeta.badge}</span>
               </div>
@@ -461,7 +461,7 @@ export default function CommunityPostComposerModal({
                         ? 'مثال: سر القوة الحقيقية في المشهد الأخير'
                         : 'مثال: هل تحولت النهاية إلى نقطة قوة أم ضعف؟'
                     }
-                    className="w-full bg-[#1a1a24] border border-white/10 focus:border-purple-500 rounded-2xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none"
+                    className="w-full bg-app-surface-2 border border-white/10 focus:border-purple-500 rounded-2xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none"
                   />
                 </div>
               )}
@@ -489,7 +489,7 @@ export default function CommunityPostComposerModal({
                             className={`h-9 rounded-xl text-xs font-black transition cursor-pointer border ${
                               active
                                 ? 'bg-amber-500 border-amber-400 text-neutral-950 shadow-sm'
-                                : 'bg-[#1a1a24] border-white/10 text-neutral-300 hover:border-amber-500/50 hover:text-white'
+                                : 'bg-app-surface-2 border-white/10 text-neutral-300 hover:border-amber-500/50 hover:text-white'
                             }`}
                           >
                             {num}
@@ -508,7 +508,7 @@ export default function CommunityPostComposerModal({
                         rows={3}
                         dir="auto"
                         placeholder="مثال: الإخراج، تطور الشخصيات، الموسيقى..."
-                        className="w-full resize-none bg-[#1a1a24] border border-white/10 focus:border-emerald-500 rounded-2xl p-3 text-xs text-white placeholder:text-neutral-500 focus:outline-none leading-relaxed"
+                        className="w-full resize-none bg-app-surface-2 border border-white/10 focus:border-emerald-500 rounded-2xl p-3 text-xs text-white placeholder:text-neutral-500 focus:outline-none leading-relaxed"
                       />
                     </div>
                     <div className="space-y-1">
@@ -519,7 +519,7 @@ export default function CommunityPostComposerModal({
                         rows={3}
                         dir="auto"
                         placeholder="مثال: بطء البداية، حشو بعض الحلقات..."
-                        className="w-full resize-none bg-[#1a1a24] border border-white/10 focus:border-rose-500 rounded-2xl p-3 text-xs text-white placeholder:text-neutral-500 focus:outline-none leading-relaxed"
+                        className="w-full resize-none bg-app-surface-2 border border-white/10 focus:border-rose-500 rounded-2xl p-3 text-xs text-white placeholder:text-neutral-500 focus:outline-none leading-relaxed"
                       />
                     </div>
                   </div>
@@ -535,7 +535,7 @@ export default function CommunityPostComposerModal({
                     onChange={(e) => setDraft((prev) => ({ ...prev, extra: e.target.value.slice(0, 180) }))}
                     dir="auto"
                     placeholder="مثال: محبي الغموض النفسي والإيقاع السريع"
-                    className="w-full bg-[#1a1a24] border border-white/10 focus:border-purple-500 rounded-2xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none"
+                    className="w-full bg-app-surface-2 border border-white/10 focus:border-purple-500 rounded-2xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none"
                   />
                 </div>
               )}
@@ -580,7 +580,7 @@ export default function CommunityPostComposerModal({
                   rows={category === 'review' ? 3 : 4}
                   dir="auto"
                   placeholder={primaryPlaceholder}
-                  className="w-full resize-none bg-[#1a1a24] border border-white/10 focus:border-purple-500 rounded-2xl p-3 text-sm text-white placeholder:text-neutral-500 focus:outline-none leading-relaxed"
+                  className="w-full resize-none bg-app-surface-2 border border-white/10 focus:border-purple-500 rounded-2xl p-3 text-sm text-white placeholder:text-neutral-500 focus:outline-none leading-relaxed"
                 />
               </div>
 
@@ -601,7 +601,7 @@ export default function CommunityPostComposerModal({
                         ? 'اذكر المشاهد أو الحوارات التي تدعم نظريتك...'
                         : 'مثال: برأيكم من الشخصية التي تستحق الفوز؟'
                     }
-                    className="w-full resize-none bg-[#1a1a24] border border-white/10 focus:border-purple-500 rounded-2xl p-3 text-xs text-white placeholder:text-neutral-500 focus:outline-none leading-relaxed"
+                    className="w-full resize-none bg-app-surface-2 border border-white/10 focus:border-purple-500 rounded-2xl p-3 text-xs text-white placeholder:text-neutral-500 focus:outline-none leading-relaxed"
                   />
                 </div>
               )}
@@ -616,7 +616,7 @@ export default function CommunityPostComposerModal({
 
             {/* بطاقة العمل المرفق */}
             {linkedWork && (
-              <div className="flex items-center gap-3 p-2.5 rounded-2xl bg-[#1a1a24] border border-purple-500/30">
+              <div className="flex items-center gap-3 p-2.5 rounded-2xl bg-app-surface-2 border border-purple-500/30">
                 <div className="w-12 h-16 rounded-xl overflow-hidden bg-neutral-900 shrink-0">
                   {linkedWork.posterUrl && (
                     <img
@@ -693,7 +693,7 @@ export default function CommunityPostComposerModal({
 
             {/* منشئ التصويت */}
             {showPoll && (
-              <div className="p-3 rounded-2xl bg-[#1a1a24] border border-white/10 space-y-2">
+              <div className="p-3 rounded-2xl bg-app-surface-2 border border-white/10 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-black text-white flex items-center gap-1.5">
                     <BarChart3 size={14} className="text-purple-500" />
@@ -720,7 +720,7 @@ export default function CommunityPostComposerModal({
                         setPollOptions((prev) => prev.map((x, i) => (i === idx ? val : x)));
                       }}
                       placeholder={`الخيار ${idx + 1}`}
-                      className="flex-1 bg-[#12141c] border border-white/10 focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-white placeholder:text-neutral-400 focus:outline-none"
+                      className="flex-1 bg-app-surface border border-white/10 focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-white placeholder:text-neutral-400 focus:outline-none"
                     />
                     {pollOptions.length > 2 && (
                       <button
@@ -751,7 +751,7 @@ export default function CommunityPostComposerModal({
               <button
                 type="button"
                 onClick={() => setPickerOpen(true)}
-                className="min-h-[38px] px-3 rounded-xl bg-[#1a1a24] hover:bg-purple-600/15 border border-white/10 text-xs font-black text-white flex items-center gap-1.5 transition cursor-pointer"
+                className="min-h-[38px] px-3 rounded-xl bg-app-surface-2 hover:bg-purple-600/15 border border-white/10 text-xs font-black text-white flex items-center gap-1.5 transition cursor-pointer"
               >
                 <Sparkles size={14} className="text-purple-500" />
                 <span>{linkedWork ? 'تغيير العمل' : 'إرفاق عمل'}</span>
@@ -761,7 +761,7 @@ export default function CommunityPostComposerModal({
                 type="button"
                 disabled={compressingImage || images.length >= MAX_POST_IMAGES}
                 onClick={() => fileInputRef.current?.click()}
-                className="min-h-[38px] px-3 rounded-xl bg-[#1a1a24] hover:bg-sky-600/15 border border-white/10 text-xs font-black text-white flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                className="min-h-[38px] px-3 rounded-xl bg-app-surface-2 hover:bg-sky-600/15 border border-white/10 text-xs font-black text-white flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
               >
                 {compressingImage ? (
                   <Loader2 size={14} className="animate-spin text-sky-500" />
@@ -789,7 +789,7 @@ export default function CommunityPostComposerModal({
                 className={`min-h-[38px] px-3 rounded-xl border text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
                   showPoll
                     ? 'bg-purple-600 border-purple-600 text-white'
-                    : 'bg-[#1a1a24] border-white/10 text-white hover:bg-purple-600/15'
+                    : 'bg-app-surface-2 border-white/10 text-white hover:bg-purple-600/15'
                 }`}
               >
                 <BarChart3 size={14} />
@@ -802,7 +802,7 @@ export default function CommunityPostComposerModal({
                 className={`min-h-[38px] px-3 rounded-xl border text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
                   isSpoiler
                     ? 'bg-rose-600 border-rose-600 text-white'
-                    : 'bg-[#1a1a24] border-white/10 text-white hover:bg-rose-600/15'
+                    : 'bg-app-surface-2 border-white/10 text-white hover:bg-rose-600/15'
                 }`}
               >
                 <EyeOff size={14} />
@@ -818,11 +818,11 @@ export default function CommunityPostComposerModal({
             )}
           </div>
 
-          <div className="px-4 py-3 border-t border-white/10 flex items-center justify-end gap-2 shrink-0 bg-[#12141c]">
+          <div className="px-4 py-3 border-t border-white/10 flex items-center justify-end gap-2 shrink-0 bg-app-surface">
             <button
               type="button"
               onClick={resetAndClose}
-              className="min-h-[42px] px-4 rounded-xl bg-[#1a1a24] text-neutral-300 hover:text-white text-xs font-black cursor-pointer transition"
+              className="min-h-[42px] px-4 rounded-xl bg-app-surface-2 text-neutral-300 hover:text-white text-xs font-black cursor-pointer transition"
             >
               إلغاء
             </button>

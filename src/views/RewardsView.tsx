@@ -906,8 +906,8 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
 
   if (!user) {
     return (
-      <div className="bg-[#09090b] min-h-screen text-white flex items-center justify-center p-4">
-        <div className="text-center p-8 bg-[#121215] rounded-3xl max-w-md w-full">
+      <div className="bg-app-canvas min-h-screen text-white flex items-center justify-center p-4">
+        <div className="text-center p-8 bg-app-surface rounded-3xl max-w-md w-full">
           <Lock size={42} className="mx-auto mb-3 text-neutral-500" />
           <p className="text-sm font-black text-neutral-300">
             سجّل الدخول لمتابعة رصيد الكوينز والمهام والمواسم المستمرة والإنجازات.
@@ -932,7 +932,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="min-h-[var(--vv-height,100dvh)] bg-[#09090b] text-white pb-24 font-sans select-none"
+      className="min-h-[var(--vv-height,100dvh)] bg-app-canvas text-white pb-24 font-sans select-none"
     >
       <ViewportPortal>
         <AnimatePresence>
@@ -1180,7 +1180,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                 exit={{ opacity: 0, y: -12 }}
                 className="space-y-5"
               >
-                <div className="bg-[#121215] rounded-3xl p-5 space-y-5">
+                <div className="bg-app-surface rounded-3xl p-5 space-y-5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/5 pb-4">
                     <div>
                       <h2 className="text-base md:text-lg font-black text-white flex items-center gap-2">
@@ -1421,7 +1421,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                     className={`rounded-3xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
                       todayStats.dailyBonusClaimed
                         ? 'bg-black/35 opacity-60' : canClaimDailyBonus
-                        ? 'bg-amber-500/10 border-amber-500/40' : 'bg-[#121215]'}`}
+                        ? 'bg-amber-500/10 border-amber-500/40' : 'bg-app-surface'}`}
                   >
                     <div className="flex items-center gap-3">
                       <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
@@ -1473,7 +1473,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                           className={`p-4 rounded-2xl flex items-center justify-between gap-3 ${
                             quest.isClaimed
                               ? 'bg-[#121215]/50 opacity-55' : canClaim
-                              ? 'bg-[#121b15] border-emerald-500/35' : 'bg-[#121215]'}`}
+                              ? 'bg-[#121b15] border-emerald-500/35' : 'bg-app-surface'}`}
                         >
                           <div className="flex items-start gap-3 min-w-0 flex-1">
                             <div
@@ -1571,7 +1571,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                           className={`p-4 rounded-2xl flex items-center justify-between gap-3 ${
                             wq.isClaimed
                               ? 'bg-[#121215]/50 opacity-55' : canClaim
-                              ? 'bg-[#121622] border-blue-500/40' : 'bg-[#121215]'}`}
+                              ? 'bg-[#121622] border-blue-500/40' : 'bg-app-surface'}`}
                         >
                           <div className="flex items-start gap-3 min-w-0 flex-1">
                             <div className="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center shrink-0">
@@ -1767,7 +1767,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                           className={`p-4 rounded-2xl flex items-center justify-between gap-3 ${
                             isClaimed
                               ? 'bg-[#121215]/50 opacity-55' : canClaim
-                              ? 'bg-[#191522] border-amber-500/40' : 'bg-[#121215]'}`}
+                              ? 'bg-[#191522] border-amber-500/40' : 'bg-app-surface'}`}
                         >
                           <div className="flex items-start gap-3 min-w-0 flex-1">
                             <div
@@ -1979,7 +1979,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                   <div className="flex justify-center pt-2">
                     <button
                       onClick={() => setAchLimit((prev) => prev + 40)}
-                      className="min-h-[44px] px-6 rounded-xl bg-[#121215] hover:bg-[#1a1a20] text-xs font-black text-white cursor-pointer"
+                      className="min-h-[44px] px-6 rounded-xl bg-app-surface hover:bg-app-surface-2 text-xs font-black text-white cursor-pointer"
                     >
                       عرض المزيد ({filteredAchievements.length - achLimit}+)
                     </button>

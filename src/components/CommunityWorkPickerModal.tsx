@@ -102,7 +102,7 @@ export default function CommunityWorkPickerModal({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-lg max-h-[85vh] bg-[#12141c] text-white rounded-t-3xl sm:rounded-3xl border border-white/10 shadow-2xl flex flex-col overflow-hidden"
+        className="w-full sm:max-w-lg max-h-[85vh] bg-app-surface text-white rounded-t-3xl sm:rounded-3xl border border-white/10 shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3.5 border-b border-white/10 shrink-0">
@@ -111,14 +111,14 @@ export default function CommunityWorkPickerModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق"
-            className="w-9 h-9 rounded-xl bg-[#1a1a24] hover:bg-rose-600/20 text-neutral-300 hover:text-rose-500 flex items-center justify-center transition cursor-pointer"
+            className="w-9 h-9 rounded-xl bg-app-surface-2 hover:bg-rose-600/20 text-neutral-300 hover:text-rose-500 flex items-center justify-center transition cursor-pointer"
           >
             <X size={18} />
           </button>
         </div>
 
         <div className="p-3.5 space-y-2.5 border-b border-white/10 shrink-0">
-          <div className="grid grid-cols-2 gap-1.5 bg-[#1a1a24] p-1 rounded-xl">
+          <div className="grid grid-cols-2 gap-1.5 bg-app-surface-2 p-1 rounded-xl">
             <button
               type="button"
               onClick={() => setTab('anime')}
@@ -156,7 +156,7 @@ export default function CommunityWorkPickerModal({
                   : 'ابحث عن مانجا أو مانهوا (مثال: Solo Leveling)...'
               }
               autoFocus
-              className="w-full bg-[#1a1a24] border border-white/10 focus:border-purple-500 rounded-xl py-2.5 pr-10 pl-9 text-xs sm:text-sm text-white placeholder:text-neutral-400 focus:outline-none transition"
+              className="w-full bg-app-surface-2 border border-white/10 focus:border-purple-500 rounded-xl py-2.5 pr-10 pl-9 text-xs sm:text-sm text-white placeholder:text-neutral-400 focus:outline-none transition"
             />
             <Search
               size={15}
@@ -195,7 +195,7 @@ export default function CommunityWorkPickerModal({
                   onSelect(work);
                   onClose();
                 }}
-                className="w-full flex items-center gap-3 p-2 rounded-2xl bg-[#1a1a24] hover:bg-purple-600/15 border border-transparent hover:border-purple-500/40 text-right transition cursor-pointer"
+                className="w-full flex items-center gap-3 p-2 rounded-2xl bg-app-surface-2 hover:bg-purple-600/15 border border-transparent hover:border-purple-500/40 text-right transition cursor-pointer"
               >
                 <div className="w-12 h-16 rounded-xl overflow-hidden bg-neutral-900 shrink-0">
                   {work.posterUrl ? (
