@@ -31,6 +31,8 @@ import SourcesDiagnosticsPanel from '../components/SourcesDiagnosticsPanel';
 import { clientCache } from '../utils/clientCache';
 import { STORE_ITEMS } from '../data/storeItems';
 import { rawNativeFetch, isRunningInAPKOrExternalShell } from '../main';
+import { checkSystemPermissionsStatus } from '../utils/systemPermissions';
+import { checkSystemPermissionsStatus } from '../utils/systemPermissions';
 import {
   clearCustomApiHostOverride,
   getConfiguredEnvApiUrl,
@@ -799,7 +801,8 @@ export default function DiagnosticsView({
       latency: Date.now() - tUp,
       details:
         directLines.join('\n') +
-        `\n💡 إذا عملت هنا وفشلت في الخادم، فالمشكلة حظر IP على الاستضافة (مثل Cloudflare) وليس من جهازك.`,
+        `\n💡 إذا عملت هنا وفشلت في الخادم، فالمشكلة حظر IP على الاستضافة (مثل Cloudflare) وليس من جهازك.` +
+        `\nℹ️ قد يُظهر MangaDex 403 في فحص المتصفح المباشر لمنع ترويسة User-Agent المخصصة، لكنه يعمل عبر CapacitorHttp والخادم.`,
     });
 
     // 12. Admin Sources Registry Health Probe
@@ -823,17 +826,21 @@ export default function DiagnosticsView({
         const rows: any[] =
           shRes.json?.results || shRes.json?.data?.sources || shRes.json?.data?.results || shRes.json?.sources || [];
         const online = rows.filter((s) => s.ok || s.status === 'online' || s.healthy || s.reachable).length;
-        const lines = rows.slice(0, 14).map((s) => {
+        const lines = rows.slice(0, 20).map((s) => {
           const ok = s.ok || s.status === 'online' || s.healthy || s.reachable;
           const label = s.id || s.sourceId || s.name || 'source';
+          let host = '';
+          try {
+            if (s.origin) host = ` [${new URL(s.origin).hostname}]`;
+          } catch {}
           const statusTxt = s.status || (ok ? 'online' : 'unreachable');
           const lat = s.latencyMs ?? s.latency;
-          return `${ok ? '✅' : '❌'} ${label}: ${statusTxt} ${lat ? `(${lat}ms)` : ''} ${s.circuitOpen ? '[CIRCUIT OPEN]' : ''}`;
+          return `${ok ? '✅' : '❌'} ${label}${host}: ${statusTxt} ${lat ? `(${lat}ms)` : ''} ${s.circuitOpen ? '[CIRCUIT OPEN]' : ''}`;
         });
         setAndTrack('sources_health_admin', {
           status: rows.length === 0 ? 'warning' : online === rows.length ? 'success' : online > 0 ? 'warning' : 'failed',
           latency: shRes.latency,
-          details: `المصادر المتصلة: ${online}/${rows.length}\n${lines.join('\n')}`,
+          details: `المرايا المتصلة: ${online}/${rows.length}\n${lines.join('\n')}`,
         });
       }
     }
@@ -999,7 +1006,11 @@ export default function DiagnosticsView({
       safeRawFetchJson('/account-deletion', undefined, 8000),
     ]);
     const swSupport = typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
-    const notifPerm = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+    let notifPerm: string = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+    try {
+      const sysPerm = await checkSystemPermissionsStatus();
+      if (sysPerm?.notifications) notifPerm = sysPerm.notifications;
+    } catch {}
     const legalOk = pPriv.status === 200 && pTerms.status === 200 && pDel.status === 200;
     setAndTrack('legal_pwa_probe', {
       status: legalOk ? 'success' : 'warning',

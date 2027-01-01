@@ -4339,7 +4339,7 @@ export async function extractWitAnimeEpisodeServersEdge(
 ): Promise<EdgeSourceServer[]> {
   if (!isSourceEnabled('witanime') || isSourceCircuitOpen('witanime')) return [];
   const origins = getSourceOrigins('witanime', {
-    fallbackOrigins: ['https://witanime.xyz', 'https://witanime.cyou'],
+    fallbackOrigins: ['https://witanime.vip', 'https://witanime.cyou'],
   });
   if (origins.length === 0) return [];
 

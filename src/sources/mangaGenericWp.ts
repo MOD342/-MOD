@@ -132,7 +132,7 @@ function isValidMangaImageUrl(raw: string): boolean {
   if (!s || !/^https?:\/\//i.test(s)) return false;
   if (/data:image|base64/i.test(s)) return false;
   if (
-    /logo|avatar|discord|banner|favicon|spinner|loader|loading|placeholder|cover\.(?:png|jpg|webp)|icon|ads?|promo|telegram|whatsapp|donate|recruit|paypal/i.test(
+    /avatar|discord|favicon|spinner|loader|loading|placeholder|cover\.(?:png|jpg|webp)|telegram|whatsapp|donate|recruit|paypal|doubleclick|googlesyndication|adserver|(?:^|[\/_.-])(?:logo|banner|icons?|ads?|promo)(?:[\/_.-]|$)/i.test(
       s,
     )
   ) {

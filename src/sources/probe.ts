@@ -14,12 +14,18 @@ import {
   type SourceHealthProbeItem,
 } from './registry';
 
+const MODABLAJPLUS_ANON_KEY =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ5eXd1b3p2d2puaXhxcWh2eHBlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjUwMzQzMTYsImV4cCI6MjA4MDYxMDMxNn0.1qanm30qXBh-prN-klV9PWQZFByid9Q_smeXigLySVk';
+
 function buildProbeTargetUrl(source: SourceConfig, origin: string): string {
   if (source.adapter === 'mangadex_api') {
     return `${origin}/ping`;
   }
   if (source.adapter === 'azora_api') {
     return `${origin}/api/query?perPage=1`;
+  }
+  if (source.id === 'modablajplus' && origin.includes('supabase.co')) {
+    return `${origin}/rest/v1/animes?select=id&published=eq.true&limit=1`;
   }
   return `${origin}/`;
 }
@@ -51,18 +57,25 @@ async function probeSingleOrigin(
 
   try {
     const isMangaDex = source.adapter === 'mangadex_api';
+    const isModablajSupabase = source.id === 'modablajplus' && origin.includes('supabase.co');
     const headers: Record<string, string> = isMangaDex
       ? {
           'User-Agent': 'OtakuHub/1.0',
           Accept: 'application/json',
         }
-      : {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          Accept: 'text/html,application/json,*/*;q=0.8',
-          'Accept-Language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
-          Referer: source.referer || `${origin}/`,
-        };
+      : isModablajSupabase
+        ? {
+            Accept: 'application/json',
+            apikey: MODABLAJPLUS_ANON_KEY,
+            Authorization: `Bearer ${MODABLAJPLUS_ANON_KEY}`,
+          }
+        : {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            Accept: 'text/html,application/json,*/*;q=0.8',
+            'Accept-Language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
+            Referer: source.referer || `${origin}/`,
+          };
     const res = await fetch(targetUrl, {
       method: 'GET',
       redirect: 'follow',

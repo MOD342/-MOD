@@ -183,13 +183,13 @@ function countWatchAndDownloadFromHtml(html: string): { watch: number; download:
 
   for (const m of normalized.matchAll(/<(?:iframe|source)\b[^>]*src=["']((?:https?:)?\/\/[^"']+)["']/gi)) {
     const u = normUrl(m[1]);
-    if (!u || /googletagmanager|facebook\.com|disqus|ads|recaptcha|cloudflare/i.test(u)) continue;
+    if (!u || /googletagmanager|facebook\.com|disqus|doubleclick|googlesyndication|adserver|recaptcha|cloudflare/i.test(u)) continue;
     watchUrls.add(u);
   }
   for (const m of normalized.matchAll(/data-(?:embed|link|url|src|server|video|watch)=["']([^"']+)["']/gi)) {
     const u = tryDecodeBase64Url(m[1]);
     if (!u || /^https?:\/\/[0-9a-f]{32,}\/?$/i.test(u)) continue;
-    if (/googletagmanager|facebook\.com|ads|gravatar|wp-content|fonts\.|gstatic/i.test(u)) continue;
+    if (/googletagmanager|facebook\.com|doubleclick|googlesyndication|adserver|gravatar|wp-content|fonts\.|gstatic/i.test(u)) continue;
     watchUrls.add(u);
   }
   // Next.js RSC JSON servers (e.g. AnimeNest: "name":"...","embedUrl":"https://...")
@@ -628,19 +628,44 @@ async function testMangaSourceDeep(source: SourceConfig, origin: string, timeout
           if (chRes.url && chRes.url.replace(/\/+$/, '') === sampleWorkUrl.replace(/\/+$/, '')) {
             continue;
           }
-          const markerIdx = ['reading-content', 'image_list', 'viewer-cnt', 'readerarea', 'id="all"']
-            .map((mk) => chRes.text.indexOf(mk))
+          const readerPatterns = [
+            /<(?:div|section|main)[^>]+class=["'][^"']*\breading-content\b[^"']*["']/i,
+            /<(?:div|section|main)[^>]+id=["'](?:readerarea|image_list|all)["']/i,
+            /<(?:div|section|main)[^>]+class=["'][^"']*\b(?:readerarea|viewer-cnt|image_list)\b[^"']*["']/i,
+          ];
+          const matchedPositions = readerPatterns
+            .map((re) => chRes.text.search(re))
             .filter((idx) => idx >= 0)
-            .sort((a, b) => a - b)[0];
-          const slice = markerIdx !== undefined ? chRes.text.slice(markerIdx, markerIdx + 160000) : chRes.text;
+            .sort((a, b) => a - b);
+          const markerIdx = matchedPositions[0];
+          const slice = markerIdx !== undefined ? chRes.text.slice(markerIdx, markerIdx + 180000) : chRes.text;
           const imgs = new Set<string>();
-          for (const im of slice.matchAll(/<img[^>]+(?:data-src|data-lazy-src|data-cfsrc|data-full-url|data-original|src)=["']([^"']+)["']/gi)) {
-            let s = im[1].trim();
-            if (!s || s.startsWith('data:')) continue;
+          const pickAttr = (tag: string, name: string): string => {
+            const re = new RegExp(`\\b${name}\\s*=\\s*["']([^"']+)["']`, 'i');
+            return tag.match(re)?.[1]?.trim() || '';
+          };
+          for (const im of slice.matchAll(/<img\b[^>]*>/gi)) {
+            const tag = im[0];
+            const candidates = [
+              pickAttr(tag, 'data-src'),
+              pickAttr(tag, 'data-lazy-src'),
+              pickAttr(tag, 'data-cfsrc'),
+              pickAttr(tag, 'data-full-url'),
+              pickAttr(tag, 'data-original'),
+              pickAttr(tag, 'src'),
+            ];
+            let s = candidates.find((c) => c && !c.startsWith('data:')) || '';
+            if (!s) continue;
             if (s.startsWith('//')) s = `https:${s}`;
             else if (s.startsWith('/')) s = `${r.finalOrigin || origin}${s}`;
             if (!/^https?:\/\//i.test(s)) continue;
-            if (/logo|avatar|discord|banner|favicon|spinner|loading|gravatar|ads|emoji|icon|teamx\.(?:png|jpg|webp)|\/images\/logo|cover\.(?:png|jpg|webp)/i.test(s)) continue;
+            if (
+              /avatar|discord|favicon|spinner|loading|gravatar|emoji|doubleclick|googlesyndication|adserver|teamx\.(?:png|jpg|webp)|\/images\/logo|cover\.(?:png|jpg|webp)|(?:^|[\/_.-])(?:logo|banner|icons?|ads?|promo)(?:[\/_.-]|$)/i.test(
+                s,
+              )
+            ) {
+              continue;
+            }
             imgs.add(s);
           }
           if (imgs.size > 0) {

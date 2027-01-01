@@ -9908,16 +9908,27 @@ export async function handleEdgeMangaPages(url: URL): Promise<Response> {
         ? await fetchSiteHtml(`${onmaOrigin}/manga/${encodeURIComponent(slug)}/${encodeURIComponent(chSlug)}`, 8500).catch(() => '')
         : '';
       if (html) {
+        const pickImgAttr = (tag: string, name: string): string =>
+          tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']+)["']`, 'i'))?.[1]?.trim() || '';
         const imgs: string[] = [];
-        const imgRe = /<img[^>]+(?:data-src|data-lazy-src|src)=["']([^"']+)["'][^>]*>/gi;
+        const imgRe = /<img\b[^>]*>/gi;
         let m: RegExpExecArray | null;
         while ((m = imgRe.exec(html)) !== null) {
-          const s = m[1].trim();
+          const tag = m[0];
+          const s =
+            [
+              pickImgAttr(tag, 'data-src'),
+              pickImgAttr(tag, 'data-lazy-src'),
+              pickImgAttr(tag, 'data-cfsrc'),
+              pickImgAttr(tag, 'data-full-url'),
+              pickImgAttr(tag, 'data-original'),
+              pickImgAttr(tag, 'src'),
+            ].find((c) => c && !c.startsWith('data:')) || '';
           if (
             s &&
             /^https?:\/\//i.test(s) &&
             /onma\.me\/uploads\/manga\//i.test(s) &&
-            !/logo|avatar|discord|banner|favicon|spinner|loading|cover\./i.test(s) &&
+            !/avatar|discord|favicon|spinner|loading|cover\.|(?:^|[\/_.-])(?:logo|banner)(?:[\/_.-]|$)/i.test(s) &&
             !imgs.includes(s)
           ) {
             imgs.push(s);
@@ -9940,18 +9951,34 @@ export async function handleEdgeMangaPages(url: URL): Promise<Response> {
         const encodeSeg = (seg: string) => {
           try { return encodeURIComponent(decodeURIComponent(seg)); } catch { return encodeURIComponent(seg); }
         };
+        const pickImgAttr = (tag: string, name: string): string =>
+          tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']+)["']`, 'i'))?.[1]?.trim() || '';
         const chPath = chSlug.split('/').filter(Boolean).map(encodeSeg).join('/');
         for (const baseHost of get3asqOrigins()) {
           const html = await fetchSiteHtml(`${baseHost}/manga/${encodeSeg(slug)}/${chPath}/`, 8500).catch(() => '');
           if (!html) continue;
           const imgs: string[] = [];
-          const rcStart = html.indexOf('reading-content');
-          const slice = rcStart >= 0 ? html.slice(rcStart, rcStart + 80000) : html;
-          const imgRe = /<img[^>]+(?:data-src|data-lazy-src|data-cfsrc|src)=["']([^"']+)["'][^>]*>/gi;
+          const rcStart = html.search(/<(?:div|section|main)[^>]+class=["'][^"']*\breading-content\b[^"']*["']/i);
+          const slice = rcStart >= 0 ? html.slice(rcStart, rcStart + 180000) : html;
+          const imgRe = /<img\b[^>]*>/gi;
           let m: RegExpExecArray | null;
           while ((m = imgRe.exec(slice)) !== null) {
-            const s = m[1].trim();
-            if (s && /^https?:\/\//i.test(s) && !/logo|avatar|discord|banner|favicon|spinner|loading/i.test(s) && !imgs.includes(s)) {
+            const tag = m[0];
+            const s =
+              [
+                pickImgAttr(tag, 'data-src'),
+                pickImgAttr(tag, 'data-lazy-src'),
+                pickImgAttr(tag, 'data-cfsrc'),
+                pickImgAttr(tag, 'data-full-url'),
+                pickImgAttr(tag, 'data-original'),
+                pickImgAttr(tag, 'src'),
+              ].find((c) => c && !c.startsWith('data:')) || '';
+            if (
+              s &&
+              /^https?:\/\//i.test(s) &&
+              !/avatar|discord|favicon|spinner|loading|(?:^|[\/_.-])(?:logo|banner)(?:[\/_.-]|$)/i.test(s) &&
+              !imgs.includes(s)
+            ) {
               imgs.push(s);
             }
           }
