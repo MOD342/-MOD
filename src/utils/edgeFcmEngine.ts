@@ -288,7 +288,7 @@ export async function sendFcmV1Message(
   const message: Record<string, any> = {
     ...(payload.token ? { token: payload.token } : { topic: payload.topic }),
     notification: {
-      title: String(payload.title || 'اوتاكو MOD').slice(0, 180),
+      title: String(payload.title || 'إشعار جديد').slice(0, 180),
       body: String(payload.body || '').slice(0, 800),
       ...(cleanImage ? { image: cleanImage } : {}),
     },
@@ -310,7 +310,7 @@ export async function sendFcmV1Message(
       },
     },
     data: {
-      title: String(payload.title || 'اوتاكو MOD').slice(0, 180),
+      title: String(payload.title || 'إشعار جديد').slice(0, 180),
       body: String(payload.body || '').slice(0, 800),
       channelId,
       iconUrl: `${publicOrigin}/app_icon.png`,
@@ -847,10 +847,10 @@ export async function runEdgePushCron(
     };
 
     for (const ep of episodesToSend) {
-      const notifTitle = ep.epStr ? `🔥 حلقة جديدة: ${ep.title}` : `🎬 حلقة متاحة الآن: ${ep.title}`;
+      const notifTitle = ep.title;
       const notifBody = ep.epStr
-        ? `نزلت الحلقة ${ep.epStr} الآن بجودة عالية — لا تفوّت الأحداث وافتح المشاهدة!`
-        : `تحديث جديد لحلقات "${ep.title}" متاح الآن على اوتاكو MOD.`;
+        ? `الحلقة ${ep.epStr} متوفرة الآن`
+        : 'حلقة جديدة متوفرة الآن';
 
       const res = await sendFcmV1Message(
         env,
@@ -891,12 +891,10 @@ export async function runEdgePushCron(
     }
 
     for (const mg of mangaToSend) {
-      const notifTitle = mg.chStr
-        ? `📖 فصل جديد (${mg.kindWord}): ${mg.title}`
-        : `📖 ${mg.kindWord} محدثة: ${mg.title}`;
+      const notifTitle = mg.title;
       const notifBody = mg.chStr
-        ? `توفر الفصل ${mg.chStr} الآن — افتح القارئ واستمتع بالمتابعة!`
-        : 'فصول جديدة وحماسية متاحة للقراءة الآن على اوتاكو MOD!';
+        ? `الفصل ${mg.chStr} متوفر الآن`
+        : 'فصل جديد متوفر الآن';
 
       const res = await sendFcmV1Message(
         env,

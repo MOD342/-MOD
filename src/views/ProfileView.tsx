@@ -479,7 +479,7 @@ export default function ProfileView({
 
         {/* Identity Header */}
         <div className={`relative ${avatarOverlapClass} pb-4 z-20 flex flex-col transition-all duration-300 ${
-          useTwoPaneProfile ? 'lg:col-span-5 xl:col-span-4 lg:sticky lg:top-4 lg:bg-[#07070b]/90 lg:rounded-2xl lg:p-4 lg:mt-4' : 'px-4'} ${
+          useTwoPaneProfile ? 'lg:col-span-5 xl:col-span-4 lg:sticky lg:top-4 lg:bg-app-canvas/90 lg:rounded-2xl lg:p-4 lg:mt-4' : 'px-4'} ${
           isCentered ? 'items-center text-center' : isLeft ? 'items-end text-left' : 'items-start text-right'}`}>
           {isCentered ? (
             <>
@@ -488,7 +488,7 @@ export default function ProfileView({
                 {/* Right side of circle (RTL start) */}
                 <div className="flex flex-col items-end justify-end pb-1 min-w-0">
                   {showHistory ? (
-                    <div className="inline-flex items-center gap-1.5 bg-[#09090d]/95 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-bold text-amber-400 tabular-nums max-w-full">
+                    <div className="inline-flex items-center gap-1.5 bg-app-canvas/95 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-bold text-amber-400 tabular-nums max-w-full">
                       <Trophy size={13} className="shrink-0" />
                       <span className="truncate">{userData?.coins || 0}</span>
                     </div>
@@ -529,7 +529,7 @@ export default function ProfileView({
                 {/* Left side of circle (RTL end) */}
                 <div className="flex flex-col items-start justify-end pb-1 min-w-0">
                   {showHistory ? (
-                    <div className="inline-flex items-center gap-1.5 bg-[#09090d]/95 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-bold text-rose-400 tabular-nums max-w-full">
+                    <div className="inline-flex items-center gap-1.5 bg-app-canvas/95 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-bold text-rose-400 tabular-nums max-w-full">
                       <Flame size={13} className="shrink-0" />
                       <span className="truncate">{userData?.streakDays || 0} يوم</span>
                     </div>
@@ -667,7 +667,7 @@ export default function ProfileView({
                 </div>
 
                 {showHistory && (
-                  <div className={`inline-flex items-center gap-2.5 bg-[#09090d]/95 rounded-xl px-2.5 py-1.5 text-[11px] font-bold tabular-nums ${
+                  <div className={`inline-flex items-center gap-2.5 bg-app-canvas/95 rounded-xl px-2.5 py-1.5 text-[11px] font-bold tabular-nums ${
                     isLeft ? 'mr-auto' : ''}`}>
                     <div className="flex items-center gap-1 text-amber-400">
                       <Trophy size={13} />
@@ -687,7 +687,7 @@ export default function ProfileView({
           {/* Clean Level XP Bar */}
           <div className="mt-3.5 w-full bg-app-canvas rounded-xl p-3 relative overflow-hidden">
             {!showHistory && (
-              <div className="absolute inset-0 bg-[#09090d]/95 backdrop-blur-sm z-30 flex items-center justify-center gap-1.5">
+              <div className="absolute inset-0 bg-app-canvas/95 backdrop-blur-sm z-30 flex items-center justify-center gap-1.5">
                 <Lock size={13} className="text-amber-400" />
                 <span className="text-neutral-300 font-bold text-[11px]">التقدم مخفي بناءً على رغبة المستخدم</span>
               </div>

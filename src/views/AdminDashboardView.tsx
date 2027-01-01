@@ -2452,7 +2452,7 @@ export default function AdminDashboardView({
     <div className="min-h-screen bg-app-canvas text-zinc-100 pb-24 font-sans" dir="rtl">
       {/* Top Command Bar */}
       <header
-        className="sticky top-0 z-40 bg-[#09090b]/95 backdrop-blur-md border-b border-zinc-800/80"
+        className="sticky top-0 z-40 bg-app-canvas/95 backdrop-blur-md border-b border-zinc-800/80"
         style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
       >
         <div className={`max-w-7xl mx-auto ${display.isCoverScreen ? 'px-3' : 'px-4 md:px-6'} min-h-[60px] py-2 flex items-center justify-between gap-2.5`}>

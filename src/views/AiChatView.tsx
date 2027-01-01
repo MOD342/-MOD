@@ -288,7 +288,7 @@ export default function AiChatView({
       dir="rtl"
     >
       {/* Clean Minimal Top Header */}
-      <header className="shrink-0 bg-[#0d0d11]/95 backdrop-blur-md border-b border-zinc-800/80 px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 z-30">
+      <header className="shrink-0 bg-app-surface/95 backdrop-blur-md border-b border-zinc-800/80 px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             id="chat_back_btn"

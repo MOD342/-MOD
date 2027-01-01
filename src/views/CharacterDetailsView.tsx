@@ -291,7 +291,7 @@ export default function CharacterDetailsView({
       {/* Sticky Top Header */}
       <header
         style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-        className="sticky top-0 z-30 bg-[#060608]/92 backdrop-blur-md border-b border-white/10"
+        className="sticky top-0 z-30 bg-app-canvas/92 backdrop-blur-md border-b border-white/10"
       >
         <div className="max-w-4xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">

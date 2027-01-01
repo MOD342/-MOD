@@ -259,7 +259,7 @@ export default function App() {
             ).slice(0, 96);
             void dispatchNativeSystemNotification({
               id: notif.metadata?.dedupeKey || notif.id,
-              title: notif.title || 'اوتاكو MOD',
+              title: notif.title || 'إشعار جديد',
               body: notif.body || '',
               imageUrl: notif.imageUrl,
               tag: osTag,
@@ -334,6 +334,10 @@ export default function App() {
                   if (seenIds.has(id)) return;
                   seenIds.add(id);
 
+                  const notifType = String(data.type || '').toLowerCase();
+                  if (notifType === 'episode' || notifType === 'anime' || notifType === 'manga') {
+                    return;
+                  }
                   if (isEphemeralSelfActivityNotification(data)) {
                     return;
                   }

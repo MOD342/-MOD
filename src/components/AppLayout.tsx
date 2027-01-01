@@ -161,7 +161,7 @@ export function AppLayout({
             paddingLeft: 'calc(var(--safe-left, 0px) + var(--tv-overscan-x, 28px))',
             paddingRight: 'calc(var(--safe-right, 0px) + var(--tv-overscan-x, 28px))',
           }}
-          className="sticky top-0 z-50 w-full bg-[#07070b]/95 backdrop-blur-xl border-b border-white/10 pb-3 shadow-2xl"
+          className="sticky top-0 z-50 w-full bg-app-canvas/95 backdrop-blur-md border-b border-white/10 pb-3 shadow-2xl"
         >
           <div className="app-shell-container flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 shrink-0">

@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   notificationsService,
   resolveNotificationTarget,
+  isReleaseAlertNotification,
   AppNotification,
 } from '../services/notificationsService';
 import { useAuth } from '../contexts/AuthContext';
@@ -35,7 +36,7 @@ export default function NotificationsModal({ onClose, onNavigate }: Notification
     // User specific
     if (user) {
        const userNotifs = await notificationsService.getUserNotifications(user.id);
-       allNotifs = [...allNotifs, ...userNotifs];
+       allNotifs = [...allNotifs, ...userNotifs.filter((n) => !isReleaseAlertNotification(n))];
     }
     
     // sort all by createdAt descending

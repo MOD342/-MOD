@@ -956,7 +956,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
       {/* Sticky Header */}
       <div
         style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-        className="sticky top-0 z-50 bg-[#09090b]/90 backdrop-blur-2xl border-b border-white/5 px-4 pb-3"
+        className="sticky top-0 z-50 bg-app-canvas/90 backdrop-blur-md border-b border-white/5 px-4 pb-3"
       >
         <div className="max-w-5xl mx-auto flex items-center justify-between pt-1.5 gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -1472,7 +1472,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                           key={quest.id}
                           className={`p-4 rounded-2xl flex items-center justify-between gap-3 ${
                             quest.isClaimed
-                              ? 'bg-[#121215]/50 opacity-55' : canClaim
+                              ? 'bg-app-surface/50 opacity-55' : canClaim
                               ? 'bg-[#121b15] border-emerald-500/35' : 'bg-app-surface'}`}
                         >
                           <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -1570,7 +1570,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                           key={wq.id}
                           className={`p-4 rounded-2xl flex items-center justify-between gap-3 ${
                             wq.isClaimed
-                              ? 'bg-[#121215]/50 opacity-55' : canClaim
+                              ? 'bg-app-surface/50 opacity-55' : canClaim
                               ? 'bg-[#121622] border-blue-500/40' : 'bg-app-surface'}`}
                         >
                           <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -1766,7 +1766,7 @@ export default function RewardsView({ onBack }: { onBack: () => void }) {
                           key={ms.id}
                           className={`p-4 rounded-2xl flex items-center justify-between gap-3 ${
                             isClaimed
-                              ? 'bg-[#121215]/50 opacity-55' : canClaim
+                              ? 'bg-app-surface/50 opacity-55' : canClaim
                               ? 'bg-[#191522] border-amber-500/40' : 'bg-app-surface'}`}
                         >
                           <div className="flex items-start gap-3 min-w-0 flex-1">

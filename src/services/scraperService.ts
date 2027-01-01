@@ -25,6 +25,7 @@ import {
   scoreTitleCandidateUnified,
 } from '../sources/titleMatcher';
 import { extractGlobalAnimeEpisodeServers } from '../sources/animeGlobalSubs';
+import { assessServerCoverage, deriveDownloadServersFromWatch } from '../utils/serverCoordination';
 import {
   fetchAnime4upRecentEpisodesEdge,
   fetchAnime4upDetailsEdge,
@@ -1693,7 +1694,8 @@ export class ScraperService {
 
         const maxOkEpReal = formattedEpisodes.reduce((m, ep) => Math.max(m, parseInt(String(ep.num || 0), 10) || 0), 0);
         const okHasEpGaps = maxOkEpReal > formattedEpisodes.length + 5;
-        if (formattedEpisodes.length > 0 && !okHasEpGaps) {
+        const isOngoingAnime = status === 'مستمر';
+        if (formattedEpisodes.length > 0 && !okHasEpGaps && !isOngoingAnime) {
           await this.setCache(cacheKey, okanimeResult, 30 * 60 * 1000);
           return okanimeResult;
         }
@@ -1720,39 +1722,63 @@ export class ScraperService {
           ? (shahiidDetails.episodes.length > a4uDetails.episodes.length ? shahiidDetails : a4uDetails)
           : a4uDetails || shahiidDetails;
 
-      const okLen = Array.isArray(okanimeResult?.episodes) ? okanimeResult.episodes.length : 0;
-      if (bestExtra && bestExtra.episodes.length > okLen) {
+      const unionMap = new Map<number, any>();
+      const ingest = (eps: any[]) => {
+        for (const ep of eps) {
+          const n = parseInt(String(ep?.num || 0), 10);
+          if (!Number.isFinite(n) || n <= 0) continue;
+          const existing = unionMap.get(n);
+          if (!existing || (existing?.isSynthesized && !ep?.isSynthesized)) {
+            unionMap.set(n, ep);
+          }
+        }
+      };
+      const baseOkEps: any[] = Array.isArray(okanimeResult?.episodes) ? okanimeResult.episodes : [];
+      const ranked = [
+        baseOkEps,
+        a4uDetails?.episodes || [],
+        shahiidDetails?.episodes || [],
+      ].sort((a, b) => b.length - a.length);
+      for (const list of ranked) ingest(list);
+
+      const mergedEpisodes = Array.from(unionMap.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([, ep]) => ep);
+
+      if (mergedEpisodes.length > 0 && (mergedEpisodes.length > baseOkEps.length || (bestExtra && bestExtra.episodes.length > baseOkEps.length))) {
         const resObj = okanimeResult
           ? {
               ...okanimeResult,
-              episodes: bestExtra.episodes,
-              episodesCount: String(bestExtra.episodes.length),
+              episodes: mergedEpisodes,
+              episodesCount: String(mergedEpisodes.length),
+              airedEpisodes: mergedEpisodes.length,
               seasonsList: [{
                 seasonId: cleanSlug,
                 seasonTitle: `الموسم ${preferredSeasonNum || 1}`,
                 title: `الموسم ${preferredSeasonNum || 1}`,
                 seasonNumber: preferredSeasonNum || 1,
-                episodes: bestExtra.episodes,
+                episodes: mergedEpisodes,
               }],
             }
           : {
-              _id: bestExtra.slug,
-              title: bestExtra.title,
-              posterUrl: bestExtra.posterUrl,
-              description: bestExtra.description,
-              episodes: bestExtra.episodes,
+              _id: bestExtra?.slug || cleanSlug,
+              title: bestExtra?.title || cleanSlug.replace(/-/g, ' '),
+              posterUrl: bestExtra?.posterUrl || '',
+              description: bestExtra?.description || '',
+              episodes: mergedEpisodes,
               seasonsList: [{
-                seasonId: bestExtra.slug,
+                seasonId: bestExtra?.slug || cleanSlug,
                 seasonTitle: `الموسم ${preferredSeasonNum || 1}`,
                 title: `الموسم ${preferredSeasonNum || 1}`,
                 seasonNumber: preferredSeasonNum || 1,
-                episodes: bestExtra.episodes,
+                episodes: mergedEpisodes,
               }],
               genres: ['أكشن', 'فانتازيا'],
               rating: 8.5,
-              status: bestExtra.status,
+              status: bestExtra?.status || 'مستمر',
               type: 'TV',
-              episodesCount: String(bestExtra.episodes.length),
+              episodesCount: String(mergedEpisodes.length),
+              airedEpisodes: mergedEpisodes.length,
               releaseYear: '2025',
               season: '2025',
               studio: 'Studio'
@@ -1926,7 +1952,7 @@ export class ScraperService {
       }
     }
 
-    const cacheKey = `servers_v22_multi:${sourceMode}:${episodeId}:${jikanId}:${okanimeSlug || ''}:${romajiTitle || animeTitle || englishTitle || ''}:${explicitSeason}:${epNum}`;
+    const cacheKey = `servers_v23_multi:${sourceMode}:${episodeId}:${jikanId}:${okanimeSlug || ''}:${romajiTitle || animeTitle || englishTitle || ''}:${explicitSeason}:${epNum}`;
     const cachedServers = await this.getCached<EpisodeServer[]>(cacheKey);
     if (cachedServers && Array.isArray(cachedServers) && cachedServers.length > 0) {
       return cachedServers;
@@ -2028,9 +2054,14 @@ export class ScraperService {
       }
 
       if (directSourceServers && directSourceServers.length > 0) {
-        const normalizedDirect = normalizeArabicServerList(directSourceServers) as EpisodeServer[];
-        await this.setCache(cacheKey, normalizedDirect, 10 * 60 * 1000);
-        return normalizedDirect;
+        const directCov = assessServerCoverage(directSourceServers);
+        // If direct source already has both watch AND download servers, return immediately.
+        // Otherwise seed watchServers/downloadServers and let parallel coordination fill the missing half.
+        if (!directCov.needsWatch && !directCov.needsDownload) {
+          const normalizedDirect = normalizeArabicServerList(directSourceServers) as EpisodeServer[];
+          await this.setCache(cacheKey, normalizedDirect, 10 * 60 * 1000);
+          return normalizedDirect;
+        }
       }
 
       let resolvedPrimarySlug = '';
@@ -2059,6 +2090,16 @@ export class ScraperService {
       const watchServers: EpisodeServer[] = [];
       const downloadServers: EpisodeServer[] = [];
       const triedOkanimeSlugs = new Set<string>();
+
+      if (directSourceServers && directSourceServers.length > 0) {
+        for (const ds of directSourceServers) {
+          if (ds.category === 'watch' && !watchServers.some((s) => s.url === ds.url)) {
+            watchServers.push(ds);
+          } else if (ds.category === 'download' && !downloadServers.some((d) => d.url === ds.url)) {
+            downloadServers.push(ds);
+          }
+        }
+      }
 
       const mergeEdgeServers = (list: any[]) => {
         for (const srv of list || []) {
@@ -2208,7 +2249,7 @@ export class ScraperService {
               const modernCount = watchServers.filter((s) =>
                 isReliableModernWatchHost(s.serverName || '', s.url || ''),
               ).length;
-              if (!graceTimer && a4uSettled && nestSettled && ristoSettled && modernCount >= 4) {
+              if (!graceTimer && a4uSettled && nestSettled && ristoSettled && modernCount >= 4 && downloadServers.length > 0) {
                 graceTimer = setTimeout(finish, 1200);
               }
             };
@@ -2258,7 +2299,7 @@ export class ScraperService {
           const hasReliableAfterParallel = watchServers.some((s) =>
             isReliableModernWatchHost(s.serverName || '', s.url || '')
           );
-          if ((watchServers.length === 0 || !hasReliableAfterParallel) && (jikanId || animeTitle || englishTitle)) {
+          if ((watchServers.length === 0 || downloadServers.length === 0 || !hasReliableAfterParallel) && (jikanId || animeTitle || englishTitle)) {
             try {
               const prevCount = candidateTitles.length;
               const { anilistService } = await import('./anilistService');
@@ -2369,30 +2410,6 @@ export class ScraperService {
         if (isEdgeMultiQualityHost(w.serverName, w.url)) {
           w.quality = 'multi';
         }
-        const lower = w.url.toLowerCase();
-        let dlUrl = '';
-        if (lower.includes('mega.nz/embed/')) dlUrl = w.url.replace('/embed/', '/file/');
-        else if (lower.includes('4shared.com/web/embed/file/')) dlUrl = w.url.replace('/web/embed/file/', '/get/');
-        else if (lower.includes('mp4upload.com/embed-')) dlUrl = w.url.replace('/embed-', '/').replace(/\.html$/i, '');
-        else if (lower.includes('asnwish.com/e/')) dlUrl = w.url.replace('/e/', '/f/');
-        else if (lower.includes('ok.ru/videoembed/')) dlUrl = w.url.replace('/videoembed/', '/video/');
-        else if (lower.includes('drive.google.com/file/d/')) {
-          const m = w.url.match(/\/d\/([A-Za-z0-9_-]+)/);
-          if (m) dlUrl = `https://drive.google.com/u/0/uc?id=${m[1]}&export=download`;
-        } else if (lower.includes('videa.hu/player')) dlUrl = w.url;
-        else if (lower.includes('vidmoly') && lower.includes('/embed-')) dlUrl = w.url.replace('/embed-', '/');
-        else if (lower.includes('uqload') && lower.includes('/embed-')) dlUrl = w.url.replace('/embed-', '/');
-        else if (lower.includes('yourupload.com/embed/')) dlUrl = w.url.replace('/embed/', '/watch/');
-
-        if (dlUrl && !downloadServers.some(d => d.url === dlUrl)) {
-          downloadServers.push({
-            serverName: w.serverName,
-            url: dlUrl,
-            type: 'direct',
-            quality: w.quality,
-            category: 'download'
-          });
-        }
       }
 
       activeWatchServers.sort(
@@ -2400,6 +2417,22 @@ export class ScraperService {
           getArabicServerReliabilityScore(b.serverName, b.url) -
           getArabicServerReliabilityScore(a.serverName, a.url)
       );
+
+      const { derived: derivedDownloads, proxyDownload } = deriveDownloadServersFromWatch(
+        activeWatchServers,
+        downloadServers,
+        epNum,
+        animeTitle || candidateTitles[0] || 'Anime',
+      );
+      for (const d of derivedDownloads) {
+        downloadServers.push({
+          serverName: d.serverName,
+          url: d.url,
+          type: 'direct',
+          quality: (d.quality || '720p') as EpisodeServer['quality'],
+          category: 'download',
+        });
+      }
 
       const cleanDownloadServers = downloadServers
         .filter(d => !isEdgeAdShortenerUrl(d.url) && !isDeadLegacyHostUrl(d.url))
@@ -2409,40 +2442,15 @@ export class ScraperService {
             getArabicServerReliabilityScore(a.serverName, a.url)
         );
 
-      const isDirectMp4Host = (u: string) => {
-        const l = u.toLowerCase();
-        return (
-          l.includes('sendvid') ||
-          l.includes('videa') ||
-          l.includes('mp4upload') ||
-          l.includes('mega.nz') ||
-          l.includes('ok.ru') ||
-          l.includes('yourupload') ||
-          l.includes('4shared') ||
-          l.includes('drive.google') ||
-          l.includes('streamtape') ||
-          l.includes('dood') ||
-          l.includes('d000d') ||
-          l.includes('vidoza') ||
-          l.includes('mixdrop') ||
-          l.includes('stream-proxy')
-        );
-      };
-      const bestDirectWatch =
-        activeWatchServers.find(s => isDirectMp4Host(s.url))?.url ||
-        cleanDownloadServers.find(s => isDirectMp4Host(s.url))?.url ||
-        activeWatchServers[0]?.url ||
-        '';
-      const safeTitle = (animeTitle || candidateTitles[0] || 'Anime').replace(/["'<>]/g, '').trim();
-      const extraDownloads: EpisodeServer[] = bestDirectWatch
+      const extraDownloads: EpisodeServer[] = proxyDownload
         ? [
             {
-              serverName: 'تحميل مباشر',
-              url: `/api/anime/download?url=${encodeURIComponent(bestDirectWatch)}&title=${encodeURIComponent(safeTitle)}&ep=${epNum}`,
+              serverName: proxyDownload.serverName,
+              url: proxyDownload.url,
               type: 'direct',
               quality: '1080p',
-              category: 'download'
-            }
+              category: 'download',
+            },
           ]
         : [];
 

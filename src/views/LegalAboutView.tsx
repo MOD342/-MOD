@@ -187,7 +187,7 @@ export default function LegalAboutView({
       {/* Sticky Header */}
       <header
         style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-        className="sticky top-0 z-40 bg-[#07070b]/92 backdrop-blur-xl border-b border-white/[0.06]"
+        className="sticky top-0 z-40 bg-app-canvas/92 backdrop-blur-md border-b border-white/[0.06]"
       >
         <div className="max-w-4xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">

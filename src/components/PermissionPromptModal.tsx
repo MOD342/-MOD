@@ -206,7 +206,7 @@ export default function PermissionPromptModal({ onComplete, forceOpen = false }:
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 bg-[#030305]/95 backdrop-blur-xl"
+          className="fixed inset-0 bg-app-canvas/95 backdrop-blur-md"
           onClick={handleSkipAll}
         />
 

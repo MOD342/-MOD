@@ -125,7 +125,7 @@ export default function LevelPerksView({ onBack, onNavigateToStore }: LevelPerks
       {/* Header */}
       <header
         style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-        className="px-4 pb-3 shrink-0 sticky top-0 bg-[#07070b]/90 backdrop-blur-xl z-20 border-b border-white/[0.06]"
+        className="px-4 pb-3 shrink-0 sticky top-0 bg-app-canvas/90 backdrop-blur-md z-20 border-b border-white/[0.06]"
       >
         <div className="flex items-center justify-between pt-2">
           <div className="flex items-center gap-3">

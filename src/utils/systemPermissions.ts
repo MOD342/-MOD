@@ -310,7 +310,7 @@ export async function ensureNotificationChannel(): Promise<void> {
   const channels = [
     {
       id: 'animemod_alerts',
-      name: 'تنبيهات اوتاكو MOD',
+      name: 'تنبيهات عامة',
       description: 'الإشعارات العامة للتطبيق',
       importance: 4 as const,
       visibility: 1 as const,
@@ -729,7 +729,7 @@ export async function dispatchNativeSystemNotification(params: {
               JSON.stringify({
                 id: safeId,
                 tag: collapseTag,
-                title: params.title || 'اوتاكو MOD',
+                title: params.title || 'إشعار جديد',
                 body: params.body || '',
                 channelId,
                 imageUrl: resolvedImageUrl || '',
@@ -750,7 +750,7 @@ export async function dispatchNativeSystemNotification(params: {
           notifications: [
             {
               id: safeId,
-              title: params.title || 'اوتاكو MOD',
+              title: params.title || 'إشعار جديد',
               body: params.body || '',
               channelId,
               group: `otaku_local_${safeId}`,
@@ -855,8 +855,8 @@ export async function sendTestSystemNotification(): Promise<{
 
   const dispatched = await dispatchNativeSystemNotification({
     id: `test_sys_${Date.now()}`,
-    title: 'اوتاكو MOD — تجربة إشعار النظام',
-    body: 'تم التأكد من عمل إشعارات النظام بنجاح! ستصلك تنبيهات الحلقات والفصول والردود فور توفرها.',
+    title: 'تجربة الإشعارات',
+    body: 'إشعارات النظام تعمل بنجاح.',
     tag: 'otaku_system_test',
     channel: 'system',
     bypassPreferences: true,
@@ -990,6 +990,7 @@ export async function dispatchLiveDownloadNotification(params: {
   const isSilent = isOngoing || params.stage === 'paused' || !prefs.soundAndVibrate;
   const resolvedIconUrl = resolveNotificationAppIconUrl();
   const resolvedBadgeUrl = resolveNotificationBadgeUrl();
+  const resolvedImageUrl = resolveNotificationImageUrl(params.imageUrl);
 
   if (Capacitor.isNativePlatform()) {
     try {
@@ -1009,6 +1010,7 @@ export async function dispatchLiveDownloadNotification(params: {
               indeterminate: Boolean(params.indeterminate),
               ongoing: isOngoing,
               silent: isSilent,
+              imageUrl: resolvedImageUrl || '',
               extra: { linkTo: 'downloads' },
             }),
           ),
@@ -1019,6 +1021,7 @@ export async function dispatchLiveDownloadNotification(params: {
           id: safeId,
           title: params.title,
           body: params.body,
+          imageUrl: resolvedImageUrl,
           tag,
           channel: 'downloads',
           extra: { linkTo: 'downloads' },
@@ -1033,7 +1036,7 @@ export async function dispatchLiveDownloadNotification(params: {
     const filled = Math.max(0, Math.min(10, Math.round(pct / 10)));
     const barLine =
       params.stage === 'resolving'
-        ? '⏳ [▒▒▒▒▒▒▒▒▒▒] جاري التحضير...'
+        ? 'جاري التحضير...'
         : params.stage === 'downloading' || params.stage === 'paused'
         ? `[${'█'.repeat(filled)}${'░'.repeat(10 - filled)}] ${pct}%`
         : '';
@@ -1041,7 +1044,7 @@ export async function dispatchLiveDownloadNotification(params: {
 
     const webOptions: NotificationOptions & Record<string, any> = {
       body: webBody,
-      icon: resolvedIconUrl,
+      icon: resolvedImageUrl || resolvedIconUrl,
       badge: resolvedBadgeUrl,
       dir: 'rtl',
       tag,

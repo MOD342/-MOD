@@ -182,10 +182,14 @@ test('index.html guards CacheStorage purge with a one-time flag', () => {
 });
 
 test('Android script imports Bitmap and BitmapFactory wherever setLargeIcon is used', () => {
-  const script = readText('scripts/configure-android-permissions.mjs');
-  const largeIconCount = (script.match(/\.setLargeIcon\(/g) || []).length;
-  const bitmapImportCount = (script.match(/import android\.graphics\.Bitmap;/g) || []).length;
-  const factoryImportCount = (script.match(/import android\.graphics\.BitmapFactory;/g) || []).length;
+  const nativeDir = path.join(ROOT, 'scripts/android-native');
+  const nativeFiles = fs.existsSync(nativeDir)
+    ? fs.readdirSync(nativeDir).filter((f) => f.endsWith('.java')).map((f) => readText(path.join('scripts/android-native', f)))
+    : [];
+  const combined = [readText('scripts/configure-android-permissions.mjs'), ...nativeFiles].join('\n');
+  const largeIconCount = (combined.match(/\.setLargeIcon\(/g) || []).length;
+  const bitmapImportCount = (combined.match(/import android\.graphics\.Bitmap;/g) || []).length;
+  const factoryImportCount = (combined.match(/import android\.graphics\.BitmapFactory;/g) || []).length;
 
   assert.ok(largeIconCount >= 4, `Expected >=4 setLargeIcon calls, found ${largeIconCount}`);
   assert.ok(bitmapImportCount >= 4, `Expected >=4 Bitmap imports, found ${bitmapImportCount}`);
@@ -274,7 +278,7 @@ test('anti-tampering guards remain wired across Android, CI, Vite, and app entry
   assert.ok(androidCfg.includes('EXPECTED_CERT_SHA256'), 'build.gradle patch must inject EXPECTED_CERT_SHA256');
   assert.ok(androidCfg.includes('verifyApkIntegrityOrBlock'), 'MainActivity must invoke verifyApkIntegrityOrBlock');
   assert.ok(androidCfg.includes('getIntegritySnapshot'), 'AndroidNativeBridge must expose getIntegritySnapshot');
-  assert.ok(androidCfg.includes('ZORYX_PROGUARD_RULES_V4'), 'ProGuard rules must be bumped to V4');
+  assert.ok(androidCfg.includes('ZORYX_PROGUARD_RULES_V6'), 'ProGuard rules must be bumped to V6');
   assert.ok(
     !androidCfg.includes('-keep class com.otakuhub.app.** { *; }'),
     'ProGuard must not keep all internal com.otakuhub.app classes unobfuscated'

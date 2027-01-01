@@ -3175,13 +3175,9 @@ class DownloadManagerService {
       ? (cleanedUnit ? `الفصل ${cleanedUnit}` : 'الفصل')
       : (cleanedUnit ? `الحلقة ${cleanedUnit}` : 'الحلقة');
     const title = isChapter
-      ? `📖 اكتمل تنزيل · ${item.animeTitle}`
-      : `📥 اكتمل تنزيل · ${item.animeTitle}`;
-    const pathHint =
-      item.savedToSystemDownloads && item.savedRelativeDir
-        ? ` في التنزيلات/${item.savedRelativeDir}`
-        : '';
-    const body = `${numLabel} جاهز الآن${pathHint}.`;
+      ? `اكتمل تنزيل ${item.animeTitle}`
+      : `اكتمل تنزيل ${item.animeTitle}`;
+    const body = numLabel;
     const notifId = `dl_${item.id}`;
 
     if (document.visibilityState === 'visible') {
@@ -3194,6 +3190,7 @@ class DownloadManagerService {
             type: 'download',
             imageUrl: item.posterUrl,
             linkTo: 'downloads',
+            isEphemeral: true,
           },
         }),
       );
@@ -3209,6 +3206,7 @@ class DownloadManagerService {
             stage: 'completed',
             progress: 100,
             indeterminate: false,
+            imageUrl: item.posterUrl,
           }),
         )
         .catch(() => {});
@@ -3219,7 +3217,7 @@ class DownloadManagerService {
     if (typeof window === 'undefined') return;
     this.liveNotifMeta.delete(item.id);
     const prefs = getNotificationPreferences();
-    if (!prefs.downloads || !prefs.systemEnabled) return;
+    if (!prefs.downloads) return;
 
     const isChapter = item.itemType === 'chapter';
     const rawUnit = String(isChapter ? (item.chapterNum || item.episodeNum || '') : (item.episodeNum || '')).trim();
@@ -3229,15 +3227,36 @@ class DownloadManagerService {
     const numLabel = isChapter
       ? (cleanedUnit ? `الفصل ${cleanedUnit}` : 'الفصل')
       : (cleanedUnit ? `الحلقة ${cleanedUnit}` : 'الحلقة');
+    const title = `تعذر تنزيل ${item.animeTitle}`;
+    const body = errorMessage ? `${numLabel} · ${errorMessage}` : numLabel;
+
+    if (document.visibilityState === 'visible') {
+      window.dispatchEvent(
+        new CustomEvent('otaku:local-episode-toast', {
+          detail: {
+            id: `dl_fail_${item.id}`,
+            title,
+            body,
+            type: 'download',
+            imageUrl: item.posterUrl,
+            linkTo: 'downloads',
+            isEphemeral: true,
+          },
+        }),
+      );
+    }
+
+    if (!prefs.systemEnabled) return;
     void import('../utils/systemPermissions')
       .then(({ dispatchLiveDownloadNotification }) =>
         dispatchLiveDownloadNotification({
           id: item.id,
-          title: `⚠️ تعذر تنزيل · ${item.animeTitle}`,
-          body: `${numLabel} — ${errorMessage}`,
+          title,
+          body,
           stage: 'failed',
           progress: item.progress || 0,
           indeterminate: false,
+          imageUrl: item.posterUrl,
         }),
       )
       .catch(() => {});

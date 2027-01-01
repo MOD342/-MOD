@@ -216,7 +216,7 @@ export const SwipeableToastItem: React.FC<SwipeableToastItemProps> = ({
       }
       whileDrag={{ scale: 0.985, cursor: 'grabbing' }}
       onClick={handleCardClick}
-      className={`pointer-events-auto touch-pan-y w-full bg-[#0a0d14]/95 backdrop-blur-md rounded-2xl ${borderColor} p-3.5 ${glowColor} flex items-start gap-3 relative overflow-hidden select-none cursor-grab active:cursor-grabbing transition-colors hover:bg-[#0e121c]/95`}
+      className={`pointer-events-auto touch-pan-y w-full bg-app-canvas/95 backdrop-blur-md rounded-2xl ${borderColor} p-3.5 ${glowColor} flex items-start gap-3 relative overflow-hidden select-none cursor-grab active:cursor-grabbing transition-colors hover:bg-app-surface/95`}
       role="status"
       aria-live="polite"
     >

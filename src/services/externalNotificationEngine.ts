@@ -1,9 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { recentEpisodesLocal, rememberAnimeSlugHint } from './cloudCatalogService';
-import {
-  notificationsService,
-  isEphemeralSelfActivityNotification,
-} from './notificationsService';
+import { isEphemeralSelfActivityNotification } from './notificationsService';
 import { listService } from './listService';
 import { mangaListService } from './mangaListService';
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
@@ -250,10 +247,8 @@ function formatEpisodeCandidate(item: any): DiscoveryAlertCandidate | null {
     animeTitle: title,
     okanimeSlug: okanimeSlug || undefined,
     episodeNumber: epStr || undefined,
-    title: epStr ? `🔥 حلقة جديدة: ${title}` : `🎬 حلقة متاحة الآن: ${title}`,
-    body: epStr
-      ? `نزلت الحلقة ${epStr} الآن بجودة عالية — لا تفوّت الأحداث وافتح المشاهدة!`
-      : `تحديث جديد لحلقات "${title}" متاح الآن على اوتاكو MOD.`,
+    title: title,
+    body: epStr ? `الحلقة ${epStr} متوفرة الآن` : `حلقة جديدة متوفرة الآن`,
     imageUrl:
       animeObj?.posterUrl ||
       item?.posterUrl ||
@@ -282,10 +277,8 @@ function formatMangaCandidate(item: any): DiscoveryAlertCandidate | null {
     mangaId,
     animeTitle: title,
     chapterNumber: chStr || undefined,
-    title: chStr ? `📖 فصل جديد (${kindWord}): ${title}` : `📖 ${kindWord} محدثة: ${title}`,
-    body: chStr
-      ? `توفر الفصل ${chStr} الآن — افتح القارئ واستمتع بالمتابعة!`
-      : `فصول جديدة وحماسية متاحة للقراءة الآن على اوتاكو MOD!`,
+    title: title,
+    body: chStr ? `الفصل ${chStr} متوفر الآن` : `فصل جديد متوفر الآن`,
     imageUrl: item?.posterUrl || item?.coverImage || item?.image || undefined,
     linkTo: `manga_details:${mangaId}`,
     kind: 'new_manga',
@@ -534,7 +527,7 @@ export function initExternalDiscoveryNotifications(options: {
                   ...(ep.episodeNumber !== undefined ? { episodeNumber: ep.episodeNumber } : {}),
                 };
 
-                if (prefs.systemEnabled && !isAppVisible() && !fcmActive) {
+                if (prefs.systemEnabled && !fcmActive) {
                   markSystemNotificationSent(ep.key);
                   markSystemNotificationSent(`dedupe:${ep.key}`);
                   localStorage.setItem(LAST_LIVE_DISCOVERY_AT_KEY, String(Date.now()));
@@ -548,20 +541,6 @@ export function initExternalDiscoveryNotifications(options: {
                     extra: { linkTo: ep.linkTo, metadata },
                     onClick: () => options.onNavigateLink?.(ep.linkTo, metadata),
                   });
-                }
-
-                if (uid) {
-                  markSystemNotificationSent(`dedupe:${ep.key}`);
-                  await notificationsService.createUserNotification(uid, {
-                    title: ep.title,
-                    body: ep.body,
-                    type: 'episode',
-                    imageUrl: ep.imageUrl,
-                    linkTo: ep.linkTo,
-                    metadata,
-                    dedupeKey: ep.key,
-                    dedupeCooldownMs: 6 * 60 * 60 * 1000,
-                  });
                 } else if (isAppVisible()) {
                   markSystemNotificationSent(`dedupe:${ep.key}`);
                   const toastPayload = {
@@ -572,6 +551,7 @@ export function initExternalDiscoveryNotifications(options: {
                     imageUrl: ep.imageUrl,
                     linkTo: ep.linkTo,
                     metadata,
+                    isEphemeral: true,
                   };
                   if (options.onForegroundEpisodeAlert) {
                     options.onForegroundEpisodeAlert(toastPayload);
@@ -654,7 +634,7 @@ export function initExternalDiscoveryNotifications(options: {
                   ...(m.chapterNumber !== undefined ? { chapterNumber: m.chapterNumber } : {}),
                 };
 
-                if (prefs.systemEnabled && !isAppVisible() && !fcmActive) {
+                if (prefs.systemEnabled && !fcmActive) {
                   markSystemNotificationSent(m.key);
                   markSystemNotificationSent(`dedupe:${m.key}`);
                   localStorage.setItem(LAST_LIVE_DISCOVERY_AT_KEY, String(Date.now()));
@@ -668,20 +648,6 @@ export function initExternalDiscoveryNotifications(options: {
                     extra: { linkTo: m.linkTo, metadata },
                     onClick: () => options.onNavigateLink?.(m.linkTo, metadata),
                   });
-                }
-
-                if (uid) {
-                  markSystemNotificationSent(`dedupe:${m.key}`);
-                  await notificationsService.createUserNotification(uid, {
-                    title: m.title,
-                    body: m.body,
-                    type: 'manga',
-                    imageUrl: m.imageUrl,
-                    linkTo: m.linkTo,
-                    metadata,
-                    dedupeKey: m.key,
-                    dedupeCooldownMs: 6 * 60 * 60 * 1000,
-                  });
                 } else if (isAppVisible()) {
                   markSystemNotificationSent(`dedupe:${m.key}`);
                   const toastPayload = {
@@ -692,6 +658,7 @@ export function initExternalDiscoveryNotifications(options: {
                     imageUrl: m.imageUrl,
                     linkTo: m.linkTo,
                     metadata,
+                    isEphemeral: true,
                   };
                   if (options.onForegroundEpisodeAlert) {
                     options.onForegroundEpisodeAlert(toastPayload);

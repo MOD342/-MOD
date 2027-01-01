@@ -22,6 +22,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   notificationsService,
   resolveNotificationTarget,
+  isReleaseAlertNotification,
   AppNotification,
 } from '../services/notificationsService';
 import { useAuth } from '../contexts/AuthContext';
@@ -34,8 +35,6 @@ interface NotificationsViewProps {
   onNavigate?: (route: string, params?: any) => void;
 }
 
-type NotificationCategory = 'all' | 'social' | 'episodes' | 'system';
-
 function getNotifTimestampMs(n: AppNotification): number {
   if (n.createdAt?.toMillis) return n.createdAt.toMillis();
   if (n.createdAt?.toDate) return n.createdAt.toDate().getTime();
@@ -44,7 +43,8 @@ function getNotifTimestampMs(n: AppNotification): number {
 
 function buildSortedNotifsList(globals: AppNotification[], userNotifs: AppNotification[]): AppNotification[] {
   const globalsWithFlag = globals.map((n) => ({ ...n, isGlobal: true, read: true }));
-  const merged = [...globalsWithFlag, ...userNotifs];
+  const filteredUserNotifs = userNotifs.filter((n) => !isReleaseAlertNotification(n));
+  const merged = [...globalsWithFlag, ...filteredUserNotifs];
   merged.sort((a, b) => getNotifTimestampMs(b) - getNotifTimestampMs(a));
   return merged;
 }
@@ -61,7 +61,6 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
     const u = notificationsService.peekUserNotificationsSync(user?.id);
     return g.length === 0 && u.length === 0;
   });
-  const [activeCategory, setActiveCategory] = useState<NotificationCategory>('all');
   const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   useEffect(() => {
@@ -165,32 +164,6 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
 
   const unreadCount = notifications.filter((n) => !n.read && !(n as any).isGlobal).length;
 
-  const isEpisodeOrManga = (n: AppNotification) =>
-    n.type === 'episode' || n.type === 'anime' || n.type === 'manga';
-
-  const isSystemType = (n: AppNotification) =>
-    n.type === 'system' ||
-    n.type === 'tournament' ||
-    n.type === 'reward' ||
-    n.type === 'download' ||
-    Boolean((n as any).isGlobal);
-
-  const filteredNotifications = notifications.filter((n) => {
-    if (activeCategory === 'all') return true;
-    if (activeCategory === 'social') return n.type === 'social';
-    if (activeCategory === 'episodes') return isEpisodeOrManga(n);
-    if (activeCategory === 'system') return isSystemType(n);
-    return true;
-  });
-
-  const getCategoryCount = (cat: NotificationCategory) => {
-    if (cat === 'all') return notifications.length;
-    if (cat === 'social') return notifications.filter((n) => n.type === 'social').length;
-    if (cat === 'episodes') return notifications.filter(isEpisodeOrManga).length;
-    if (cat === 'system') return notifications.filter(isSystemType).length;
-    return 0;
-  };
-
   return (
     <div
       className="min-h-screen bg-black pb-20 font-sans text-right select-none"
@@ -276,46 +249,12 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
       />
 
       <div className="max-w-4xl mx-auto px-4">
-        {/* Segmented Category Filter Controls */}
-        <div className="flex items-center gap-1.5 p-1 bg-zinc-950 rounded-xl mb-5 overflow-x-auto hide-scrollbar">
-          {[
-            { id: 'all', label: 'الكل', count: getCategoryCount('all') },
-            { id: 'social', label: 'التفاعلات', count: getCategoryCount('social') },
-            { id: 'episodes', label: 'الحلقات والفصول', count: getCategoryCount('episodes') },
-            { id: 'system', label: 'النظام', count: getCategoryCount('system') }
-          ].map((tab) => {
-            const isSelected = activeCategory === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveCategory(tab.id as NotificationCategory)}
-                className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold shrink-0 transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                  isSelected
-                    ? 'bg-zinc-800 text-white shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                <span>{tab.label}</span>
-                {tab.count > 0 && (
-                  <span
-                    className={`text-[11px] font-mono tabular-nums ${
-                      isSelected ? 'text-zinc-300' : 'text-zinc-500'
-                    }`}
-                  >
-                    ({tab.count})
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
         {/* Notifications List */}
         {loading ? (
           <div className="flex items-center justify-center py-20">
             <Loader2 className="animate-spin text-zinc-400" size={22} />
           </div>
-        ) : filteredNotifications.length === 0 ? (
+        ) : notifications.length === 0 ? (
           <div className="py-20 text-center flex flex-col items-center justify-center">
             <div className="w-12 h-12 rounded-2xl bg-white/[0.04] flex items-center justify-center text-zinc-500 mb-3">
               <Bell size={20} />
@@ -325,7 +264,7 @@ export default function NotificationsView({ onBack, onNavigate }: NotificationsV
         ) : (
           <div className="divide-y divide-white/[0.08]">
             <AnimatePresence mode="popLayout" initial={false}>
-              {filteredNotifications.map((n, idx) => {
+              {notifications.map((n, idx) => {
                 const isGlobal = (n as any).isGlobal;
                 const isUnread = !n.read && !isGlobal;
                 const notifKey = `${isGlobal ? 'global' : 'user'}-${n.id || idx}-${idx}`;

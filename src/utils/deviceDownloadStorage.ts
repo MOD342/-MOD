@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
+import { getAndroidNativeBridge, type AndroidNativeBridgeContract } from './nativeBridge';
 
 export const APP_DOWNLOADS_ROOT_FOLDER = 'اوتاكو MOD';
 export const ANIME_SECTION_FOLDER = 'الأنمي';
@@ -115,8 +116,8 @@ export function inferImageExtension(mimeType?: string | null, fallback = 'jpg'):
   return fallback;
 }
 
-function getNativeBridge(): any {
-  return typeof window !== 'undefined' ? (window as any).AndroidNativeBridge : undefined;
+function getNativeBridge(): AndroidNativeBridgeContract | undefined {
+  return getAndroidNativeBridge();
 }
 
 export function hasNativePublicDownloadWriter(): boolean {

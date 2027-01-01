@@ -53,10 +53,7 @@ function resolveInitialAnimeMeta(animeId: string, preview?: AnimePreviewMeta): a
   const fromCache = isManga
     ? clientCache.get<any>(`client_manga_details_v12_${rawId}`) ||
       clientCache.get<any>(`client_manga_details_${rawId}`)
-    : clientCache.get<any>(`client_anime_details_v15_${animeId}`) ||
-      clientCache.get<any>(`client_anime_details_v12_${animeId}`) ||
-      clientCache.get<any>(`client_anime_details_v11_${animeId}`) ||
-      clientCache.get<any>(`client_anime_details_${animeId}`);
+    : clientCache.get<any>(`client_anime_details_v16_${animeId}`);
   if (fromCache) return fromCache;
   if (preview && (preview.title || preview.posterUrl)) {
     return {
@@ -164,12 +161,12 @@ export default function AnimeCommentsView({
               if (!active || !data) return;
               setAnime(data);
               setLoadingAnime(false);
-              clientCache.set(`client_anime_details_v15_${animeId}`, data, 12 * 60 * 60 * 1000);
+              clientCache.set(`client_anime_details_v16_${animeId}`, data, 12 * 60 * 60 * 1000);
             },
           });
           if (active && resolved) {
             setAnime(resolved);
-            clientCache.set(`client_anime_details_v15_${animeId}`, resolved, 12 * 60 * 60 * 1000);
+            clientCache.set(`client_anime_details_v16_${animeId}`, resolved, 12 * 60 * 60 * 1000);
           }
         }
       } catch (err) {
@@ -482,7 +479,7 @@ export default function AnimeCommentsView({
                   <span>سيتم نشر هذا التعليق كحرق للأحداث</span>
                 </div>
               )}
-              <div className="relative bg-[#12161E]/95 px-2.5 py-1.5 rounded-2xl flex items-center justify-between gap-2.5 shadow-[0_-8px_32px_rgba(0,0,0,0.8)] w-full">
+              <div className="relative bg-app-surface/95 px-2.5 py-1.5 rounded-2xl flex items-center justify-between gap-2.5 shadow-[0_-8px_32px_rgba(0,0,0,0.8)] w-full">
                 <MentionAutocompletePopup
                   queryText={mentionToken ? mentionToken.query : null}
                   excludeUid={user.id}
@@ -550,7 +547,7 @@ export default function AnimeCommentsView({
               </div>
             </form>
           ) : (
-            <div className="bg-[#12161E]/95 px-3 py-2.5 rounded-2xl flex items-center justify-between gap-3 shadow-[0_-8px_32px_rgba(0,0,0,0.8)] w-full">
+            <div className="bg-app-surface/95 px-3 py-2.5 rounded-2xl flex items-center justify-between gap-3 shadow-[0_-8px_32px_rgba(0,0,0,0.8)] w-full">
               <span className="text-neutral-300 text-xs font-bold px-1">تسجيل الدخول مطلوب للمشاركة في التعليقات</span>
               <button
                 onClick={() => signIn('login')}

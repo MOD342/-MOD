@@ -983,7 +983,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
           className={`w-full ${large ? 'p-5 min-h-[156px]' : 'min-h-[172px] px-3 pt-9 pb-12'} bg-app-canvas flex items-center justify-center overflow-hidden`}
         >
           <div
-            className={`relative overflow-hidden w-full rounded-xl p-3.5 ${item.commentCardStyle ||'bg-neutral-900 border-neutral-800'}`}
+            className={`theme-keep-dark comment-card-surface relative overflow-hidden w-full rounded-xl p-3.5 ${item.commentCardStyle ||'bg-neutral-900 border-neutral-800'}`}
           >
             <CommentCardDecorLayer card={item} />
             <div className="relative z-10">
@@ -1151,7 +1151,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
       {/* Clean Single-Row Sticky Header */}
       <header
         ref={storeHeaderRef}
-        className={`sticky top-0 z-40 bg-[#060608]/90 backdrop-blur-md border-b border-white/[0.06] ${
+        className={`sticky top-0 z-40 bg-app-canvas/90 backdrop-blur-md border-b border-white/[0.06] ${
           autoHideStoreHeader
             ? `transition-[transform,opacity] duration-200 will-change-transform ${
                 showStoreHeader
@@ -1361,7 +1361,7 @@ export default function StoreView({ onBack, onNavigate, initialTab, initialSearc
             previewData.commentCardObj && (
               <div className="p-3 bg-black/40 border-t border-white/[0.06]">
                 <div
-                  className={`relative overflow-hidden p-3.5 rounded-xl ${previewData.commentCardObj.commentCardStyle ||'bg-neutral-900 border-neutral-800'}`}
+                  className={`theme-keep-dark comment-card-surface relative overflow-hidden p-3.5 rounded-xl ${previewData.commentCardObj.commentCardStyle ||'bg-neutral-900 border-neutral-800'}`}
                 >
                   <CommentCardDecorLayer card={previewData.commentCardObj} />
                   <div className="relative z-10">

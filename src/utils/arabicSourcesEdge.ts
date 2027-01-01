@@ -17,6 +17,7 @@ import {
   pickBestTitleMatch,
   scoreTitleCandidateUnified,
 } from '../sources/titleMatcher';
+import { filterSafeAlternateEpisodeNums } from './serverCoordination';
 
 export type EdgeSourceServerQuality = '1080p' | '720p' | '480p' | 'auto' | 'multi';
 
@@ -1531,15 +1532,20 @@ export async function extractAnime4upEpisodeServersEdge(
   }
 
   const cleanEp = String(parseInt(String(epNum), 10) || epNum || '1').trim();
-  const lookupEpNums = Array.from(
-    new Set([cleanEp, ...(Array.isArray(alternateEpNums) ? alternateEpNums : [])].map((e) => String(e).trim()).filter(Boolean)),
-  );
+  let lookupEpNums: string[] = [cleanEp];
   let matchedAnimeReferer = getAnime4upOrigin();
 
   if (!epPageUrl && candidateTitles.length > 0) {
     const matched = await searchAnime4upMatchedUrlEdge(candidateTitles, preferredSeasonNum, false, fetcher);
     if (matched?.href) {
       matchedAnimeReferer = matched.href;
+      const safeAlts = filterSafeAlternateEpisodeNums(
+        cleanEp,
+        alternateEpNums,
+        `${matched.title || ''} ${matched.slug || ''}`,
+        preferredSeasonNum,
+      );
+      lookupEpNums = [cleanEp, ...safeAlts];
       try {
         const res1 = await fetcher(matched.href, { timeoutMs: 5000 });
         if (res1.ok && res1.text) {
@@ -2640,15 +2646,20 @@ export async function extractShahiidAnimeEpisodeServersEdge(
   }
 
   const cleanEp = String(parseInt(String(epNum), 10) || epNum || '1').trim();
-  const lookupEpNums = Array.from(
-    new Set([cleanEp, ...(Array.isArray(alternateEpNums) ? alternateEpNums : [])].map((e) => String(e).trim()).filter(Boolean)),
-  );
+  let lookupEpNums: string[] = [cleanEp];
   let matchedSeasonReferer = getShahiidOrigin();
 
   if (!epPageUrl && candidateTitles.length > 0) {
     const matched = await searchShahiidSeasonUrlEdge(candidateTitles, preferredSeasonNum, fetcher);
     if (matched?.href) {
       matchedSeasonReferer = matched.href;
+      const safeAlts = filterSafeAlternateEpisodeNums(
+        cleanEp,
+        alternateEpNums,
+        `${matched.title || ''} ${matched.slug || ''}`,
+        preferredSeasonNum,
+      );
+      lookupEpNums = [cleanEp, ...safeAlts];
       const cleanBase = matched.href.split('?')[0];
       try {
         const res1 = await fetcher(cleanBase, { timeoutMs: 4800 });
@@ -4767,9 +4778,11 @@ export async function extractAnimeNestEpisodeServersEdge(
   const matched = await searchAnimeNestSlugEdge(candidateTitles, seasonNumber, fetcher);
   if (!matched) return [];
 
-  const epTargets = Array.from(
-    new Set([String(parseInt(epNum, 10) || epNum || '1'), ...alternateEpNums].filter(Boolean)),
-  );
+  const cleanEp = String(parseInt(epNum, 10) || epNum || '1');
+  const epTargets = [
+    cleanEp,
+    ...filterSafeAlternateEpisodeNums(cleanEp, alternateEpNums, matched.slug, seasonNumber),
+  ];
   for (const targetEp of epTargets.slice(0, 3)) {
     const epUrl = `${matched.origin}/anime/${encodeURIComponent(matched.slug)}/episode/${encodeURIComponent(targetEp)}`;
     const res = await fetcher(epUrl, {
@@ -4894,7 +4907,12 @@ export async function extractAnimeTnaEpisodeServersEdge(
       for (const cand of cands.slice(0, 2)) {
         const aRes = await fetcher(cand.href, { headers: { Referer: `${origin}/` }, timeoutMs: 4200 }).catch(() => null);
         if (!aRes?.ok || !aRes.text) continue;
-        for (const targetEp of epTargets) {
+        const cleanBaseEp = String(parseInt(epNum, 10) || epNum || '1');
+        const safeCandTargets = [
+          cleanBaseEp,
+          ...filterSafeAlternateEpisodeNums(cleanBaseEp, alternateEpNums, cand.slug, seasonNumber),
+        ];
+        for (const targetEp of safeCandTargets) {
           const epRe = new RegExp(
             `href=["'](https?:\\/\\/[^"']*animetna\\.[^"']*\\/episode\\/[^"']*-episode-0*${targetEp}(?:\\/|\\?|#|$))["']`,
             'i',
@@ -5359,7 +5377,17 @@ export async function extractRistoAnimeEpisodeServersEdge(
         }
       }
 
-      for (const targetEp of epTargets) {
+      const cleanBaseEp = String(parseInt(epNum, 10) || epNum || '1');
+      const safeRistoTargets = [
+        cleanBaseEp,
+        ...filterSafeAlternateEpisodeNums(
+          cleanBaseEp,
+          alternateEpNums,
+          `${best.item.title || ''} ${best.item.slug || ''}`,
+          seasonNumber,
+        ),
+      ];
+      for (const targetEp of safeRistoTargets) {
         const found = epLinks.find((e) => e.num === String(parseInt(targetEp, 10) || targetEp));
         if (!found) continue;
         const servers = await fetchRistoEpisodeServersByPageUrl(found.url, origin, fetcher);

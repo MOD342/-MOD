@@ -4,6 +4,7 @@ import { handleFirestoreError, OperationType } from '../firebaseUtils';
 import { cleanAnimeTitle, getUnifiedWorkTitle, isGarbageAnimeBadgeTitle } from '../utils/animeTitleCleaner';
 import { isAnime4upVnxPlayerUrl, isDeadLegacyHostUrl } from '../utils/arabicSourcesEdge';
 import { resolveApiUrl } from '../utils/apiUrl';
+import { animeObjectMatchesTitleHintStrict, isStrictTitleIdentityMatch } from '../utils/serverCoordination';
 import { resolveIdMapping, upsertIdMapping, upsertIdMappingsBatch } from './idMappingService';
 
 const EPHEMERAL_CHAPTER_FRESH_MS = 10 * 60 * 1000;
@@ -974,9 +975,9 @@ async function fetchLiveAndSyncBundle<T>(
 // Domain 2: Unified Anime Details + Episodes Segmentation (`catalog_anime`)
 // ============================================================================
 const ANIME_CATALOG_SCHEMA_VERSION = 13;
-const ANIME_LOCAL_KEY_PREFIX = 'anime_v13:';
-const SLUG_HINTS_STORAGE_KEY = 'otaku_anime_slug_hints_v1';
-const RECENT_TITLES_IDX_KEY = 'otaku_recent_titles_idx_v1';
+const ANIME_LOCAL_KEY_PREFIX = 'anime_v14:';
+const SLUG_HINTS_STORAGE_KEY = 'otaku_anime_slug_hints_v2';
+const RECENT_TITLES_IDX_KEY = 'otaku_recent_titles_idx_v2';
 const animeSlugHintsMap = new Map<
   string,
   { okanimeSlug?: string; title?: string; recentTitle?: string; anilistId?: number | string; fromRecent?: boolean }
@@ -1124,12 +1125,15 @@ export function rememberAnimeSlugHint(
   if (!key || (!hint?.okanimeSlug && !hint?.title && !hint?.anilistId)) return;
   const prev = animeSlugHintsMap.get(key);
   const cleanHintTitle = hint.title?.trim();
+  const prevConflictsWithNew =
+    Boolean(cleanHintTitle && prev?.title && !isStrictTitleIdentityMatch(cleanHintTitle, [prev.title])) ||
+    Boolean(hint.anilistId && prev?.anilistId && String(hint.anilistId) !== String(prev.anilistId));
   const merged = {
-    okanimeSlug: hint.okanimeSlug?.trim() || prev?.okanimeSlug,
-    title: cleanHintTitle || prev?.title,
-    recentTitle: hint.fromRecent && cleanHintTitle ? cleanHintTitle : prev?.recentTitle,
-    anilistId: hint.anilistId || prev?.anilistId,
-    fromRecent: Boolean(hint.fromRecent || prev?.fromRecent),
+    okanimeSlug: hint.okanimeSlug?.trim() || (prevConflictsWithNew ? undefined : prev?.okanimeSlug),
+    title: cleanHintTitle || (prevConflictsWithNew ? undefined : prev?.title),
+    recentTitle: hint.fromRecent && cleanHintTitle ? cleanHintTitle : prevConflictsWithNew ? undefined : prev?.recentTitle,
+    anilistId: hint.anilistId || (prevConflictsWithNew ? undefined : prev?.anilistId),
+    fromRecent: Boolean(hint.fromRecent || (prevConflictsWithNew ? false : prev?.fromRecent)),
   };
   animeSlugHintsMap.set(key, merged);
   if (cleanHintTitle || hint.posterUrl) {
@@ -1192,6 +1196,10 @@ export function getAnimeSlugHint(
   } catch {}
   const mapped = resolveIdMapping({ id: key, mediaType: 'anime' });
   if (mapped) {
+    // Reject mapping recovery if a pure numeric MAL key points to a different MAL ID
+    if (/^\d+$/.test(key) && mapped.malId && String(mapped.malId) !== key) {
+      return null;
+    }
     const recovered = {
       okanimeSlug: mapped.slugs?.okanime,
       title: mapped.title || mapped.englishTitle || mapped.romajiTitle,
@@ -1392,22 +1400,7 @@ export function getMangaHint(id: string | number): MangaHintInfo | null {
 }
 
 function animeMatchesTitleHint(data: any, hintTitle?: string): boolean {
-  if (!hintTitle || hintTitle.trim().length < 2) return true;
-  if (!data) return false;
-  const stop = new Set(['the', 'and', 'of', 'in', 'to', 'a', 'an', 'no', 'wa', 'ga', 'season', 'part', 'movie', 'tv', 'ova', 'ona', 'special', 'anime']);
-  const tok = (s: string) =>
-    String(s || '')
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length >= 2 && !stop.has(w));
-  const hintToks = tok(hintTitle);
-  if (hintToks.length === 0) return true;
-  const pool = [data.title, data.englishTitle, data.romajiTitle]
-    .filter(Boolean)
-    .map((x: string) => tok(x));
-  if (pool.length === 0) return true;
-  return pool.some((cToks) => hintToks.some((ht) => cToks.includes(ht)));
+  return animeObjectMatchesTitleHintStrict(data, hintTitle);
 }
 
 function isAnimeDetailsIncomplete(data: any): boolean {
@@ -1445,6 +1438,8 @@ function isAnimeDetailsIncomplete(data: any): boolean {
     return Number.isFinite(n) && n > acc ? n : acc;
   }, 0);
   if (maxEpNum > eps.length + 5) return true;
+  const nextAirEp = Number(data.nextAiringEpisode?.episode || 0);
+  if (detectIsOngoing(st) && nextAirEp > 1 && eps.length < nextAirEp - 1) return true;
   return false;
 }
 
@@ -1741,26 +1736,41 @@ async function fetchLiveAnimeAndSync(
       throw new Error(json?.message || 'Empty anime details');
     }
 
+    const matchesHint = animeMatchesTitleHint(data, slugHint?.title);
+    const numericIdConflict =
+      /^\d+$/.test(String(rawId).trim()) &&
+      data.malId &&
+      String(data.malId) !== String(rawId).trim() &&
+      String(data.anilistId || '') !== String(rawId).trim();
+
+    if (!matchesHint || numericIdConflict) {
+      if (numericIdConflict && !matchesHint) {
+        throw new Error('Returned anime does not match requested identity');
+      }
+    }
+
     const isOngoing = detectIsOngoing(data.status);
-    const freshTtl = isOngoing ? 3 * 3600 * 1000 : 21 * 24 * 3600 * 1000;
+    const freshTtl = isOngoing ? 60 * 60 * 1000 : 21 * 24 * 3600 * 1000;
     const staleTtl = isOngoing ? 7 * 24 * 3600 * 1000 : 45 * 24 * 3600 * 1000;
     const now = Date.now();
     const freshUntil = now + freshTtl;
     const staleUntil = now + staleTtl;
 
-    await idbSet({
-      key: localKey,
-      data,
-      freshUntil,
-      staleUntil,
-      contentHash: computeContentHash(data),
-      updatedAt: now,
-    });
+    if (matchesHint && !numericIdConflict) {
+      await idbSet({
+        key: localKey,
+        data,
+        freshUntil,
+        staleUntil,
+        contentHash: computeContentHash(data),
+        updatedAt: now,
+      });
+    }
     const enrichedLive = withRecentTitleAttached(data, rawId);
     onData?.(enrichedLive, 'live');
 
-    // Also store under resolved _id / malId alias locally if different
-    if (data._id && String(data._id) !== String(rawId)) {
+    // Also store under resolved _id / malId alias locally if different (and identity matches)
+    if (matchesHint && !numericIdConflict && data._id && String(data._id) !== String(rawId)) {
       const aliasKey = `${ANIME_LOCAL_KEY_PREFIX}${toCanonicalKey('anime', String(data._id))}`;
       void idbSet({
         key: aliasKey,
@@ -1772,22 +1782,23 @@ async function fetchLiveAnimeAndSync(
       });
     }
 
-    upsertIdMapping({
-      id: data._id || rawId,
-      mediaType: 'anime',
-      anilistId: data.anilistId,
-      malId: data.malId || data.mal_id,
-      title: data.title,
-      englishTitle: data.englishTitle,
-      romajiTitle: data.romajiTitle,
-      slugs: {
-        okanime: data.okanimeSlug || (data.source === 'okanime' ? data.slug : undefined),
-        anime3rb: data.anime3rbSlug,
-        anime4up: data.anime4upSlug,
-      },
-    });
-
-    void syncCompactAnimeToCloud(docId, data, isOngoing, freshUntil, staleUntil, existingCloudDoc);
+    if (matchesHint && !numericIdConflict) {
+      upsertIdMapping({
+        id: data._id || rawId,
+        mediaType: 'anime',
+        anilistId: data.anilistId,
+        malId: data.malId || data.mal_id,
+        title: data.title,
+        englishTitle: data.englishTitle,
+        romajiTitle: data.romajiTitle,
+        slugs: {
+          okanime: data.okanimeSlug || (data.source === 'okanime' ? data.slug : undefined),
+          anime3rb: data.anime3rbSlug,
+          anime4up: data.anime4upSlug,
+        },
+      });
+      void syncCompactAnimeToCloud(docId, data, isOngoing, freshUntil, staleUntil, existingCloudDoc);
+    }
     return withRecentTitleAttached(data, rawId);
   } catch (err) {
     onError?.(err);
@@ -2753,8 +2764,8 @@ export interface ServerLookupParams {
 
 function buildEpisodeServerKeys(params: ServerLookupParams) {
   const rawEpKey = `${params.animeId || 'unknown'}_s${params.seasonNumber || 1}_ep${params.episodeNum || params.url || '1'}`;
-  const epKey = toCanonicalKey('epv12', rawEpKey);
-  const localKey = `servers_v12:${epKey}`;
+  const epKey = toCanonicalKey('epv13', rawEpKey);
+  const localKey = `servers_v13:${epKey}`;
   return { epKey, localKey };
 }
 

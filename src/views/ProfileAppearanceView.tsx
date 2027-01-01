@@ -149,7 +149,7 @@ export default function ProfileAppearanceView({
       {/* Header */}
       <header
         style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-        className="sticky top-0 z-40 bg-[#07070b]/90 backdrop-blur-xl border-b border-white/[0.06]"
+        className="sticky top-0 z-40 bg-app-canvas/90 backdrop-blur-md border-b border-white/[0.06]"
       >
         <div className="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -319,7 +319,9 @@ export default function ProfileAppearanceView({
             {activeTab === 'cards' && (
               <div
                 className={`relative overflow-hidden mt-3 p-2.5 rounded-xl text-xs text-neutral-200 max-w-sm ${
-                  equipped.commentCard?.commentCardStyle ||'bg-black/60'}`}
+                  equipped.commentCard
+                    ? `theme-keep-dark comment-card-surface ${equipped.commentCard.commentCardStyle || 'bg-neutral-900 border border-white/10'}`
+                    : 'bg-black/60'}`}
               >
                 {equipped.commentCard && <CommentCardDecorLayer card={equipped.commentCard} />}
                 <div className="relative z-10">
@@ -525,7 +527,7 @@ export default function ProfileAppearanceView({
                   <div
                     key={item.id}
                     title={`يُكتسب عند المستوى ${item.minLevel || 1}`}
-                    className="min-h-[46px] px-2.5 rounded-xl bg-[#06060a]/70 text-neutral-500 flex items-center justify-between gap-1.5 text-xs font-semibold opacity-70"
+                    className="min-h-[46px] px-2.5 rounded-xl bg-app-canvas/70 text-neutral-500 flex items-center justify-between gap-1.5 text-xs font-semibold opacity-70"
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       <Lock size={11} className="shrink-0 text-neutral-500" />
@@ -582,7 +584,7 @@ export default function ProfileAppearanceView({
                     key={item.id}
                     title={`${item.name} — ${getBadgeRequirementDesc(item.id)}`}
                     aria-label={`${item.name} — مقفول`}
-                    className="relative min-h-[54px] rounded-xl bg-[#06060a]/70 text-neutral-600 flex items-center justify-center opacity-55"
+                    className="relative min-h-[54px] rounded-xl bg-app-canvas/70 text-neutral-600 flex items-center justify-center opacity-55"
                   >
                     {item.icon &&
                       React.createElement(item.icon, {
@@ -625,8 +627,8 @@ export default function ProfileAppearanceView({
                   <button
                     key={item.id}
                     onClick={() => updateField({ equippedCommentCard: item.id }, 'equippedCommentCard')}
-                    className={`relative overflow-hidden min-h-[56px] px-4 rounded-xl text-right flex items-center justify-between gap-2 cursor-pointer transition ${
-                      item.commentCardStyle ||'bg-app-canvas'} ${active ? 'ring-2 ring-sky-500 border-sky-400' : 'border-white/10'}`}
+                    className={`theme-keep-dark comment-card-surface relative overflow-hidden min-h-[56px] px-4 rounded-xl text-right flex items-center justify-between gap-2 cursor-pointer transition ${
+                      item.commentCardStyle ||'bg-neutral-900'} ${active ? 'ring-2 ring-sky-500 border-sky-400' : 'border-white/10'}`}
                   >
                     <CommentCardDecorLayer card={item} />
                     <div className="min-w-0 relative z-10">

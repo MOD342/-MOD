@@ -26,6 +26,7 @@ interface NativeVideoGestureLayerProps {
   onToggleFullscreen?: () => void;
   sourceLabel?: string;
   skipIntroSeconds?: number;
+  hideControls?: boolean;
 }
 
 type GestureMode = 'none' | 'brightness' | 'volume' | 'seek';
@@ -49,6 +50,7 @@ export default function NativeVideoGestureLayer({
   onToggleFullscreen,
   sourceLabel,
   skipIntroSeconds = 85,
+  hideControls = false,
 }: NativeVideoGestureLayerProps) {
   const layerRef = useRef<HTMLDivElement | null>(null);
   const [brightness, setBrightness] = useState(1); // 0.3..1.0
@@ -422,6 +424,8 @@ export default function NativeVideoGestureLayer({
 
   const inIntroWindow = !introSkipped && (currentTimeSec <= 360 || durationSec <= 0);
   const showSkipBtn = inIntroWindow && overlayVisible;
+
+  if (hideControls) return null;
 
   return (
     <>

@@ -76,6 +76,12 @@ export function isEphemeralSelfActivityNotification(notif: any): boolean {
   return EPHEMERAL_ACTIVITY_PATTERNS.some((rx) => rx.test(combinedText));
 }
 
+export function isReleaseAlertNotification(notif: any): boolean {
+  if (!notif || notif.isGlobal) return false;
+  const type = String(notif.type || '').toLowerCase();
+  return type === 'episode' || type === 'anime' || type === 'manga';
+}
+
 export function emitInstantBanner(banner: InstantBannerInput): void {
   if (typeof window === 'undefined') return;
   const id =
@@ -306,7 +312,7 @@ export const notificationsService = {
           const notifs: AppNotification[] = [];
           snap.forEach(d => {
             const item = { id: d.id, ...d.data() } as AppNotification;
-            if (!isEphemeralSelfActivityNotification(item)) {
+            if (!isEphemeralSelfActivityNotification(item) && !isReleaseAlertNotification(item)) {
               notifs.push(item);
             }
           });
@@ -404,6 +410,9 @@ export const notificationsService = {
   ): Promise<void> => {
     if (!userId) return;
     try {
+      if (isReleaseAlertNotification(notif)) {
+        return;
+      }
       if (isEphemeralSelfActivityNotification(notif)) {
         if (auth.currentUser?.uid === userId) {
           emitInstantBanner({

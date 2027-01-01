@@ -1886,7 +1886,7 @@ export default function MangaDetailsView({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 16 }}
                 dir="rtl"
-                className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[140] max-w-[90vw] px-4 py-2.5 rounded-2xl bg-[#111116]/95 text-xs font-bold text-amber-200 shadow-2xl flex items-center gap-2 backdrop-blur-md"
+                className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[140] max-w-[90vw] px-4 py-2.5 rounded-2xl bg-app-surface/95 text-xs font-bold text-amber-200 shadow-2xl flex items-center gap-2 backdrop-blur-md"
               >
                 <AlertCircle size={15} className="text-amber-400 shrink-0" />
                 <span>{completionNotice}</span>

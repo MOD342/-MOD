@@ -212,8 +212,8 @@ function doPost(e) {
       animeObj?.posterUrl || ep.posterUrl || ep.thumbnailUrl || animeObj?.thumbnailUrl || '';
 
     setNotifType('episode');
-    setNotifTitle(`🔥 حلقة جديدة: ${title}`);
-    setNotifBody(`نزلت الحلقة ${epNumber} من "${title}" الآن بجودة عالية — شاهدها قبل الحرق!`);
+    setNotifTitle(title);
+    setNotifBody(`الحلقة ${epNumber} متوفرة الآن`);
     if (posterUrl) setNotifImageUrl(posterUrl);
     if (targetId) {
       setInteractiveLinkChoice('anime');

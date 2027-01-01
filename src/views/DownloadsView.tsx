@@ -49,6 +49,11 @@ import {
   openWorkDownloadFolder,
 } from '../utils/deviceDownloadStorage';
 import { openExternalPlayer } from '../utils/externalNavigation';
+import {
+  getLastNativePlayerState,
+  openNativeExoPlayer,
+  supportsNativeExoPlayer,
+} from '../utils/nativeBridge';
 import { resolveAbsoluteApiUrlForExternalIntent } from '../utils/apiUrl';
 import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import ViewportPortal from '../components/ViewportPortal';
@@ -329,6 +334,19 @@ export default function DownloadsView({
       (item.downloadUrl ? resolveAbsoluteApiUrlForExternalIntent(item.downloadUrl) : '');
 
     if (candidateTarget) {
+      if (supportsNativeExoPlayer()) {
+        const saved = getLastNativePlayerState();
+        const resumeMs =
+          saved && saved.url === candidateTarget && saved.status !== 'ended' && saved.positionMs > 2000
+            ? saved.positionMs
+            : 0;
+        const playedInExo = openNativeExoPlayer({
+          url: candidateTarget,
+          title: epTitle,
+          startPositionMs: resumeMs,
+        });
+        if (playedInExo) return;
+      }
       const opened = await openExternalPlayer(
         candidateTarget,
         epTitle,

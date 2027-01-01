@@ -1,6 +1,11 @@
 import { cleanAnimeTitle, isGarbageAnimeBadgeTitle, isNonAnimeMediaMatch, isNonAnimeRecentTitle, normalizeConfusableLatin } from './animeTitleCleaner';
 import { GENRE_TAXONOMY, splitAniListGenresAndTags, translateGenreToArabic } from './genreTaxonomy';
 import {
+  animeObjectMatchesTitleHintStrict,
+  assessServerCoverage,
+  deriveDownloadServersFromWatch,
+} from './serverCoordination';
+import {
   expandMalRelatedEdge,
   fetchMalAnimeDetailsEdge,
   fetchMalRankingEdge,
@@ -1938,25 +1943,7 @@ function titlesShareRootEdge(hint: string, mediaObj: any): boolean {
   const h = normalizeConfusableLatin(hint || '').toLowerCase().trim();
   if (!h || h.length < 2) return true;
   if (h === 'anime' || isGarbageAnimeBadgeTitle(hint)) return false;
-  const stop = new Set(['the', 'and', 'of', 'in', 'to', 'a', 'an', 'no', 'wa', 'ga', 'season', 'part', 'movie', 'tv', 'ova', 'ona', 'special', 'anime']);
-  const tok = (s: string) =>
-    normalizeConfusableLatin(s || '')
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length >= 2 && !stop.has(w));
-  const hintTokens = tok(h);
-  if (hintTokens.length === 0) return !/[a-z]{2,}/.test(h);
-  const candPool = [
-    mediaObj?.title?.english,
-    mediaObj?.title?.romaji,
-    mediaObj?.title?.native,
-    ...(Array.isArray(mediaObj?.synonyms) ? mediaObj.synonyms : []),
-  ]
-    .filter(Boolean)
-    .map((t: string) => tok(String(t)));
-  if (candPool.length === 0) return true;
-  return candPool.some((cTokens) => hintTokens.some((ht) => cTokens.includes(ht)));
+  return animeObjectMatchesTitleHintStrict(mediaObj, h);
 }
 
 export async function handleEdgeAnimeDetails(
@@ -2145,10 +2132,10 @@ export async function handleEdgeAnimeDetails(
           }
           if (titleHint) {
             const byTitle = await searchEdgeAniListMediaByQuery(titleHint, EDGE_MEDIA_DETAILS_FRAGMENT, 'ANIME').catch(() => null);
-            if (byTitle) return byTitle;
+            if (byTitle && titlesShareRootEdge(titleHint, byTitle)) return byTitle;
           }
           if (d?.Media) return d.Media;
-          if (dByAni?.Media) return dByAni.Media;
+          if (dByAni?.Media && !titleHint) return dByAni.Media;
           return await fetchFallbackAnimeMetadataEdge(cleanIdPart).catch(() => null);
         })(),
         okSlugToFetch && !isSourceCircuitOpen('okanime')
@@ -2223,9 +2210,15 @@ export async function handleEdgeAnimeDetails(
 
     const maxOkEpInitial = okEpsInitial.reduce((m, ep) => Math.max(m, parseInt(String(ep?.num || 0), 10) || 0), 0);
     const uniqueOkEpInitial = new Set(okEpsInitial.map((ep) => parseInt(String(ep?.num || 0), 10)).filter((n) => n > 0)).size;
+    const isOngoingForBackfill =
+      media?.status === 'RELEASING' ||
+      /مستمر|يعرض|airing|ongoing|releasing/i.test(String(okanimeData?.status || ''));
+    const streamedCountForBackfill =
+      isOngoingForBackfill && Array.isArray(media?.streamingEpisodes) ? media.streamingEpisodes.length : 0;
     const okHasPartialCoverage =
       okEpsInitial.length === 0 ||
       (expectedMediaEps > 0 && uniqueOkEpInitial < expectedMediaEps) ||
+      (isOngoingForBackfill && (expectedMediaEps === 0 || uniqueOkEpInitial < streamedCountForBackfill)) ||
       (maxOkEpInitial > uniqueOkEpInitial);
 
     if (!isDirectDubbed && okHasPartialCoverage) {
@@ -2295,6 +2288,7 @@ export async function handleEdgeAnimeDetails(
         const stillNeedsBackfill =
           okEpsAfterSlug.length === 0 ||
           (expectedMediaEps > 0 && uniqueOkEpAfter < expectedMediaEps) ||
+          (isOngoingForBackfill && (expectedMediaEps === 0 || uniqueOkEpAfter < streamedCountForBackfill)) ||
           (maxOkEpAfter > uniqueOkEpAfter);
 
         if (stillNeedsBackfill && candTitles.length > 0) {
@@ -2322,7 +2316,10 @@ export async function handleEdgeAnimeDetails(
             for (const ep of eps) {
               const n = parseInt(String(ep?.num || 0), 10);
               if (!Number.isFinite(n) || n <= 0) continue;
-              if (!unionByNum.has(n)) unionByNum.set(n, ep);
+              const existing = unionByNum.get(n);
+              if (!existing || (existing?.isSynthesized && !ep?.isSynthesized)) {
+                unionByNum.set(n, ep);
+              }
             }
           };
           // Order sources so the richest source provides base entries, then others fill every gap
@@ -2356,7 +2353,8 @@ export async function handleEdgeAnimeDetails(
 
           const stillMissingAfterUnion =
             unionByNum.size === 0 ||
-            (expectedMediaEps > 0 && unionByNum.size < expectedMediaEps);
+            (expectedMediaEps > 0 && unionByNum.size < expectedMediaEps) ||
+            (isOngoingForBackfill && streamedCountForBackfill > unionByNum.size);
           if (stillMissingAfterUnion && !isShortStandaloneFormat) {
             const rawMySeed = await fetchMySeedDetailsEdge(candTitles, prefSeason).catch(() => null);
             const mySeedDetails =
@@ -2553,9 +2551,13 @@ export async function handleEdgeAnimeDetails(
       statusAr === 'مستمر' && Number(media?.nextAiringEpisode?.episode || 0) > 1
         ? Number(media.nextAiringEpisode.episode) - 1
         : 0;
+    const streamedAired =
+      statusAr === 'مستمر' && Array.isArray(media?.streamingEpisodes)
+        ? media.streamingEpisodes.length
+        : 0;
     const finishedKnown =
       statusAr === 'مكتمل' ? Number(media?.episodes || 0) : 0;
-    const targetCount = Math.min(Math.max(maxRealNum, nextEpAired, finishedKnown, realScrapedEps.length), 1500);
+    const targetCount = Math.min(Math.max(maxRealNum, nextEpAired, streamedAired, finishedKnown, realScrapedEps.length), 1500);
     if (realScrapedEps.length < targetCount || maxRealNum > realScrapedEps.length) {
       const byNum = new Map<number, any>();
       for (const ep of realScrapedEps) {
@@ -3205,7 +3207,9 @@ export async function handleEdgeAnimeDetails(
     status: statusAr,
     type: effectiveMeta?.format || 'TV',
     episodesCount: statusAr === 'قادم' ? 0 : finalEpisodes.length,
+    airedEpisodes: statusAr === 'قادم' ? 0 : finalEpisodes.length,
     ...(officialTotalEps > 0 ? { totalEpisodes: officialTotalEps, officialEpisodes: officialTotalEps } : {}),
+    ...(Number(media?.nextAiringEpisode?.episode || 0) > 0 ? { nextAiringEpisode: media.nextAiringEpisode } : {}),
     releaseYear: finalSeasonYear ? String(finalSeasonYear) : '',
     season: finalSeasonYear ? `${finalSeasonName} ${finalSeasonYear}` : finalSeasonName,
     studio: (effectiveMeta?.studios?.nodes?.[0]?.name && effectiveMeta.studios.nodes[0].name !== 'Studio'
@@ -3342,7 +3346,7 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
     pushCandidateTitle(t);
   }
 
-  const serversCacheKey = `edge_srv_v5:${onlySource || (isBackupMode ? 'backup' : 'auto')}:${rawInput}:${animeId}:${okanimeSlugInput}:${romajiTitle || englishTitle || animeTitle}:${seasonNumber}:${epNum}`;
+  const serversCacheKey = `edge_srv_v6:${onlySource || (isBackupMode ? 'backup' : 'auto')}:${rawInput}:${animeId}:${okanimeSlugInput}:${romajiTitle || englishTitle || animeTitle}:${seasonNumber}:${epNum}`;
   const cachedServersPayload = edgeRamGet<any>(serversCacheKey);
   if (cachedServersPayload && Array.isArray(cachedServersPayload.data) && cachedServersPayload.data.length > 0) {
     return edgeJson(cachedServersPayload);
@@ -3363,86 +3367,32 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
     const watchServers = normalized.filter((s) => s.category === 'watch');
     const downloadServers = normalized.filter((s) => s.category === 'download');
 
-    for (const w of watchServers) {
-      const lower = w.url.toLowerCase();
-      let dlUrl = '';
-      if (lower.includes('/api/anime/stream-proxy')) {
-        try {
-          const uObj = new URL(w.url, 'https://localhost');
-          const inner = uObj.searchParams.get('url');
-          if (inner && parseSafeHttpUrl(inner)) dlUrl = inner;
-        } catch {}
-      } else if (lower.includes('mega.nz/embed/')) dlUrl = w.url.replace('/embed/', '/file/');
-      else if (lower.includes('4shared.com/web/embed/file/')) dlUrl = w.url.replace('/web/embed/file/', '/get/');
-      else if (lower.includes('mp4upload.com/embed-')) dlUrl = w.url.replace('/embed-', '/').replace(/\.html$/i, '');
-      else if (lower.includes('asnwish.com/e/')) dlUrl = w.url.replace('/e/', '/f/');
-      else if (lower.includes('ok.ru/videoembed/')) dlUrl = w.url.replace('/videoembed/', '/video/');
-      else if (lower.includes('drive.google.com/file/d/')) {
-        const dm = w.url.match(/\/d\/([A-Za-z0-9_-]+)/);
-        if (dm) dlUrl = `https://drive.google.com/u/0/uc?id=${dm[1]}&export=download`;
-      } else if (lower.includes('videa.hu/player')) dlUrl = w.url;
-      else if (lower.includes('vidmoly') && lower.includes('/embed-')) dlUrl = w.url.replace('/embed-', '/');
-      else if (lower.includes('uqload') && lower.includes('/embed-')) dlUrl = w.url.replace('/embed-', '/');
-      else if (lower.includes('yourupload.com/embed/')) dlUrl = w.url.replace('/embed/', '/watch/');
-
-      if (dlUrl && !downloadServers.some((d) => d.url === dlUrl)) {
-        downloadServers.push({
-          serverName: w.serverName,
-          url: dlUrl,
-          type: 'direct',
-          quality: w.quality || '720p',
-          category: 'download',
-        });
-      }
+    const { derived: derivedDownloads, proxyDownload } = deriveDownloadServersFromWatch(
+      watchServers,
+      downloadServers,
+      epNum,
+      animeTitle || candidateTitles[0] || 'Anime',
+    );
+    for (const d of derivedDownloads) {
+      downloadServers.push({
+        serverName: d.serverName,
+        url: d.url,
+        type: 'direct',
+        quality: (d.quality || '720p') as EdgeEpisodeServer['quality'],
+        category: 'download',
+      });
     }
-
-    const isDirectMp4Host = (u: string) => {
-      const l = u.toLowerCase();
-      return (
-        l.includes('/api/anime/stream-proxy') ||
-        l.includes('.mp4') ||
-        l.includes('sendvid') ||
-        l.includes('videa') ||
-        l.includes('mp4upload') ||
-        l.includes('mega.nz') ||
-        l.includes('ok.ru') ||
-        l.includes('yourupload') ||
-        l.includes('4shared') ||
-        l.includes('drive.google') ||
-        l.includes('streamtape') ||
-        l.includes('dood') ||
-        l.includes('d000d') ||
-        l.includes('vidoza') ||
-        l.includes('mixdrop')
-      );
-    };
-    const rawBestWatch =
-      watchServers.find((s) => isDirectMp4Host(s.url))?.url ||
-      downloadServers.find((s) => isDirectMp4Host(s.url))?.url ||
-      watchServers[0]?.url ||
-      '';
-    let bestDownloadTarget = rawBestWatch;
-    if (bestDownloadTarget.startsWith('/api/anime/stream-proxy')) {
-      try {
-        const uObj = new URL(bestDownloadTarget, 'https://localhost');
-        const inner = uObj.searchParams.get('url');
-        if (inner && parseSafeHttpUrl(inner)) bestDownloadTarget = inner;
-      } catch {}
-    }
-
-    const safeTitle = (animeTitle || candidateTitles[0] || 'Anime').replace(/["'<>]/g, '').trim();
-    const extraDownloads: EdgeEpisodeServer[] =
-      bestDownloadTarget && parseSafeHttpUrl(bestDownloadTarget)
-        ? [
-            {
-              serverName: 'تحميل مباشر',
-              url: `/api/anime/download?url=${encodeURIComponent(bestDownloadTarget)}&title=${encodeURIComponent(safeTitle)}&ep=${epNum}`,
-              type: 'direct',
-              quality: '1080p',
-              category: 'download',
-            },
-          ]
-        : [];
+    const extraDownloads: EdgeEpisodeServer[] = proxyDownload
+      ? [
+          {
+            serverName: proxyDownload.serverName,
+            url: proxyDownload.url,
+            type: 'direct',
+            quality: '1080p',
+            category: 'download',
+          },
+        ]
+      : [];
 
     const finalServers: EdgeEpisodeServer[] = [
       ...watchServers,
@@ -3474,8 +3424,9 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
       message: 'تم جلب سيرفرات المشاهدة بنجاح.',
       data: finalServers,
     };
-    if (watchServers.length > 0) {
-      edgeRamSet(serversCacheKey, successBody, 8 * 60 * 1000);
+    const coverage = assessServerCoverage(finalServers);
+    if (!coverage.needsWatch) {
+      edgeRamSet(serversCacheKey, successBody, coverage.needsDownload ? 60 * 1000 : 8 * 60 * 1000);
     }
     return edgeJson(successBody);
   };
@@ -3491,12 +3442,6 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
         category: s.category,
       }));
     const singleAltEpNums: string[] = [];
-    if (seasonNumber > 1) {
-      const epVal = parseInt(epNum, 10);
-      if (Number.isFinite(epVal) && epVal > 0 && epVal <= 100) {
-        singleAltEpNums.push(String(epVal));
-      }
-    }
     try {
       if (onlySource === 'anime4up' && isSourceEnabled('anime4up') && !isSourceCircuitOpen('anime4up') && candidateTitles.length > 0) {
         return finalizeAndRespond(mapSingle(await extractAnime4upEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber, undefined, singleAltEpNums).catch(() => [])));
@@ -3587,6 +3532,10 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
       })),
     );
   }
+  const isDirectSeedBalanced = (list: EdgeEpisodeServer[]): boolean => {
+    const cov = assessServerCoverage(list);
+    return countReliableEmbeddable(list) >= 2 && !cov.needsDownload;
+  };
   if (rawInput.startsWith('nest_ep__')) {
     const nestDirect = await extractAnimeNestEpisodeServersEdge(rawInput, candidateTitles, epNum, seasonNumber).catch(() => []);
     for (const s of nestDirect) {
@@ -3598,7 +3547,7 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
         category: s.category,
       });
     }
-    if (countReliableEmbeddable(directSeededServers) >= 2) {
+    if (isDirectSeedBalanced(directSeededServers)) {
       return finalizeAndRespond(directSeededServers);
     }
   }
@@ -3613,7 +3562,7 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
         category: s.category,
       });
     }
-    if (countReliableEmbeddable(directSeededServers) >= 2) {
+    if (isDirectSeedBalanced(directSeededServers)) {
       return finalizeAndRespond(directSeededServers);
     }
   }
@@ -3628,7 +3577,7 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
         category: s.category,
       });
     }
-    if (countReliableEmbeddable(directSeededServers) >= 2) {
+    if (isDirectSeedBalanced(directSeededServers)) {
       return finalizeAndRespond(directSeededServers);
     }
   }
@@ -3643,7 +3592,7 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
         category: s.category,
       });
     }
-    if (countReliableEmbeddable(directSeededServers) >= 2) {
+    if (isDirectSeedBalanced(directSeededServers)) {
       return finalizeAndRespond(directSeededServers);
     }
   }
@@ -3658,7 +3607,7 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
         category: s.category,
       });
     }
-    if (countReliableEmbeddable(directSeededServers) >= 2) {
+    if (isDirectSeedBalanced(directSeededServers)) {
       return finalizeAndRespond(directSeededServers);
     }
   }
@@ -3673,7 +3622,7 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
         category: s.category,
       });
     }
-    if (countReliableEmbeddable(directSeededServers) >= 2) {
+    if (isDirectSeedBalanced(directSeededServers)) {
       return finalizeAndRespond(directSeededServers);
     }
   }
@@ -3791,15 +3740,8 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
       } catch {}
     }
 
+    // Never guess random episode offsets (+12/+13/+24/+25/+26) — causes completely wrong episodes to be merged.
     const backupAltEpNums: string[] = [];
-    if (seasonNumber > 1) {
-      const epVal = parseInt(epNum, 10);
-      if (Number.isFinite(epVal) && epVal > 0 && epVal <= 60) {
-        for (const offset of [12, 13, 24, 25, 26]) {
-          backupAltEpNums.push(String(epVal + offset));
-        }
-      }
-    }
 
     const mergedBackup: EdgeEpisodeServer[] = [];
     const seenBackupUrls = new Set<string>();
@@ -4004,20 +3946,21 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
     });
   }
 
+  const coverageAfterParallel = assessServerCoverage(combinedServers);
   const modernWatchCountAfterParallel = combinedServers.filter(
     (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || ''),
   ).length;
 
-  // Merge AnimeTna + Shahiid-Anime results whenever primary+AnimeNest+Anime4up+EgyDead returned < 2 reliable hosts
-  if (modernWatchCountAfterParallel < 2) {
+  // Merge AnimeTna + Shahiid-Anime whenever we lack >=2 reliable watch hosts OR have no real download links
+  if (modernWatchCountAfterParallel < 2 || coverageAfterParallel.needsDownload) {
     const [tnaServers, shahiidServers] = await Promise.all([
       Promise.race([
         tnaParallelPromise,
-        new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernWatchCountAfterParallel === 0 ? 4500 : 2000)),
+        new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernWatchCountAfterParallel === 0 ? 4500 : 2200)),
       ]),
       Promise.race([
         shahiidParallelPromise,
-        new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernWatchCountAfterParallel === 0 ? 4500 : 1800)),
+        new Promise<any[]>((resolve) => setTimeout(() => resolve([]), modernWatchCountAfterParallel === 0 ? 4500 : 2200)),
       ]),
     ]);
     for (const srv of [...tnaServers, ...shahiidServers]) {
@@ -4031,13 +3974,14 @@ export async function handleEdgeAnimeServers(body: any): Promise<Response> {
     }
   }
 
+  const coverageBeforeRetry = assessServerCoverage(combinedServers);
   const hasReliableAfterParallel = combinedServers.some(
     (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || ''),
   );
 
   let resolvedAltEpTargets: string[] = [];
   const alLookupMatch = animeId.match(/^al-(\d+)$/i);
-  if ((combinedServers.filter((s) => s.category !== 'download').length === 0 || !hasReliableAfterParallel) && (alLookupMatch || /^\d+$/.test(animeId) || candidateTitles.length > 0)) {
+  if ((coverageBeforeRetry.needsWatch || coverageBeforeRetry.needsDownload || !hasReliableAfterParallel) && (alLookupMatch || /^\d+$/.test(animeId) || candidateTitles.length > 0)) {
     try {
       const prevCount = candidateTitles.length;
       const aniData = alLookupMatch

@@ -1079,7 +1079,7 @@ export default function OtakuArenaHubView({
       {/* 1. الشريط العلوي الموحد (الرتبة + كأس وشعار الحلبة 3D في المنتصف + الكوينز + التبويبات الـ 4) */}
       <div
         ref={arenaHeaderRef}
-        className={`sticky top-0 z-40 bg-[#06060a]/95 backdrop-blur-xl border-b border-white/5 px-3.5 pb-2 pt-1.5 ${
+        className={`sticky top-0 z-40 bg-app-canvas/95 backdrop-blur-md border-b border-white/5 px-3.5 pb-2 pt-1.5 ${
           autoHideArenaHeader
             ? `transition-[transform,opacity] duration-200 will-change-transform ${
                 showArenaHeader

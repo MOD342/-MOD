@@ -1,6 +1,7 @@
 // Cross-Source Persistent ID Mapping Service
 // Links canonical internal keys with AniList IDs, MAL IDs, MangaDex UUIDs, and Arabic source slugs
 // Uses RAM + IndexedDB + localStorage fallback for zero-latency cross-source resolution.
+import { isStrictTitleIdentityMatch } from '../utils/serverCoordination';
 
 export interface CrossSourceIdRecord {
   canonicalKey: string;
@@ -16,9 +17,9 @@ export interface CrossSourceIdRecord {
   updatedAt: number;
 }
 
-const IDB_MAP_NAME = 'otaku_id_mapping_db_v1';
+const IDB_MAP_NAME = 'otaku_id_mapping_db_v2';
 const IDB_MAP_STORE = 'mappings';
-const LS_FALLBACK_KEY = 'otaku_id_mapping_snapshot_v1';
+const LS_FALLBACK_KEY = 'otaku_id_mapping_snapshot_v2';
 const MAX_RAM_RECORDS = 1500;
 const MAX_LS_SNAPSHOT_RECORDS = 160;
 
@@ -68,25 +69,22 @@ function indexRecordInMemory(rec: CrossSourceIdRecord): void {
 
   if (rec.anilistId && rec.anilistId > 0) {
     indexByExternalKey.set(`${rec.mediaType}:al:${rec.anilistId}`, rec.canonicalKey);
-    indexByExternalKey.set(`al-${rec.anilistId}`, rec.canonicalKey);
-    indexByExternalKey.set(`al:${rec.anilistId}`, rec.canonicalKey);
+    indexByExternalKey.set(`${rec.mediaType}:al-${rec.anilistId}`, rec.canonicalKey);
   }
   if (rec.malId && rec.malId > 0) {
     indexByExternalKey.set(`${rec.mediaType}:mal:${rec.malId}`, rec.canonicalKey);
-    indexByExternalKey.set(`mal:${rec.malId}`, rec.canonicalKey);
   }
   if (rec.mangadexId) {
     const md = normalizeLookupToken(rec.mangadexId);
     if (md) {
       indexByExternalKey.set(`manga:md:${md}`, rec.canonicalKey);
-      indexByExternalKey.set(`md:${md}`, rec.canonicalKey);
     }
   }
   for (const [provider, slug] of Object.entries(rec.slugs || {})) {
     const cleanSlug = normalizeLookupToken(slug);
     if (cleanSlug) {
-      indexByExternalKey.set(`slug:${provider}:${cleanSlug}`, rec.canonicalKey);
-      indexByExternalKey.set(`slug:${cleanSlug}`, rec.canonicalKey);
+      indexByExternalKey.set(`${rec.mediaType}:slug:${provider}:${cleanSlug}`, rec.canonicalKey);
+      indexByExternalKey.set(`${rec.mediaType}:slug:${cleanSlug}`, rec.canonicalKey);
     }
   }
   const titleKeys = [rec.title, rec.englishTitle, rec.romajiTitle, rec.arabicTitle];
@@ -216,30 +214,35 @@ export function resolveIdMapping(query: {
   const rawId = normalizeLookupToken(query.canonicalKey ?? query.id);
   const mediaType = query.mediaType || 'anime';
   if (rawId) {
-    candidates.push(`canonical:${rawId}`, rawId, `slug:${rawId}`);
+    candidates.push(`canonical:${rawId}`);
     if (/^\d+$/.test(rawId)) {
-      candidates.push(`${mediaType}:mal:${rawId}`, `mal:${rawId}`, `${mediaType}:al:${rawId}`);
+      // Pure numeric IDs in OtakuHub represent MAL IDs; NEVER fall back to AniList ID namespace here
+      candidates.push(`${mediaType}:mal:${rawId}`);
     } else if (rawId.startsWith('al-')) {
       const al = rawId.slice(3);
-      candidates.push(`${mediaType}:al:${al}`, `al-${al}`, `al:${al}`);
+      if (/^\d+$/.test(al)) {
+        candidates.push(`${mediaType}:al:${al}`, `${mediaType}:al-${al}`);
+      }
+    } else {
+      candidates.push(`${mediaType}:slug:${rawId}`);
     }
   }
   const alNum = Number(query.anilistId || 0);
   if (alNum > 0) {
-    candidates.push(`${mediaType}:al:${alNum}`, `al-${alNum}`, `al:${alNum}`);
+    candidates.push(`${mediaType}:al:${alNum}`, `${mediaType}:al-${alNum}`);
   }
   const malNum = Number(query.malId || 0);
   if (malNum > 0) {
-    candidates.push(`${mediaType}:mal:${malNum}`, `mal:${malNum}`);
+    candidates.push(`${mediaType}:mal:${malNum}`);
   }
   if (query.mangadexId) {
     const md = normalizeLookupToken(query.mangadexId);
-    candidates.push(`manga:md:${md}`, `md:${md}`);
+    candidates.push(`manga:md:${md}`);
   }
   if (query.slug) {
     const sl = normalizeLookupToken(query.slug);
-    if (query.provider) candidates.push(`slug:${normalizeLookupToken(query.provider)}:${sl}`);
-    candidates.push(`slug:${sl}`);
+    if (query.provider) candidates.push(`${mediaType}:slug:${normalizeLookupToken(query.provider)}:${sl}`);
+    candidates.push(`${mediaType}:slug:${sl}`);
   }
   if (query.title) {
     const tl = normalizeLookupToken(query.title);
@@ -250,7 +253,7 @@ export function resolveIdMapping(query: {
     const mappedCanonical = indexByExternalKey.get(key);
     if (mappedCanonical) {
       const hit = ramByCanonical.get(mappedCanonical);
-      if (hit) return hit;
+      if (hit && hit.mediaType === mediaType) return hit;
     }
   }
   return null;
@@ -288,7 +291,7 @@ function upsertIdMappingInternal(
     return null;
   }
 
-  const existing = resolveIdMapping({
+  let existing = resolveIdMapping({
     canonicalKey: input.canonicalKey ?? input.id,
     mediaType: input.mediaType,
     anilistId,
@@ -297,6 +300,23 @@ function upsertIdMappingInternal(
     slug: Object.values(cleanSlugs)[0],
     title: input.title || input.englishTitle || input.romajiTitle,
   });
+
+  // Never merge two records that have conflicting MAL IDs, AniList IDs, or unrelated titles
+  if (existing) {
+    const malConflict =
+      Boolean(malId && existing.malId && malId !== existing.malId);
+    const alConflict =
+      Boolean(anilistId && existing.anilistId && anilistId !== existing.anilistId);
+    const mdConflict =
+      Boolean(mangadexId && existing.mangadexId && mangadexId.toLowerCase() !== existing.mangadexId.toLowerCase());
+    const inTitle = input.title || input.englishTitle || input.romajiTitle || '';
+    const existingTitles = [existing.title, existing.englishTitle, existing.romajiTitle].filter(Boolean);
+    const titleConflict =
+      Boolean(inTitle && existingTitles.length > 0 && !isStrictTitleIdentityMatch(inTitle, existingTitles));
+    if (malConflict || alConflict || mdConflict || (titleConflict && !malId && !anilistId)) {
+      existing = null;
+    }
+  }
 
   const canonicalKey =
     existing?.canonicalKey ||
@@ -329,7 +349,13 @@ function upsertIdMappingInternal(
 
   indexRecordInMemory(merged);
   if (input.id !== undefined && String(input.id).trim()) {
-    indexByExternalKey.set(`canonical:${normalizeLookupToken(input.id)}`, canonicalKey);
+    const cleanInputId = normalizeLookupToken(input.id);
+    // Avoid hijacking a numeric canonical key owned by a different MAL ID
+    const isConflictingNumeric =
+      /^\d+$/.test(cleanInputId) && merged.malId && Number(cleanInputId) !== merged.malId;
+    if (!isConflictingNumeric) {
+      indexByExternalKey.set(`canonical:${cleanInputId}`, canonicalKey);
+    }
   }
   if (persistSnapshot) {
     saveLocalSnapshot();

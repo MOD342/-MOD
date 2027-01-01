@@ -18,6 +18,11 @@ import {
 import { cleanAnimeTitle, isGarbageAnimeBadgeTitle, isNonAnimeMediaMatch, isNonAnimeRecentTitle, normalizeConfusableLatin } from './animeTitleCleaner';
 import { GENRE_TAXONOMY, splitAniListGenresAndTags } from './genreTaxonomy';
 import {
+  animeObjectMatchesTitleHintStrict,
+  assessServerCoverage,
+  deriveDownloadServersFromWatch,
+} from './serverCoordination';
+import {
   fetchAnime4upRecentEpisodesEdge,
   fetchAnime4upDetailsEdge,
   extractAnime4upEpisodeServersEdge,
@@ -2422,20 +2427,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         const mediaMatchesHint = (hint: string, m: any): boolean => {
           const cleanH = normalizeConfusableLatin(hint || '').toLowerCase().trim();
           if (!cleanH || cleanH.length < 2 || isGarbageAnimeBadgeTitle(cleanH) || !m) return true;
-          const stop = new Set(['the', 'and', 'of', 'in', 'to', 'a', 'an', 'no', 'wa', 'ga', 'season', 'part', 'movie', 'tv', 'ova', 'ona', 'special', 'anime']);
-          const tok = (s: string) =>
-            normalizeConfusableLatin(s || '')
-              .toLowerCase()
-              .replace(/[^a-z0-9\s]/g, ' ')
-              .split(/\s+/)
-              .filter((w) => w.length >= 2 && !stop.has(w));
-          const ht = tok(cleanH);
-          if (ht.length === 0) return true;
-          const pool = [m?.title?.english, m?.title?.romaji, ...(Array.isArray(m?.synonyms) ? m.synonyms : [])]
-            .filter(Boolean)
-            .map((t: string) => tok(t));
-          if (pool.length === 0) return true;
-          return pool.some((ct) => ht.some((w) => ct.includes(w)));
+          return animeObjectMatchesTitleHintStrict(m, cleanH);
         };
 
         let media: any = null;
@@ -2690,18 +2682,21 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 }
               }
 
-              // Fallback #3 & #4: w1.anime4up.rest then m.myseed.tv (missing, partial < 55%, or episode gaps on OkAnime)
+              // Fallback #3 & #4: w1.anime4up.rest / shahiid-anime then m.myseed.tv (missing, ongoing, partial, or episode gaps on OkAnime)
               const maxClientOkEp = realScrapedEps.reduce(
                 (m, ep) => Math.max(m, parseInt(String(ep?.num || 0), 10) || 0),
                 0,
               );
+              const streamedClientCount =
+                isReleasing && Array.isArray(media.streamingEpisodes) ? media.streamingEpisodes.length : 0;
               const expectedClientCount = Number(
                 media.episodes || (Number(media.nextAiringEpisode?.episode || 0) > 1 ? Number(media.nextAiringEpisode.episode) - 1 : 0) || 0,
               );
               const needsClientA4uBackfill =
                 realScrapedEps.length === 0 ||
                 maxClientOkEp > realScrapedEps.length + 5 ||
-                (expectedClientCount >= 12 && realScrapedEps.length < Math.floor(expectedClientCount * 0.55));
+                (expectedClientCount > 0 && realScrapedEps.length < expectedClientCount) ||
+                (isReleasing && (expectedClientCount === 0 || realScrapedEps.length < streamedClientCount));
 
               if (needsClientA4uBackfill && detailsTitleCandidates.length > 0) {
                 const [a4uRes, shahiidRes] = await Promise.allSettled([
@@ -2719,23 +2714,46 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 ]);
                 const a4uDetails = a4uRes.status === 'fulfilled' ? a4uRes.value : null;
                 const shahiidDetails = shahiidRes.status === 'fulfilled' ? shahiidRes.value : null;
-                const bestExtra =
-                  a4uDetails && shahiidDetails
-                    ? (shahiidDetails.episodes.length > a4uDetails.episodes.length ? shahiidDetails : a4uDetails)
-                    : a4uDetails || shahiidDetails;
 
-                if (bestExtra && bestExtra.episodes.length > realScrapedEps.length) {
-                  realScrapedEps.length = 0;
-                  realScrapedEps.push(...bestExtra.episodes);
-                } else if (realScrapedEps.length === 0) {
+                const unionMap = new Map<number, any>();
+                const ingestEps = (list: any[]) => {
+                  for (const ep of list) {
+                    const n = parseInt(String(ep?.num || 0), 10);
+                    if (!Number.isFinite(n) || n <= 0) continue;
+                    const existing = unionMap.get(n);
+                    if (!existing || (existing?.isSynthesized && !ep?.isSynthesized)) {
+                      unionMap.set(n, ep);
+                    }
+                  }
+                };
+                const rankedLists = [
+                  realScrapedEps,
+                  a4uDetails?.episodes || [],
+                  shahiidDetails?.episodes || [],
+                ].sort((a, b) => b.length - a.length);
+                for (const l of rankedLists) ingestEps(l);
+
+                if (
+                  unionMap.size === 0 ||
+                  (expectedClientCount > 0 && unionMap.size < expectedClientCount) ||
+                  (isReleasing && streamedClientCount > unionMap.size)
+                ) {
                   const msDetails = await fetchMySeedDetailsEdge(
                     detailsTitleCandidates,
                     targetSeasonNum,
                     clientEdgeFetcher
                   ).catch(() => null);
                   if (msDetails && msDetails.episodes.length > 0) {
-                    realScrapedEps.push(...msDetails.episodes);
+                    ingestEps(msDetails.episodes);
                   }
+                }
+
+                if (unionMap.size > 0) {
+                  const mergedList = Array.from(unionMap.entries())
+                    .sort((a, b) => a[0] - b[0])
+                    .map(([, ep]) => ep);
+                  realScrapedEps.length = 0;
+                  realScrapedEps.push(...mergedList);
                 }
               }
             } catch {}
@@ -2759,8 +2777,9 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               realScrapedEps.length,
             );
             const nextAir = Number(media.nextAiringEpisode?.episode || 0);
+            const streamedLenFallback = isReleasing && Array.isArray(media.streamingEpisodes) ? media.streamingEpisodes.length : 0;
             const aniKnownMax = isReleasing
-              ? (nextAir > 1 ? nextAir - 1 : maxScrapedEpNum)
+              ? (nextAir > 1 ? nextAir - 1 : Math.max(maxScrapedEpNum, streamedLenFallback))
               : Number(media.episodes || 0);
             const targetMax = Math.min(Math.max(maxScrapedEpNum, aniKnownMax), 1500);
             if (targetMax > realScrapedEps.length && targetMax <= 1500) {
@@ -3308,6 +3327,13 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               status: statusAr,
               type: media.format || 'TV',
               episodesCount: String(episodesList.length),
+              airedEpisodes: episodesList.length,
+              ...(Number(media.episodes || 0) > 0
+                ? { totalEpisodes: Number(media.episodes), officialEpisodes: Number(media.episodes) }
+                : {}),
+              ...(Number(media.nextAiringEpisode?.episode || 0) > 0
+                ? { nextAiringEpisode: media.nextAiringEpisode }
+                : {}),
               releaseYear: media.seasonYear ? String(media.seasonYear) : '',
               season: media.seasonYear ? `${media.season || 'WINTER'} ${media.seasonYear}` : (media.season || 'WINTER'),
               studio: media.studios?.nodes?.[0]?.name || undefined,
@@ -3394,12 +3420,14 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                   posterUrl: r.entry?.images?.jpg?.large_image_url || r.entry?.images?.jpg?.image_url || jPoster,
                 }))
               : [];
-            const epTotal = Math.min(Math.max(Number(jData.episodes || 1), 1), 1500);
+            const rawJikanEps = Number(jData.episodes || 0);
+            const epTotal = Math.min(Math.max(rawJikanEps || 1, 1), 1500);
             const isUpc = String(jData.status || '').toLowerCase().includes('not yet');
             const isAir = Boolean(jData.airing) || String(jData.status || '').toLowerCase().includes('currently');
+            const jEpsCount = isUpc ? 0 : epTotal;
             const jEps = isUpc
               ? []
-              : Array.from({ length: isAir ? Math.min(epTotal, 24) : epTotal }, (_, idx) => ({
+              : Array.from({ length: jEpsCount }, (_, idx) => ({
                   id: `${jMalId}__ep__${idx + 1}`,
                   num: String(idx + 1),
                   title: `الحلقة ${idx + 1}`,
@@ -3428,6 +3456,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 status: isUpc ? 'قادم' : isAir ? 'مستمر' : 'مكتمل',
                 type: jData.type || 'TV',
                 episodesCount: String(jEps.length),
+                airedEpisodes: jEps.length,
+                ...(rawJikanEps > 0 ? { totalEpisodes: rawJikanEps, officialEpisodes: rawJikanEps } : {}),
                 releaseYear: jData.year ? String(jData.year) : '',
                 season: jData.year ? `${jData.season || 'WINTER'} ${jData.year}` : (jData.season || 'WINTER'),
                 studio: Array.isArray(jData.studios) && jData.studios[0]?.name ? jData.studios[0].name : undefined,
@@ -4184,33 +4214,85 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       pushTitleCandidate(englishTitle);
       pushTitleCandidate(animeTitle);
 
+      const onlySource = typeof bodyObj?.onlySource === 'string' ? bodyObj.onlySource.trim().toLowerCase() : '';
+      const formatFallbackResponse = (list: any[]) => {
+        const normalized = normalizeArabicServerList(list || []);
+        const watches = normalized
+          .filter((s) => s.category !== 'download')
+          .sort((a, b) => getArabicServerReliabilityScore(b.serverName, b.url) - getArabicServerReliabilityScore(a.serverName, a.url));
+        const dls = normalized
+          .filter((s) => s.category === 'download')
+          .sort((a, b) => getArabicServerReliabilityScore(b.serverName, b.url) - getArabicServerReliabilityScore(a.serverName, a.url));
+        const { derived, proxyDownload } = deriveDownloadServersFromWatch(
+          watches as any[],
+          dls as any[],
+          epNum,
+          animeTitle || candidateTitles[0] || 'Anime',
+        );
+        const mergedDls = [...dls, ...derived, ...(proxyDownload ? [proxyDownload] : [])];
+        return createSimulatedResponse({
+          success: watches.length > 0 || mergedDls.length > 0,
+          ...(onlySource ? { onlySource } : {}),
+          data: [...watches, ...mergedDls],
+        });
+      };
+
+      // Progressive single-source fast lane for APK/client fallback: prevents 7x duplicate full scrapes
+      if (onlySource && !['primary', 'all'].includes(onlySource)) {
+        try {
+          if (onlySource === 'anime4up' && candidateTitles.length > 0) {
+            return formatFallbackResponse(await extractAnime4upEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => []));
+          }
+          if (onlySource === 'animenest' && candidateTitles.length > 0) {
+            return formatFallbackResponse(await extractAnimeNestEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => []));
+          }
+          if (onlySource === 'ristoanime' && candidateTitles.length > 0) {
+            return formatFallbackResponse(await extractRistoAnimeEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => []));
+          }
+          if (onlySource === 'animetna' && candidateTitles.length > 0) {
+            return formatFallbackResponse(await extractAnimeTnaEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => []));
+          }
+          if (onlySource === 'shahiid' && candidateTitles.length > 0) {
+            return formatFallbackResponse(await extractShahiidAnimeEpisodeServersEdge(rawUrlOrId, candidateTitles, epNum, seasonNumber, clientEdgeFetcher).catch(() => []));
+          }
+          if (onlySource === 'egydead') {
+            return createSimulatedResponse({ success: false, onlySource, data: [] });
+          }
+          if (onlySource === 'global' && candidateTitles.length > 0) {
+            return formatFallbackResponse(
+              await extractGlobalAnimeEpisodeServers(candidateTitles, epNum, seasonNumber, clientEdgeFetcher, {
+                includeApkPreferred: Capacitor.isNativePlatform(),
+                timeoutMs: 4200,
+              }).catch(() => []),
+            );
+          }
+        } catch {}
+        return createSimulatedResponse({ success: false, onlySource, data: [] });
+      }
+
+      const scrapedServers: any[] = [];
+      const seedDirectAndCheckBalanced = (list: any[]): boolean => {
+        for (const srv of list || []) {
+          if (srv && srv.url && !scrapedServers.some((s) => s.url === srv.url && s.category === srv.category)) {
+            scrapedServers.push(srv);
+          }
+        }
+        const cov = assessServerCoverage(scrapedServers);
+        return scrapedServers.length > 0 && !cov.needsWatch && !cov.needsDownload;
+      };
+
       // Direct source episode prefix routing (ModablajPlus, StarDima, SpacePowerFan, EgyDead, Anime4up, MySeed)
       if (rawUrlOrId.startsWith('mp_ep__')) {
         const mpServers = await extractModablajPlusEpisodeServersEdge(rawUrlOrId, clientEdgeFetcher).catch(() => []);
-        if (mpServers.length > 0) {
-          return createSimulatedResponse({
-            success: true,
-            data: normalizeArabicServerList(mpServers),
-          });
-        }
+        if (mpServers.length > 0) return formatFallbackResponse(mpServers);
       }
       if (rawUrlOrId.startsWith('sd_ep__')) {
         const sdServers = await extractStarDimaEpisodeServersEdge(rawUrlOrId, clientEdgeFetcher).catch(() => []);
-        if (sdServers.length > 0) {
-          return createSimulatedResponse({
-            success: true,
-            data: normalizeArabicServerList(sdServers),
-          });
-        }
+        if (sdServers.length > 0) return formatFallbackResponse(sdServers);
       }
       if (rawUrlOrId.startsWith('spf_ep__')) {
         const spfServers = await extractSpacePowerFanEpisodeServersEdge(rawUrlOrId, clientEdgeFetcher).catch(() => []);
-        if (spfServers.length > 0) {
-          return createSimulatedResponse({
-            success: true,
-            data: normalizeArabicServerList(spfServers),
-          });
-        }
+        if (spfServers.length > 0) return formatFallbackResponse(spfServers);
       }
       if (rawUrlOrId.startsWith('nest_ep__')) {
         const nestServers = await extractAnimeNestEpisodeServersEdge(
@@ -4220,12 +4302,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           seasonNumber,
           clientEdgeFetcher,
         ).catch(() => []);
-        if (nestServers.length > 0) {
-          return createSimulatedResponse({
-            success: true,
-            data: normalizeArabicServerList(nestServers),
-          });
-        }
+        if (seedDirectAndCheckBalanced(nestServers)) return formatFallbackResponse(scrapedServers);
       }
       if (rawUrlOrId.startsWith('rst_ep__')) {
         const rstServers = await extractRistoAnimeEpisodeServersEdge(
@@ -4235,12 +4312,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           seasonNumber,
           clientEdgeFetcher,
         ).catch(() => []);
-        if (rstServers.length > 0) {
-          return createSimulatedResponse({
-            success: true,
-            data: normalizeArabicServerList(rstServers),
-          });
-        }
+        if (seedDirectAndCheckBalanced(rstServers)) return formatFallbackResponse(scrapedServers);
       }
       if (rawUrlOrId.startsWith('tna_ep__')) {
         const tnaServers = await extractAnimeTnaEpisodeServersEdge(
@@ -4250,21 +4322,11 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           seasonNumber,
           clientEdgeFetcher,
         ).catch(() => []);
-        if (tnaServers.length > 0) {
-          return createSimulatedResponse({
-            success: true,
-            data: normalizeArabicServerList(tnaServers),
-          });
-        }
+        if (seedDirectAndCheckBalanced(tnaServers)) return formatFallbackResponse(scrapedServers);
       }
       if (rawUrlOrId.startsWith('egy_ep__')) {
         const egyServers = await extractEgyDeadEpisodeServersEdge(rawUrlOrId, clientEdgeFetcher).catch(() => []);
-        if (egyServers.length > 0) {
-          return createSimulatedResponse({
-            success: true,
-            data: normalizeArabicServerList(egyServers),
-          });
-        }
+        if (egyServers.length > 0) return formatFallbackResponse(egyServers);
       }
       if (rawUrlOrId.startsWith('a4u_ep__')) {
         const a4uDirect = await extractAnime4upEpisodeServersEdge(
@@ -4274,12 +4336,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           seasonNumber,
           clientEdgeFetcher
         ).catch(() => []);
-        if (a4uDirect.length > 0) {
-          return createSimulatedResponse({
-            success: true,
-            data: normalizeArabicServerList(a4uDirect),
-          });
-        }
+        if (seedDirectAndCheckBalanced(a4uDirect)) return formatFallbackResponse(scrapedServers);
       }
       if (rawUrlOrId.startsWith('shahiid_ep__')) {
         const shahiidDirect = await extractShahiidAnimeEpisodeServersEdge(
@@ -4289,12 +4346,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           seasonNumber,
           clientEdgeFetcher
         ).catch(() => []);
-        if (shahiidDirect.length > 0) {
-          return createSimulatedResponse({
-            success: true,
-            data: normalizeArabicServerList(shahiidDirect),
-          });
-        }
+        if (seedDirectAndCheckBalanced(shahiidDirect)) return formatFallbackResponse(scrapedServers);
       }
       if (rawUrlOrId.startsWith('myseed_ep__')) {
         const msDirect = await extractMySeedEpisodeServersEdge(
@@ -4304,15 +4356,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           seasonNumber,
           clientEdgeFetcher
         ).catch(() => []);
-        if (msDirect.length > 0) {
-          return createSimulatedResponse({
-            success: true,
-            data: normalizeArabicServerList(msDirect),
-          });
-        }
+        if (seedDirectAndCheckBalanced(msDirect)) return formatFallbackResponse(scrapedServers);
       }
-
-      const scrapedServers: any[] = [];
 
       const mapClientHostName = (rawServer: string, embedUrl: string) =>
         normalizeArabicHostName(rawServer, embedUrl);
@@ -4658,10 +4703,11 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         }
       }
 
+      const covAfterEarly = assessServerCoverage(scrapedServers);
       const modernClientWatchCount = scrapedServers.filter(
         (s) => s.category !== 'download' && isReliableModernWatchHost(s.serverName || '', s.url || '')
       ).length;
-      if (modernClientWatchCount < 2) {
+      if (modernClientWatchCount < 2 || covAfterEarly.needsDownload) {
         const [tnaEarlyServers, shahiidEarlyServers] = await Promise.race([
           Promise.all([tnaEarlyPromise, shahiidEarlyPromise]),
           new Promise<[any[], any[]]>((resolve) =>
@@ -4747,17 +4793,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
       }
 
       if (scrapedServers.length > 0) {
-        const normalized = normalizeArabicServerList(scrapedServers);
-        const watches = normalized
-          .filter((s) => s.category !== 'download')
-          .sort((a, b) => getArabicServerReliabilityScore(b.serverName, b.url) - getArabicServerReliabilityScore(a.serverName, a.url));
-        const dls = normalized
-          .filter((s) => s.category === 'download')
-          .sort((a, b) => getArabicServerReliabilityScore(b.serverName, b.url) - getArabicServerReliabilityScore(a.serverName, a.url));
-        return createSimulatedResponse({
-          success: true,
-          data: [...watches, ...dls]
-        });
+        return formatFallbackResponse(scrapedServers);
       }
 
       return createSimulatedResponse({

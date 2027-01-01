@@ -359,7 +359,7 @@ export default function AnimeCommentItem({
     <div
       className={`font-sans relative transition-colors ${showDropdown ? "z-50" : ""} ${
         activeCommentCard
-          ? `my-1.5 p-3 rounded-xl ${activeCommentCard.commentCardStyle || "border border-purple-500/35 bg-purple-950/15"}`
+          ? `theme-keep-dark comment-card-surface my-1.5 p-3 rounded-xl ${activeCommentCard.commentCardStyle || "border border-purple-500/35 bg-purple-950/15"}`
           : "py-2.5 border-b border-neutral-800/50"
       }`}
       dir="rtl"

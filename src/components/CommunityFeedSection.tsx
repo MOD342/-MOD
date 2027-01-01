@@ -1136,7 +1136,7 @@ export default function CommunityFeedSection({
       {loading ? (
         <div className="max-w-2xl mx-auto divide-y divide-white/10">
           {[...Array(3)].map((_, i) => (
-            <div key={i} className="h-48 bg-[#12141c]/50 animate-pulse" />
+            <div key={i} className="h-48 bg-app-surface/50 animate-pulse" />
           ))}
         </div>
       ) : error ? (

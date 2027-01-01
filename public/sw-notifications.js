@@ -297,11 +297,11 @@ async function runBackgroundNotificationCheck() {
               for (const ep of toNotify) {
                 sentKeys.add(ep.key);
                 await self.registration.showNotification(
-                  ep.epStr ? `🔥 حلقة جديدة: ${ep.title}` : `🎬 حلقة متاحة الآن: ${ep.title}`,
+                  ep.title,
                   {
                     body: ep.epStr
-                      ? `نزلت الحلقة ${ep.epStr} الآن بجودة عالية — لا تفوّت الأحداث وافتح المشاهدة!`
-                      : `تحديث جديد لحلقات "${ep.title}" متاح الآن على اوتاكو MOD.`,
+                      ? `الحلقة ${ep.epStr} متوفرة الآن`
+                      : 'حلقة جديدة متوفرة الآن',
                     icon: defaultIconUrl,
                     badge: defaultBadgeUrl,
                     ...(ep.poster ? { image: ep.poster } : {}),
@@ -386,11 +386,11 @@ async function runBackgroundNotificationCheck() {
               for (const m of toNotify) {
                 sentKeys.add(m.key);
                 await self.registration.showNotification(
-                  m.chStr ? `📖 فصل جديد (${m.kindWord}): ${m.title}` : `📖 ${m.kindWord} محدثة: ${m.title}`,
+                  m.title,
                   {
                     body: m.chStr
-                      ? `توفر الفصل ${m.chStr} الآن — افتح القارئ واستمتع بالمتابعة!`
-                      : `فصول جديدة وحماسية متاحة للقراءة الآن على اوتاكو MOD!`,
+                      ? `الفصل ${m.chStr} متوفر الآن`
+                      : 'فصل جديد متوفر الآن',
                     icon: defaultIconUrl,
                     badge: defaultBadgeUrl,
                     ...(m.poster ? { image: m.poster } : {}),
@@ -528,12 +528,12 @@ self.addEventListener('push', (event) => {
   try {
     payload = event.data.json();
   } catch {
-    payload = { title: 'اوتاكو MOD', body: event.data.text() };
+    payload = { title: 'إشعار جديد', body: event.data.text() };
   }
 
   const defaultIconUrl = new URL('./app_icon.png', self.location.origin).toString();
   const defaultBadgeUrl = new URL('./notif_badge.png?v=4', self.location.origin).toString();
-  const title = payload.title || 'اوتاكو MOD';
+  const title = payload.title || 'إشعار جديد';
   const resolvedImage = resolveSwAssetUrl(payload.imageUrl || payload.image, undefined, undefined, true);
   const options = {
     body: payload.body || '',
@@ -650,8 +650,8 @@ self.addEventListener('backgroundfetchsuccess', (event) => {
         } catch {}
 
         if (saved && !hasVisibleClient && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-          await self.registration.showNotification('📥 اكتمل التنزيل بالخلفية', {
-            body: 'الحلقة جاهزة الآن في مدير التنزيلات للمشاهدة أو الحفظ.',
+          await self.registration.showNotification('اكتمل التنزيل', {
+            body: 'الملف جاهز في مدير التنزيلات.',
             icon: new URL('./app_icon.png', self.location.origin).toString(),
             badge: new URL('./notif_badge.png?v=4', self.location.origin).toString(),
             dir: 'rtl',

@@ -189,7 +189,7 @@ export default function CharactersView({
         <div
           ref={headerRef}
           style={{ paddingTop: 'var(--cutout-header-top, var(--safe-top, 0px))' }}
-          className={`sticky top-0 z-30 bg-[#060608]/92 backdrop-blur-md border-b border-white/10 px-3 sm:px-4 ${
+          className={`sticky top-0 z-30 bg-app-canvas/92 backdrop-blur-md border-b border-white/10 px-3 sm:px-4 ${
             autoHideHeader
               ? `transition-[transform,opacity] duration-200 will-change-transform ${
                   showHeader

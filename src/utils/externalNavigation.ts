@@ -1,10 +1,11 @@
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
+import { getAndroidNativeBridge, type AndroidNativeBridgeContract } from './nativeBridge';
 
 let bridgeInstalled = false;
 
-function getNativeBridge(): any {
-  return typeof window !== 'undefined' ? (window as any).AndroidNativeBridge : undefined;
+function getNativeBridge(): AndroidNativeBridgeContract | undefined {
+  return getAndroidNativeBridge();
 }
 
 function extractFallbackUrlFromIntent(intentUri: string): string | null {
@@ -61,7 +62,14 @@ export async function openExternalUrl(rawUrl: string): Promise<boolean> {
         } catch {}
       } else {
         try {
-          window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
+          const anchor = document.createElement('a');
+          anchor.href = fallbackUrl;
+          anchor.target = '_blank';
+          anchor.rel = 'noopener noreferrer';
+          anchor.style.display = 'none';
+          document.body.appendChild(anchor);
+          anchor.click();
+          document.body.removeChild(anchor);
           return true;
         } catch {}
       }
