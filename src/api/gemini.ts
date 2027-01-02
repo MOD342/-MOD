@@ -4,6 +4,12 @@ import { anilistService } from '../services/anilistService';
 import { mangaService } from '../services/mangaService';
 import { cleanAnimeTitle } from '../utils/animeTitleCleaner';
 import { translateGenresListToArabic } from './helpers/translation';
+import { type AntiCheatMediaType } from '../utils/antiCheatEngine';
+import {
+  getOrCreateEdgeAntiCheatBank,
+  verifyEdgeAntiCheatAnswer,
+  getEdgeAntiCheatHint,
+} from '../utils/edgeBanksEngine';
 
 const router = Router();
 let aiInstance: GoogleGenAI | null = null;
@@ -823,292 +829,82 @@ router.get('/games/generate', handleAsync(async (req: Request, res: Response) =>
 }));
 
 router.get('/anti-cheat', handleAsync(async (req: Request, res: Response) => {
-  const { title, englishTitle, season, episodesCount, synopsis, characters } = req.query;
-  if (!title) return res.status(400).json({ success: false, message: 'Missing anime title.' });
+  const {
+    title,
+    englishTitle,
+    mediaType: rawMediaType,
+    season,
+    episodesCount,
+    chaptersCount,
+    synopsis,
+    characters,
+    genres,
+  } = req.query;
+  if (!title) return res.status(400).json({ success: false, message: 'Missing title.' });
 
-  const rawTitle = String(title).trim();
-  const rawEngTitle = String(englishTitle || '').trim();
+  const mediaType: AntiCheatMediaType = String(rawMediaType || '').toLowerCase() === 'manga' ? 'manga' : 'anime';
+  const rawTitle = String(title).trim().slice(0, 180);
+  const rawEngTitle = String(englishTitle || '').trim().slice(0, 180) || undefined;
   const seasonNum = Math.max(1, parseInt(String(season || '1'), 10) || 1);
-  const epsCount = parseInt(String(episodesCount || '12'), 10) || 12;
-  const cleanTitle = `${rawTitle.toLowerCase()} ${rawEngTitle.toLowerCase()}`.trim();
-  const cacheKey = `${cleanTitle}_s${seasonNum}`;
+  const totalCount =
+    parseInt(
+      String(
+        (mediaType === 'manga' ? chaptersCount : episodesCount) ||
+          episodesCount ||
+          chaptersCount ||
+          (mediaType === 'manga' ? '20' : '12'),
+      ),
+      10,
+    ) || (mediaType === 'manga' ? 20 : 12);
+  const charList = String(characters || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 10);
+  const genreList = String(genres || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 8);
+  const cleanSynopsis = String(synopsis || '').trim().slice(0, 700) || undefined;
 
-  // Check multi-user Anti-Cheat cache first (stores an array of questions so retries get fresh questions)
-  const cachedQuiz = antiCheatCache.get(cacheKey);
-  if (cachedQuiz && cachedQuiz.expiresAt > Date.now() && Array.isArray(cachedQuiz.data) && cachedQuiz.data.length > 0) {
-    const picked = cachedQuiz.data[Math.floor(Math.random() * cachedQuiz.data.length)];
-    return res.json({ success: true, cached: true, data: picked });
+  const bankResp = await getOrCreateEdgeAntiCheatBank({
+    title: rawTitle,
+    englishTitle: rawEngTitle,
+    mediaType,
+    season: seasonNum,
+    totalCount,
+    synopsis: cleanSynopsis,
+    characters: charList,
+    genres: genreList,
+    apiKey: process.env.GEMINI_API_KEY?.trim(),
+  });
+
+  res.json({
+    success: true,
+    source: bankResp.source,
+    cached: bankResp.cached,
+    bankKey: bankResp.bankKey,
+    verifyOnServer: true,
+    data: bankResp.questions[0] || null,
+    questions: bankResp.questions,
+  });
+}));
+
+router.post('/anti-cheat/verify', handleAsync(async (req: Request, res: Response) => {
+  const bankKey = String(req.body?.bankKey || '').replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 128);
+  const questionId = String(req.body?.questionId || '').trim().slice(0, 160);
+  const selectedOption = String(req.body?.selectedOption || '').trim().slice(0, 400);
+  if (!bankKey || !questionId || !selectedOption) {
+    return res.status(400).json({ success: false, message: 'Missing verification fields.' });
   }
+  const result = await verifyEdgeAntiCheatAnswer({ bankKey, questionId, selectedOption });
+  res.json({ success: true, ...result });
+}));
 
-  let localPool: any[] | null = null;
-
-  // 1. فحص فوري ومحلي لأسئلة مرتبطة بالموسم وأحداثه النهائية للأعمال الشهيرة
-  if (cleanTitle.includes('attack') || cleanTitle.includes('titan') || cleanTitle.includes('shingeki') || cleanTitle.includes('هجوم العمالقة')) {
-    if (seasonNum === 1) {
-      localPool = [
-        {
-          question: 'في نهاية الموسم الأول من هجوم العمالقة، من تبيّن أنها العملاقة الأنثى التي قاتلت إيرين داخل سور سينا (مقاطعة ستوهيس)؟',
-          options: ['آني ليونهارت (Annie Leonhart)', 'ميكاسا أكرمان', 'هيستوريا ريس', 'ساشا براوس'],
-          correct: 0
-        },
-        {
-          question: 'ماذا اكتشف فيلق الاستطلاع داخل سور سينا في المشهد الختامي من الموسم الأول بعد تبلور آني؟',
-          options: ['وجود عملاق ضخم حي مدفون داخل الجدار نفسه', 'بوابة سرية تقود إلى القبو', 'مختبر لصناعة مصل العمالقة', 'سلاح مدفعي قديم'],
-          correct: 0
-        }
-      ];
-    } else if (seasonNum === 2) {
-      localPool = [
-        {
-          question: 'في الموسم الثاني من هجوم العمالقة، من كشف عن هويته فوق الجدار بأنه العملاق المدرع والعملاق الضخم؟',
-          options: ['راينر براون وبيرتولت هوفر', 'زيكي ييغر وبيك فينغر', 'إيروين سميث وليفاي', 'كوني سبرينغر وجان كيرشتاين'],
-          correct: 0
-        },
-        {
-          question: 'ما هي القدرة التي فعلها إيرين لأول مرة في الحلقة الأخيرة من الموسم الثاني عندما لمس العملاقة المبتسمة (دينا فريتز)؟',
-          options: ['قدرة الإحداثي (التحكم بالعمالقة وتوجيههم)', 'التصلب الكامل للجسد', 'الطيران عبر عدة المناورة', 'استدعاء عملاق المطرقة'],
-          correct: 0
-        }
-      ];
-    } else if (seasonNum === 3) {
-      localPool = [
-        {
-          question: 'في نهاية معركة استعادة شيغانشينا في الموسم الثالث، من الذي تم اختياره لحقنه بمصل العملاق ليرث العملاق الضخم؟',
-          options: ['أرمين أرليرت (Armin Arlert)', 'إيروين سميث (Erwin Smith)', 'هانجي زوي', 'جان كيرشتاين'],
-          correct: 0
-        }
-      ];
-    } else {
-      localPool = [
-        {
-          question: 'في الموسم الرابع (الأخير) من هجوم العمالقة، ما هو اسم الخطة الكارثية التي أطلقها إيرين ييغر بعد دخوله مسارات يمير؟',
-          options: ['دك الأرض (The Rumbling)', 'خطة القتل الرحيم', 'عملية تحرير ليبيريو', 'مشروع السور الحديدي'],
-          correct: 0
-        }
-      ];
-    }
-  } else if (cleanTitle.includes('demon slayer') || cleanTitle.includes('kimetsu') || cleanTitle.includes('قاتل الشياطين')) {
-    if (seasonNum === 1) {
-      localPool = [
-        {
-          question: 'في نهاية الموسم الأول من قاتل الشياطين (جبل ناتاغومو)، من هو القمر السفلي الخامس الذي قاتله تانجيرو وأيقظ ضده رقصة إله النار؟',
-          options: ['روي (Rui) شيطان العناكب', 'إنمو (Enmu)', 'أكازا (Akaza)', 'غيوتارو (Gyutaro)'],
-          correct: 0
-        }
-      ];
-    } else if (seasonNum === 2) {
-      localPool = [
-        {
-          question: 'في الموسم الثاني من قاتل الشياطين (حي الترفيه)، من هو الهاشيرا الذي قاد المهمة بجانب تانجيرو ضد القمر العلوي السادس (داكي وغيوتارو)؟',
-          options: ['تينغين أوزوي (هاشيرا الصوت)', 'كيوجيرو رينغوكو (هاشيرا اللهب)', 'ميتسوري كانروجي (هاشيرا الحب)', 'مويتشيرو توكيتو (هاشيرا الضباب)'],
-          correct: 0
-        }
-      ];
-    } else if (seasonNum === 3) {
-      localPool = [
-        {
-          question: 'ما هي المعجزة غير المسبوقة التي حدثت لنيزوكو في الحلقة الأخيرة من الموسم الثالث (قرية صانعي السيوف)؟',
-          options: ['تمكنت من المشي تحت أشعة الشمس والتحدث دون أن تحترق', 'تحولت إلى هاشيرا رسمي في الفيلق', 'استعادت ذاكرتها البشرية بالكامل وعادت إنسانة', 'هزمت موزان بمفردها'],
-          correct: 0
-        }
-      ];
-    } else {
-      localPool = [
-        {
-          question: 'بماذا انتهت الحلقة الأخيرة من موسم تدريب الهاشيرا في أنمي قاتل الشياطين؟',
-          options: ['سقوط تانجيرو والهاشيرا جميعاً داخل قلعة اللانهاية الخاصة بموزان', 'انتصار الفيلق في غابة الضباب', 'اعتزال غيو توميوكا القتال', 'تتويج زينيتسو كهاشيرا للرعد'],
-          correct: 0
-        }
-      ];
-    }
-  } else if (cleanTitle.includes('jujutsu') || cleanTitle.includes('جوجوتسو')) {
-    if (seasonNum === 1) {
-      localPool = [
-        {
-          question: 'في نهاية الموسم الأول من جوجوتسو كايسن، أي تقنية عالية المستوى نجح ميغومي فوشيغورو في تفعيلها لأول مرة لهزيمة اللعنة حاملة إصبع سوكونا؟',
-          options: ['توسيع المجال: حديقة الظلال الخيالية (Chimera Shadow Garden)', 'استدعاء الجنرال ماهوراغا', 'وميض أسود رباعي', 'التقنية الملعونة العكسية'],
-          correct: 0
-        }
-      ];
-    } else {
-      localPool = [
-        {
-          question: 'في الموسم الثاني من جوجوتسو كايسن (حادثة شيبويا)، ما هي الأداة الملعونة الخاصة التي استُخدمت لختم ساتورو غوجو؟',
-          options: ['بوابة سجن العالم (Prison Realm)', 'رمح السماء المقلوب', 'سيف ترويض الأرواح', 'حبل التدفق الأسود'],
-          correct: 0
-        }
-      ];
-    }
-  } else if (cleanTitle.includes('death note') || cleanTitle.includes('مذكرة الموت')) {
-    localPool = [
-      {
-        question: 'في الحلقة الأخيرة من أنمي مذكرة الموت، من هو المحقق الذي نجح في كشف تلاعب لايت ياغامي بالمذكرة في المستودع الأصفر؟',
-        options: ['نير (Near) بفضل تضحية ميلو وتهور ميكامي', 'إل (L Lawliet)', 'واتاري', 'ماتسودا بمفرده'],
-        correct: 0
-      },
-      {
-        question: 'من الذي كتب اسم "لايت ياغامي" في مذكرة الموت في المشهد الأخير لينهي حياته كما وعده في بداية القصة؟',
-        options: ['الشينيغامي ريوك (Ryuk)', 'الشينيغامي ريم (Rem)', 'نير (Near)', 'تيرو ميكامي'],
-        correct: 0
-      }
-    ];
-  } else if (cleanTitle.includes('solo leveling') || cleanTitle.includes('سولو ليفلينج')) {
-    localPool = [
-      {
-        question: 'في نهاية الموسم الأول من أنمي Solo Leveling، ما هي المهنة السرية واللقب الذي حصل عليه سونغ جين-وو بعد اجتياز مهمة تغيير المهنة وهزيمة إغريس؟',
-        options: ['عاهل الظلال (Shadow Monarch)', 'ملك التنانين', 'سيد اللهب الأبيض', 'إمبراطور الجليد'],
-        correct: 0
-      }
-    ];
-  } else if (cleanTitle.includes('hunter') || cleanTitle.includes('هنتر')) {
-    localPool = [
-      {
-        question: 'في نهاية آرك نمل الكيميرا في أنمي Hunter x Hunter، كيف هزم الرئيس نيتيرو ملك النمل ميرويم في النهاية؟',
-        options: ['بتفجير قنبلة "وردة الرجل الفقير" السامة المزروعة في قلبه', 'بضربة البوديساتفا المئة القاضية', 'بختم النين الخاص به للأبد', 'بتدخل غون البالغ في اللحظة الأخيرة'],
-        correct: 0
-      }
-    ];
-  } else if (cleanTitle.includes('fullmetal') || cleanTitle.includes('الخيميائي المعدني')) {
-    localPool = [
-      {
-        question: 'في نهاية أنمي الخيميائي المعدني (Brotherhood)، بماذا ضحى إدوارد إلريك أمام بوابة الحقيقة لاستعادة جسد شقيقه ألفونس بالكامل؟',
-        options: ['ببوابتة الخيميائية وقدرته على استخدام الخيمياء للأبد', 'بذراعه وساقه مرة أخرى', 'بحجر الفلاسفة الأحمر', 'بذاكرته عن رحلته الطويلة'],
-        correct: 0
-      }
-    ];
-  } else if (cleanTitle.includes('code geass') || cleanTitle.includes('كود غياس')) {
-    localPool = [
-      {
-        question: 'ما هو اسم الخطة النهائية في ختام أنمي Code Geass التي جمع فيها لولوش كراهية العالم كله نحوه ثم جعل سوزاكو يقتله في زي "زيرو"؟',
-        options: ['مرثية زيرو (Zero Requiem)', 'التمرد الأسود', 'أمر راغناروك', 'مشروع السلام الإمبراطوري'],
-        correct: 0
-      }
-    ];
+router.post('/anti-cheat/hint', handleAsync(async (req: Request, res: Response) => {
+  const bankKey = String(req.body?.bankKey || '').replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 128);
+  const questionId = String(req.body?.questionId || '').trim().slice(0, 160);
+  const currentOptions = Array.isArray(req.body?.options)
+    ? req.body.options.slice(0, 4).map((o: any) => String(o || '').trim())
+    : [];
+  if (!bankKey || !questionId || currentOptions.length < 2) {
+    return res.status(400).json({ success: false, message: 'Missing hint fields.' });
   }
-
-  if (localPool && localPool.length > 0) {
-    antiCheatCache.set(cacheKey, {
-      data: localPool,
-      expiresAt: Date.now() + 60 * 60 * 1000,
-    });
-    const picked = localPool[Math.floor(Math.random() * localPool.length)];
-    return res.json({ success: true, data: picked });
-  }
-
-  // Helper to build a tailored fallback quiz from synopsis & characters if AI is unavailable
-  const buildMetadataFallback = () => {
-    const seasonLabel = seasonNum > 1 ? ` (الموسم ${seasonNum})` : '';
-    const charList = String(characters || '').split(',').map(s => s.trim()).filter(Boolean);
-    if (charList.length >= 2) {
-      const mainChar = charList[0];
-      const secondChar = charList[1];
-      return {
-        question: `للتحقق من إكمالك لمشاهدة "${rawTitle}"${seasonLabel} حتى الحلقة ${epsCount}: أي من الشخصيات التالية كان لها دور محوري في أحداث هذا الموسم وحسم صراعاته؟`,
-        options: [
-          `${mainChar} و ${secondChar}`,
-          'تاتسوماكي وكينغ من عالم البطولة',
-          'غينتوكي ساكاتا وكاغورا',
-          'إدوارد نيغيت وماركو العنقاء'
-        ],
-        correct: 0
-      };
-    }
-    return {
-      question: `للتحقق من مشاهدتك الكاملة لأنمي "${rawTitle}"${seasonLabel} (${epsCount} حلقة): كيف انتهت الذروة الدرامية لأحداث هذا الموسم؟`,
-      options: [
-        'بحسم المواجهة الرئيسية في الحلقات الأخيرة وكشف مصير الأبطال للمرحلة القادمة',
-        'بتحول القصة إلى برنامج مسابقات رياضي مدرسي بدون أي صراع',
-        'بإلغاء جميع الأحداث السابقة واكتشاف أن الموسم كله مجرد إعلان تجاري',
-        'بعدم ظهور الشخصية الرئيسية طوال حلقات النصف الثاني من الموسم'
-      ],
-      correct: 0
-    };
-  };
-
-  const ai = getAi();
-  if (!ai) {
-    return res.json({ success: true, data: buildMetadataFallback() });
-  }
-
-  try {
-    const seasonText = seasonNum > 1 ? `الموسم ${seasonNum}` : 'الموسم الأول / الكامل';
-    const contextParts: string[] = [
-      `اسم الأنمي: "${rawTitle}"${rawEngTitle ? ` (${rawEngTitle})` : ''}`,
-      `الموسم المطلوب التحقق منه: ${seasonText} (عدد الحلقات: ${epsCount})`
-    ];
-    if (characters) contextParts.push(`أبرز الشخصيات: ${characters}`);
-    if (synopsis) contextParts.push(`نبذة عن القصة: ${synopsis}`);
-
-    const prompt = `أنت نظام منع غش صارم في تطبيق أنمي. يريد المستخدم إضافة الأنمي التالي إلى قائمة "مكتمل":
-${contextParts.join('\n')}
-
-المطلوب:
-قم بتوليد 3 أسئلة مختلفة باللغة العربية الفصحى، كل سؤال يركز تحديداً على أحداث ${seasonText} من هذا الأنمي (وخاصة النصف الثاني أو الحلقات الأخيرة/النهاية من هذا الموسم تحديداً) للتحقق من أن المستخدم قد شاهد ${seasonText} بالكامل فعلاً.
-- تجنب الأسئلة السطحية أو البديهية التي تُعرف من البوستر أو الحلقة الأولى فقط.
-- اجعل الخيارات الأربعة منطقية ومن نفس أجواء العمل بحيث لا يعرف الإجابة الصحيحة إلا من شاهد الموسم بالكامل.`;
-
-    const candidates: Array<{ model: string; thinkingLevel: ThinkingLevel }> = [
-      { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
-      { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
-    ];
-    let response;
-    let success = false;
-
-    for (const candidate of candidates) {
-      try {
-        response = await ai.models.generateContent({
-          model: candidate.model,
-          contents: prompt,
-          config: {
-            thinkingConfig: { thinkingLevel: candidate.thinkingLevel },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                questions: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      question: { type: Type.STRING, description: "Season-specific anti-cheat question in Arabic" },
-                      options: { type: Type.ARRAY, items: { type: Type.STRING }, description: "4 plausible options in Arabic" },
-                      correct: { type: Type.INTEGER, description: "Index of the correct option (0-3)" }
-                    },
-                    required: ["question", "options", "correct"]
-                  }
-                }
-              },
-              required: ["questions"]
-            }
-          }
-        });
-        if (response?.text) {
-          success = true;
-          break;
-        }
-      } catch (err: any) {
-        console.warn(`[Gemini Anti-Cheat] Failed with ${candidate.model}: ${err.message || err}. Trying next fallback...`);
-      }
-    }
-
-    if (!success) {
-      throw new Error("All active Gemini models experienced high-demand.");
-    }
-
-    const parsed = JSON.parse(response?.text || '{}');
-    const questionsList = Array.isArray(parsed.questions) && parsed.questions.length > 0
-      ? parsed.questions
-      : (parsed.question ? [parsed] : [buildMetadataFallback()]);
-
-    antiCheatCache.set(cacheKey, {
-      data: questionsList,
-      expiresAt: Date.now() + 60 * 60 * 1000, // Cache quiz pool per anime + season for 1 hour
-    });
-    const picked = questionsList[Math.floor(Math.random() * questionsList.length)];
-    res.json({ success: true, data: picked });
-  } catch (error: any) {
-    res.json({ success: true, data: buildMetadataFallback() });
-  }
+  const result = await getEdgeAntiCheatHint({ bankKey, questionId, currentOptions });
+  res.json({ success: true, ...result });
 }));
 
 router.get('/diagnostics/health', (req: Request, res: Response) => {

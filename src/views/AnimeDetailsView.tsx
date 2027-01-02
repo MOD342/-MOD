@@ -28,6 +28,8 @@ import { downloadImageInApp } from '../utils/imageDownloadHelper';
 import ContainedArtwork from '../components/ContainedArtwork';
 import { shareContent, buildAnimeSharePayload } from '../utils/shareHelper';
 import { fetchAnimeFillerMap, type EpisodeFillerMap } from '../services/fillerService';
+import AntiCheatModal from '../components/AntiCheatModal';
+import { consumeVerifiedCompletionToken } from '../utils/antiCheatEngine';
 
 function RecommendationItem({ rec, user, isMod, onDelete }: any) {
   const [likes, setLikes] = useState(rec.likes || 0);
@@ -396,7 +398,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           targetEp.seasonNumber && Number(targetEp.seasonNumber) > 1
             ? Number(targetEp.seasonNumber)
             : Number(anime.activeSeason || 1);
-        console.log(`[Autoplay] Launching watch player for episode ${autoplayEpisode}`);
         onWatch(
           { ...targetEp, seasonNumber: resolvedSeason },
           {
@@ -1658,9 +1659,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
   }, [user, currentAnimeIdKey, currentAnimeMalKey, loadUserData]);
 
   const [showQuizModal, setShowQuizModal] = useState(false);
-  const [quizData, setQuizData] = useState<any>(null);
-  const [quizLoading, setQuizLoading] = useState(false);
-  const [quizError, setQuizError] = useState('');
   const [pendingUpdate, setPendingUpdate] = useState<{status?: MainListStatus, watchedEpisodes?: number[]} | null>(null);
   const [showCelebration, setShowCelebration] = useState(false);
   const [celebrationDetails, setCelebrationDetails] = useState<{coins: number, xp: number} | null>(null);
@@ -1744,38 +1742,19 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     return ordinals[n] || `الموسم ${n}`;
   }, [currentSeasonNumber]);
 
-  const fetchQuiz = async () => {
-    setQuizLoading(true);
-    setQuizError('');
-    setQuizData(null);
+  const handleUseAntiCheatHint = useCallback(async (): Promise<boolean> => {
+    if (!user?.id) return false;
+    const currentHints = Number(userData?.antiCheatHintCount || 0);
+    if (currentHints <= 0) return false;
     try {
-       const qs = new URLSearchParams();
-       qs.set('title', String(anime?.title || ''));
-       if (anime?.englishTitle) qs.set('englishTitle', String(anime.englishTitle));
-       qs.set('season', String(currentSeasonNumber));
-       if (anime?.episodesCount || anime?.episodes?.length) {
-         qs.set('episodesCount', String(anime.episodes?.length || anime.episodesCount || ''));
-       }
-       if (anime?.description) {
-         qs.set('synopsis', String(anime.description).slice(0, 600));
-       }
-       if (Array.isArray(anime?.characters) && anime.characters.length > 0) {
-         const charNames = anime.characters.slice(0, 8).map((c: any) => c.name).filter(Boolean).join(', ');
-         if (charNames) qs.set('characters', charNames);
-       }
-       const res = await fetch(`/api/ai/anti-cheat?${qs.toString()}`);
-       const json = await res.json();
-       if (json.success) {
-          setQuizData(json.data);
-       } else {
-          setQuizError(json.message || 'فشل تحميل الاختبار');
-       }
-    } catch (e) {
-       setQuizError('خطأ في الاتصال بنظام التحقق الذكي');
-    } finally {
-       setQuizLoading(false);
+      await updateDoc(doc(db, 'users', user.id), {
+        antiCheatHintCount: increment(-1),
+      });
+      return true;
+    } catch {
+      return false;
     }
-  };
+  }, [user?.id, userData?.antiCheatHintCount]);
 
   const executeStatusUpdate = async (updateData: {status?: MainListStatus, watchedEpisodes?: number[], extraXp?: number, extraCoins?: number, skipCompletionReward?: boolean}) => {
     if (!user || !anime) return;
@@ -1818,6 +1797,22 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
     
     setShowListModal(false);
 
+    let enforcedSkipReward = Boolean(updateData.skipCompletionReward);
+    if (
+      targetStatus === 'completed' &&
+      userEntry?.status !== 'completed' &&
+      !enforcedSkipReward
+    ) {
+      const hasValidToken = consumeVerifiedCompletionToken(
+        user.id,
+        'anime',
+        String(anime._id || id),
+      );
+      if (!hasValidToken) {
+        enforcedSkipReward = true;
+      }
+    }
+
     try {
       await listService.saveAnimeEntry(user.id, anime._id || id, {
         title: animeDisplayTitle || anime.title,
@@ -1829,9 +1824,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         watchedEpisodes: finalWatched,
         episodesCount: animeTotalEpisodes,
         progress: progressToSave,
-        extraXp: updateData.extraXp,
-        extraCoins: updateData.extraCoins,
-        skipCompletionReward: updateData.skipCompletionReward
+        extraXp: enforcedSkipReward ? 0 : updateData.extraXp,
+        extraCoins: enforcedSkipReward ? 0 : updateData.extraCoins,
+        skipCompletionReward: enforcedSkipReward
       });
       loadUserData();
     } catch (e) {
@@ -1854,7 +1849,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
        setShowListModal(false);
        setPendingUpdate({ status: 'completed' });
        setShowQuizModal(true);
-       fetchQuiz();
        return;
     }
     
@@ -1896,42 +1890,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
   const handleEnterEpisode = (ep: any, fallbackIdx: number) => {
     const epNum = normalizeEpisodeNum(ep.num, fallbackIdx, ep.title);
-    if (user && anime) {
-      const currentWatched = (userEntry?.watchedEpisodes || []).map((n: any) => Number(n)).filter((n: number) => !isNaN(n) && n > 0);
-      if (!currentWatched.includes(epNum)) {
-        const newWatched = [...currentWatched, epNum].sort((a, b) => a - b);
-        const currentStatus = userEntry?.status && userEntry.status !== 'none' ? userEntry.status : 'watching';
-        const animeTotalEpisodes = anime.episodesCount || anime.episodes?.length || 0;
-
-        setUserEntry(prev => ({
-          id: anime._id,
-          title: animeDisplayTitle || anime.title,
-          posterUrl: anime.posterUrl,
-          releaseYear: anime.releaseYear || '',
-          status: currentStatus,
-          customLists: prev?.customLists || {},
-          score: prev?.score,
-          isFavorite: prev?.isFavorite,
-          watchedEpisodes: newWatched,
-          episodesCount: animeTotalEpisodes,
-          progress: newWatched.length,
-          addedAt: prev?.addedAt || new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        }));
-
-        listService.saveAnimeEntry(user.id, anime._id, {
-          title: animeDisplayTitle || anime.title,
-          posterUrl: anime.posterUrl,
-          releaseYear: anime.releaseYear || '',
-          status: currentStatus,
-          customLists: userEntry?.customLists || {},
-          score: userEntry?.score,
-          watchedEpisodes: newWatched,
-          episodesCount: animeTotalEpisodes,
-          progress: newWatched.length
-        }).catch(console.error);
-      }
-    }
+    // Do NOT auto-mark episode as watched on click — WatchView awards it only after real active viewing time.
     const resolvedSeason =
       ep?.seasonNumber && Number(ep.seasonNumber) > 1
         ? Number(ep.seasonNumber)
@@ -1966,7 +1925,6 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
          // Anti-cheat quiz applies if they finish watching all episodes of a completed season
          setPendingUpdate({ status: 'completed', watchedEpisodes: newWatched });
          setShowQuizModal(true);
-         fetchQuiz();
          return;
       }
 
@@ -3924,7 +3882,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
       </div>
 
-      {(selectedPhoto || showAddRecModal || (showListModal && user) || (showCelebration && celebrationDetails) || showQuizModal || confirmDeleteRecId) && (
+      {(selectedPhoto || showAddRecModal || (showListModal && user) || (showCelebration && celebrationDetails) || confirmDeleteRecId) && (
         <Suspense fallback={null}>
           <AnimeDetailsModals
             anime={anime}
@@ -3965,24 +3923,71 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
             setShowCelebration={setShowCelebration}
             celebrationDetails={celebrationDetails}
             setCelebrationDetails={setCelebrationDetails}
-            showQuizModal={showQuizModal}
-            setShowQuizModal={setShowQuizModal}
-            pendingUpdate={pendingUpdate}
-            setPendingUpdate={setPendingUpdate}
-            quizLoading={quizLoading}
-            currentSeasonNumber={currentSeasonNumber}
-            quizError={quizError}
-            fetchQuiz={fetchQuiz}
-            quizData={quizData}
-            setQuizData={setQuizData}
-            setQuizError={setQuizError}
-            executeStatusUpdate={executeStatusUpdate}
             confirmDeleteRecId={confirmDeleteRecId}
             setConfirmDeleteRecId={setConfirmDeleteRecId}
             deletingRec={deletingRec}
             executeDeleteRec={executeDeleteRec}
           />
         </Suspense>
+      )}
+
+      {user && anime && (
+        <AntiCheatModal
+          open={showQuizModal}
+          onClose={() => {
+            setShowQuizModal(false);
+            setPendingUpdate(null);
+          }}
+          userId={user.id}
+          mediaType="anime"
+          mediaId={String(anime._id || id)}
+          title={String(animeDisplayTitle || anime.title || '')}
+          englishTitle={anime.englishTitle ? String(anime.englishTitle) : undefined}
+          season={currentSeasonNumber}
+          totalCount={Number(anime.episodes?.length || anime.episodesCount || 0) || undefined}
+          synopsis={anime.description ? String(anime.description) : undefined}
+          characters={
+            Array.isArray(anime.characters)
+              ? anime.characters.slice(0, 8).map((c: any) => String(c?.name || '')).filter(Boolean)
+              : undefined
+          }
+          genres={
+            Array.isArray(anime.genres)
+              ? anime.genres.slice(0, 6).map((g: any) => String(typeof g === 'string' ? g : g?.name || '')).filter(Boolean)
+              : undefined
+          }
+          rewardXp={getAnimeRewards(Number(anime.episodesCount || anime.episodes?.length || 0)).xp}
+          rewardCoins={getAnimeRewards(Number(anime.episodesCount || anime.episodes?.length || 0)).coins}
+          hintCount={Number(userData?.antiCheatHintCount || 0)}
+          onUseHint={handleUseAntiCheatHint}
+          onPassed={() => {
+            setShowQuizModal(false);
+            const isCompletedTransition =
+              (pendingUpdate?.status === 'completed' || pendingUpdate === null) &&
+              userEntry?.status !== 'completed';
+            const baseEpsCount = Number(anime.episodesCount || anime.episodes?.length || 0);
+            const rewardDetails = getAnimeRewards(baseEpsCount);
+            if (isCompletedTransition) {
+              setCelebrationDetails(rewardDetails);
+              setShowCelebration(true);
+            }
+            if (pendingUpdate) {
+              void executeStatusUpdate({ ...pendingUpdate, extraXp: 0, extraCoins: 0 });
+            } else {
+              void executeStatusUpdate({ status: 'completed', extraXp: 0, extraCoins: 0 });
+            }
+            setPendingUpdate(null);
+          }}
+          onSkipWithoutReward={() => {
+            setShowQuizModal(false);
+            if (pendingUpdate) {
+              void executeStatusUpdate({ ...pendingUpdate, extraXp: 0, extraCoins: 0, skipCompletionReward: true });
+            } else {
+              void executeStatusUpdate({ status: 'completed', extraXp: 0, extraCoins: 0, skipCompletionReward: true });
+            }
+            setPendingUpdate(null);
+          }}
+        />
       )}
 
       <ViewportPortal>

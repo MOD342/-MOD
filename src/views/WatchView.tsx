@@ -31,6 +31,7 @@ import { recordEpisodeWatch } from '../services/gamificationService';
 import { watchHistoryService } from '../services/listService';
 import { recordUserEngagement } from '../services/vastVideoService';
 import { recordTelemetryError } from '../utils/errorTelemetry';
+import { MIN_EPISODE_WATCH_REWARD_SECONDS } from '../utils/antiCheatEngine';
 import { db } from '../firebase';
 import {
   collection,
@@ -171,6 +172,32 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
     return anime?.episodes || [];
   }, [anime, watchSeasonNum]);
   
+  // Active viewing dwell-time gate: record episode XP/coins only after watching actively for >= MIN_EPISODE_WATCH_REWARD_SECONDS
+  useEffect(() => {
+    if (!user?.id || !anime?._id || !episode) return;
+    const text = String(episode?.num ?? episode?.title ?? '');
+    const parsedNum =
+      episode?.num !== undefined && episode?.num !== null && !isNaN(Number(episode.num))
+        ? Number(episode.num)
+        : Number(text.match(/\d+/)?.[0] || 1);
+    const epNum = !isNaN(parsedNum) && parsedNum > 0 ? parsedNum : 1;
+
+    let activeSeconds = 0;
+    let recorded = false;
+    const intervalId = window.setInterval(() => {
+      if (recorded) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      activeSeconds += 5;
+      if (activeSeconds >= MIN_EPISODE_WATCH_REWARD_SECONDS) {
+        recorded = true;
+        window.clearInterval(intervalId);
+        recordEpisodeWatch(user.id, anime, epNum).catch(console.error);
+      }
+    }, 5000);
+
+    return () => window.clearInterval(intervalId);
+  }, [user?.id, anime?._id, episode?.id, episode?.num]);
+
   useEffect(() => {
     if (anime && episode) {
       const parseEpisodeNumber = (numVal: any, titleStr: string): number => {
@@ -198,9 +225,7 @@ export default function WatchView({ onBack, episode: initialEpisode, anime, onEp
         });
       }
 
-      if (user) {
-        recordEpisodeWatch(user.id, anime, epNum).catch(console.error);
-      }
+      // Note: recordEpisodeWatch is gated behind the active 45s watch-time effect above.
     }
 
     let isCancelled = false;

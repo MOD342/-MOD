@@ -34,6 +34,7 @@ import { getDataSaverEnabled } from '../utils/appPreferences';
 import { resolveApiUrl } from '../utils/apiUrl';
 import { REMOTE_ACTION_EVENT, type RemoteActionDetail } from '../utils/tvRemoteNavigation';
 import { recordTelemetryError } from '../utils/errorTelemetry';
+import { getMinChapterReadRewardSeconds } from '../utils/antiCheatEngine';
 
 type ReaderMode = 'webtoon' | 'paged-rtl' | 'paged-ltr';
 type ReaderBg = 'amoled' | 'dark' | 'sepia';
@@ -209,6 +210,8 @@ export default function MangaReaderView({
   const activeChapterBtnRef = useRef<HTMLButtonElement | null>(null);
   const webtoonRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const recordedRef = useRef<string | null>(null);
+  const chapterDwellSecondsRef = useRef<Record<string, number>>({});
+  const [dwellTick, setDwellTick] = useState(0);
   const blobUrlsRef = useRef<string[]>([]);
   const snapTimerRef = useRef<number | null>(null);
   const lastTouchHandledAtRef = useRef<number>(0);
@@ -479,7 +482,27 @@ export default function MangaReaderView({
     }
   }, [currentPage, pages, isDoublePageActive, prefs.quality, nextChapter?.id, manga?._id]);
 
-  // Persist reading progress & award chapter XP at >= 80% progress
+  // Track active visible reading time per chapter so instant-scroll/jump bots cannot farm chapter rewards
+  useEffect(() => {
+    if (!chapter?.id || !user?.id || pages.length === 0) return;
+    const chId = chapter.id;
+    const minSeconds = getMinChapterReadRewardSeconds(pages.length);
+    const id = window.setInterval(() => {
+      if (recordedRef.current === chId) {
+        window.clearInterval(id);
+        return;
+      }
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const next = (chapterDwellSecondsRef.current[chId] || 0) + 2;
+      chapterDwellSecondsRef.current[chId] = next;
+      if (next >= minSeconds && next - 2 < minSeconds) {
+        setDwellTick((t) => t + 1);
+      }
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [chapter?.id, user?.id, pages.length]);
+
+  // Persist reading progress & award chapter XP at >= 80% progress AND minimum active dwell time
   useEffect(() => {
     if (!manga || !chapter || pages.length === 0) return;
     mangaListService.recordReadingHistory(user?.id, {
@@ -498,7 +521,14 @@ export default function MangaReaderView({
     });
 
     const thresholdPage = Math.max(1, Math.floor(pages.length * 0.8));
-    if (currentPage >= thresholdPage && user?.id && recordedRef.current !== chapter.id) {
+    const minDwellSeconds = getMinChapterReadRewardSeconds(pages.length);
+    const activeDwell = chapterDwellSecondsRef.current[chapter.id] || 0;
+    if (
+      currentPage >= thresholdPage &&
+      activeDwell >= minDwellSeconds &&
+      user?.id &&
+      recordedRef.current !== chapter.id
+    ) {
       recordedRef.current = chapter.id;
       void recordChapterRead(
         user.id,
@@ -515,7 +545,7 @@ export default function MangaReaderView({
         currentPage,
       );
     }
-  }, [currentPage, pages.length, manga, chapter, user?.id, sortedChapters.length]);
+  }, [currentPage, pages.length, manga, chapter, user?.id, sortedChapters.length, dwellTick]);
 
   // Webtoon scroll observer scoped inside pinned mainScrollRef
   useEffect(() => {

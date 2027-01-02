@@ -42,6 +42,10 @@ import { translateGenreToArabic } from '../utils/genreTaxonomy';
 import ContainedArtwork from '../components/ContainedArtwork';
 import { getUnifiedWorkTitle } from '../utils/animeTitleCleaner';
 import { requestSystemStoragePermission } from '../utils/systemPermissions';
+import { db } from '../firebase';
+import { doc, updateDoc, increment } from 'firebase/firestore';
+import AntiCheatModal from '../components/AntiCheatModal';
+import { consumeVerifiedCompletionToken } from '../utils/antiCheatEngine';
 
 interface MangaDetailsViewProps {
   mangaId: string;
@@ -525,9 +529,34 @@ export default function MangaDetailsView({
     }, 3500);
   }, []);
 
+  const handleUseAntiCheatHint = useCallback(async (): Promise<boolean> => {
+    if (!user?.id) return false;
+    const currentHints = Number(userData?.antiCheatHintCount || 0);
+    if (currentHints <= 0) return false;
+    try {
+      await updateDoc(doc(db, 'users', user.id), {
+        antiCheatHintCount: increment(-1),
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }, [user?.id, userData?.antiCheatHintCount]);
+
   const executeCompleteStatus = async (claimReward: boolean) => {
     if (!user || !manga) return;
     setShowCompleteConfirm(false);
+    let verifiedClaim = claimReward;
+    if (verifiedClaim) {
+      const hasValidToken = consumeVerifiedCompletionToken(
+        user.id,
+        'manga',
+        String(manga._id),
+      );
+      if (!hasValidToken) {
+        verifiedClaim = false;
+      }
+    }
     await mangaListService.saveMangaEntry(user.id, String(manga._id), {
       title: manga.title,
       posterUrl: manga.posterUrl,
@@ -537,11 +566,15 @@ export default function MangaDetailsView({
       chaptersCount: manga.chaptersCount || chapters.length || undefined,
       status: 'completed',
       customLists: userEntry?.customLists || {},
-      awardCompletionReward: claimReward,
-      skipCompletionReward: !claimReward,
+      awardCompletionReward: verifiedClaim,
+      skipCompletionReward: !verifiedClaim,
     });
-    if (!claimReward) {
+    if (!verifiedClaim) {
       showTempNotice('تمت إضافة العمل إلى المكتملين بدون مكافأة');
+    } else {
+      const totalCh = Number(manga.chaptersCount || chapters.length || 0);
+      const reward = getMangaRewards(totalCh);
+      showTempNotice(`أحسنت! تم إثبات القراءة وحصد +${reward.xp} XP و +${reward.coins} كوينز`);
     }
     void loadUserState();
   };
@@ -1766,87 +1799,39 @@ export default function MangaDetailsView({
             )}
           </AnimatePresence>
 
-          <AnimatePresence>
-            {showCompleteConfirm && (() => {
-              const totalCh = Number(manga.chaptersCount || chapters.length || 0);
-              const reward = getMangaRewards(totalCh);
-              const eco = getEconomyConfig();
-              return (
-                <div
-                  className="fixed inset-0 z-[135] flex items-center justify-center p-4 font-sans"
-                  style={{ height: 'var(--vv-height, 100dvh)' }}
-                  dir="rtl"
-                >
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    onClick={() => setShowCompleteConfirm(false)}
-                    className="absolute inset-0 bg-black/85 backdrop-blur-sm"
-                  />
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.94, y: 12 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.94, y: 12 }}
-                    className="relative w-full max-w-md bg-app-surface rounded-3xl p-5 space-y-4 z-10 shadow-2xl"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-10 h-10 rounded-2xl bg-amber-500/15 flex items-center justify-center text-amber-300 shrink-0">
-                          <CheckCircle2 size={20} />
-                        </div>
-                        <div>
-                          <h3 className="text-base font-black text-white">تأكيد إكمال العمل</h3>
-                          <p className="text-[11px] font-bold text-neutral-400">
-                            {totalCh > 0 ? `${totalCh} فصل مسجل` : 'إكمال يدوي للمكتبة'}
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowCompleteConfirm(false)}
-                        aria-label="إغلاق"
-                        className="w-9 h-9 rounded-xl bg-neutral-900 flex items-center justify-center text-neutral-400 hover:text-white cursor-pointer"
-                      >
-                        <X size={16} />
-                      </button>
-                    </div>
-
-                    <div className="bg-amber-500/10 rounded-2xl p-3.5 space-y-1.5">
-                      <p className="text-xs font-bold text-neutral-200 leading-relaxed">
-                        اختر طريقة إضافة <span className="text-amber-300">{getUnifiedWorkTitle(manga, 'هذا العمل')}</span> إلى قائمة المكتملين:
-                      </p>
-                      <div className="flex items-center gap-3 pt-1 text-xs font-black">
-                        <span className="text-amber-300">+{reward.xp} XP</span>
-                        <span className="text-neutral-600">•</span>
-                        <span className="text-emerald-300">+{reward.coins} كوينز</span>
-                      </div>
-                      <p className="text-[10px] font-bold text-neutral-400">
-                        المكافآت اليدوية موحدة ومحدودة بـ {eco.manualCompleteDailyCap} أعمال يومياً للأنمي والمانجا معاً.
-                      </p>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      <button
-                        type="button"
-                        onClick={() => void executeCompleteStatus(true)}
-                        className="w-full min-h-[46px] px-4 rounded-2xl bg-gradient-to-l from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-black text-xs font-black transition cursor-pointer"
-                      >
-                        تأكيد الإكمال وحصد المكافأة
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void executeCompleteStatus(false)}
-                        className="w-full min-h-[44px] px-4 rounded-2xl bg-white/5 hover:bg-white/10 text-neutral-200 text-xs font-bold transition cursor-pointer"
-                      >
-                        قرأته سابقاً / إضافة سريعة للقائمة بدون مكافأة
-                      </button>
-                    </div>
-                  </motion.div>
-                </div>
-              );
-            })()}
-          </AnimatePresence>
+          {user && (() => {
+            const totalCh = Number(manga.chaptersCount || chapters.length || 0);
+            const reward = getMangaRewards(totalCh);
+            return (
+              <AntiCheatModal
+                open={showCompleteConfirm}
+                onClose={() => setShowCompleteConfirm(false)}
+                userId={user.id}
+                mediaType="manga"
+                mediaId={String(manga._id)}
+                title={String(getUnifiedWorkTitle(manga, manga.title || ''))}
+                englishTitle={manga.englishTitle ? String(manga.englishTitle) : undefined}
+                totalCount={totalCh > 0 ? totalCh : undefined}
+                synopsis={manga.description ? cleanMangaDescription(manga.description) : undefined}
+                characters={
+                  Array.isArray(manga.characters)
+                    ? manga.characters.slice(0, 8).map((c: any) => String(c?.name || '')).filter(Boolean)
+                    : undefined
+                }
+                genres={
+                  Array.isArray(manga.genres)
+                    ? manga.genres.slice(0, 6).map((g: any) => String(typeof g === 'string' ? g : g?.name || '')).filter(Boolean)
+                    : undefined
+                }
+                rewardXp={reward.xp}
+                rewardCoins={reward.coins}
+                hintCount={Number(userData?.antiCheatHintCount || 0)}
+                onUseHint={handleUseAntiCheatHint}
+                onPassed={() => void executeCompleteStatus(true)}
+                onSkipWithoutReward={() => void executeCompleteStatus(false)}
+              />
+            );
+          })()}
 
           <AnimatePresence>
             {completionNotice && (

@@ -7,6 +7,18 @@ import {
 } from './api/helpers/legalPages';
 import { runDeepSourcesDiagnostics } from './sources/deepDiagnostics';
 import { APP_RELEASE_DATE, APP_SIGNATURE, APP_VERSION } from './utils/appInfo';
+import { type AntiCheatMediaType } from './utils/antiCheatEngine';
+import {
+  type EdgeKvLike,
+  getOrCreateEdgeAntiCheatBank,
+  verifyEdgeAntiCheatAnswer,
+  getEdgeAntiCheatHint,
+  listEdgeAntiCheatBanks,
+  deleteEdgeAntiCheatBank,
+  getEdgeQuotesBank,
+  maybeRunQuarterlyQuotesRotation,
+} from './utils/edgeBanksEngine';
+import { LEGENDARY_ANIME_QUOTES } from './data/animeQuotesBank';
 
 import {
   EDGE_CORS_HEADERS,
@@ -94,6 +106,7 @@ export interface WorkerEnv extends EdgeFcmEnv {
   EMAIL_WEBHOOK_URL?: string;
   EMAIL_WEBHOOK_SECRET?: string;
   ANDROID_APP_SHA256?: string;
+  OTAKU_KV?: EdgeKvLike;
   OTAKU_R2?: {
     put(
       key: string,
@@ -1165,6 +1178,80 @@ async function handleEdgeAdminRoutes(
     });
   }
 
+  if (pathname === '/api/admin/quotes/status' && request.method === 'GET') {
+    const bank = await getEdgeQuotesBank(env.OTAKU_KV);
+    return jsonResponse({
+      success: true,
+      baseCount: LEGENDARY_ANIME_QUOTES.length,
+      dynamicCount: bank.quotes.length,
+      totalCount: LEGENDARY_ANIME_QUOTES.length + bank.quotes.length,
+      version: bank.version,
+      lastGeneratedAt: bank.lastGeneratedAt,
+      nextGenerationAt: bank.nextGenerationAt,
+      totalAddedLastRun: bank.totalAddedLastRun,
+      kvConfigured: Boolean(env.OTAKU_KV),
+      aiConfigured: Boolean((env.GEMINI_API_KEY || '').trim()),
+    });
+  }
+
+  if (pathname === '/api/admin/quotes/generate' && request.method === 'POST') {
+    const check = checkEdgeActionAuthorization(ctx, 'manage_settings');
+    if (!check.allowed) {
+      return jsonResponse({ success: false, message: check.reason }, 403);
+    }
+    const result = await maybeRunQuarterlyQuotesRotation({
+      kv: env.OTAKU_KV,
+      apiKey: env.GEMINI_API_KEY,
+      force: true,
+    });
+    if (!result.ran) {
+      return jsonResponse(
+        {
+          success: false,
+          reason: result.skippedReason,
+          message:
+            result.skippedReason === 'missing_gemini_api_key'
+              ? 'مفتاح GEMINI_API_KEY غير مضاف في إعدادات Cloudflare Workers.'
+              : 'تعذّر توليد دفعة الاقتباسات حالياً من الذكاء الاصطناعي.',
+        },
+        result.skippedReason === 'missing_gemini_api_key' ? 503 : 502,
+      );
+    }
+    return jsonResponse({
+      success: true,
+      addedCount: result.addedCount,
+      baseCount: LEGENDARY_ANIME_QUOTES.length,
+      dynamicCount: result.bank.quotes.length,
+      totalCount: LEGENDARY_ANIME_QUOTES.length + result.bank.quotes.length,
+      bank: result.bank,
+      message: `تم توليد وإضافة ${result.addedCount} اقتباساً جديداً وحفظها بنجاح!`,
+    });
+  }
+
+  if (pathname === '/api/admin/anti-cheat/banks' && request.method === 'GET') {
+    const listed = await listEdgeAntiCheatBanks(env.OTAKU_KV);
+    return jsonResponse({
+      success: true,
+      kvConfigured: Boolean(env.OTAKU_KV),
+      ...listed,
+    });
+  }
+
+  if (pathname === '/api/admin/anti-cheat/reset' && request.method === 'POST') {
+    const check = checkEdgeActionAuthorization(ctx, 'manage_settings');
+    if (!check.allowed) {
+      return jsonResponse({ success: false, message: check.reason }, 403);
+    }
+    const body: any = await request.json().catch(() => ({}));
+    const bankKey = typeof body?.bankKey === 'string' ? body.bankKey.trim() : '';
+    const res = await deleteEdgeAntiCheatBank(env.OTAKU_KV, bankKey);
+    return jsonResponse({
+      success: true,
+      deleted: res.deleted,
+      message: res.deleted > 0 ? 'تم حذف بنك الأسئلة المحدد وسيُعاد توليده عند الطلب القادم.' : 'لم يتم العثور على بنك مطابق.',
+    });
+  }
+
   return null;
 }
 
@@ -1257,7 +1344,10 @@ function classifyEdgeRateTier(pathname: string, method: string): EdgeRateTier | 
         pathname === '/api/anime/resolve-play' ||
         pathname === '/api/anime/translate-synopsis')) ||
     pathname === '/api/anime/search' ||
-    pathname === '/api/manga/search'
+    pathname === '/api/manga/search' ||
+    pathname === '/api/ai/anti-cheat' ||
+    pathname === '/api/ai/anti-cheat/verify' ||
+    pathname === '/api/ai/anti-cheat/hint'
   ) {
     return 'heavy';
   }
@@ -1358,6 +1448,127 @@ function getEdgeCatalogCacheTtl(pathname: string, method: string, url: URL): num
     return 180;
   }
   return 0;
+}
+
+async function handleEdgeAntiCheat(url: URL, env: WorkerEnv): Promise<Response> {
+  const title = String(url.searchParams.get('title') || '').trim().slice(0, 180);
+  if (!title) {
+    return jsonResponse({ success: false, message: 'Missing title.' }, 400, { 'X-Skip-Edge-Cache': '1' });
+  }
+  const englishTitle = String(url.searchParams.get('englishTitle') || '').trim().slice(0, 180) || undefined;
+  const mediaType: AntiCheatMediaType =
+    String(url.searchParams.get('mediaType') || '').toLowerCase() === 'manga' ? 'manga' : 'anime';
+  const season = Math.max(1, parseInt(url.searchParams.get('season') || '1', 10) || 1);
+  const totalCount =
+    parseInt(
+      String(
+        (mediaType === 'manga'
+          ? url.searchParams.get('chaptersCount')
+          : url.searchParams.get('episodesCount')) ||
+          url.searchParams.get('episodesCount') ||
+          url.searchParams.get('chaptersCount') ||
+          (mediaType === 'manga' ? '20' : '12'),
+      ),
+      10,
+    ) || (mediaType === 'manga' ? 20 : 12);
+  const synopsis = String(url.searchParams.get('synopsis') || '').trim().slice(0, 650) || undefined;
+  const characters = String(url.searchParams.get('characters') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 10);
+  const genres = String(url.searchParams.get('genres') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 8);
+
+  const noCacheHeaders = { 'X-Skip-Edge-Cache': '1', 'Cache-Control': 'no-store' };
+  const bankResp = await getOrCreateEdgeAntiCheatBank({
+    title,
+    englishTitle,
+    mediaType,
+    season,
+    totalCount,
+    synopsis,
+    characters,
+    genres,
+    kv: env.OTAKU_KV,
+    apiKey: env.GEMINI_API_KEY,
+  });
+
+  return jsonResponse(
+    {
+      success: true,
+      source: `edge-${bankResp.source}`,
+      cached: bankResp.cached,
+      bankKey: bankResp.bankKey,
+      verifyOnServer: true,
+      data: bankResp.questions[0] || null,
+      questions: bankResp.questions,
+    },
+    200,
+    noCacheHeaders,
+  );
+}
+
+async function handleEdgeAntiCheatVerify(request: Request, env: WorkerEnv): Promise<Response> {
+  const noCacheHeaders = { 'X-Skip-Edge-Cache': '1', 'Cache-Control': 'no-store' };
+  const body: any = await request.json().catch(() => ({}));
+  const bankKey = String(body?.bankKey || '').replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 128);
+  const questionId = String(body?.questionId || '').trim().slice(0, 160);
+  const selectedOption = String(body?.selectedOption || '').trim().slice(0, 400);
+
+  if (!bankKey || !questionId || !selectedOption) {
+    return jsonResponse({ success: false, message: 'Missing verification fields.' }, 400, noCacheHeaders);
+  }
+  const result = await verifyEdgeAntiCheatAnswer({
+    kv: env.OTAKU_KV,
+    bankKey,
+    questionId,
+    selectedOption,
+  });
+  return jsonResponse({ success: true, ...result }, 200, noCacheHeaders);
+}
+
+async function handleEdgeAntiCheatHint(request: Request, env: WorkerEnv): Promise<Response> {
+  const noCacheHeaders = { 'X-Skip-Edge-Cache': '1', 'Cache-Control': 'no-store' };
+  const body: any = await request.json().catch(() => ({}));
+  const bankKey = String(body?.bankKey || '').replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 128);
+  const questionId = String(body?.questionId || '').trim().slice(0, 160);
+  const currentOptions = Array.isArray(body?.options)
+    ? body.options.slice(0, 4).map((o: any) => String(o || '').trim())
+    : [];
+  if (!bankKey || !questionId || currentOptions.length < 2) {
+    return jsonResponse({ success: false, message: 'Missing hint fields.' }, 400, noCacheHeaders);
+  }
+  const result = await getEdgeAntiCheatHint({
+    kv: env.OTAKU_KV,
+    bankKey,
+    questionId,
+    currentOptions,
+  });
+  return jsonResponse({ success: true, ...result }, 200, noCacheHeaders);
+}
+
+async function handleEdgeQuotesBank(env: WorkerEnv): Promise<Response> {
+  const bank = await getEdgeQuotesBank(env.OTAKU_KV);
+  return jsonResponse(
+    {
+      success: true,
+      baseCount: LEGENDARY_ANIME_QUOTES.length,
+      totalDynamic: bank.quotes.length,
+      version: bank.version,
+      lastGeneratedAt: bank.lastGeneratedAt,
+      nextGenerationAt: bank.nextGenerationAt,
+      totalAddedLastRun: bank.totalAddedLastRun,
+      quotes: bank.quotes,
+    },
+    200,
+    {
+      'Cache-Control': 'public, max-age=1800, s-maxage=3600',
+    },
+  );
 }
 
 async function handleEdgeAiChat(request: Request, env: WorkerEnv): Promise<Response> {
@@ -2672,7 +2883,22 @@ async function runEdgeScheduledMaintenance(env: WorkerEnv): Promise<void> {
       }
     })();
 
-    await Promise.all([pushTask, warmTask, probeTask, r2Task]);
+    const quotesRotationTask = (async () => {
+      try {
+        const res = await maybeRunQuarterlyQuotesRotation({
+          kv: env.OTAKU_KV,
+          apiKey: env.GEMINI_API_KEY,
+          force: false,
+        });
+        if (res.ran) {
+          console.log('[ScheduledMaintenance] quarterly quotes rotated:', res.addedCount, 'total:', res.bank.quotes.length);
+        }
+      } catch (err: any) {
+        console.warn('[ScheduledMaintenance] quotes rotation error:', err?.message || err);
+      }
+    })();
+
+    await Promise.all([pushTask, warmTask, probeTask, r2Task, quotesRotationTask]);
   } catch (err: any) {
     topError = err?.message || String(err);
     console.warn('[ScheduledMaintenance] unexpected error:', err);
@@ -3581,6 +3807,22 @@ a{color:${textColor}}
 
       if (pathname === '/api/ai/analyze-diagnostics' && method === 'POST') {
         return handleEdgeAnalyzeDiagnostics(request, env);
+      }
+
+      if (pathname === '/api/ai/anti-cheat' && method === 'GET') {
+        return handleEdgeAntiCheat(url, env);
+      }
+
+      if (pathname === '/api/ai/anti-cheat/verify' && method === 'POST') {
+        return handleEdgeAntiCheatVerify(request, env);
+      }
+
+      if (pathname === '/api/ai/anti-cheat/hint' && method === 'POST') {
+        return handleEdgeAntiCheatHint(request, env);
+      }
+
+      if (pathname === '/api/quotes/bank' && method === 'GET') {
+        return handleEdgeQuotesBank(env);
       }
 
       if (pathname === '/api/ai/chat' && method === 'POST') {

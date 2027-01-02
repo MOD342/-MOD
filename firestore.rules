@@ -40,6 +40,34 @@ service cloud.firestore {
         && data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() <= 128;
     }
 
+    function isValidDailyQuotesBank(data, docId) {
+      return data.keys().hasAll(['bundleId', 'version', 'lastGeneratedAt', 'nextGenerationAt', 'totalAddedLastRun', 'quotesCount', 'quotes', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['bundleId', 'version', 'lastGeneratedAt', 'nextGenerationAt', 'totalAddedLastRun', 'quotesCount', 'quotes', 'updatedAt', 'updatedBy'])
+        && data.bundleId is string && data.bundleId == docId && data.bundleId.size() > 0 && data.bundleId.size() <= 64
+        && data.version is number && data.version >= 1 && data.version <= 10000
+        && data.lastGeneratedAt is number && data.lastGeneratedAt >= 0
+        && data.nextGenerationAt is number && data.nextGenerationAt >= data.lastGeneratedAt
+        && data.totalAddedLastRun is number && data.totalAddedLastRun >= 0 && data.totalAddedLastRun <= 200
+        && data.quotesCount is number && data.quotesCount >= 0 && data.quotesCount <= 500
+        && data.quotes is list && data.quotes.size() <= 500
+        && (data.quotes.size() == 0 || data.quotes[0] is map)
+        && data.updatedAt == request.time
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() <= 128;
+    }
+
+    function isValidAntiCheatBank(data, docId) {
+      return data.keys().hasAll(['bankKey', 'mediaType', 'title', 'season', 'source', 'questions', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['bankKey', 'mediaType', 'title', 'season', 'source', 'questions', 'updatedAt', 'updatedBy'])
+        && data.bankKey is string && data.bankKey == docId && data.bankKey.size() > 0 && data.bankKey.size() <= 128
+        && data.mediaType is string && data.mediaType in ['anime', 'manga']
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.season is number && data.season >= 1 && data.season <= 99
+        && data.source is string && data.source in ['curated', 'gemini', 'local']
+        && data.questions is list && data.questions.size() > 0 && data.questions.size() <= 20 && data.questions[0] is map
+        && data.updatedAt == request.time
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() <= 128;
+    }
+
     function isValidCatalogAnime(data, docId) {
       return data.keys().hasAll(['canonicalId', 'data', 'episodesCount', 'segmentsCount', 'isOngoing', 'contentHash', 'freshUntil', 'staleUntil', 'failReports', 'updatedAt', 'updatedBy'])
         && data.keys().hasOnly(['canonicalId', 'data', 'episodesCount', 'segmentsCount', 'isOngoing', 'contentHash', 'freshUntil', 'staleUntil', 'failReports', 'updatedAt', 'updatedBy'])
@@ -905,6 +933,23 @@ service cloud.firestore {
 
     match /server_cache/{cacheId} {
       allow read, write, delete: if isAdminAuth();
+    }
+
+    match /dailyQuotesBank/{bundleId} {
+      allow get: if isValidCatalogId(bundleId);
+      allow list: if isAdminAuth();
+      allow create, update: if isAdminAuth()
+        && isValidCatalogId(bundleId)
+        && isValidDailyQuotesBank(incoming(), bundleId);
+      allow delete: if isAdminAuth();
+    }
+
+    match /antiCheatBanks/{bankKey} {
+      allow read: if isAdminAuth();
+      allow create, update: if isAdminAuth()
+        && isValidCatalogId(bankKey)
+        && isValidAntiCheatBank(incoming(), bankKey);
+      allow delete: if isAdminAuth();
     }
 
     match /battleRooms/{roomId} {

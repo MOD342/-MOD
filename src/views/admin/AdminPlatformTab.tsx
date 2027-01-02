@@ -33,6 +33,7 @@ import RewardedVideoAdModal from "../../components/RewardedVideoAdModal";
 import AdminOrdersAndEconomyPanel from "../../components/AdminOrdersAndEconomyPanel";
 import { AdminSecretsChecklistCard } from "./AdminSecretsChecklistCard";
 import { AdminAppUpdateCard } from "./AdminAppUpdateCard";
+import { AdminBanksControlCard } from "./AdminBanksControlCard";
 import { auth } from "../../firebase";
 import { EditableNumberInput } from "../../components/EditableNumberInput";
 import type { BannerStyle, DualHomeConfig } from "../../types/platformConfig";
@@ -3594,6 +3595,8 @@ export const AdminPlatformTab: React.FC = () => {
               </div>
 
               {(role === "owner" || role === "admin") && <AdminAppUpdateCard />}
+
+              {(role === "owner" || role === "admin") && <AdminBanksControlCard />}
 
               {(role === "owner" || role === "admin") && <AdminSecretsChecklistCard />}
 

@@ -65,18 +65,6 @@ export interface AnimeDetailsModalsProps {
   setShowCelebration: (open: boolean) => void;
   celebrationDetails: { coins: number; xp: number } | null;
   setCelebrationDetails: (val: { coins: number; xp: number } | null) => void;
-  showQuizModal: boolean;
-  setShowQuizModal: (open: boolean) => void;
-  pendingUpdate: { status?: MainListStatus; watchedEpisodes?: number[] } | null;
-  setPendingUpdate: (val: { status?: MainListStatus; watchedEpisodes?: number[] } | null) => void;
-  quizLoading: boolean;
-  currentSeasonNumber: number;
-  quizError: string;
-  fetchQuiz: () => void;
-  quizData: any;
-  setQuizData: (val: any) => void;
-  setQuizError: (val: string) => void;
-  executeStatusUpdate: (opts: any) => void;
   confirmDeleteRecId: string | null;
   setConfirmDeleteRecId: (id: string | null) => void;
   deletingRec: boolean;
@@ -122,18 +110,6 @@ export default function AnimeDetailsModals({
   setShowCelebration,
   celebrationDetails,
   setCelebrationDetails,
-  showQuizModal,
-  setShowQuizModal,
-  pendingUpdate,
-  setPendingUpdate,
-  quizLoading,
-  currentSeasonNumber,
-  quizError,
-  fetchQuiz,
-  quizData,
-  setQuizData,
-  setQuizError,
-  executeStatusUpdate,
   confirmDeleteRecId,
   setConfirmDeleteRecId,
   deletingRec,
@@ -560,121 +536,6 @@ export default function AnimeDetailsModals({
                 >
                   استلام المكافآت والمتابعة
                 </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-
-        {showQuizModal && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            style={{
-              height: 'var(--vv-height, 100dvh)',
-              paddingTop: 'calc(var(--safe-top, 0px) + 1rem)',
-              paddingBottom: 'calc(var(--safe-bottom, 0px) + 1rem)',
-            }}
-            className="fixed inset-0 bg-black/90 z-[150] flex items-center justify-center p-4 backdrop-blur-sm"
-          >
-            <div className="bg-app-surface w-full max-w-md rounded-2xl overflow-hidden shadow-2xl relative">
-              <div className="absolute top-0 right-0 left-0 h-1 bg-gradient-to-r from-red-500 to-orange-500 opacity-50" />
-              <div className="p-4 border-b border-white/5 flex justify-between items-center bg-app-canvas">
-                <h3 className="font-black text-white flex items-center gap-2"><ShieldCheck size={18} className="text-red-500" /> نظام منع الغش</h3>
-                <button
-                  onClick={() => {
-                    setShowQuizModal(false);
-                    setPendingUpdate(null);
-                  }}
-                  className="p-1.5 hover:bg-white/10 rounded-lg text-neutral-400 transition"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-              <div className="p-6">
-                {quizLoading && (
-                  <div className="flex flex-col items-center py-6">
-                    <div className="w-10 h-10 border-4 border-red-500/20 border-t-red-500 rounded-full animate-spin mb-4" />
-                    <p className="text-sm font-bold text-neutral-400">جاري تجهيز سؤال التحقق من مشاهدة الموسم {currentSeasonNumber}...</p>
-                  </div>
-                )}
-                {quizError && !quizLoading && (
-                  <div className="text-center py-4">
-                    <p className="text-red-400 mb-4 font-bold text-sm">{quizError}</p>
-                    <button onClick={fetchQuiz} className="bg-red-500/20 text-red-500 px-4 py-2 flex items-center justify-center gap-2 w-full rounded-lg font-bold hover:bg-red-500/30 transition cursor-pointer">
-                      حاول بسؤال آخر
-                    </button>
-                  </div>
-                )}
-                {quizData && !quizLoading && (
-                  <div className="space-y-4">
-                    <div className="bg-red-500/10 rounded-xl p-4">
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <span className="text-[10px] text-red-400 font-bold bg-red-400/10 px-2 py-0.5 rounded">
-                          إثبات مشاهدة {anime?.title} {currentSeasonNumber > 1 ? `(الموسم ${currentSeasonNumber})` : ''} بالكامل
-                        </span>
-                      </div>
-                      <p className="text-sm leading-relaxed font-bold text-white">{String(quizData.question || '').replace(/<[^>]*>/g, '')}</p>
-                    </div>
-                    <div className="space-y-2">
-                      {quizData.options.map((opt: string, idx: number) => (
-                        <button
-                          key={idx}
-                          onClick={() => {
-                            if (idx === quizData.correct) {
-                              setShowQuizModal(false);
-
-                              const isCompletedTransition = (pendingUpdate?.status === 'completed' || pendingUpdate === null) && userEntry?.status !== 'completed';
-                              let rewardDetails = { coins: 50, xp: 250 };
-                              if (user && anime) {
-                                const baseEpsCount = anime.episodesCount || anime.episodes?.length || 0;
-                                rewardDetails = getAnimeRewards(baseEpsCount);
-                              }
-
-                              if (isCompletedTransition && user) {
-                                setCelebrationDetails(rewardDetails);
-                                setShowCelebration(true);
-                              }
-
-                              const extraXp = 0;
-                              const extraCoins = 0;
-
-                              if (pendingUpdate) {
-                                executeStatusUpdate({ ...pendingUpdate, extraXp, extraCoins });
-                              } else {
-                                executeStatusUpdate({ status: 'completed', extraXp, extraCoins });
-                              }
-                              setPendingUpdate(null);
-                            } else {
-                              setQuizData(null);
-                              setQuizError('إجابة خاطئة! يبدو أنك لم تشاهد الأنمي جيداً.');
-                            }
-                          }}
-                          className="w-full bg-app-surface hover:bg-red-500/20 hover:border-red-500/50 text-right p-3 rounded-xl transition text-sm font-bold text-neutral-300"
-                        >
-                          {opt}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                <div className="mt-4 pt-3 border-t border-white/5 text-center">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowQuizModal(false);
-                      if (pendingUpdate) {
-                        executeStatusUpdate({ ...pendingUpdate, extraXp: 0, extraCoins: 0, skipCompletionReward: true });
-                      } else {
-                        executeStatusUpdate({ status: 'completed', extraXp: 0, extraCoins: 0, skipCompletionReward: true });
-                      }
-                      setPendingUpdate(null);
-                    }}
-                    className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-[11px] font-bold text-neutral-300 hover:text-white transition cursor-pointer"
-                  >
-                    شاهدته سابقاً / إضافة سريعة للقائمة بدون مكافأة
-                  </button>
-                </div>
               </div>
             </div>
           </motion.div>

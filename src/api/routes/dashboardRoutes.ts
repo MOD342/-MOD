@@ -9,7 +9,6 @@ import {
   getCuratedAnimeById,
 } from "../../data/curatedAnimeDatabase";
 import { IS_EXTERNAL_FETCH_DISABLED, scraper, handleAsync } from "../helpers/shared";
-import { fetchWithTimeout, fetchJikan } from "../helpers/jikanClient";
 
 const router = Router();
 const dashboardBypassTimestamps = new Map<string, number>();
@@ -79,17 +78,6 @@ router.get(
       const dashboardData = await serverCache.getOrFetchSWR<any>(
         cacheKey,
         async () => {
-          // Determine season url to fetch based on custom settings
-          let seasonUrl = "https://api.jikan.moe/v4/seasons/now?limit=25";
-      if (
-        requestedSeason &&
-        requestedSeason !== "auto" &&
-        ["winter", "spring", "summer", "fall"].includes(requestedSeason)
-      ) {
-        const currentYear = new Date().getFullYear();
-        seasonUrl = `https://api.jikan.moe/v4/seasons/${currentYear}/${requestedSeason}?limit=25`;
-      }
-
       // Safe concurrent fetch with timeout guard to guarantee ultra-fast response time
       const fetchWithTimeout = async <T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> => {
         let timeoutHandle: any;
@@ -117,18 +105,12 @@ router.get(
       const [sliderListRaw, seasonListRaw, recentList, todayScheduleRaw, trendingTodayRaw, moviesResRaw, topAnimeResRaw, dubbedResRaw] =
         await Promise.all([
           fetchWithTimeout(
-            anilistService.getSliderByMode(requestedSliderMode, 15, targetSeasonParam, currentYear).catch(async () => {
-              const r = await fetchJikan(seasonUrl).catch(() => ({ data: [] }));
-              return r.data || [];
-            }),
+            anilistService.getSliderByMode(requestedSliderMode, 15, targetSeasonParam, currentYear).catch(() => []),
             4500,
             []
           ),
           fetchWithTimeout(
-            anilistService.getSeasonAnime(targetSeasonParam, targetSeasonParam ? currentYear : undefined, 25).catch(async () => {
-              const r = await fetchJikan(seasonUrl).catch(() => ({ data: [] }));
-              return r.data || [];
-            }),
+            anilistService.getSeasonAnime(targetSeasonParam, targetSeasonParam ? currentYear : undefined, 25).catch(() => []),
             4500,
             []
           ),
@@ -144,18 +126,13 @@ router.get(
               const matched = weekMap && Array.isArray(weekMap[currentDay]) ? weekMap[currentDay] : [];
               if (matched.length > 0) return matched;
               const ani = await anilistService.getScheduleByDay(currentDay).catch(() => []);
-              if (ani && ani.length > 0) return ani;
-              const r = await fetchJikan(`https://api.jikan.moe/v4/schedules?filter=${currentDay}&limit=20`).catch(() => ({ data: [] }));
-              return r.data || [];
+              return Array.isArray(ani) ? ani : [];
             }).catch(() => []),
             6000,
             []
           ),
           fetchWithTimeout(
-            anilistService.getSliderByMode("trending_today", 20, targetSeasonParam, currentYear).catch(async () => {
-              const r = await fetchJikan(seasonUrl).catch(() => ({ data: [] }));
-              return r.data || [];
-            }),
+            anilistService.getSliderByMode("trending_today", 20, targetSeasonParam, currentYear).catch(() => []),
             4500,
             []
           ),
@@ -640,19 +617,6 @@ router.get(
         return res.json({ success: true, posterUrl: url });
       }
 
-      if (/^\d+$/.test(String(id).trim())) {
-        const jikanRes = await fetchJikan(`https://api.jikan.moe/v4/anime/${id}`);
-        if (jikanRes && jikanRes.data) {
-          const url =
-            jikanRes.data.images?.jpg?.large_image_url ||
-            jikanRes.data.images?.jpg?.image_url;
-          if (url) await serverCache.set(cacheKey, url, 24 * 60 * 60 * 1000);
-          return res.json({
-            success: true,
-            posterUrl: url,
-          });
-        }
-      }
       return res.json({ success: false });
     } catch (e) {
       return res.json({ success: false });
@@ -695,13 +659,10 @@ router.get(
         (/^\d+$/.test(queryMalId) ? queryMalId : "") ||
         (/^\d+$/.test(id) ? id : "");
 
-      const [cachedFull, cachedMeta, aniDetailsPrimary, picsRes] = await Promise.all([
+      const [cachedFull, cachedMeta, aniDetailsPrimary] = await Promise.all([
         serverCache.get<any>(`anime-details-v16-${id}`).catch(() => null),
         serverCache.get<any>(`anime-meta-v1-${id}`).catch(() => null),
         anilistService.getAnimeFullDetails(numericMalId || queryTitle || id).catch(() => null),
-        numericMalId
-          ? fetchJikan(`https://api.jikan.moe/v4/anime/${numericMalId}/pictures`).catch(() => null)
-          : Promise.resolve(null),
       ]);
 
       let aniDetails = aniDetailsPrimary;
@@ -710,28 +671,6 @@ router.get(
       }
 
       const picturesSet = new Set<string>();
-
-      // 1. Add official MyAnimeList / Jikan pictures of this exact anime first
-      if (picsRes?.data && Array.isArray(picsRes.data)) {
-        picsRes.data.forEach((p: any) => {
-          const url = p.large_image_url || p.jpg?.large_image_url || p.image_url || p.jpg?.image_url;
-          if (url) picturesSet.add(url);
-        });
-      }
-
-      // If numericMalId wasn't known initially, but AniList resolved it, fetch Jikan pictures by that mal_id
-      const resolvedMalId = aniDetails?.anime?.mal_id ? String(aniDetails.anime.mal_id) : "";
-      if (!numericMalId && resolvedMalId && /^\d+$/.test(resolvedMalId)) {
-        const malPicsRes = await fetchJikan(
-          `https://api.jikan.moe/v4/anime/${resolvedMalId}/pictures`
-        ).catch(() => null);
-        if (malPicsRes?.data && Array.isArray(malPicsRes.data)) {
-          malPicsRes.data.forEach((p: any) => {
-            const url = p.large_image_url || p.jpg?.large_image_url || p.image_url || p.jpg?.image_url;
-            if (url) picturesSet.add(url);
-          });
-        }
-      }
 
       // 2. Add AniList cover, banner, and official episode still thumbnails of this exact anime
       if (aniDetails?.pictures && Array.isArray(aniDetails.pictures)) {

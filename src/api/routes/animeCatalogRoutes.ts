@@ -14,7 +14,6 @@ import {
   getCuratedAnimeById,
 } from "../../data/curatedAnimeDatabase";
 import { IS_EXTERNAL_FETCH_DISABLED, scraper, handleAsync } from "../helpers/shared";
-import { fetchWithTimeout, fetchJikan, isJikanCircuitOpen } from "../helpers/jikanClient";
 import {
   translateToArabic,
   needsArabicTranslation,
@@ -71,104 +70,6 @@ function raceTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
     promise,
     new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
   ]);
-}
-
-async function fetchJikanFullEnrichment(idOrQuery: string): Promise<{
-  anime: any | null;
-  characters: any[];
-  related: any[];
-  recommendations: any[];
-  sourceManga?: any;
-}> {
-  if (isJikanCircuitOpen()) {
-    return { anime: null, characters: [], related: [], recommendations: [], sourceManga: null };
-  }
-  let targetMalId = /^\d+$/.test(idOrQuery.trim()) ? idOrQuery.trim() : "";
-  let baseAnime: any = null;
-
-  if (!targetMalId) {
-    const cleanQ = cleanAnimeTitle(idOrQuery.replace(/^search-/i, "").replace(/-/g, " ")) || idOrQuery;
-    const searchRes = await fetchJikan(
-      `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(cleanQ)}&limit=1&sfw=true`,
-    ).catch(() => null);
-    const first = Array.isArray(searchRes?.data) ? searchRes.data[0] : null;
-    if (first?.mal_id) {
-      targetMalId = String(first.mal_id);
-      baseAnime = first;
-    }
-  }
-
-  if (!targetMalId) {
-    return { anime: null, characters: [], related: [], recommendations: [], sourceManga: null };
-  }
-
-  const [fullRes, charsRes, relRes, recsRes] = await Promise.all([
-    baseAnime ? Promise.resolve({ data: baseAnime }) : fetchJikan(`https://api.jikan.moe/v4/anime/${targetMalId}/full`).catch(() => null),
-    fetchJikan(`https://api.jikan.moe/v4/anime/${targetMalId}/characters`).catch(() => null),
-    fetchJikan(`https://api.jikan.moe/v4/anime/${targetMalId}/relations`).catch(() => null),
-    fetchJikan(`https://api.jikan.moe/v4/anime/${targetMalId}/recommendations`).catch(() => null),
-  ]);
-
-  const characters = Array.isArray(charsRes?.data)
-    ? charsRes.data.slice(0, 100).map((c: any) => {
-        const jpVa = c.voice_actors?.find((va: any) => va.language === "Japanese");
-        return {
-          id: c.character?.mal_id,
-          name: c.character?.name || "Character",
-          role: c.role === "Main" ? "بطل رئيسي" : "شخصية محورية",
-          imageUrl: c.character?.images?.jpg?.image_url || "",
-          voiceActor: jpVa
-            ? { name: jpVa.person?.name || "", imageUrl: jpVa.person?.images?.jpg?.image_url || "" }
-            : null,
-        };
-      })
-    : [];
-
-  const related: any[] = [];
-  let sourceManga: any = null;
-  if (Array.isArray(relRes?.data)) {
-    relRes.data.forEach((r: any) => {
-      const relLabel = String(r.relation || "Related");
-      (r.entry || []).forEach((entry: any) => {
-        if (entry?.type === "manga") {
-          if (!sourceManga && /adaptation|source/i.test(relLabel) && entry?.mal_id) {
-            sourceManga = {
-              id: `mal-${entry.mal_id}`,
-              malId: String(entry.mal_id),
-              title: entry.name || "Manga",
-              format: "MANGA",
-              originLabel: "مانجا",
-            };
-          }
-          return;
-        }
-        if (entry?.type === "anime" || !entry?.type) {
-          related.push({
-            relation: relLabel,
-            name: entry.name,
-            mal_id: entry.mal_id,
-            type: entry.type || "TV",
-          });
-        }
-      });
-    });
-  }
-
-  const recommendations = Array.isArray(recsRes?.data)
-    ? recsRes.data.slice(0, 12).map((r: any) => ({
-        id: r.entry?.mal_id,
-        title: r.entry?.title || "Anime",
-        posterUrl: r.entry?.images?.jpg?.large_image_url || r.entry?.images?.jpg?.image_url || "",
-      }))
-    : [];
-
-  return {
-    anime: fullRes?.data || null,
-    characters,
-    related,
-    recommendations,
-    sourceManga,
-  };
 }
 
 router.get(
@@ -405,21 +306,6 @@ router.get(
             }
           }
         }
-        const effectiveMalLookup = !isAlPrefixed ? id : (catalogData?.mal_id && /^\d+$/.test(String(catalogData.mal_id)) ? String(catalogData.mal_id) : "");
-        if (effectiveMalLookup && !isJikanCircuitOpen() && (!catalogData || jikanRecommendations.length === 0 || (characters.length === 0 && related.length === 0))) {
-          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(effectiveMalLookup).catch(() => null), 1800, null);
-          if (jEnrich) {
-            if (!catalogData && jEnrich.anime && (!titleHint || hintsShareRoot(titleHint, jEnrich.anime))) {
-              catalogData = jEnrich.anime;
-            }
-            if (characters.length === 0 && jEnrich.characters.length > 0) characters = jEnrich.characters;
-            if (related.length === 0 && jEnrich.related.length > 0) related = jEnrich.related;
-            if (jikanRecommendations.length === 0 && jEnrich.recommendations.length > 0) jikanRecommendations = jEnrich.recommendations;
-            if (catalogData && !catalogData.sourceManga && jEnrich.sourceManga) {
-              catalogData.sourceManga = jEnrich.sourceManga;
-            }
-          }
-        }
 
         if (catalogData) {
           const enCandidate = catalogData.title_english || "";
@@ -548,21 +434,6 @@ router.get(
               if (related.length === 0) related = fbRes.related || [];
               if (aniPictures.length === 0) aniPictures = fbRes.pictures || [];
               break;
-            }
-          }
-        }
-        if (!catalogData || jikanRecommendations.length === 0 || (characters.length === 0 && related.length === 0)) {
-          for (const qv of queryVariants.slice(0, 2)) {
-            const jEnrich = await fetchJikanFullEnrichment(qv).catch(() => null);
-            if (jEnrich) {
-              if (!catalogData && jEnrich.anime) catalogData = jEnrich.anime;
-              if (characters.length === 0 && jEnrich.characters.length > 0) characters = jEnrich.characters;
-              if (related.length === 0 && jEnrich.related.length > 0) related = jEnrich.related;
-              if (jikanRecommendations.length === 0 && jEnrich.recommendations.length > 0) jikanRecommendations = jEnrich.recommendations;
-              if (catalogData && !catalogData.sourceManga && jEnrich.sourceManga) {
-                catalogData.sourceManga = jEnrich.sourceManga;
-              }
-              if (catalogData) break;
             }
           }
         }
@@ -734,19 +605,6 @@ router.get(
                 posterUrl: catalogData.images?.jpg?.large_image_url || catalogData.images?.jpg?.image_url || "",
                 year: catalogData.year || "",
               });
-            }
-          }
-        }
-        const jLookupKey = String(catalogData?.mal_id || cleanQueryTitle || "").trim();
-        if (jLookupKey && !isJikanCircuitOpen() && (!catalogData || jikanRecommendations.length === 0 || (characters.length === 0 && related.length === 0))) {
-          const jEnrich = await raceTimeout(fetchJikanFullEnrichment(jLookupKey).catch(() => null), 1800, null);
-          if (jEnrich) {
-            if (!catalogData && jEnrich.anime) catalogData = jEnrich.anime;
-            if (characters.length === 0 && jEnrich.characters.length > 0) characters = jEnrich.characters;
-            if (related.length === 0 && jEnrich.related.length > 0) related = jEnrich.related;
-            if (jikanRecommendations.length === 0 && jEnrich.recommendations.length > 0) jikanRecommendations = jEnrich.recommendations;
-            if (catalogData && !catalogData.sourceManga && jEnrich.sourceManga) {
-              catalogData.sourceManga = jEnrich.sourceManga;
             }
           }
         }
@@ -1253,49 +1111,14 @@ router.get(
           });
         }
       } catch (aniErr) {
-        console.warn("AniList search fallback to Jikan:", aniErr);
+        console.warn("AniList search warning:", aniErr);
       }
 
-      // Secondary Fallback: Jikan API
-      let url = `https://api.jikan.moe/v4/anime?page=${page}&sfw=true`;
-
-      if (resolvedQuery) {
-        url += `&q=${encodeURIComponent(resolvedQuery)}`;
-      }
-      if (splitGenres.malIds.length > 0) url += `&genres=${splitGenres.malIds.join(",")}`;
-      else if (genres) url += `&genres=${genres}`;
-      if (min_score) url += `&min_score=${min_score}`;
-      if (status) url += `&status=${status}`;
-      if (order_by) url += `&order_by=${order_by}`;
-      if (sort) url += `&sort=${sort}`;
-      if (year) {
-        url += `&start_date=${year}-01-01&end_date=${year}-12-31`;
-      }
-
-      const data = await fetchJikan(url);
-
-      const results = (data.data || []).map((anime: any) => ({
-        _id: anime.mal_id.toString(),
-        title: anime.title_english || anime.title,
-        posterUrl:
-          anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url,
-        rating: anime.score || 0,
-        genres: anime.genres?.map((g: any) => g.name) || [],
-        status:
-          anime.status === "Finished Airing"
-            ? "مكتمل"
-            : anime.status === "Currently Airing"
-              ? "مستمر"
-              : "قادم",
-        type: anime.type || "TV",
-        season: anime.season || null,
-        releaseYear: (anime.year || anime.aired?.prop?.from?.year)
-          ? String(anime.year || anime.aired?.prop?.from?.year)
-          : null,
-        episodesCount: anime.episodes || null,
-      }));
-
-      res.json({ success: true, data: results, pagination: data.pagination });
+      return res.json({
+        success: true,
+        data: [],
+        pagination: { has_next_page: false, current_page: Number(page) || 1 },
+      });
     } catch (error) {
       console.warn("API Search notice:", error);
       res.status(500).json({ success: false, message: "فشل في البحث." });
@@ -1330,14 +1153,11 @@ router.get(
     }
     try {
       const { year, season } = req.query;
-      let url = "";
       let cacheKey = "";
 
       if (year && season) {
-        url = `https://api.jikan.moe/v4/seasons/${year}/${season}`;
         cacheKey = `season-v5-${year}-${season}`;
       } else {
-        url = `https://api.jikan.moe/v4/seasons/now`;
         const currentYear = new Date().getFullYear();
         const oneJan = new Date(currentYear, 0, 1);
         const numberOfDays = Math.floor(
@@ -1362,12 +1182,6 @@ router.get(
         );
         if (rawList && rawList.length > 0) isFromLiveSource = true;
       } catch {}
-
-      if (!rawList || rawList.length === 0) {
-        const data = await fetchJikan(url);
-        rawList = data.data || [];
-        if (rawList.length >= 6) isFromLiveSource = true;
-      }
 
       const results = (rawList || [])
         .filter((anime: any) =>
@@ -1467,11 +1281,6 @@ router.get(
 
       if (!scheduleList || scheduleList.length === 0) {
         scheduleList = await anilistService.getScheduleByDay(day).catch(() => []);
-      }
-      if (!scheduleList || scheduleList.length === 0) {
-        const url = `https://api.jikan.moe/v4/schedules?filter=${day}&limit=20`;
-        const data = await fetchJikan(url);
-        scheduleList = data.data || [];
       }
 
       if (scheduleList && scheduleList.length > 0) {
@@ -1783,40 +1592,9 @@ router.get(
             }
           } catch {}
 
-          // Jikan fallback
-          const jikanUrl = searchQuery
-            ? `https://api.jikan.moe/v4/characters?q=${encodeURIComponent(searchQuery)}&order_by=favorites&sort=desc&limit=25&page=${page}`
-            : `https://api.jikan.moe/v4/top/characters?page=${page}&limit=25`;
-          const jikanData = await fetchJikan(jikanUrl);
-          const fallbackHasNext = Boolean(jikanData?.pagination?.has_next_page);
-          const fallbackChars = (jikanData?.data || []).map((ch: any, idx: number) => ({
-            id: String(ch.mal_id),
-            rank: searchQuery ? null : (page - 1) * 25 + idx + 1,
-            globalRank: searchQuery ? null : (page - 1) * 25 + idx + 1,
-            name: ch.name || "Unknown",
-            nativeName: ch.name_kanji || "",
-            imageUrl: ch.images?.jpg?.image_url || "",
-            favorites: ch.favorites || 0,
-            gender: "",
-            age: "",
-            bloodType: "",
-            role: "شخصية محورية",
-            about: CHARACTER_DESC_CLEAN(ch.about).slice(0, 650),
-            voiceActor: null,
-            voiceActors: [],
-            anime: null,
-            appearances: [],
-          }));
-
-          if (fallbackChars.length > 0) {
-            await serverCache.set(
-              cacheKey,
-              { items: fallbackChars, hasNextPage: fallbackHasNext },
-              12 * 60 * 60 * 1000,
-            );
-          }
-          (fallbackChars as any).__hasNextPage = fallbackHasNext;
-          return fallbackChars;
+          const emptyChars: any[] = [];
+          (emptyChars as any).__hasNextPage = false;
+          return emptyChars;
         })().finally(() => {
           inFlightCharacters.delete(cacheKey);
         });
@@ -1933,71 +1711,6 @@ router.get(
         return res.json({ success: true, data: enriched });
       }
 
-      if (numericId) {
-        const jikanData = await fetchJikan(`https://api.jikan.moe/v4/characters/${numericId}/full`).catch(() => null);
-        const ch = jikanData?.data;
-        if (ch) {
-          const animeApps = Array.isArray(ch.anime)
-            ? ch.anime.slice(0, 10).map((a: any) => ({
-                id: String(a?.anime?.mal_id || ""),
-                anilistId: null,
-                malId: String(a?.anime?.mal_id || ""),
-                mediaType: "ANIME" as const,
-                title: a?.anime?.title || "",
-                posterUrl: a?.anime?.images?.jpg?.image_url || "",
-                rating: 0,
-                format: "TV",
-                year: null,
-                role: a?.role === "Main" ? "بطل رئيسي" : "شخصية محورية",
-              }))
-            : [];
-          const voiceActors = Array.isArray(ch.voices)
-            ? ch.voices
-                .filter((v: any) => String(v?.language || "").toLowerCase().includes("japanese"))
-                .slice(0, 5)
-                .map((v: any) => ({
-                  id: String(v?.person?.mal_id || v?.person?.name || ""),
-                  name: v?.person?.name || "",
-                  nativeName: "",
-                  imageUrl: v?.person?.images?.jpg?.image_url || "",
-                }))
-            : [];
-          let aboutText = CHARACTER_DESC_CLEAN(ch.about).slice(0, 1600);
-          if (aboutText && needsArabicTranslation(aboutText)) {
-            aboutText = await raceTimeout(translateToArabic(aboutText), 2800, aboutText).catch(() => aboutText);
-          }
-          const mapped = {
-            id: String(ch.mal_id),
-            rank: null,
-            globalRank: null,
-            name: ch.name || rawName || "Unknown",
-            nativeName: ch.name_kanji || "",
-            imageUrl: ch.images?.jpg?.image_url || "",
-            favorites: ch.favorites || 0,
-            gender: "",
-            age: "",
-            bloodType: "",
-            role: animeApps[0]?.role || "شخصية محورية",
-            about: aboutText,
-            voiceActor: voiceActors[0] || null,
-            voiceActors,
-            anime: animeApps[0]
-              ? {
-                  id: animeApps[0].id,
-                  title: animeApps[0].title,
-                  posterUrl: animeApps[0].posterUrl,
-                  rating: 0,
-                  type: "TV",
-                  year: null,
-                }
-              : null,
-            appearances: animeApps,
-          };
-          await serverCache.set(cacheKey, mapped, 12 * 60 * 60 * 1000);
-          return res.json({ success: true, data: mapped });
-        }
-      }
-
       return res.status(404).json({ success: false, message: "Character not found" });
     } catch (error) {
       console.warn("Single Character API warning:", error);
@@ -2048,14 +1761,6 @@ router.get(
           const u = n?.coverImage?.extraLarge || n?.coverImage?.large;
           if (u) picSet.add(u);
         }
-      }
-    } catch {}
-
-    try {
-      const jikanPics = await fetchJikan(`https://api.jikan.moe/v4/characters/${charId}/pictures`).catch(() => null);
-      for (const p of jikanPics?.data || []) {
-        const u = p?.jpg?.image_url || p?.webp?.image_url;
-        if (u) picSet.add(u);
       }
     } catch {}
 

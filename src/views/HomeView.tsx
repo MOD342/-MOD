@@ -16,7 +16,14 @@ import {
   Film,
   Crown,
   Mic,
-  Pin
+  Pin,
+  Heart,
+  Copy,
+  Check,
+  Share2,
+  RotateCcw,
+  ChevronRight,
+  BookOpen,
 } from 'lucide-react';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -41,10 +48,16 @@ import ContainedArtwork from '../components/ContainedArtwork';
 import { LongPressCopy } from '../components/LongPressCopy';
 import DailyPickCard, { pickDailyItem } from '../components/DailyPickCard';
 import {
-  LEGENDARY_ANIME_QUOTES,
+  QUOTE_CATEGORIES,
+  QUOTES_UPDATED_EVENT,
   getDailyQuoteIndex,
+  getFavoriteQuoteIds,
   getLocalDateKey,
+  getMergedQuotes,
   maybeTriggerDailyQuoteNotification,
+  syncDynamicQuotesBank,
+  toggleFavoriteQuoteId,
+  type QuoteCategory,
 } from '../utils/dailyQuoteNotifier';
 import {
   DEFAULT_DUAL_HOME_CONFIG,
@@ -184,10 +197,67 @@ export default function HomeView({
   // Today's schedule on Home View
   const selectedScheduleDay = todayKey;
 
-  // Daily Anime Quote State (rotates deterministically every local calendar day)
+  // Daily Anime & Manga Quote State (157 base + quarterly synced cloud bank)
+  const [allQuotes, setAllQuotes] = useState(() => getMergedQuotes());
+  useEffect(() => {
+    void syncDynamicQuotesBank().then((merged) => {
+      if (merged.length !== allQuotes.length) setAllQuotes(merged);
+    });
+    const onQuotesUpdated = () => setAllQuotes(getMergedQuotes());
+    window.addEventListener(QUOTES_UPDATED_EVENT, onQuotesUpdated);
+    return () => window.removeEventListener(QUOTES_UPDATED_EVENT, onQuotesUpdated);
+  }, []);
+
   const [quoteDayKey, setQuoteDayKey] = useState<string>(() => getLocalDateKey());
+  const dailyQuoteId = allQuotes[getDailyQuoteIndex()]?.id || allQuotes[0].id;
+  const [quoteCategory, setQuoteCategory] = useState<QuoteCategory | 'all' | 'manga' | 'saved'>('all');
+  const [favoriteQuoteIds, setFavoriteQuoteIds] = useState<string[]>(() => getFavoriteQuoteIds());
   const [quoteIndex, setQuoteIndex] = useState<number>(() => getDailyQuoteIndex());
-  const currentQuote = LEGENDARY_ANIME_QUOTES[quoteIndex % LEGENDARY_ANIME_QUOTES.length];
+  const [quoteCopied, setQuoteCopied] = useState(false);
+
+  const filteredQuotes = useMemo(() => {
+    if (quoteCategory === 'all') return allQuotes;
+    if (quoteCategory === 'manga') {
+      return allQuotes.filter((q) => q.mediaType === 'manga');
+    }
+    if (quoteCategory === 'saved') {
+      const savedSet = new Set(favoriteQuoteIds);
+      return allQuotes.filter((q) => savedSet.has(q.id));
+    }
+    return allQuotes.filter((q) => q.category === quoteCategory);
+  }, [allQuotes, quoteCategory, favoriteQuoteIds]);
+
+  const effectiveQuotes = filteredQuotes.length > 0 ? filteredQuotes : allQuotes;
+  const safeQuoteIdx = ((quoteIndex % effectiveQuotes.length) + effectiveQuotes.length) % effectiveQuotes.length;
+  const currentQuote = effectiveQuotes[safeQuoteIdx];
+  const isQuoteSaved = favoriteQuoteIds.includes(currentQuote.id);
+  const isViewingDailyQuote = currentQuote.id === dailyQuoteId;
+
+  const handleToggleSaveQuote = () => {
+    setFavoriteQuoteIds(toggleFavoriteQuoteId(currentQuote.id));
+  };
+
+  const handleCopyQuote = async () => {
+    const formatted = `"${currentQuote.quoteAr}"\n— ${currentQuote.characterAr} (${currentQuote.animeTitle})`;
+    try {
+      await navigator.clipboard.writeText(formatted);
+      setQuoteCopied(true);
+      window.setTimeout(() => setQuoteCopied(false), 1800);
+    } catch {}
+  };
+
+  const handleShareQuote = async () => {
+    const formatted = `"${currentQuote.quoteAr}"\n— ${currentQuote.characterAr} (${currentQuote.animeTitle})\n#اوتاكو_MOD`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: `اقتباس • ${currentQuote.characterAr}`, text: formatted });
+        return;
+      }
+      await navigator.clipboard.writeText(formatted);
+      setQuoteCopied(true);
+      window.setTimeout(() => setQuoteCopied(false), 1800);
+    } catch {}
+  };
 
   useEffect(() => {
     const syncDailyQuote = () => {
@@ -1700,35 +1770,118 @@ export default function HomeView({
       )}
 
 
-      {/* 10. Dynamic Legendary Anime Quotes Engine */}
+      {/* 10. Ultra-Rich Daily Anime & Manga Quotes Engine */}
       {renderStage >= 3 && animeSec.quotes && (
       <section className="cv-auto px-4 md:px-8 pb-4">
-        <div className="bg-gradient-to-br from-neutral-900 via-neutral-950 to-black rounded-3xl p-6 md:p-8 relative overflow-hidden transition-all duration-300 shadow-2xl max-w-5xl mx-auto">
+        <div className="bg-gradient-to-br from-neutral-900 via-neutral-950 to-black rounded-3xl p-5 md:p-8 relative overflow-hidden transition-all duration-300 shadow-2xl max-w-5xl mx-auto">
+          <div
+            className="absolute -top-16 -left-16 w-56 h-56 rounded-full blur-3xl opacity-15 pointer-events-none transition-colors duration-500"
+            style={{ backgroundColor: currentQuote.accentColor }}
+          />
           <Quote
             className="absolute top-4 left-4 md:top-6 md:left-6 text-neutral-800 opacity-25 rotate-180 pointer-events-none"
             size={84}
           />
           <div className="relative z-10 flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span
-                  className="text-[10px] md:text-xs font-black px-2.5 py-1 rounded-lg"
+                  className="text-[10px] md:text-xs font-black px-2.5 py-1 rounded-lg inline-flex items-center gap-1.5"
                   style={{
                     backgroundColor: `${currentQuote.accentColor}22`,
-                    color: currentQuote.accentColor
+                    color: currentQuote.accentColor,
                   }}
                 >
-                  اقتباس اليوم • {currentQuote.animeTitle}
+                  {isViewingDailyQuote ? <Sparkles size={11} /> : currentQuote.mediaType === 'manga' ? <BookOpen size={11} /> : <Quote size={11} />}
+                  <span>
+                    {isViewingDailyQuote ? 'اقتباس اليوم' : currentQuote.mediaType === 'manga' ? 'اقتباس مانجا' : 'اقتباس'} • {currentQuote.category}
+                  </span>
+                </span>
+                <span className="text-[10px] md:text-xs font-bold text-neutral-400 tabular-nums">
+                  {safeQuoteIdx + 1} / {effectiveQuotes.length}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setQuoteIndex((prev) => (prev + 1) % LEGENDARY_ANIME_QUOTES.length)}
-                className="min-h-[40px] text-xs font-bold text-neutral-300 hover:text-white bg-white/8 hover:bg-white/14 px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <Shuffle size={12} />
-                <span>اقتباس آخر</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                {!isViewingDailyQuote && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuoteCategory('all');
+                      setQuoteIndex(getDailyQuoteIndex());
+                    }}
+                    className="min-h-[36px] text-[11px] font-bold text-amber-300 hover:text-amber-200 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 rounded-xl flex items-center gap-1 transition cursor-pointer"
+                    title="العودة لاقتباس اليوم"
+                  >
+                    <RotateCcw size={12} />
+                    <span className="hidden sm:inline">اليوم</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setQuoteIndex((prev) => (prev - 1 + effectiveQuotes.length) % effectiveQuotes.length)}
+                  className="w-9 h-9 text-neutral-300 hover:text-white bg-white/8 hover:bg-white/14 rounded-xl flex items-center justify-center transition cursor-pointer"
+                  aria-label="الاقتباس السابق"
+                >
+                  <ChevronRight size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (effectiveQuotes.length <= 1) return;
+                    let next = Math.floor(Math.random() * effectiveQuotes.length);
+                    if (next === safeQuoteIdx) next = (next + 1) % effectiveQuotes.length;
+                    setQuoteIndex(next);
+                  }}
+                  className="min-h-[36px] text-[11px] font-bold text-neutral-200 hover:text-white bg-white/8 hover:bg-white/14 px-3 rounded-xl flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Shuffle size={12} />
+                  <span>عشوائي</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuoteIndex((prev) => (prev + 1) % effectiveQuotes.length)}
+                  className="w-9 h-9 text-neutral-300 hover:text-white bg-white/8 hover:bg-white/14 rounded-xl flex items-center justify-center transition cursor-pointer"
+                  aria-label="الاقتباس التالي"
+                >
+                  <ChevronLeft size={15} />
+                </button>
+              </div>
+            </div>
+
+            {/* Category filter strip */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {QUOTE_CATEGORIES.map((cat) => {
+                const active = quoteCategory === cat.id;
+                const count =
+                  cat.id === 'all'
+                    ? allQuotes.length
+                    : cat.id === 'manga'
+                    ? allQuotes.filter((q) => q.mediaType === 'manga').length
+                    : cat.id === 'saved'
+                    ? favoriteQuoteIds.length
+                    : allQuotes.filter((q) => q.category === cat.id).length;
+                if (cat.id === 'saved' && count === 0 && !active) return null;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      setQuoteCategory(cat.id);
+                      setQuoteIndex(0);
+                    }}
+                    className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1 ${
+                      active
+                        ? 'bg-white text-black'
+                        : 'bg-white/6 text-neutral-300 hover:bg-white/12 hover:text-white'
+                    }`}
+                  >
+                    <span>{cat.label}</span>
+                    <span className={`tabular-nums text-[9px] ${active ? 'text-neutral-600' : 'text-neutral-500'}`}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             <AnimatePresence mode="wait">
@@ -1738,29 +1891,76 @@ export default function HomeView({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.22 }}
-                className="space-y-3"
+                className="space-y-2.5"
               >
-                <p className="text-sm md:text-xl md:leading-relaxed font-black text-white leading-relaxed max-w-2xl">
+                <p className="text-base md:text-xl md:leading-relaxed font-black text-white leading-relaxed max-w-3xl">
                   "{currentQuote.quoteAr}"
                 </p>
-                <div className="flex flex-wrap justify-between items-center gap-3 pt-1">
+                {currentQuote.quoteSub && (
+                  <p className="text-[11px] md:text-xs font-semibold italic text-neutral-400" dir="ltr">
+                    “{currentQuote.quoteSub}”
+                  </p>
+                )}
+                <div className="flex flex-wrap justify-between items-center gap-3 pt-1.5 border-t border-white/8">
                   <div
                     onClick={() => {
-                      rememberAnimeSlugHint(currentQuote.animeId, { title: currentQuote.animeTitle });
-                      onAnimeClick?.(currentQuote.animeId);
+                      if (currentQuote.mediaType === 'manga' && onMangaClick) {
+                        onMangaClick(currentQuote.animeId);
+                      } else {
+                        rememberAnimeSlugHint(currentQuote.animeId, { title: currentQuote.animeTitle });
+                        onAnimeClick?.(currentQuote.animeId);
+                      }
                     }}
-                    className="cursor-pointer group flex items-center gap-2"
+                    className="cursor-pointer group flex flex-wrap items-center gap-2"
                   >
                     <span
-                      className="w-2 h-2 rounded-full"
+                      className="w-2 h-2 rounded-full shrink-0"
                       style={{ backgroundColor: currentQuote.accentColor }}
                     />
                     <span className="text-xs md:text-sm text-yellow-400 font-black group-hover:underline">
                       {currentQuote.characterAr}
                     </span>
-                    <span className="text-xs text-neutral-400">
+                    <span className="text-xs text-neutral-300 font-bold">
                       — {currentQuote.animeTitle}
                     </span>
+                    {currentQuote.momentAr && (
+                      <span className="text-[10px] text-neutral-500 font-semibold">
+                        ({currentQuote.momentAr})
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleToggleSaveQuote}
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center transition cursor-pointer ${
+                        isQuoteSaved
+                          ? 'bg-rose-500/20 text-rose-400'
+                          : 'bg-white/6 hover:bg-white/12 text-neutral-300 hover:text-white'
+                      }`}
+                      aria-label={isQuoteSaved ? 'إزالة من المفضلة' : 'حفظ في المفضلة'}
+                      title={isQuoteSaved ? 'إزالة من المفضلة' : 'حفظ في المفضلة'}
+                    >
+                      <Heart size={15} className={isQuoteSaved ? 'fill-rose-400' : ''} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyQuote()}
+                      className="w-9 h-9 rounded-xl bg-white/6 hover:bg-white/12 text-neutral-300 hover:text-white flex items-center justify-center transition cursor-pointer"
+                      aria-label="نسخ الاقتباس"
+                      title="نسخ الاقتباس"
+                    >
+                      {quoteCopied ? <Check size={15} className="text-emerald-400" /> : <Copy size={15} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleShareQuote()}
+                      className="w-9 h-9 rounded-xl bg-white/6 hover:bg-white/12 text-neutral-300 hover:text-white flex items-center justify-center transition cursor-pointer"
+                      aria-label="مشاركة الاقتباس"
+                      title="مشاركة الاقتباس"
+                    >
+                      <Share2 size={15} />
+                    </button>
                   </div>
                 </div>
               </motion.div>

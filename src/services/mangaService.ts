@@ -15,7 +15,6 @@ import {
   translateGenresListToArabic,
   translateToArabic,
 } from "../api/helpers/translation";
-import { isJikanCircuitOpen } from "../api/helpers/jikanClient";
 import { scoreTitleCandidateUnified } from "../sources/titleMatcher";
 import {
   extractMangaChapterNumberToken,
@@ -818,7 +817,7 @@ export const mangaService = {
       let combined: MangaListItem[] = [...aniMapped];
 
       // When user performs a text search (page 1) and AniList returns 0 or sparse matches,
-      // supplement with MangaDex + Jikan + Arabic scanlation sites (handles missing manhwas/manhuas)
+      // supplement with MangaDex + Arabic scanlation sites (handles missing manhwas/manhuas)
       const isPlainSearch = Boolean(
         rawQuery &&
         page === 1 &&
@@ -852,7 +851,6 @@ export const mangaService = {
           `${MANGADEX_API}/manga?title=${encodeURIComponent(primaryQ)}&limit=16&includes[]=cover_art&order[relevance]=desc&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica${langFilter}${statusFilterMd}`,
           3200,
         ).catch(() => null);
-        const jikanRes: any = null;
 
         const seenIds = new Set(combined.map((item) => String(item._id)));
         const seenTitleKeys = new Set(
@@ -879,41 +877,7 @@ export const mangaService = {
           pushUnique(mapMangaDexSearchItem(m));
         }
 
-        const jikanList: any[] = Array.isArray(jikanRes?.data) ? jikanRes.data : [];
-        for (const j of jikanList) {
-          const jType = String(j?.type || "").toLowerCase();
-          if (jType.includes("novel")) continue;
-          const originCode = jType === "manhwa" ? "KR" : jType === "manhua" ? "CN" : "JP";
-          const meta = getOriginMeta(originCode, jType === "one-shot" ? "ONE_SHOT" : "MANGA");
-          const malId = Number(j?.mal_id || 0);
-          if (!malId) continue;
-          const titleEn = String(j?.title_english || j?.title || "").trim();
-          pushUnique({
-            _id: String(malId),
-            anilistId: 0,
-            malId,
-            mediaType: "manga",
-            title: cleanAnimeTitle(titleEn) || titleEn,
-            englishTitle: titleEn,
-            romajiTitle: String(j?.title || ""),
-            nativeTitle: String(j?.title_japanese || ""),
-            synonyms: Array.isArray(j?.title_synonyms) ? j.title_synonyms.slice(0, 6) : [],
-            posterUrl: j?.images?.webp?.large_image_url || j?.images?.jpg?.large_image_url || "",
-            bannerUrl: "",
-            rating: j?.score ? Number(Number(j.score).toFixed(1)) : 8.0,
-            status: normalizeMangaStatus(j?.status === "Finished" ? "FINISHED" : j?.status === "On Hiatus" ? "HIATUS" : "RELEASING"),
-            countryOfOrigin: meta.countryOfOrigin,
-            mediaFormat: meta.mediaFormat,
-            originLabel: meta.originLabel,
-            defaultReadingMode: meta.defaultReadingMode,
-            genres: translateGenresListToArabic((j?.genres || []).map((g: any) => g?.name).filter(Boolean)).slice(0, 6),
-            chaptersCount: typeof j?.chapters === "number" ? j.chapters : null,
-            volumesCount: typeof j?.volumes === "number" ? j.volumes : null,
-            releaseYear: j?.published?.prop?.from?.year || null,
-          });
-        }
-
-        // Last-resort Arabic scanlation site search (captures exclusive manhwas missing from AniList/MangaDex/MAL)
+        // Last-resort Arabic scanlation site search (captures exclusive manhwas missing from AniList/MangaDex)
         if (combined.length < 4) {
           const providerQ = searchTerms.find((s) => s.length >= 2) || rawQuery;
           const azOrigin = getPrimaryAzoraOrigin();

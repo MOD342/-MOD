@@ -14,6 +14,11 @@ import {
   getEconomyConfig,
   computeScaledDailyReward,
 } from './economyConfigService';
+import {
+  checkActionCooldown,
+  recordActionTimestamp,
+  consumeDailyInteractionXpQuota,
+} from '../utils/antiCheatEngine';
 
 export interface GamificationBannerOptions {
   suppressToast?: boolean;
@@ -431,7 +436,19 @@ export const incrementInteraction = async (
       else if (type === 'chat') xpToAward = 2;
       else if (type === 'like') xpToAward = 5;
 
-      if (xpToAward > 0) {
+      const cooldownMsMap: Record<typeof type, number> = {
+        chat: 8_000,
+        comment: 10_000,
+        rating: 3_000,
+        like: 2_000,
+        recommendation: 15_000,
+      };
+      const cdKey = `ix:${userId}:${type}`;
+      const canAwardByCooldown = checkActionCooldown(cdKey, cooldownMsMap[type]).allowed;
+      const canAwardByQuota = consumeDailyInteractionXpQuota(userId, type);
+
+      if (xpToAward > 0 && canAwardByCooldown && canAwardByQuota) {
+        recordActionTimestamp(cdKey);
         await awardXP(userId, xpToAward, false, undefined, {
           suppressToast: type === 'chat',
         });
@@ -574,9 +591,15 @@ export const recordEpisodeWatch = async (
         eco.episodeFullCapPerDay,
         eco.episodeOverflowFactor,
       );
-      const epRes = await awardXP(userId, epScaled.xp, epScaled.coins, undefined, { suppressToast: true });
+      const epCdKey = `ep_reward:${userId}`;
+      const epCooldownOk = checkActionCooldown(epCdKey, 20_000).allowed;
+      let epRes: any = null;
+      if (epCooldownOk) {
+        recordActionTimestamp(epCdKey);
+        epRes = await awardXP(userId, epScaled.xp, epScaled.coins, undefined, { suppressToast: true });
+      }
 
-      if (anime) {
+      if (anime && epCooldownOk) {
         const gainedXp = epRes?.awardedXp ?? epScaled.xp;
         const gainedCoins = epRes?.awardedCoins ?? epScaled.coins;
         emitInstantBanner({
@@ -618,7 +641,11 @@ export const awardAiGamePoints = async (userId: string, score: number) => {
       await updateDoc(userRef, { aiGamesPoints: score });
     }
     await recordGamePlayed(userId);
-    await awardXP(userId, 50);
+    const gameCdKey = `ai_game:${userId}`;
+    if (checkActionCooldown(gameCdKey, 25_000).allowed) {
+      recordActionTimestamp(gameCdKey);
+      await awardXP(userId, 50);
+    }
   } catch (error) {
     console.error('Error awarding ai points', error);
   }
@@ -703,14 +730,19 @@ export const recordChapterRead = async (
         eco.chapterFullCapPerDay,
         eco.chapterOverflowFactor,
       );
-      const chRes = await awardXP(userId, chScaled.xp, chScaled.coins, undefined, { suppressToast: true });
-      emitInstantBanner({
-        title: 'تم تسجيل قراءة الفصل',
-        body: `الفصل ${chapterNum} من ${manga.title} · +${chRes?.awardedXp ?? chScaled.xp} XP و +${chRes?.awardedCoins ?? chScaled.coins} كوينز${chScaled.isReduced ? ' (معدل مخفف بعد الحد اليومي)' : ''}`,
-        type: 'activity',
-        imageUrl: manga.posterUrl,
-        linkTo: `manga_details:${manga._id}`,
-      });
+      const chCdKey = `ch_reward:${userId}`;
+      const chCooldownOk = checkActionCooldown(chCdKey, 12_000).allowed;
+      if (chCooldownOk) {
+        recordActionTimestamp(chCdKey);
+        const chRes = await awardXP(userId, chScaled.xp, chScaled.coins, undefined, { suppressToast: true });
+        emitInstantBanner({
+          title: 'تم تسجيل قراءة الفصل',
+          body: `الفصل ${chapterNum} من ${manga.title} · +${chRes?.awardedXp ?? chScaled.xp} XP و +${chRes?.awardedCoins ?? chScaled.coins} كوينز${chScaled.isReduced ? ' (معدل مخفف بعد الحد اليومي)' : ''}`,
+          type: 'activity',
+          imageUrl: manga.posterUrl,
+          linkTo: `manga_details:${manga._id}`,
+        });
+      }
 
       if (isNewlyCompleted) {
         const compRes = await awardXP(userId, eco.mangaCompleteXp, eco.mangaCompleteCoins, undefined, { suppressToast: true });

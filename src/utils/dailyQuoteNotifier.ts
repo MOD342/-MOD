@@ -1,189 +1,28 @@
 import { Capacitor } from '@capacitor/core';
 import { dispatchNativeSystemNotification } from './systemPermissions';
 import { getNotificationPreferences } from './appPreferences';
+import {
+  LEGENDARY_ANIME_QUOTES,
+  QUOTE_CATEGORIES,
+  type LegendaryAnimeQuote,
+  type QuoteCategory,
+} from '../data/animeQuotesBank';
+import {
+  DYNAMIC_QUOTES_FIRESTORE_COLLECTION,
+  DYNAMIC_QUOTES_FIRESTORE_DOC,
+  mergeAndDedupeQuotes,
+  type DynamicQuotesBank,
+} from './quotesBankHelper';
 
-export interface LegendaryAnimeQuote {
-  id: string;
-  quoteAr: string;
-  characterAr: string;
-  animeTitle: string;
-  animeId: string;
-  accentColor: string;
-}
-
-export const LEGENDARY_ANIME_QUOTES: LegendaryAnimeQuote[] = [
-  {
-    id: 'q-luffy',
-    quoteAr: 'لا يهم مدى استحالة الأمر، لا تفقد أبداً شغفك وابتسامتك في وجه العاصفة.',
-    characterAr: 'مونكي دي لوفي',
-    animeTitle: 'One Piece',
-    animeId: '21',
-    accentColor: '#FF1744',
-  },
-  {
-    id: 'q-jinwoo',
-    quoteAr: 'عندما تقف وحيداً أمام الهاوية، إما أن يبتلعك الظلام أو تصبح أنت سيّد الظلال.',
-    characterAr: 'سونغ جين وو',
-    animeTitle: 'Solo Leveling',
-    animeId: '56163',
-    accentColor: '#A855F7',
-  },
-  {
-    id: 'q-ichigo',
-    quoteAr: 'إذا كان القدر حجر رحى يسحقنا، فسنحطّمه بنصلنا ونصنع طريقنا بأيدينا.',
-    characterAr: 'كوروساكي إيتشيغو',
-    animeTitle: 'Bleach: Thousand-Year Blood War',
-    animeId: '41467',
-    accentColor: '#F59E0B',
-  },
-  {
-    id: 'q-tanjiro',
-    quoteAr: 'مهما انكسرت روحك، أشعل قلبك من جديد وانهض، فالضعفاء لا يملكون رفاهية الاستسلام.',
-    characterAr: 'كامادو تانجيرو',
-    animeTitle: 'Demon Slayer',
-    animeId: '38000',
-    accentColor: '#10B981',
-  },
-  {
-    id: 'q-isagi',
-    quoteAr: 'البطل لا ينتظر الفرصة لتسقط أمامه، بل يلتهم الملعب ويعيد تشكيل الواقع لصالحه.',
-    characterAr: 'إيساغي يويتشي',
-    animeTitle: 'Blue Lock',
-    animeId: '58514',
-    accentColor: '#3B82F6',
-  },
-  {
-    id: 'q-subaru',
-    quoteAr: 'حتى لو نسي الجميع كم مرة سقطت ونزفت لأجلهم، سأعيد المحاولة حتى أصل للنهاية السعيدة.',
-    characterAr: 'ناتسوكي سوبارو',
-    animeTitle: 'Re:ZERO',
-    animeId: '54857',
-    accentColor: '#EC4899',
-  },
-  {
-    id: 'q-naruto',
-    quoteAr: 'أنا لا أتراجع عن كلمتي أبداً، هذه هي طريقتي في النينجا.',
-    characterAr: 'أوزوماكي ناروتو',
-    animeTitle: 'Naruto Shippuden',
-    animeId: '1735',
-    accentColor: '#F97316',
-  },
-  {
-    id: 'q-eren',
-    quoteAr: 'إذا لم تقاتل فلن تنتصر... قاتل، قاتل، قاتل!',
-    characterAr: 'إيرين ييغر',
-    animeTitle: 'Attack on Titan',
-    animeId: '16498',
-    accentColor: '#EF4444',
-  },
-  {
-    id: 'q-levi',
-    quoteAr: 'لا يوجد خيار صحيح دائماً، لذا اختر الطريق الذي تندم عليه أقل.',
-    characterAr: 'ليفاي أكرمان',
-    animeTitle: 'Attack on Titan',
-    animeId: '16498',
-    accentColor: '#64748B',
-  },
-  {
-    id: 'q-zoro',
-    quoteAr: 'الندبة على الظهر عار على السيّاف، أما الجروح في الصدر ففخر المحارب.',
-    characterAr: 'رورونوا زورو',
-    animeTitle: 'One Piece',
-    animeId: '21',
-    accentColor: '#22C55E',
-  },
-  {
-    id: 'q-itachi',
-    quoteAr: 'الناس يعيشون أسرى لما يظنون أنه الحقيقة، ولكن ربما الحقيقة نفسها مجرد وهم.',
-    characterAr: 'أوتشيها إيتاتشي',
-    animeTitle: 'Naruto Shippuden',
-    animeId: '1735',
-    accentColor: '#DC2626',
-  },
-  {
-    id: 'q-gojo',
-    quoteAr: 'بين السماء والأرض... أنا وحدي الموقّر.',
-    characterAr: 'غوجو ساتورو',
-    animeTitle: 'Jujutsu Kaisen',
-    animeId: '40748',
-    accentColor: '#38BDF8',
-  },
-  {
-    id: 'q-edward',
-    quoteAr: 'انهض وامشِ للأمام، لديك قدمان سليمتان لتصنع بهما مستقبلك بنفسك.',
-    characterAr: 'إدوارد إلريك',
-    animeTitle: 'Fullmetal Alchemist: Brotherhood',
-    animeId: '5114',
-    accentColor: '#EAB308',
-  },
-  {
-    id: 'q-thorfinn',
-    quoteAr: 'لا أحد يملك أعداء... لا يوجد أي إنسان يستحق أن يُؤذى.',
-    characterAr: 'ثورفين',
-    animeTitle: 'Vinland Saga',
-    animeId: '37521',
-    accentColor: '#14B8A6',
-  },
-  {
-    id: 'q-rengoku',
-    quoteAr: 'أشعل قلبك، وتجاوز حدودك... مهما اشتدت العتمة واصل المضي قدماً.',
-    characterAr: 'رينغوكو كيوجورو',
-    animeTitle: 'Demon Slayer: Mugen Train',
-    animeId: '40456',
-    accentColor: '#FB923C',
-  },
-  {
-    id: 'q-frieren',
-    quoteAr: 'حتى لو كانت رحلة عشر سنوات قصيرة، فإن الذكريات مع الرفاق تدوم للأبد.',
-    characterAr: 'فريرين',
-    animeTitle: 'Frieren: Beyond Journey’s End',
-    animeId: '52991',
-    accentColor: '#818CF8',
-  },
-  {
-    id: 'q-light',
-    quoteAr: 'الشخص الذي لا يثق بأحد لا يمكنه حماية أي شيء حقيقي.',
-    characterAr: 'إل لاوليت',
-    animeTitle: 'Death Note',
-    animeId: '1535',
-    accentColor: '#94A3B8',
-  },
-  {
-    id: 'q-guts',
-    quoteAr: 'إن وُلدت مقاتلاً، فتمسّك بسيفك ولا تدع القدر يكتب نهايتك بدلاً منك.',
-    characterAr: 'غاتس',
-    animeTitle: 'Berserk',
-    animeId: '33',
-    accentColor: '#B91C1C',
-  },
-  {
-    id: 'q-deku',
-    quoteAr: 'البطل الحقيقي هو من يتدخل ليساعد الآخرين حتى لو ارتجفت قدماه خوفاً.',
-    characterAr: 'ميدوريا إيزوكو',
-    animeTitle: 'My Hero Academia',
-    animeId: '31964',
-    accentColor: '#34D399',
-  },
-  {
-    id: 'q-hinata',
-    quoteAr: 'المستقبل ينتمي دائماً لمن يؤمن بجمال أحلامه ولا يملّ من القفز مجدداً.',
-    characterAr: 'هيناتا شويو',
-    animeTitle: 'Haikyu!!',
-    animeId: '20583',
-    accentColor: '#FB7185',
-  },
-  {
-    id: 'q-gintoki',
-    quoteAr: 'أفضل أن أعيش رافع الرأس وأخطئ، على أن أموت وأنا أخشى المحاولة.',
-    characterAr: 'ساكاتا غينتوكي',
-    animeTitle: 'Gintama',
-    animeId: '918',
-    accentColor: '#60A5FA',
-  },
-];
+export { LEGENDARY_ANIME_QUOTES, QUOTE_CATEGORIES };
+export type { LegendaryAnimeQuote, QuoteCategory };
 
 const DAILY_QUOTE_NOTIFIED_KEY = 'otaku_daily_quote_notified_day';
 const DAILY_QUOTE_SCHEDULED_TOMORROW_KEY = 'otaku_daily_quote_scheduled_day';
+const FAVORITE_QUOTES_KEY = 'otaku_favorite_quotes_v1';
+const DYNAMIC_QUOTES_CACHE_KEY = 'otaku_dynamic_quotes_v1';
+const DYNAMIC_QUOTES_TTL_MS = 24 * 60 * 60 * 1000;
+export const QUOTES_UPDATED_EVENT = 'otaku:quotes-updated';
 
 export function getLocalDateKey(date: Date = new Date()): string {
   const y = date.getFullYear();
@@ -201,13 +40,125 @@ export function hashDateString(seed: string): number {
   return Math.abs(hash >>> 0);
 }
 
+export function readCachedDynamicQuotes(): { fetchedAt: number; quotes: LegendaryAnimeQuote[]; bankMeta?: Partial<DynamicQuotesBank> } {
+  try {
+    if (typeof localStorage === 'undefined') return { fetchedAt: 0, quotes: [] };
+    const raw = localStorage.getItem(DYNAMIC_QUOTES_CACHE_KEY);
+    if (!raw) return { fetchedAt: 0, quotes: [] };
+    const parsed = JSON.parse(raw);
+    return {
+      fetchedAt: Number(parsed?.fetchedAt || 0),
+      quotes: Array.isArray(parsed?.quotes) ? parsed.quotes : [],
+      bankMeta: parsed?.bankMeta,
+    };
+  } catch {
+    return { fetchedAt: 0, quotes: [] };
+  }
+}
+
+export function writeCachedDynamicQuotes(quotes: LegendaryAnimeQuote[], bankMeta?: Partial<DynamicQuotesBank>): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(
+      DYNAMIC_QUOTES_CACHE_KEY,
+      JSON.stringify({ fetchedAt: Date.now(), quotes, bankMeta }),
+    );
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(QUOTES_UPDATED_EVENT));
+    }
+  } catch {}
+}
+
+export function getMergedQuotes(): LegendaryAnimeQuote[] {
+  const cached = readCachedDynamicQuotes();
+  if (cached.quotes.length === 0) return LEGENDARY_ANIME_QUOTES;
+  return mergeAndDedupeQuotes(LEGENDARY_ANIME_QUOTES, cached.quotes);
+}
+
+/**
+ * Syncs newly generated quarterly quotes from Cloudflare Worker (/api/quotes/bank),
+ * falling back to the single Firestore document dailyQuotesBank/latest (1 read total!).
+ */
+export async function syncDynamicQuotesBank(force = false): Promise<LegendaryAnimeQuote[]> {
+  if (typeof window === 'undefined') return LEGENDARY_ANIME_QUOTES;
+  const cached = readCachedDynamicQuotes();
+  if (!force && cached.fetchedAt > 0 && Date.now() - cached.fetchedAt < DYNAMIC_QUOTES_TTL_MS) {
+    return getMergedQuotes();
+  }
+
+  try {
+    const res = await fetch('/api/quotes/bank');
+    if (res.ok) {
+      const json = await res.json();
+      if (json?.success && Array.isArray(json.quotes) && json.quotes.length > 0) {
+        writeCachedDynamicQuotes(json.quotes, {
+          version: json.version,
+          lastGeneratedAt: json.lastGeneratedAt,
+          nextGenerationAt: json.nextGenerationAt,
+          totalAddedLastRun: json.totalAddedLastRun,
+        });
+        return mergeAndDedupeQuotes(LEGENDARY_ANIME_QUOTES, json.quotes);
+      }
+    }
+  } catch {}
+
+  try {
+    const [{ db }, { doc, getDoc }] = await Promise.all([
+      import('../firebase'),
+      import('firebase/firestore'),
+    ]);
+    const snap = await getDoc(doc(db, DYNAMIC_QUOTES_FIRESTORE_COLLECTION, DYNAMIC_QUOTES_FIRESTORE_DOC));
+    if (snap.exists()) {
+      const data = snap.data() as any;
+      if (Array.isArray(data?.quotes) && data.quotes.length > 0) {
+        writeCachedDynamicQuotes(data.quotes, {
+          version: data.version,
+          lastGeneratedAt: data.lastGeneratedAt,
+          nextGenerationAt: data.nextGenerationAt,
+          totalAddedLastRun: data.totalAddedLastRun,
+        });
+        return mergeAndDedupeQuotes(LEGENDARY_ANIME_QUOTES, data.quotes);
+      }
+    }
+  } catch {}
+
+  return getMergedQuotes();
+}
+
 export function getDailyQuoteIndex(date: Date = new Date()): number {
+  const pool = getMergedQuotes();
   const dayKey = getLocalDateKey(date);
-  return hashDateString(`otaku_quote:${dayKey}`) % LEGENDARY_ANIME_QUOTES.length;
+  return hashDateString(`otaku_quote:${dayKey}`) % pool.length;
 }
 
 export function getDailyQuote(date: Date = new Date()): LegendaryAnimeQuote {
-  return LEGENDARY_ANIME_QUOTES[getDailyQuoteIndex(date)];
+  const pool = getMergedQuotes();
+  return pool[getDailyQuoteIndex(date)];
+}
+
+export function getFavoriteQuoteIds(): string[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(FAVORITE_QUOTES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function toggleFavoriteQuoteId(quoteId: string): string[] {
+  const current = new Set(getFavoriteQuoteIds());
+  if (current.has(quoteId)) current.delete(quoteId);
+  else current.add(quoteId);
+  const next = Array.from(current).slice(0, 200);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FAVORITE_QUOTES_KEY, JSON.stringify(next));
+    }
+  } catch {}
+  return next;
 }
 
 /**
@@ -225,7 +176,6 @@ export async function maybeTriggerDailyQuoteNotification(): Promise<void> {
     const todayKey = getLocalDateKey(today);
     const isNative = Capacitor.isNativePlatform();
 
-    // 1. Trigger today's quote notification once per calendar day (only if permission is already granted)
     const lastNotifiedDay = localStorage.getItem(DAILY_QUOTE_NOTIFIED_KEY);
     if (lastNotifiedDay !== todayKey) {
       const canNotifyWeb =
@@ -239,7 +189,7 @@ export async function maybeTriggerDailyQuoteNotification(): Promise<void> {
           body: `"${quote.quoteAr}" — ${quote.animeTitle}`,
           channel: 'system',
           extra: {
-            linkTo: `/anime/${quote.animeId}`,
+            linkTo: quote.mediaType === 'manga' ? `/manga/${quote.animeId}` : `/anime/${quote.animeId}`,
             type: 'daily_quote',
           },
         });
@@ -249,7 +199,6 @@ export async function maybeTriggerDailyQuoteNotification(): Promise<void> {
       }
     }
 
-    // 2. Schedule tomorrow's quote at 09:00 AM local time on Capacitor Android APK
     if (isNative) {
       const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1, 9, 0, 0, 0);
       const tomorrowKey = getLocalDateKey(tomorrow);
@@ -263,7 +212,7 @@ export async function maybeTriggerDailyQuoteNotification(): Promise<void> {
           channel: 'system',
           scheduleAt: tomorrow,
           extra: {
-            linkTo: `/anime/${nextQuote.animeId}`,
+            linkTo: nextQuote.mediaType === 'manga' ? `/manga/${nextQuote.animeId}` : `/anime/${nextQuote.animeId}`,
             type: 'daily_quote',
           },
         });

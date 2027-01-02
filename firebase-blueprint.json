@@ -623,6 +623,39 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["targetUserId", "createdAt"]
+    },
+    "DailyQuotesBank": {
+      "title": "DailyQuotesBank",
+      "description": "Single compact bundle of quarterly AI-generated anime and manga quotes",
+      "type": "object",
+      "properties": {
+        "bundleId": { "type": "string", "maxLength": 64 },
+        "version": { "type": "number" },
+        "lastGeneratedAt": { "type": "number" },
+        "nextGenerationAt": { "type": "number" },
+        "totalAddedLastRun": { "type": "number" },
+        "quotesCount": { "type": "number" },
+        "quotes": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["bundleId", "version", "lastGeneratedAt", "nextGenerationAt", "totalAddedLastRun", "quotesCount", "quotes", "updatedAt", "updatedBy"]
+    },
+    "AntiCheatBank": {
+      "title": "AntiCheatBank",
+      "description": "Admin-only persistent anti-cheat question bank per anime/manga season",
+      "type": "object",
+      "properties": {
+        "bankKey": { "type": "string", "maxLength": 128 },
+        "mediaType": { "type": "string", "enum": ["anime", "manga"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "season": { "type": "number" },
+        "source": { "type": "string", "enum": ["curated", "gemini", "local"] },
+        "questions": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["bankKey", "mediaType", "title", "season", "source", "questions", "updatedAt", "updatedBy"]
     }
   },
   "firestore": {
@@ -781,6 +814,14 @@
     "/users/{userId}/blockedUsers/{targetUserId}": {
       "schema": "UserBlocked",
       "description": "Users blocked or muted by userId in the community"
+    },
+    "/dailyQuotesBank/{bundleId}": {
+      "schema": "DailyQuotesBank",
+      "description": "Public read (1 compact doc), admin-only write bank of quarterly generated anime and manga quotes"
+    },
+    "/antiCheatBanks/{bankKey}": {
+      "schema": "AntiCheatBank",
+      "description": "Strictly admin-only persistent anti-cheat question bank backup/audit mirror"
     }
   }
 }

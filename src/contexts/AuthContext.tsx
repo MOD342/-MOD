@@ -307,8 +307,6 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
         return;
       }
 
-      console.log("Initializing Google Identity Services with Client ID:", clientId);
-      
       try {
         (window as any).google.accounts.id.initialize({
           client_id: clientId,
@@ -317,7 +315,6 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
             setAuthError('');
             setAuthSuccess('');
             try {
-              console.log("Google system account credential received.");
               const credential = GoogleAuthProvider.credential(response.credential);
               const userCredential = await signInWithCredential(auth, credential);
               if (userCredential.user) {
@@ -404,8 +401,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
         const token = parsedUrl.searchParams.get('token');
         const mode = parsedUrl.searchParams.get('mode');
         if (token && mode === 'auth') {
-          console.log("Deep link auth parameters captured:", token);
-          // Can handle manual auth or tokens if needed
+          // Deep link auth parameters handled here when needed
         }
       } catch (err) {
         console.warn("Parsing deep link failed:", err);

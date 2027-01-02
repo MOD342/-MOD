@@ -22,6 +22,7 @@ import {
   assessServerCoverage,
   deriveDownloadServersFromWatch,
 } from './serverCoordination';
+import { buildLocalAntiCheatQuestions, type AntiCheatMediaType } from './antiCheatEngine';
 import {
   fetchAnime4upRecentEpisodesEdge,
   fetchAnime4upDetailsEdge,
@@ -4838,41 +4839,45 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
     // 11. AI & GAMES ENDPOINTS FOR APK & STATIC WEB (الذكاء الاصطناعي وساحة الألعاب)
     // ========================================================================
     if (cleanPath === '/api/ai/anti-cheat') {
-      const title = urlObj.searchParams.get('title') || 'الأنمي';
-      const season = parseInt(urlObj.searchParams.get('season') || '1', 10) || 1;
-      const epsCount = parseInt(urlObj.searchParams.get('episodesCount') || '12', 10) || 12;
-      const characters = urlObj.searchParams.get('characters') || '';
-      const seasonLabel = season > 1 ? ` (الموسم ${season})` : '';
-      const charList = characters.split(',').map(s => s.trim()).filter(Boolean);
+      const title = urlObj.searchParams.get('title') || 'العمل';
+      const englishTitle = urlObj.searchParams.get('englishTitle') || undefined;
+      const mediaType: AntiCheatMediaType =
+        (urlObj.searchParams.get('mediaType') || '').toLowerCase() === 'manga' ? 'manga' : 'anime';
+      const season = Math.max(1, parseInt(urlObj.searchParams.get('season') || '1', 10) || 1);
+      const countRaw =
+        (mediaType === 'manga'
+          ? urlObj.searchParams.get('chaptersCount')
+          : urlObj.searchParams.get('episodesCount')) ||
+        urlObj.searchParams.get('episodesCount') ||
+        urlObj.searchParams.get('chaptersCount') ||
+        (mediaType === 'manga' ? '20' : '12');
+      const totalCount = parseInt(countRaw, 10) || (mediaType === 'manga' ? 20 : 12);
+      const synopsis = urlObj.searchParams.get('synopsis') || undefined;
+      const characters = (urlObj.searchParams.get('characters') || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const genres = (urlObj.searchParams.get('genres') || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
 
-      if (charList.length >= 2) {
-        return createSimulatedResponse({
-          success: true,
-          data: {
-            question: `للتحقق من مشاهدتك الكاملة لأنمي "${title}"${seasonLabel} حتى الحلقة ${epsCount}: أي من الشخصيات التالية كان لها الدور الرئيسي في أحداث هذا الموسم وحسم مواجهاته الأخيرة؟`,
-            options: [
-              `${charList[0]} و ${charList[1]}`,
-              'تاتسوماكي وكينغ من جمعية الأبطال',
-              'غينتوكي ساكاتا وكاغورا',
-              'إدوارد نيغيت وماركو العنقاء'
-            ],
-            correct: 0
-          }
-        });
-      }
+      const questions = buildLocalAntiCheatQuestions({
+        title,
+        englishTitle,
+        mediaType,
+        season,
+        totalCount,
+        synopsis,
+        characters,
+        genres,
+      });
 
       return createSimulatedResponse({
         success: true,
-        data: {
-          question: `للتحقق من مشاهدتك الكاملة لأنمي "${title}"${seasonLabel} (${epsCount} حلقة): كيف انتهت الذروة الدرامية لأحداث هذا الموسم؟`,
-          options: [
-            'بحسم المواجهة الرئيسية في الحلقات الأخيرة وكشف مصير الأبطال للمرحلة القادمة ⚔️',
-            'بتحول القصة إلى برنامج طبخ وثائقي بدون أي حبكة أو صراع 🍲',
-            'بإلغاء جميع الأحداث السابقة واكتشاف أن الموسم مجرد إعلان تجاري 💼',
-            'بعدم ظهور الشخصية الرئيسية طوال النصف الثاني من الموسم 💤'
-          ],
-          correct: 0
-        }
+        source: 'apk-local',
+        data: questions[0],
+        questions,
       });
     }
 
