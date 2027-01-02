@@ -32,7 +32,6 @@ import { clientCache } from '../utils/clientCache';
 import { STORE_ITEMS } from '../data/storeItems';
 import { rawNativeFetch, isRunningInAPKOrExternalShell } from '../main';
 import { checkSystemPermissionsStatus } from '../utils/systemPermissions';
-import { checkSystemPermissionsStatus } from '../utils/systemPermissions';
 import {
   clearCustomApiHostOverride,
   getConfiguredEnvApiUrl,
@@ -128,7 +127,7 @@ const INITIAL_TESTS: TestResult[] = [
     name: '5. مسارات كتالوج الأنمي (Top / Season / Movies / Schedule / Dubbed)',
     category: 'api',
     status: 'idle',
-    desc: 'اختبار متوازٍ لخمسة مسارات أنمي مع إظهار المصدر (AniList / Jikan / Kitsu) وزمن كل مسار.',
+    desc: 'اختبار متوازٍ لخمسة مسارات أنمي مع إظهار المصدر (AniList / MAL / Kitsu) وزمن كل مسار.',
   },
   {
     id: 'anime_search_probe',
@@ -167,7 +166,7 @@ const INITIAL_TESTS: TestResult[] = [
   },
   {
     id: 'fallback_engine',
-    name: '11. المصادر العالمية مباشرة من المتصفح (AniList / Jikan / Kitsu / MangaDex)',
+    name: '11. المصادر العالمية مباشرة من المتصفح (AniList / Kitsu / MangaDex)',
     category: 'fallback',
     status: 'idle',
     desc: 'فحص مباشر من جهازك للتمييز بين حظر كلاودفلاير وبين مشكلة في اتصال الإنترنت لديك.',
@@ -769,7 +768,7 @@ export default function DiagnosticsView({
       }
     }
 
-    // 11. Direct Client-Side Upstream Providers Probe (AniList / Jikan / Kitsu / MangaDex)
+    // 11. Direct Client-Side Upstream Providers Probe (AniList / Kitsu / MangaDex)
     const probeDirect = async (label: string, url: string, init?: RequestInit) => {
       const ctrl = new AbortController();
       const tm = setTimeout(() => ctrl.abort(), 5000);
@@ -784,20 +783,19 @@ export default function DiagnosticsView({
       }
     };
     const tUp = Date.now();
-    const [pAni, pJik, pKit, pMd] = await Promise.all([
+    const [pAni, pKit, pMd] = await Promise.all([
       probeDirect('AniList', 'https://graphql.anilist.co', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ query: 'query { Page(page:1,perPage:1){ media(type:ANIME){ id } } }' }),
       }),
-      probeDirect('Jikan', 'https://api.jikan.moe/v4/top/anime?limit=1'),
       probeDirect('Kitsu', 'https://kitsu.io/api/edge/anime?page[limit]=1'),
       probeDirect('MangaDex', 'https://api.mangadex.org/manga?limit=1'),
     ]);
-    const directLines = [pAni, pJik, pKit, pMd];
+    const directLines = [pAni, pKit, pMd];
     const directOkCount = directLines.filter((l) => l.startsWith('✅')).length;
     setAndTrack('fallback_engine', {
-      status: directOkCount >= 3 ? 'success' : directOkCount >= 1 ? 'warning' : 'failed',
+      status: directOkCount >= 2 ? 'success' : directOkCount >= 1 ? 'warning' : 'failed',
       latency: Date.now() - tUp,
       details:
         directLines.join('\n') +

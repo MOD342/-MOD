@@ -515,9 +515,9 @@ function mapMediaToCard(m: any) {
   const englishTitle = String(m.title?.english || '').trim();
   const title = romajiTitle || englishTitle || 'Anime';
   const posterUrl = m.coverImage?.extraLarge || m.coverImage?.large || '';
-  const rating = m.averageScore ? Number((m.averageScore / 10).toFixed(1)) : 8.4;
-  const genres = (m.genres || []).map((g: string) => GENRE_MAP_AR[g] || g);
   const isUpcoming = m.status === 'NOT_YET_RELEASED';
+  const rating = m.averageScore ? Number((m.averageScore / 10).toFixed(1)) : isUpcoming ? null : 8.4;
+  const genres = (m.genres || []).map((g: string) => GENRE_MAP_AR[g] || g);
   const isReleasing = m.status === 'RELEASING';
   const latestEp = isUpcoming
     ? 0
@@ -1578,41 +1578,7 @@ async function fetchOkanimeCatalogClient(
   return { items: [], hasNext: false };
 }
 
-async function fetchJikanRecentFallback(page = 1): Promise<any[]> {
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
-    const res = await nativeFetch(`https://api.jikan.moe/v4/seasons/now?page=${page}&limit=18`, {
-      signal: controller.signal
-    });
-    clearTimeout(timer);
-    if (res.ok) {
-      const json = await safeResponseJson(res);
-      const rows = Array.isArray(json?.data) ? json.data : [];
-      if (rows.length > 0) {
-        return rows.map((m: any) => {
-          const malId = String(m.mal_id || '');
-          const title = m.title_english || m.title || 'Anime';
-          const poster = m.images?.jpg?.large_image_url || m.images?.jpg?.image_url || '';
-          const epNum = m.episodes ? String(m.episodes) : '1';
-          return {
-            id: `${malId}__ep__${epNum}`,
-            _id: `${malId}__ep__${epNum}`,
-            title,
-            episode: epNum,
-            episodeNumber: epNum,
-            imageUrl: poster,
-            posterUrl: poster,
-            thumbnailUrl: poster,
-            rating: m.score || 8.3,
-            status: 'يعرض حالياً',
-            type: m.type || 'TV',
-            animeId: malId || `search-${title}`
-          };
-        });
-      }
-    }
-  } catch {}
+async function fetchJikanRecentFallback(_page = 1): Promise<any[]> {
   return [];
 }
 
@@ -2357,7 +2323,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 characters: [],
                 related: [],
                 relatedGraphVersion: 3,
-                catalogSchemaVersion: 13,
+                catalogSchemaVersion: 14,
                 isDubbed: true,
                 pictures: [bannerUrl, posterUrl].filter(Boolean),
               },
@@ -2586,6 +2552,15 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           const posterUrl = media.coverImage?.extraLarge || media.coverImage?.large || '';
           const isUpcoming = media.status === 'NOT_YET_RELEASED';
           const isReleasing = media.status === 'RELEASING';
+          const daysUntilStartClient = (() => {
+            const sd = media?.startDate;
+            if (!sd?.year) return null;
+            const targetMs = Date.UTC(Number(sd.year), Math.max(0, Number(sd.month || 1) - 1), Math.max(1, Number(sd.day || 1)));
+            const now = new Date();
+            const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+            return Math.round((targetMs - todayMs) / 86400000);
+          })();
+          const isFarFutureClient = isUpcoming && (daysUntilStartClient === null || daysUntilStartClient > 14);
           let statusAr = isUpcoming ? 'قادم' : isReleasing ? 'مستمر' : 'مكتمل';
 
           const detailsTitleCandidates: string[] = [];
@@ -2608,7 +2583,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           let scrapedSlug = slugHint || (!isPureNum && !isAlPrefixed && !effectiveIdPart.startsWith('search-') ? effectiveIdPart : '');
           const realScrapedEps: any[] = [];
 
-          if ((!isUpcoming || Boolean(slugHint)) && typeof DOMParser !== 'undefined') {
+          if (!isFarFutureClient && (!isUpcoming || Boolean(slugHint)) && typeof DOMParser !== 'undefined') {
             try {
               const tryParseOkAnimePage = (html: string, slugVal: string) => {
                 if (!html || !html.includes('/episode/')) return;
@@ -2763,8 +2738,11 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           let episodesList: any[] = [];
           let totalEps = 0;
 
-          const effectivelyUpcoming = isUpcoming && realScrapedEps.length === 0;
-          if (isUpcoming && realScrapedEps.length > 0) {
+          if (isFarFutureClient || (isUpcoming && realScrapedEps.length > 3)) {
+            realScrapedEps.length = 0;
+          }
+          const effectivelyUpcoming = isUpcoming && (isFarFutureClient || realScrapedEps.length === 0);
+          if (isUpcoming && !isFarFutureClient && realScrapedEps.length > 0 && realScrapedEps.length <= 3) {
             statusAr = 'مستمر';
           }
 
@@ -2902,7 +2880,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               if (!sub?.node || isNoiseEdge(sub.node, srt)) return;
               if (h1Dir === 'Related' && !TIMELINE_SET.has(srt) && srt !== 'SIDE_STORY' && srt !== 'SPIN_OFF') return;
               let inh = relFormatMap[srt] || 'Related';
-              if (h1Dir === 'Prequel' && (srt === 'PREQUEL' || srt === 'PARENT')) inh = 'Prequel';
+              if (h1Dir === 'Related' && TIMELINE_SET.has(srt)) inh = 'Other';
+              else if (h1Dir === 'Prequel' && (srt === 'PREQUEL' || srt === 'PARENT')) inh = 'Prequel';
               else if (h1Dir === 'Sequel' && srt === 'SEQUEL') inh = 'Sequel';
               pushRelEdge(sub, inh);
               const h2Id = Number(sub.node.id || 0);
@@ -2944,7 +2923,8 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                   const nrt = String(ne?.relationType || '').toUpperCase();
                   if (!ne?.node || isNoiseEdge(ne.node, nrt) || nrt === 'OTHER') continue;
                   let inh = relFormatMap[nrt] || 'Related';
-                  if (pDir === 'Prequel' && (nrt === 'PREQUEL' || nrt === 'PARENT')) inh = 'Prequel';
+                  if (pDir === 'Related' && TIMELINE_SET.has(nrt)) inh = 'Other';
+                  else if (pDir === 'Prequel' && (nrt === 'PREQUEL' || nrt === 'PARENT')) inh = 'Prequel';
                   else if (pDir === 'Sequel' && nrt === 'SEQUEL') inh = 'Sequel';
                   pushRelEdge(ne, inh);
                   const nid = Number(ne.node.id || 0);
@@ -2958,50 +2938,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             }
           }
 
-          let jikanSourceManga: any = null;
-          if (related.length === 0 && resolvedMalId && /^\d+$/.test(String(resolvedMalId))) {
-            try {
-              const jr = await fetchWithTimeout(`https://api.jikan.moe/v4/anime/${resolvedMalId}/relations`, {}, 3500);
-              if (jr.ok) {
-                const rj = await safeResponseJson(jr);
-                for (const grp of Array.isArray(rj?.data) ? rj.data : []) {
-                  const rLabel = String(grp?.relation || 'Related');
-                  const rUpper = rLabel.toUpperCase().replace(/[^A-Z]+/g, '_');
-                  for (const entry of grp?.entry || []) {
-                    if (entry?.type === 'manga') {
-                      if (!jikanSourceManga && /adaptation|source/i.test(rLabel) && entry?.mal_id) {
-                        jikanSourceManga = {
-                          id: `mal-${entry.mal_id}`,
-                          malId: String(entry.mal_id),
-                          title: entry.name || 'Manga',
-                          format: 'MANGA',
-                          originLabel: 'مانجا',
-                        };
-                      }
-                      continue;
-                    }
-                    if (rUpper === 'ADAPTATION' || rUpper === 'CHARACTER') continue;
-                    if (entry?.type && entry.type !== 'anime') continue;
-                    const malId = Number(entry?.mal_id || 0);
-                    if (!malId || seenRel.has(malId)) continue;
-                    seenRel.add(malId);
-                    related.push({
-                      relation: relFormatMap[rUpper] || rLabel,
-                      name: entry.name || 'Anime',
-                      romajiTitle: entry.name || '',
-                      englishTitle: entry.name || '',
-                      mal_id: malId,
-                      type: 'TV',
-                      format: 'TV',
-                      episodes: undefined,
-                      year: '',
-                      posterUrl,
-                    });
-                  }
-                }
-              }
-            } catch {}
-          }
+          const jikanSourceManga: any = null;
 
           if (isFranchiseOnlyMatch && querySeasonHint > 1) {
             const selfMalId = media.idMal ? String(media.idMal) : '';
@@ -3108,22 +3045,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               };
             });
 
-          if (jikanRecommendations.length === 0 && resolvedMalId && /^\d+$/.test(String(resolvedMalId))) {
-            try {
-              const jRecRes = await fetchWithTimeout(`https://api.jikan.moe/v4/anime/${resolvedMalId}/recommendations`, {}, 3200);
-              if (jRecRes.ok) {
-                const jRecJson = await safeResponseJson(jRecRes);
-                jikanRecommendations = (Array.isArray(jRecJson?.data) ? jRecJson.data : [])
-                  .slice(0, 12)
-                  .map((r: any) => ({
-                    id: String(r.entry?.mal_id || ''),
-                    title: cleanAnimeTitle(r.entry?.title || 'Anime') || r.entry?.title || 'Anime',
-                    posterUrl: r.entry?.images?.jpg?.large_image_url || r.entry?.images?.jpg?.image_url || posterUrl,
-                  }))
-                  .filter((r: any) => r.id);
-              }
-            } catch {}
-          }
+          // api.jikan.moe was permanently shut down (October 2026); skip straight to AniList genre recs below.
 
           if (jikanRecommendations.length === 0) {
             try {
@@ -3323,7 +3245,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 : [],
               activeSeason: targetSeasonNum || 1,
               genres: (media.genres || []).map((g: string) => GENRE_MAP_AR[g] || g),
-              rating: media.averageScore ? Number((media.averageScore / 10).toFixed(1)) : 8.5,
+              rating: media.averageScore ? Number((media.averageScore / 10).toFixed(1)) : effectivelyUpcoming ? null : 8.5,
               status: statusAr,
               type: media.format || 'TV',
               episodesCount: String(episodesList.length),
@@ -3341,7 +3263,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               characters,
               related,
               relatedGraphVersion: 3,
-              catalogSchemaVersion: 13,
+              catalogSchemaVersion: 14,
               jikanRecommendations,
               pictures: mediaPictures,
               sourceManga,
@@ -3350,130 +3272,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         }
       } catch {}
 
-      // Fallback #2: Direct Jikan API when AniList failed or rate-limited
-      try {
-        let jMalId = isPureNum && numId > 0 ? String(numId) : '';
-        let jFull: any = null;
-        if (!jMalId) {
-          const cleanQ = effectiveIdPart.replace(/^search-/i, '').replace(/-/g, ' ').trim();
-          const sr = await fetchWithTimeout(`https://api.jikan.moe/v4/anime?q=${encodeURIComponent(cleanQ)}&limit=1&sfw=true`, {}, 4500);
-          if (sr.ok) {
-            const sj = await sr.json();
-            jFull = sj?.data?.[0] || null;
-            if (jFull?.mal_id) jMalId = String(jFull.mal_id);
-          }
-        }
-        if (jMalId) {
-          const [fullRes, charsRes, relRes, recsRes] = await Promise.all([
-            jFull ? Promise.resolve({ data: jFull }) : fetchWithTimeout(`https://api.jikan.moe/v4/anime/${jMalId}/full`, {}, 4500).then(r => r.ok ? r.json() : null).catch(() => null),
-            fetchWithTimeout(`https://api.jikan.moe/v4/anime/${jMalId}/characters`, {}, 4500).then(r => r.ok ? r.json() : null).catch(() => null),
-            fetchWithTimeout(`https://api.jikan.moe/v4/anime/${jMalId}/relations`, {}, 4500).then(r => r.ok ? r.json() : null).catch(() => null),
-            fetchWithTimeout(`https://api.jikan.moe/v4/anime/${jMalId}/recommendations`, {}, 4500).then(r => r.ok ? r.json() : null).catch(() => null),
-          ]);
-          const jData = fullRes?.data;
-          if (jData) {
-            const jPoster = jData.images?.jpg?.large_image_url || jData.images?.jpg?.image_url || '';
-            const jChars = Array.isArray(charsRes?.data)
-              ? charsRes.data.slice(0, 100).map((c: any) => {
-                  const jpVa = c.voice_actors?.find((v: any) => v.language === 'Japanese');
-                  return {
-                    id: c.character?.mal_id,
-                    name: c.character?.name || 'شخصية',
-                    role: c.role === 'Main' ? 'رئيسي (Main)' : 'مساند (Supporting)',
-                    imageUrl: c.character?.images?.jpg?.image_url || jPoster,
-                    favorites: Number(c.favorites || 0),
-                    voiceActor: jpVa ? { id: jpVa.person?.mal_id, name: jpVa.person?.name || '', imageUrl: jpVa.person?.images?.jpg?.image_url || '' } : null,
-                  };
-                })
-              : [];
-            const jRel: any[] = [];
-            let jSourceManga: any = null;
-            for (const grp of Array.isArray(relRes?.data) ? relRes.data : []) {
-              const rLabel = String(grp?.relation || 'Related');
-              for (const entry of grp?.entry || []) {
-                if (entry?.type === 'manga') {
-                  if (!jSourceManga && /adaptation|source/i.test(rLabel) && entry?.mal_id) {
-                    jSourceManga = {
-                      id: `mal-${entry.mal_id}`,
-                      malId: String(entry.mal_id),
-                      title: entry.name || 'Manga',
-                      format: 'MANGA',
-                      originLabel: 'مانجا',
-                    };
-                  }
-                  continue;
-                }
-                if (entry?.type && entry.type !== 'anime') continue;
-                jRel.push({
-                  relation: rLabel,
-                  name: entry.name,
-                  mal_id: entry.mal_id,
-                  type: 'TV',
-                  posterUrl: '',
-                });
-              }
-            }
-            const jRecs = Array.isArray(recsRes?.data)
-              ? recsRes.data.slice(0, 12).map((r: any) => ({
-                  id: r.entry?.mal_id,
-                  title: r.entry?.title || 'Anime',
-                  posterUrl: r.entry?.images?.jpg?.large_image_url || r.entry?.images?.jpg?.image_url || jPoster,
-                }))
-              : [];
-            const rawJikanEps = Number(jData.episodes || 0);
-            const epTotal = Math.min(Math.max(rawJikanEps || 1, 1), 1500);
-            const isUpc = String(jData.status || '').toLowerCase().includes('not yet');
-            const isAir = Boolean(jData.airing) || String(jData.status || '').toLowerCase().includes('currently');
-            const jEpsCount = isUpc ? 0 : epTotal;
-            const jEps = isUpc
-              ? []
-              : Array.from({ length: jEpsCount }, (_, idx) => ({
-                  id: `${jMalId}__ep__${idx + 1}`,
-                  num: String(idx + 1),
-                  title: `الحلقة ${idx + 1}`,
-                  seasonNumber: extractTargetSeasonNumberClient(jData.title_english || jData.title || '') || 1,
-                  link: `/anime/${jMalId}/episode/${idx + 1}`,
-                }));
-            const arabicDesc = await translateTextToArabicClient(jData.synopsis || '');
-            const jRawTitle = jData.title_english || jData.title || 'Anime';
-            const jCleanTitle = cleanAnimeTitle(jRawTitle) || jRawTitle;
-            return createSimulatedResponse({
-              success: true,
-              data: {
-                _id: String(jMalId),
-                malId: Number(jMalId),
-                title: jCleanTitle,
-                englishTitle: jCleanTitle,
-                romajiTitle: jData.title || undefined,
-                posterUrl: jPoster,
-                bannerUrl: '',
-                description: arabicDesc || 'قصة هذا الأنمي متوفرة ومحدثة.',
-                episodes: jEps,
-                seasonsList: jEps.length > 0 ? [{ seasonNumber: 1, title: 'الموسم 1', malId: Number(jMalId), posterUrl: jPoster, episodesCount: jEps.length, episodes: jEps }] : [],
-                activeSeason: 1,
-                genres: (Array.isArray(jData.genres) ? jData.genres.map((g: any) => GENRE_MAP_AR[g.name] || g.name) : ['أكشن', 'فانتازيا']),
-                rating: jData.score || 8.2,
-                status: isUpc ? 'قادم' : isAir ? 'مستمر' : 'مكتمل',
-                type: jData.type || 'TV',
-                episodesCount: String(jEps.length),
-                airedEpisodes: jEps.length,
-                ...(rawJikanEps > 0 ? { totalEpisodes: rawJikanEps, officialEpisodes: rawJikanEps } : {}),
-                releaseYear: jData.year ? String(jData.year) : '',
-                season: jData.year ? `${jData.season || 'WINTER'} ${jData.year}` : (jData.season || 'WINTER'),
-                studio: Array.isArray(jData.studios) && jData.studios[0]?.name ? jData.studios[0].name : undefined,
-                duration: jData.duration || undefined,
-                characters: jChars,
-                related: jRel,
-                relatedGraphVersion: 3,
-                catalogSchemaVersion: 13,
-                jikanRecommendations: jRecs,
-                pictures: jPoster ? [jPoster] : [],
-                sourceManga: jSourceManga,
-              },
-            });
-          }
-        }
-      } catch {}
+      // api.jikan.moe was permanently shut down (October 2026); fall through to curated fallback below.
 
       const curated = getCuratedAnimeById(effectiveIdPart);
       if (curated && String(curated.title || '').trim()) {
@@ -3513,20 +3312,6 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           const poster = ani?.Media?.coverImage?.extraLarge || ani?.Media?.coverImage?.large || '';
           if (poster) {
             return createSimulatedResponse({ success: true, posterUrl: poster });
-          }
-        }
-        if (isNum) {
-          const jr = await fetchWithTimeout(`https://api.jikan.moe/v4/anime/${animeId}`, {}, 3500).catch(() => null);
-          if (jr?.ok) {
-            const jj = await safeResponseJson(jr);
-            const poster =
-              jj?.data?.images?.webp?.large_image_url ||
-              jj?.data?.images?.jpg?.large_image_url ||
-              jj?.data?.images?.jpg?.image_url ||
-              '';
-            if (poster) {
-              return createSimulatedResponse({ success: true, posterUrl: poster });
-            }
           }
         }
       } catch {}
@@ -3707,31 +3492,6 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           pushPicUrl(mediaPicData.coverImage?.extraLarge || mediaPicData.coverImage?.large);
         }
       } catch {}
-
-      if (!resolvedMal && (titleParam || (!alId && animeId.length >= 2))) {
-        try {
-          const qT = titleParam || animeId.replace(/^search-/i, '').replace(/-/g, ' ').trim();
-          const sr = await fetchWithTimeout(`https://api.jikan.moe/v4/anime?q=${encodeURIComponent(qT)}&limit=1&sfw=true`, {}, 4000).catch(() => null);
-          if (sr?.ok) {
-            const sj = await safeResponseJson(sr);
-            const first = sj?.data?.[0];
-            if (first?.mal_id) resolvedMal = String(first.mal_id);
-            pushPicUrl(first?.images?.jpg?.large_image_url || first?.images?.jpg?.image_url);
-          }
-        } catch {}
-      }
-
-      if (resolvedMal && /^\d+$/.test(resolvedMal)) {
-        try {
-          const jikanRes = await fetchWithTimeout(`https://api.jikan.moe/v4/anime/${resolvedMal}/pictures`, {}, 4500);
-          if (jikanRes.ok) {
-            const jikanJson = await safeResponseJson(jikanRes);
-            (jikanJson?.data || []).forEach((p: any) =>
-              pushPicUrl(p.webp?.large_image_url || p.jpg?.large_image_url || p.jpg?.image_url || p.large_image_url),
-            );
-          }
-        } catch {}
-      }
 
       if (picSet.size > 0) {
         return createSimulatedResponse({
@@ -3958,42 +3718,6 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
             hasNextPage: Boolean(data?.Page?.pageInfo?.hasNextPage),
             data: mapped,
           });
-        }
-      } catch {}
-
-      try {
-        const jUrl = searchQ
-          ? `https://api.jikan.moe/v4/characters?q=${encodeURIComponent(searchQ)}&order_by=favorites&sort=desc&limit=25&page=${page}`
-          : `https://api.jikan.moe/v4/top/characters?page=${page}&limit=25`;
-        const jRes = await fetchWithTimeout(jUrl, {}, 5000);
-        if (jRes.ok) {
-          const jJson = await jRes.json();
-          const jChars = (jJson?.data || []).map((ch: any, idx: number) => ({
-            id: String(ch.mal_id),
-            mal_id: ch.mal_id,
-            rank: searchQ ? null : (page - 1) * 25 + idx + 1,
-            globalRank: searchQ ? null : (page - 1) * 25 + idx + 1,
-            name: ch.name || 'Unknown',
-            nativeName: ch.name_kanji || '',
-            imageUrl: ch.images?.jpg?.image_url || ch.images?.webp?.image_url || '',
-            favorites: Number(ch.favorites || 0),
-            gender: '',
-            age: '',
-            bloodType: '',
-            role: 'شخصية محورية',
-            about: cleanCharacterAbout(ch.about).slice(0, 650),
-            voiceActor: null,
-            voiceActors: [],
-            anime: null,
-            appearances: [],
-          }));
-          if (jChars.length > 0) {
-            return createSimulatedResponse({
-              success: true,
-              hasNextPage: Boolean(jJson?.pagination?.has_next_page),
-              data: jChars,
-            });
-          }
         }
       } catch {}
 
@@ -5685,12 +5409,9 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
               : '';
           const mdSearchUrl = `https://api.mangadex.org/manga?title=${encodeURIComponent(q)}&limit=16&includes[]=cover_art&order[relevance]=desc&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica${mdOriginQ}`;
 
-          const [mdRes, jikanRes, azText] = await Promise.all([
+          const [mdRes, azText] = await Promise.all([
             clientEdgeFetcher(mdSearchUrl, { headers: { 'User-Agent': 'OtakuModApp/1.0', Accept: 'application/json' }, timeoutMs: 5500 })
               .then((r) => (r.ok && r.text?.trim().startsWith('{') ? JSON.parse(r.text) : null))
-              .catch(() => null),
-            fetchWithTimeout(`https://api.jikan.moe/v4/manga?q=${encodeURIComponent(q)}&limit=10&sfw=true`, {}, 4500)
-              .then((r) => (r.ok ? safeResponseJson(r) : null))
               .catch(() => null),
             rawQ
               ? (async () => {
@@ -5702,6 +5423,7 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
                 })()
               : Promise.resolve(''),
           ]);
+          const jikanRes: any = null;
 
           if (Array.isArray(mdRes?.data)) {
             for (const item of mdRes.data) pushUnique(mapMdSearchItemClient(item));
@@ -6191,49 +5913,6 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           const jMal = rMal?.ok ? await safeResponseJson(rMal) : null;
           if (jMal?.data?.Media) {
             m = jMal.data.Media;
-          } else {
-            try {
-              const jr = await fetchWithTimeout(`https://api.jikan.moe/v4/manga/${malNum}/full`, {}, 4500);
-              const jj = jr.ok ? await safeResponseJson(jr) : null;
-              const jm = jj?.data;
-              if (jm) {
-                const tStr = String(jm.type || '');
-                const oCode = /manhwa/i.test(tStr) ? 'KR' : /manhua/i.test(tStr) ? 'CN' : 'JP';
-                const meta = mapOrigin(oCode, /one-?shot/i.test(tStr) ? 'ONE_SHOT' : 'MANGA');
-                const desc = await translateTextToArabicClient(jm.synopsis || '');
-                const malAdaptedAnime = await resolveAdaptedAnimeClientByTitle(
-                  [jm.title_english || '', jm.title || '', ...(Array.isArray(jm.title_synonyms) ? jm.title_synonyms.slice(0, 2) : [])],
-                ).catch(() => null);
-                return createSimulatedResponse({
-                  success: true,
-                  data: {
-                    _id: rawId,
-                    anilistId: 0,
-                    malId: malNum,
-                    mangadexId: null,
-                    mediaType: 'manga',
-                    title: jm.title_english || jm.title || 'Manga',
-                    englishTitle: jm.title_english || jm.title || '',
-                    romajiTitle: jm.title || '',
-                    synonyms: Array.isArray(jm.title_synonyms) ? jm.title_synonyms.slice(0, 8) : [],
-                    posterUrl: jm.images?.jpg?.large_image_url || jm.images?.jpg?.image_url || '',
-                    bannerUrl: '',
-                    description: desc || 'لا توجد قصة متاحة لهذا العمل حالياً.',
-                    rating: jm.score ? Number(Number(jm.score).toFixed(1)) : 8.0,
-                    status: /finished/i.test(String(jm.status || '')) ? 'مكتمل' : /hiatus/i.test(String(jm.status || '')) ? 'متوقف مؤقتاً' : 'مستمر',
-                    ...meta,
-                    genres: (jm.genres || []).map((g: any) => GENRE_MAP_AR[g?.name] || g?.name).filter(Boolean).slice(0, 6),
-                    authors: (jm.authors || []).map((a: any) => ({ name: a?.name || '', role: 'مؤلف' })).filter((a: any) => a.name).slice(0, 4),
-                    characters: [],
-                    related: [],
-                    recommendations: [],
-                    adaptedAnime: malAdaptedAnime,
-                    chaptersCount: jm.chapters || null,
-                    releaseYear: jm.published?.prop?.from?.year || null,
-                  },
-                });
-              }
-            } catch {}
           }
         }
 
@@ -6322,51 +6001,6 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
           }
         }
 
-        if (!m && isNum) {
-          try {
-            const jr = await fetchWithTimeout(`https://api.jikan.moe/v4/manga/${Number(rawId)}/full`, {}, 4500);
-            const jj = jr.ok ? await safeResponseJson(jr) : null;
-            const jm = jj?.data;
-            if (jm) {
-              const tStr = String(jm.type || '');
-              const oCode = /manhwa/i.test(tStr) ? 'KR' : /manhua/i.test(tStr) ? 'CN' : 'JP';
-              const meta = mapOrigin(oCode, /one-?shot/i.test(tStr) ? 'ONE_SHOT' : 'MANGA');
-              const desc = await translateTextToArabicClient(jm.synopsis || '');
-              const numAdaptedAnime = await resolveAdaptedAnimeClientByTitle(
-                [jm.title_english || '', jm.title || '', ...(Array.isArray(jm.title_synonyms) ? jm.title_synonyms.slice(0, 2) : [])],
-              ).catch(() => null);
-              return createSimulatedResponse({
-                success: true,
-                data: {
-                  _id: rawId,
-                  anilistId: 0,
-                  malId: Number(jm.mal_id || rawId) || null,
-                  mangadexId: null,
-                  mediaType: 'manga',
-                  title: jm.title_english || jm.title || 'Manga',
-                  englishTitle: jm.title_english || jm.title || '',
-                  romajiTitle: jm.title || '',
-                  synonyms: Array.isArray(jm.title_synonyms) ? jm.title_synonyms.slice(0, 8) : [],
-                  posterUrl: jm.images?.jpg?.large_image_url || jm.images?.jpg?.image_url || '',
-                  bannerUrl: '',
-                  description: desc || 'لا توجد قصة متاحة لهذا العمل حالياً.',
-                  rating: jm.score ? Number(Number(jm.score).toFixed(1)) : 8.0,
-                  status: /finished/i.test(String(jm.status || '')) ? 'مكتمل' : /hiatus/i.test(String(jm.status || '')) ? 'متوقف مؤقتاً' : 'مستمر',
-                  ...meta,
-                  genres: (jm.genres || []).map((g: any) => GENRE_MAP_AR[g?.name] || g?.name).filter(Boolean).slice(0, 6),
-                  authors: (jm.authors || []).map((a: any) => ({ name: a?.name || '', role: 'مؤلف' })).filter((a: any) => a.name).slice(0, 4),
-                  characters: [],
-                  related: [],
-                  recommendations: [],
-                  adaptedAnime: numAdaptedAnime,
-                  chaptersCount: jm.chapters || null,
-                  releaseYear: jm.published?.prop?.from?.year || null,
-                },
-              });
-            }
-          } catch {}
-        }
-
         if (!m) return createSimulatedResponse({ success: false, message: 'غير موجود' }, 404);
         const mapped = mapMangaNode(m);
         const desc = await translateTextToArabicClient(m.description || '');
@@ -6392,18 +6026,6 @@ export async function handleFrontendFallback(path: string, options?: any): Promi
         if (typeof m.bannerImage === 'string' && m.bannerImage.startsWith('http')) picSet.add(m.bannerImage);
         const covUrl = m.coverImage?.extraLarge || m.coverImage?.large || '';
         if (typeof covUrl === 'string' && covUrl.startsWith('http')) picSet.add(covUrl);
-        if (mapped.malId) {
-          try {
-            const pr = await fetchWithTimeout(`https://api.jikan.moe/v4/manga/${mapped.malId}/pictures`, {}, 1800);
-            const pj = pr?.ok ? await safeResponseJson(pr) : null;
-            if (Array.isArray(pj?.data)) {
-              for (const p of pj.data.slice(0, 18)) {
-                const u = p?.jpg?.large_image_url || p?.webp?.large_image_url || p?.jpg?.image_url;
-                if (typeof u === 'string' && u.startsWith('http')) picSet.add(u);
-              }
-            }
-          } catch {}
-        }
         const pictures = Array.from(picSet);
         let adaptedAnime: any = pickBestAdaptedAnimeClient(m.relations?.edges || []);
         const related: any[] = [];

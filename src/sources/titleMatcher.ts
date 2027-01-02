@@ -29,6 +29,7 @@ export interface TitleMatchOptions {
   isUpcoming?: boolean;
   targetYear?: number;
   candidateYear?: number;
+  hasAlternativeSameStem?: boolean;
 }
 
 export interface RelationEpisodeEntry {
@@ -479,6 +480,16 @@ function scorePair(
 
   if (options.isUpcoming) score -= 35;
 
+  if (options.hasAlternativeSameStem) {
+    const qStrippedThe = qBase.replace(/^the\s+/, '').trim();
+    const cStrippedThe = cBase.replace(/^the\s+/, '').trim();
+    const qStartsThe = /^the\s+/.test(qBase);
+    const cStartsThe = /^the\s+/.test(cBase);
+    if (qStrippedThe && qStrippedThe === cStrippedThe && qStartsThe !== cStartsThe) {
+      score -= 140;
+    }
+  }
+
   if (
     options.targetYear &&
     options.candidateYear &&
@@ -488,7 +499,9 @@ function scorePair(
     const diff = Math.abs(options.targetYear - options.candidateYear);
     if (diff === 0) score += 14;
     else if (diff === 1) score += 6;
-    else if (diff >= 5 && wantedSeason === 1) score -= 12;
+    else if (diff >= 10 && wantedSeason === 1) score -= 120;
+    else if (diff >= 5 && wantedSeason === 1) score -= 80;
+    else if (diff >= 3 && wantedSeason === 1) score -= 35;
   }
 
   return score;

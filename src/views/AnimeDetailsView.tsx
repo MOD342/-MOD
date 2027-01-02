@@ -757,7 +757,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           setRefreshingDetails(
             isCachedOngoing ||
               !hasSections ||
-              Number(cached.catalogSchemaVersion || 0) < 13 ||
+              Number(cached.catalogSchemaVersion || 0) < 14 ||
               !cached.description ||
               cached.description === 'جاري تحديث قصة وتفاصيل هذا الأنمي قريباً.',
           );
@@ -823,6 +823,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
         const prevEps = Array.isArray(prev.episodes) ? prev.episodes : [];
         const nextEps = Array.isArray(normalizedIncoming.episodes) ? normalizedIncoming.episodes : [];
         const mergedEps = (() => {
+          const incomingSt = String(normalizedIncoming.status || '').toLowerCase();
+          if (!isPartial && nextEps.length === 0 && /قادم|upcoming|not[_ ]yet/i.test(incomingSt)) return [];
           if (prevEps.length === 0) return nextEps;
           if (nextEps.length === 0) return prevEps;
           const byNum = new Map<number, any>();
@@ -878,6 +880,9 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
 
         const normalizedStatus = (() => {
           const nextSt = String(normalizedIncoming.status || prev.status || '').trim();
+          if (mergedEps.length === 0 && /قادم|upcoming|not[_ ]yet/i.test(nextSt)) {
+            return 'قادم';
+          }
           if (mergedEps.length > 0 && /قادم|upcoming|not[_ ]yet/i.test(nextSt)) {
             return 'مستمر';
           }
@@ -1098,28 +1103,17 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           const gVars = alNum > 0 ? { id: alNum } : malNum > 0 ? { idMal: malNum } : { search: searchTitle };
 
           const alPicTimeout = createTimeoutSignal(4500);
-          const jikanPicTimeout = createTimeoutSignal(4500);
-          const [alRes, jikanRes] = await Promise.all([
-            (alNum || malNum || (searchTitle && searchTitle !== 'Anime'))
-              ? fetch('https://graphql.anilist.co', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                  body: JSON.stringify({ query: gQuery, variables: gVars }),
-                  signal: alPicTimeout.signal,
-                })
-                  .then((r) => (r.ok ? r.json() : null))
-                  .catch(() => null)
-                  .finally(alPicTimeout.cleanup)
-              : (alPicTimeout.cleanup(), Promise.resolve(null)),
-            malNum > 0
-              ? fetch(`https://api.jikan.moe/v4/anime/${malNum}/pictures`, {
-                  signal: jikanPicTimeout.signal,
-                })
-                  .then((r) => (r.ok ? r.json() : null))
-                  .catch(() => null)
-                  .finally(jikanPicTimeout.cleanup)
-              : (jikanPicTimeout.cleanup(), Promise.resolve(null)),
-          ]);
+          const alRes = (alNum || malNum || (searchTitle && searchTitle !== 'Anime'))
+            ? await fetch('https://graphql.anilist.co', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify({ query: gQuery, variables: gVars }),
+                signal: alPicTimeout.signal,
+              })
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null)
+                .finally(alPicTimeout.cleanup)
+            : (alPicTimeout.cleanup(), null);
 
           const alNode = alRes?.data?.Media;
           const alExtras = [
@@ -1129,11 +1123,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
               ? alNode.streamingEpisodes.map((se: any) => se?.thumbnail).slice(0, 12)
               : []),
           ];
-          const jikanExtras = Array.isArray(jikanRes?.data)
-            ? jikanRes.data.map((p: any) => p?.jpg?.large_image_url || p?.webp?.large_image_url || p?.jpg?.image_url)
-            : [];
 
-          collected = Array.from(new Set([...collected, ...alExtras, ...jikanExtras].filter((u): u is string => typeof u === 'string' && u.startsWith('http'))));
+          collected = Array.from(new Set([...collected, ...alExtras].filter((u): u is string => typeof u === 'string' && u.startsWith('http'))));
         }
 
         if (!cancelled) {
@@ -1438,7 +1429,8 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                   if (!subNode || bannedRelTypes.has(srt) || srt === 'OTHER' || subNode.type !== 'ANIME') continue;
                   if (parentDir === 'Related' && !TIMELINE_REL_SET.has(srt) && srt !== 'SIDE_STORY' && srt !== 'SPIN_OFF') continue;
                   let overrideLabel = relMap[srt] || subEdge.relationType || 'مرتبط';
-                  if (parentDir === 'Prequel' && (srt === 'PREQUEL' || srt === 'PARENT')) overrideLabel = 'قصة سابقة';
+                  if (parentDir === 'Related' && TIMELINE_REL_SET.has(srt)) overrideLabel = 'مرتبط';
+                  else if (parentDir === 'Prequel' && (srt === 'PREQUEL' || srt === 'PARENT')) overrideLabel = 'قصة سابقة';
                   else if (parentDir === 'Sequel' && srt === 'SEQUEL') overrideLabel = 'تكملة';
                   pushDirectRelEdge(subEdge, overrideLabel);
                   const nextId = Number(subNode.id || 0);
@@ -1503,76 +1495,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
           }
         }
 
-        // Jikan fallback for any missing section
-        const needJikanChars = needsCharacters && mappedChars.length === 0;
-        const needJikanRel = needsRelations && mappedRelated.length === 0;
-        const needJikanRecs = needsRecommendations && mappedRecs.length === 0;
-
-        if (needJikanChars || needJikanRel || needJikanRecs) {
-          let effectiveMal = Number(mNode?.idMal || malNum || 0);
-          if (!effectiveMal && searchName && searchName !== 'Anime') {
-            const jSearchRes = await fetch(
-              `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(searchName)}&limit=1&sfw=true`,
-            ).catch(() => null);
-            const jSearchJson = await jSearchRes?.json().catch(() => null);
-            effectiveMal = Number(jSearchJson?.data?.[0]?.mal_id || 0);
-          }
-
-          if (effectiveMal > 0) {
-            const [jCharsJson, jRelJson, jRecsJson] = await Promise.all([
-              needJikanChars
-                ? fetch(`https://api.jikan.moe/v4/anime/${effectiveMal}/characters`).then((r) => (r.ok ? r.json() : null)).catch(() => null)
-                : Promise.resolve(null),
-              needJikanRel
-                ? fetch(`https://api.jikan.moe/v4/anime/${effectiveMal}/relations`).then((r) => (r.ok ? r.json() : null)).catch(() => null)
-                : Promise.resolve(null),
-              needJikanRecs
-                ? fetch(`https://api.jikan.moe/v4/anime/${effectiveMal}/recommendations`).then((r) => (r.ok ? r.json() : null)).catch(() => null)
-                : Promise.resolve(null),
-            ]);
-
-            if (needJikanChars && Array.isArray(jCharsJson?.data)) {
-              mappedChars = jCharsJson.data.slice(0, 100).map((c: any) => {
-                const va = Array.isArray(c.voice_actors) ? c.voice_actors.find((v: any) => v.language === 'Japanese') || c.voice_actors[0] : null;
-                return {
-                  id: c.character?.mal_id,
-                  name: c.character?.name || 'شخصية',
-                  role: c.role === 'Main' ? 'رئيسي' : 'ثانوي',
-                  imageUrl: c.character?.images?.webp?.image_url || c.character?.images?.jpg?.image_url || '',
-                  favorites: Number(c.favorites || 0),
-                  voiceActor: va ? { id: va.person?.mal_id, name: va.person?.name || '', imageUrl: va.person?.images?.jpg?.image_url || '' } : null,
-                };
-              });
-            }
-
-            if (needJikanRel && Array.isArray(jRelJson?.data)) {
-              for (const relGroup of jRelJson.data) {
-                const relLabel = RELATION_TYPES_AR[relGroup.relation] || relGroup.relation || 'مرتبط';
-                for (const entry of relGroup.entry || []) {
-                  if (String(entry.type || '').toLowerCase() !== 'anime') continue;
-                  const cleanN = cleanAnimeTitle(entry.name || '');
-                  if (!cleanN || isGarbageAnimeBadgeTitle(cleanN)) continue;
-                  mappedRelated.push({
-                    relation: relLabel,
-                    type: 'TV',
-                    format: 'TV',
-                    name: cleanN,
-                    mal_id: entry.mal_id,
-                  });
-                }
-              }
-            }
-
-            if (needJikanRecs && Array.isArray(jRecsJson?.data)) {
-              mappedRecs = jRecsJson.data.slice(0, 14).map((rec: any) => ({
-                id: String(rec.entry?.mal_id || ''),
-                title: cleanAnimeTitle(rec.entry?.title || ''),
-                posterUrl: rec.entry?.images?.webp?.large_image_url || rec.entry?.images?.jpg?.large_image_url || rec.entry?.images?.jpg?.image_url || '',
-                score: null,
-              })).filter((r: any) => r.id && r.title && !isGarbageAnimeBadgeTitle(r.title));
-            }
-          }
-        }
+        // api.jikan.moe was permanently shut down (October 2026); rely on AniList below.
 
         // Last-resort genre recommendations on AniList if recs are still empty
         if (needsRecommendations && mappedRecs.length === 0) {
@@ -2976,7 +2899,7 @@ export default function AnimeDetailsView({ id, showComments = false, focusCommen
                 const showSeasonSidebar = !['MOVIE', 'OVA', 'SPECIAL', 'MUSIC'].includes(String(anime.type || 'TV').toUpperCase());
 
                 const metaEntries: { label: string; value: any }[] = [
-                  { label: 'التقييم', value: !isUpcomingAnime && (anime.rating || anime.score) ? `★ ${anime.rating || anime.score} / 10` : anime.rating && anime.rating !== 8.4 ? `★ ${anime.rating} / 10` : undefined },
+                  { label: 'التقييم', value: !isUpcomingAnime && (anime.rating || anime.score) ? `★ ${anime.rating || anime.score} / 10` : anime.rating && anime.rating !== 8.4 && anime.rating !== 8.5 ? `★ ${anime.rating} / 10` : undefined },
                   { label: 'الترتيب العالمي', value: rankSidebar > 0 ? `#${rankSidebar}` : undefined },
                   { label: 'رقم الموسم', value: showSeasonSidebar ? currentSeasonLabelAr : undefined },
                   { label: 'النوع', value: anime.type },

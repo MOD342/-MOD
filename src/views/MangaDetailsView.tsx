@@ -379,37 +379,6 @@ export default function MangaDetailsView({
     void fetchAll(false);
   }, [mangaId]);
 
-  // Lazy Jikan gallery fetch when user opens Gallery tab and backend cache only had cover/banner
-  useEffect(() => {
-    if (activeTab !== 'gallery' || !manga) return;
-    const malIdNum = Number(manga.malId || 0);
-    const existingCount = Array.isArray(manga.pictures) ? manga.pictures.length : 0;
-    const key = `${mangaId}:${malIdNum}`;
-    if (existingCount >= 3 || !malIdNum || fetchedGalleryKeyRef.current === key) return;
-    fetchedGalleryKeyRef.current = key;
-    let cancelled = false;
-    setLoadingGallery(true);
-    fetch(`https://api.jikan.moe/v4/manga/${malIdNum}/pictures`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (cancelled) return;
-        const urls = Array.isArray(j?.data)
-          ? j.data
-              .slice(0, 20)
-              .map((p: any) => p?.jpg?.large_image_url || p?.webp?.large_image_url || p?.jpg?.image_url)
-              .filter((u: any): u is string => typeof u === 'string' && u.startsWith('http'))
-          : [];
-        if (urls.length > 0) setExtraPictures(urls);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setLoadingGallery(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeTab, manga, mangaId]);
-
   const mangaCharacters = useMemo(() => {
     return Array.isArray(manga?.characters) ? manga.characters : [];
   }, [manga?.characters]);

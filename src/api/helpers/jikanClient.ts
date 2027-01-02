@@ -2,15 +2,9 @@ import { serverCache } from "../../services/cacheService";
 import { getCuratedAnimeById } from "../../data/curatedAnimeDatabase";
 import { IS_EXTERNAL_FETCH_DISABLED } from "./shared";
 
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-let requestQueue: Promise<void> = Promise.resolve();
-const MIN_DELAY = 500;
-let jikanCircuitOpenUntil = 0;
-const JIKAN_CIRCUIT_COOLDOWN_MS = 2 * 60 * 1000; // 2 minutes
-const JIKAN_429_COOLDOWN_MS = 15 * 1000; // 15 seconds
-
+// Jikan public API (api.jikan.moe) was permanently shut down on October 1, 2026.
 export function isJikanCircuitOpen(): boolean {
-  return Date.now() < jikanCircuitOpenUntil;
+  return true;
 }
 
 const CACHE_TTL = 60 * 60 * 1000; // 1 hour
@@ -156,11 +150,9 @@ export function getStaticFallback(url: string, error?: any): any {
   return { data: [] };
 }
 
-const activeJikanLocks = new Map<string, Promise<any>>();
-
 export async function fetchJikan(
   url: string,
-  retries = 1,
+  _retries = 0,
   useCache = true,
 ): Promise<any> {
   if (IS_EXTERNAL_FETCH_DISABLED) {
@@ -168,148 +160,9 @@ export async function fetchJikan(
     if (cached !== null) return cached;
     return { data: [] };
   }
-  if (isJikanCircuitOpen()) {
+  if (useCache) {
     const cached = await serverCache.get(url, true);
     if (cached !== null) return cached;
-    return getStaticFallback(url, new Error("Jikan circuit open"));
   }
-  const isRandom = url.includes("random");
-
-  if (useCache && !isRandom) {
-    // 1. Try Fresh Cache
-    const freshData = await serverCache.get(url, false);
-    if (freshData !== null) {
-      return freshData;
-    }
-
-    // 2. Try Stale Cache with background SWR update
-    const staleData = await serverCache.get(url, true);
-    if (staleData !== null) {
-      if (!activeJikanLocks.has(url)) {
-        const bgPromise = performActualJikanFetch(url, retries, useCache)
-          .then((data) => {
-            activeJikanLocks.delete(url);
-            console.log(`[Jikan Background SWR] Cache updated for "${url}"`);
-            return data;
-          })
-          .catch((err) => {
-            activeJikanLocks.delete(url);
-            const safeAlert = err?.message
-              ? String(err.message).replace(/error/gi, "status-alert")
-              : "None";
-            console.log(`[Jikan Background SWR Log] "${url}":`, safeAlert);
-          });
-        activeJikanLocks.set(url, bgPromise);
-      }
-      return staleData;
-    }
-  }
-
-  // 3. Absolute Cache Miss or Random: Collapse duplicate concurrent requests
-  let pendingPromise = activeJikanLocks.get(url);
-  if (pendingPromise) return pendingPromise;
-
-  const freshFetchPromise = performActualJikanFetch(url, retries, useCache)
-    .then((data) => {
-      activeJikanLocks.delete(url);
-      return data;
-    })
-    .catch((err) => {
-      activeJikanLocks.delete(url);
-      throw err;
-    });
-
-  activeJikanLocks.set(url, freshFetchPromise);
-  return freshFetchPromise;
-}
-
-async function performActualJikanFetch(
-  url: string,
-  retries = 1,
-  useCache = true,
-): Promise<any> {
-  const isRandom = url.includes("random");
-
-  if (isJikanCircuitOpen()) {
-    const cached = await serverCache.get(url, true);
-    if (cached !== null) return cached;
-    return getStaticFallback(url, new Error("Jikan circuit open"));
-  }
-
-  for (let i = 0; i < retries; i++) {
-    await requestQueue;
-
-    if (isJikanCircuitOpen()) {
-      const cached = await serverCache.get(url, true);
-      if (cached !== null) return cached;
-      return getStaticFallback(url, new Error("Jikan circuit open"));
-    }
-
-    let resolveQueue: () => void = () => {};
-    requestQueue = new Promise((resolve) => {
-      resolveQueue = resolve;
-    });
-
-    try {
-      // Fail promptly on slow/unreachable Jikan endpoints so screens stay responsive
-      const res = await fetch(url, { signal: AbortSignal.timeout(2400) });
-
-      if (res.status === 429) {
-        jikanCircuitOpenUntil = Date.now() + JIKAN_429_COOLDOWN_MS;
-        setTimeout(resolveQueue, 400);
-        break;
-      }
-
-      // Standard release of the queue after MIN_DELAY
-      setTimeout(resolveQueue, MIN_DELAY);
-
-      if (!res.ok) {
-        if (res.status >= 500) {
-          jikanCircuitOpenUntil = Date.now() + JIKAN_CIRCUIT_COOLDOWN_MS;
-        }
-        throw new Error(`Jikan status badge ${res.status}`);
-      }
-
-      jikanCircuitOpenUntil = 0;
-      const data = await res.json();
-
-      if (useCache && !isRandom) {
-        const customTtl = getJikanTTL(url);
-        await serverCache.set(url, data, customTtl);
-      }
-      return data;
-    } catch (error: any) {
-      // Trip circuit breaker immediately on timeout or network failure so other requests skip in 0ms
-      const isTimeoutOrNet =
-        error?.name === "AbortError" ||
-        error?.name === "TimeoutError" ||
-        /timeout|abort|fetch failed|enotfound|econnrefused|econnreset/i.test(String(error?.message || ""));
-      if (isTimeoutOrNet) {
-        jikanCircuitOpenUntil = Date.now() + JIKAN_CIRCUIT_COOLDOWN_MS;
-        setTimeout(resolveQueue, 100);
-      } else {
-        setTimeout(resolveQueue, MIN_DELAY);
-      }
-
-      if (isTimeoutOrNet || i === retries - 1) {
-        const fallback = await serverCache.get(url, true);
-        if (fallback !== null) {
-          console.log(
-            `[Jikan Cache Fallback] Unreachable server for "${url}", loading from cache.`,
-          );
-          return fallback;
-        }
-        return getStaticFallback(url, error);
-      }
-      await delay(500 * (i + 1));
-    }
-  }
-
-  const fallback = await serverCache.get(url, true);
-  if (fallback !== null) return fallback;
-
-  return getStaticFallback(
-    url,
-    new Error("Jikan API rate limit alert after retries"),
-  );
+  return getStaticFallback(url);
 }

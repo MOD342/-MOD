@@ -50,6 +50,13 @@ import {
 } from './services/startIoService';
 import { fetchRemoteAdsConfigFromFirestore } from './services/remoteAdsService';
 import DailyVastInterstitialModal from './components/DailyVastInterstitialModal';
+import { AppUpdateModal } from './components/AppUpdateModal';
+import {
+  fetchAppUpdateStatus,
+  getDismissedUpdateVersion,
+  compareSemver,
+  type AppUpdateStatus,
+} from './services/appUpdateService';
 import { isUserVipActive } from './services/storeCatalogService';
 
 const ExploreView = lazyWithRetry(VIEW_IMPORTERS.ExploreView, 'ExploreView');
@@ -690,6 +697,28 @@ export default function App() {
       unsubSourcesRegistry();
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', handleOnline);
+    };
+  }, []);
+
+  const [pendingAppUpdate, setPendingAppUpdate] = useState<AppUpdateStatus | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      fetchAppUpdateStatus()
+        .then((status) => {
+          if (cancelled || !status.hasUpdate) return;
+          if (!status.isForced) {
+            const dismissed = getDismissedUpdateVersion();
+            if (dismissed && compareSemver(status.latestVersion, dismissed) <= 0) return;
+          }
+          setPendingAppUpdate(status);
+        })
+        .catch(() => {});
+    }, 3500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
     };
   }, []);
 
@@ -1866,6 +1895,19 @@ export default function App() {
           currentView.name !== 'manga_reader'
         }
         isVip={isUserVipActive(userData)}
+      />
+
+      <AppUpdateModal
+        status={
+          pendingAppUpdate &&
+          onboardingDone &&
+          !askPermissions &&
+          (pendingAppUpdate.isForced ||
+            (currentView.name !== 'watch' && currentView.name !== 'manga_reader'))
+            ? pendingAppUpdate
+            : null
+        }
+        onClose={() => setPendingAppUpdate(null)}
       />
     </>
   );

@@ -6,6 +6,7 @@ import {
   getAboutAppHtml,
 } from './api/helpers/legalPages';
 import { runDeepSourcesDiagnostics } from './sources/deepDiagnostics';
+import { APP_RELEASE_DATE, APP_SIGNATURE, APP_VERSION } from './utils/appInfo';
 
 import {
   EDGE_CORS_HEADERS,
@@ -2999,13 +3000,66 @@ export default {
     // 3. API Routes on Cloudflare Workers Edge
     if (pathname.startsWith('/api')) {
       if (pathname === '/api/system/health' || pathname === '/api/health') {
+        let updateConfig: Record<string, any> | null = null;
+        try {
+          const gKey = '__otaku_app_update_cfg_cache_v1';
+          const gAny = globalThis as any;
+          const now = Date.now();
+          let cached = gAny[gKey] as { ts: number; data: Record<string, any> | null } | undefined;
+          if (!cached || now - cached.ts > 300_000) {
+            const fsUrl =
+              'https://firestore.googleapis.com/v1/projects/gen-lang-client-0027450047/databases/ai-studio-e7753a6d-40ab-46a7-8917-2d049b0d59b5/documents/globalSettings/appUpdate';
+            const fsRes = await fetch(fsUrl, { headers: { Accept: 'application/json' } });
+            if (fsRes.ok) {
+              const fsJson: any = await fsRes.json();
+              const f = fsJson?.fields || {};
+              const arr = Array.isArray(f?.changelog?.arrayValue?.values)
+                ? f.changelog.arrayValue.values
+                    .map((v: any) => String(v?.stringValue || '').trim())
+                    .filter(Boolean)
+                    .slice(0, 20)
+                : [];
+              cached = {
+                ts: now,
+                data: {
+                  enabled: f?.enabled?.booleanValue !== false,
+                  latestVersion: String(f?.latestVersion?.stringValue || APP_VERSION).trim(),
+                  minSupportedVersion: String(f?.minSupportedVersion?.stringValue || '').trim(),
+                  downloadUrl: String(f?.downloadUrl?.stringValue || '').trim(),
+                  releaseDate: String(f?.releaseDate?.stringValue || APP_RELEASE_DATE).trim(),
+                  title: String(f?.title?.stringValue || '').trim(),
+                  changelog: arr,
+                  forceUpdate: Boolean(f?.forceUpdate?.booleanValue),
+                },
+              };
+              gAny[gKey] = cached;
+            } else {
+              cached = { ts: now, data: null };
+              gAny[gKey] = cached;
+            }
+          }
+          updateConfig = cached?.data || null;
+        } catch {
+          updateConfig = null;
+        }
         return jsonResponse({
           ok: true,
           status: 'healthy',
           runtime: 'cloudflare-workers',
+          appVersion: APP_VERSION,
+          releaseDate: APP_RELEASE_DATE,
+          signature: APP_SIGNATURE,
           publicUrl: env.PUBLIC_APP_URL || url.origin || 'https://mod.z-mod342.workers.dev',
           hasBackendProxy: Boolean((env.BACKEND_API_URL || '').trim()),
           timestamp: new Date().toISOString(),
+          data: {
+            status: 'ok',
+            appVersion: APP_VERSION,
+            releaseDate: APP_RELEASE_DATE,
+            signature: APP_SIGNATURE,
+            runtime: 'cloudflare-workers',
+            ...(updateConfig ? { updateConfig } : {}),
+          },
         });
       }
 

@@ -848,18 +848,11 @@ export const mangaService = {
               ? "&status[]=hiatus"
               : "";
 
-        const [mdRes, jikanRes] = await Promise.all([
-          fetchJsonSafe(
-            `${MANGADEX_API}/manga?title=${encodeURIComponent(primaryQ)}&limit=16&includes[]=cover_art&order[relevance]=desc&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica${langFilter}${statusFilterMd}`,
-            3200,
-          ).catch(() => null),
-          combined.length < 5 && !isJikanCircuitOpen()
-            ? fetchJsonSafe(
-                `https://api.jikan.moe/v4/manga?q=${encodeURIComponent(primaryQ)}&limit=10&sfw=true`,
-                2200,
-              ).catch(() => null)
-            : Promise.resolve(null),
-        ]);
+        const mdRes = await fetchJsonSafe(
+          `${MANGADEX_API}/manga?title=${encodeURIComponent(primaryQ)}&limit=16&includes[]=cover_art&order[relevance]=desc&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica${langFilter}${statusFilterMd}`,
+          3200,
+        ).catch(() => null);
+        const jikanRes: any = null;
 
         const seenIds = new Set(combined.map((item) => String(item._id)));
         const seenTitleKeys = new Set(
@@ -1775,17 +1768,6 @@ export const mangaService = {
     };
     addPic(media.bannerImage);
     addPic(media.coverImage?.extraLarge || media.coverImage?.large);
-    if (mapped.malId) {
-      const jikanPics = await Promise.race([
-        fetchJsonSafe(`https://api.jikan.moe/v4/manga/${mapped.malId}/pictures`, 1800).catch(() => null),
-        new Promise<null>((r) => setTimeout(() => r(null), 1500)),
-      ]);
-      if (Array.isArray(jikanPics?.data)) {
-        for (const p of jikanPics.data.slice(0, 18)) {
-          addPic(p?.jpg?.large_image_url || p?.webp?.large_image_url || p?.jpg?.image_url);
-        }
-      }
-    }
     const pictures = Array.from(picSet);
 
     let adaptedAnime: any = pickBestAdaptedAnime(media.relations?.edges || []);

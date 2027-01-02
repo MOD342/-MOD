@@ -3,7 +3,7 @@ import { cleanAnimeTitle, isGarbageAnimeBadgeTitle } from "../utils/animeTitleCl
 
 const SHIKIMORI_ORIGIN = "https://shikimori.one";
 const SHIKIMORI_HEADERS = {
-  "User-Agent": "OtakuModApp/2.7.0 (https://otakumod.app)",
+  "User-Agent": "OtakuModApp/2.7.1 (https://otakumod.app)",
   Accept: "application/json",
 };
 
@@ -53,7 +53,7 @@ function cleanKitsuText(raw?: string | null): string {
 async function fetchJsonQuick(url: string, timeoutMs = 2600, headers?: Record<string, string>): Promise<any | null> {
   try {
     const res = await fetch(url, {
-      headers: headers || { Accept: "application/json", "User-Agent": "OtakuModApp/2.7.0" },
+      headers: headers || { Accept: "application/json", "User-Agent": "OtakuModApp/2.7.1" },
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) return null;

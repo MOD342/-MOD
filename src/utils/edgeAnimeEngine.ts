@@ -863,7 +863,8 @@ const EDGE_CHARACTER_PAGE_SELECTION = `{
 }`;
 
 let anilistBlockedUntil = 0;
-let jikanBlockedUntil = 0;
+// api.jikan.moe was permanently shut down on October 1, 2026.
+let jikanBlockedUntil = Number.MAX_SAFE_INTEGER;
 const EDGE_PROVIDER_COOLDOWN_MS = 5 * 60 * 1000;
 
 const ANILIST_EDGE_CACHE_TTL_MS = 3 * 60 * 1000;
@@ -1027,6 +1028,10 @@ function mapKitsuToEdgeMedia(k: any, explicitMalId?: number): any | null {
       : startMonth >= 10 && startMonth <= 12
       ? 'FALL'
       : undefined;
+  const startDay = attr.startDate ? Number(String(attr.startDate).slice(8, 10)) : 0;
+  const endYear = attr.endDate ? Number(String(attr.endDate).slice(0, 4)) : 0;
+  const endMonth = attr.endDate ? Number(String(attr.endDate).slice(5, 7)) : 0;
+  const endDay = attr.endDate ? Number(String(attr.endDate).slice(8, 10)) : 0;
   return {
     id: undefined,
     idMal: explicitMalId || undefined,
@@ -1046,6 +1051,8 @@ function mapKitsuToEdgeMedia(k: any, explicitMalId?: number): any | null {
     status,
     season: derivedSeason,
     seasonYear: year && Number.isFinite(year) ? year : undefined,
+    startDate: year && Number.isFinite(year) ? { year, month: startMonth || null, day: startDay || null } : undefined,
+    endDate: endYear && Number.isFinite(endYear) ? { year: endYear, month: endMonth || null, day: endDay || null } : undefined,
     averageScore: attr.averageRating ? Math.round(Number(attr.averageRating)) : null,
     genres: Array.isArray(attr.genres) ? attr.genres : [],
     format: String(attr.subtype || 'TV').toUpperCase(),
@@ -1122,30 +1129,7 @@ async function fetchFallbackAnimeMetadataEdge(idOrQuery: string): Promise<any | 
   if (!clean) return null;
   const isNum = /^\d+$/.test(clean);
   let targetMalId = isNum ? clean : '';
-  let mapped: any = null;
-
-  if (Date.now() >= jikanBlockedUntil) {
-    try {
-      const jikanUrl = isNum
-        ? `https://api.jikan.moe/v4/anime/${clean}/full`
-        : `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(clean)}&limit=1&sfw=true`;
-      const res = await fetchEdgeTimeout(
-        jikanUrl,
-        { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
-        2800,
-      );
-      if (res.status === 403 || res.status === 429 || res.status >= 500) {
-        jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
-      } else if (res.ok) {
-        const json: any = await res.json();
-        const raw = isNum ? json?.data : json?.data?.[0];
-        mapped = mapJikanToEdgeMedia(raw);
-        if (mapped?.idMal) targetMalId = String(mapped.idMal);
-      }
-    } catch {
-      jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
-    }
-  }
+  const mapped: any = null;
 
   if (mapped && targetMalId) {
     const [charsRes, relRes, recsRes] = await Promise.allSettled([
@@ -1428,25 +1412,6 @@ export async function handleEdgeAnimePoster(rawId: string): Promise<Response> {
         return edgeJson({ success: true, posterUrl: url });
       }
     }
-
-    if (isPureNum) {
-      const jr = await fetchEdgeTimeout(
-        `https://api.jikan.moe/v4/anime/${cleanId}`,
-        { headers: { 'User-Agent': EDGE_STREAM_UA, Accept: 'application/json' } },
-        3500,
-      ).catch(() => null);
-      if (jr?.ok) {
-        const jData: any = await jr.json().catch(() => null);
-        const url =
-          jData?.data?.images?.webp?.large_image_url ||
-          jData?.data?.images?.jpg?.large_image_url ||
-          jData?.data?.images?.jpg?.image_url ||
-          '';
-        if (url) {
-          return edgeJson({ success: true, posterUrl: url });
-        }
-      }
-    }
   } catch {}
   return edgeJson({ success: false }, 404);
 }
@@ -1503,39 +1468,6 @@ export async function handleEdgeAnimePictures(rawId: string, reqUrl?: URL): Prom
 
   await aniPicsPromise;
 
-  if (!resolvedMalId && (titleHint || (!alId && decodedId.length >= 2))) {
-    try {
-      const qTitle = titleHint || decodedId.replace(/^search-/i, '').replace(/-/g, ' ').trim();
-      const sRes = await fetchEdgeTimeout(
-        `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(qTitle)}&limit=1&sfw=true`,
-        { headers: { 'User-Agent': EDGE_STREAM_UA, Accept: 'application/json' } },
-        3500,
-      ).catch(() => null);
-      if (sRes?.ok) {
-        const sj: any = await sRes.json().catch(() => null);
-        const first = sj?.data?.[0];
-        if (first?.mal_id) resolvedMalId = String(first.mal_id);
-        pushPic(first?.images?.jpg?.large_image_url || first?.images?.jpg?.image_url);
-      }
-    } catch {}
-  }
-
-  if (resolvedMalId && /^\d+$/.test(resolvedMalId)) {
-    try {
-      const jRes = await fetchEdgeTimeout(
-        `https://api.jikan.moe/v4/anime/${resolvedMalId}/pictures`,
-        { headers: { 'User-Agent': EDGE_STREAM_UA, Accept: 'application/json' } },
-        4000,
-      ).catch(() => null);
-      if (jRes?.ok) {
-        const jJson: any = await jRes.json().catch(() => null);
-        for (const p of Array.isArray(jJson?.data) ? jJson.data : []) {
-          pushPic(p?.webp?.large_image_url || p?.jpg?.large_image_url || p?.jpg?.image_url || p?.large_image_url);
-        }
-      }
-    } catch {}
-  }
-
   const deduped = Array.from(new Set(pics));
   if (deduped.length === 0) {
     return edgeJson({ success: false, hybridFallback: true, pictures: [] }, 200, { 'X-Hybrid-Fallback': '1' });
@@ -1578,6 +1510,31 @@ function isFutureFuzzyDate(
   const dy = Number(d.day || 0);
   if (dy > 0) return dy > curD;
   return false;
+}
+
+function getDaysUntilFuzzyDate(
+  d?: { year?: number | null; month?: number | null; day?: number | null } | string | null,
+): number | null {
+  if (!d) return null;
+  let y = 0;
+  let m = 1;
+  let day = 1;
+  if (typeof d === 'string') {
+    const match = d.trim().match(/^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?/);
+    if (!match) return null;
+    y = Number(match[1]);
+    m = match[2] ? Number(match[2]) : 1;
+    day = match[3] ? Number(match[3]) : 1;
+  } else {
+    y = Number(d.year || 0);
+    if (!y) return null;
+    m = Number(d.month || 1);
+    day = Number(d.day || 1);
+  }
+  const targetMs = Date.UTC(y, Math.max(0, m - 1), Math.max(1, day));
+  const now = new Date();
+  const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return Math.round((targetMs - todayMs) / 86400000);
 }
 
 function normalizeArabicStatus(raw?: string | null): 'مكتمل' | 'مستمر' | 'قادم' {
@@ -1822,7 +1779,8 @@ async function expandEdgeRelatedAnime(media: any, posterUrl: string, resolvedMal
       if (!sub?.node || isNoiseEdge(sub.node, srt)) continue;
       if (h1Dir === 'Related' && !TIMELINE_SET.has(srt) && srt !== 'SIDE_STORY' && srt !== 'SPIN_OFF') continue;
       let inh = relFormatMap[srt] || 'Related';
-      if (h1Dir === 'Prequel' && (srt === 'PREQUEL' || srt === 'PARENT')) inh = 'Prequel';
+      if (h1Dir === 'Related' && TIMELINE_SET.has(srt)) inh = 'Other';
+      else if (h1Dir === 'Prequel' && (srt === 'PREQUEL' || srt === 'PARENT')) inh = 'Prequel';
       else if (h1Dir === 'Sequel' && srt === 'SEQUEL') inh = 'Sequel';
       pushEdge(sub, inh);
       const h2Id = Number(sub.node.id || 0);
@@ -1875,7 +1833,8 @@ async function expandEdgeRelatedAnime(media: any, posterUrl: string, resolvedMal
             const nrt = String(ne?.relationType || '').toUpperCase();
             if (!ne?.node || isNoiseEdge(ne.node, nrt) || nrt === 'OTHER') continue;
             let inh = relFormatMap[nrt] || 'Related';
-            if (pDir === 'Prequel' && (nrt === 'PREQUEL' || nrt === 'PARENT')) inh = 'Prequel';
+            if (pDir === 'Related' && TIMELINE_SET.has(nrt)) inh = 'Other';
+            else if (pDir === 'Prequel' && (nrt === 'PREQUEL' || nrt === 'PARENT')) inh = 'Prequel';
             else if (pDir === 'Sequel' && nrt === 'SEQUEL') inh = 'Sequel';
             pushEdge(ne, inh);
             const nid = Number(ne.node.id || 0);
@@ -2184,6 +2143,36 @@ export async function handleEdgeAnimeDetails(
     }
 
     // Backfill episodes from Anime4up / MySeed if OkAnime returned 0 episodes, partial episodes (< 55% of known count), or episode gaps
+    const earlyCurUtcYear = new Date().getUTCFullYear();
+    const earlyHasStartedByDate = Boolean(media?.startDate?.year) && !isFutureFuzzyDate(media?.startDate);
+    const earlyIsMediaFuture =
+      media?.status === 'NOT_YET_RELEASED' ||
+      isFutureFuzzyDate(media?.startDate) ||
+      (!earlyHasStartedByDate &&
+        media?.status !== 'RELEASING' &&
+        media?.status !== 'FINISHED' &&
+        Boolean(media?.seasonYear && Number(media.seasonYear) > earlyCurUtcYear));
+    const earlyDaysUntilStart = getDaysUntilFuzzyDate(media?.startDate);
+    const earlySkipScrapeFarFuture =
+      earlyIsMediaFuture && (earlyDaysUntilStart === null || earlyDaysUntilStart > 14);
+    const normStripLeadingThe = (raw: string) =>
+      normalizeConfusableLatin(raw || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    const targetTitlesNormForAlt = [media?.title?.romaji, media?.title?.english, titleHint]
+      .filter((x): x is string => Boolean(x))
+      .map((x) => normStripLeadingThe(x));
+    const hasSameStemAlternativeRel = (media?.relations?.edges || []).some((edge: any) => {
+      if (String(edge?.relationType || '').toUpperCase() !== 'ALTERNATIVE') return false;
+      const altNode = edge?.node;
+      if (!altNode || altNode.type !== 'ANIME') return false;
+      const altTitles = [altNode.title?.romaji, altNode.title?.english]
+        .filter((x): x is string => Boolean(x))
+        .map((x) => normStripLeadingThe(x));
+      return targetTitlesNormForAlt.some((tn) => {
+        const tStem = tn.replace(/^the\s+/, '').trim();
+        return tStem.length >= 3 && altTitles.some((an) => an.replace(/^the\s+/, '').trim() === tStem && an !== tn);
+      });
+    });
+
     const okEpsInitial = Array.isArray(okanimeData?.episodes) ? okanimeData.episodes : [];
     const expectedMediaEps = Number(media?.episodes || (Number(media?.nextAiringEpisode?.episode || 0) > 1 ? Number(media.nextAiringEpisode.episode) - 1 : 0) || 0);
     const mediaFormatUpper = String(media?.format || '').toUpperCase();
@@ -2195,6 +2184,20 @@ export async function handleEdgeAnimeDetails(
       if (!cand || !Array.isArray(cand.episodes) || cand.episodes.length === 0) return false;
       const candCount = cand.episodes.length;
       const candLabel = `${cand.title || ''} ${cand.slug || ''}`;
+      if (earlyIsMediaFuture && (earlySkipScrapeFarFuture || candCount > 3)) {
+        return true;
+      }
+      if (hasSameStemAlternativeRel) {
+        const candNorm = normStripLeadingThe(cand.title || '');
+        const candStem = candNorm.replace(/^the\s+/, '').trim();
+        const targetStartsThe = targetTitlesNormForAlt.some((tn) => /^the\s+/.test(tn) && tn.replace(/^the\s+/, '').trim() === candStem);
+        if (targetStartsThe && !/^the\s+/.test(candNorm)) {
+          return true;
+        }
+        if (expectedMediaEps > 0 && candCount > expectedMediaEps + 4) {
+          return true;
+        }
+      }
       if (isShortStandaloneFormat && expectedMediaEps > 0 && expectedMediaEps <= 4) {
         if (candCount >= expectedMediaEps + 4 && !standaloneMarkerRe.test(candLabel)) {
           return true;
@@ -2207,19 +2210,24 @@ export async function handleEdgeAnimeDetails(
       }
       return false;
     };
+    if (okanimeData && okanimeData.episodes.length > 0 && isScrapedFormatMismatch({ title: okanimeData.title, slug: okanimeData.slug, episodes: okanimeData.episodes })) {
+      okanimeData = { ...okanimeData, episodes: [] };
+    }
 
     const maxOkEpInitial = okEpsInitial.reduce((m, ep) => Math.max(m, parseInt(String(ep?.num || 0), 10) || 0), 0);
     const uniqueOkEpInitial = new Set(okEpsInitial.map((ep) => parseInt(String(ep?.num || 0), 10)).filter((n) => n > 0)).size;
     const isOngoingForBackfill =
-      media?.status === 'RELEASING' ||
-      /مستمر|يعرض|airing|ongoing|releasing/i.test(String(okanimeData?.status || ''));
+      !earlyIsMediaFuture &&
+      (media?.status === 'RELEASING' ||
+        /مستمر|يعرض|airing|ongoing|releasing/i.test(String(okanimeData?.status || '')));
     const streamedCountForBackfill =
       isOngoingForBackfill && Array.isArray(media?.streamingEpisodes) ? media.streamingEpisodes.length : 0;
     const okHasPartialCoverage =
-      okEpsInitial.length === 0 ||
-      (expectedMediaEps > 0 && uniqueOkEpInitial < expectedMediaEps) ||
-      (isOngoingForBackfill && (expectedMediaEps === 0 || uniqueOkEpInitial < streamedCountForBackfill)) ||
-      (maxOkEpInitial > uniqueOkEpInitial);
+      !earlySkipScrapeFarFuture &&
+      (okEpsInitial.length === 0 ||
+        (expectedMediaEps > 0 && uniqueOkEpInitial < expectedMediaEps) ||
+        (isOngoingForBackfill && (expectedMediaEps === 0 || uniqueOkEpInitial < streamedCountForBackfill)) ||
+        (maxOkEpInitial > uniqueOkEpInitial));
 
     if (!isDirectDubbed && okHasPartialCoverage) {
       const candTitles: string[] = [];
@@ -2497,6 +2505,8 @@ export async function handleEdgeAnimeDetails(
       media?.status !== 'RELEASING' &&
       media?.status !== 'FINISHED' &&
       Boolean(media?.seasonYear && Number(media.seasonYear) > curUtcYear));
+  const daysUntilMediaStart = getDaysUntilFuzzyDate(media?.startDate);
+  const isFarFutureMedia = isMediaFuture && (daysUntilMediaStart === null || daysUntilMediaStart > 14);
   const rawCandidateStatus = directDubbedData?.status
     ? normalizeArabicStatus(directDubbedData.status)
     : media?.status
@@ -2515,7 +2525,7 @@ export async function handleEdgeAnimeDetails(
   }
 
   const okScrapedEps = Array.isArray(okanimeData?.episodes) ? okanimeData.episodes : [];
-  const realScrapedEps =
+  let realScrapedEps =
     directDubbedData && directDubbedData.episodes.length > 0
       ? directDubbedData.episodes
       : multiSourceEps.length > okScrapedEps.length
@@ -2526,8 +2536,12 @@ export async function handleEdgeAnimeDetails(
       ? multiSourceEps
       : [];
 
-  // Never contradict real playable episodes (e.g. Winter 2027 pre-air Ep 1 released in late Dec 2026)
-  if (statusAr === 'قادم' && realScrapedEps.length > 0) {
+  // Never pollute a far-future unreleased anime with scraped episodes from another series (e.g. "The One Piece" 2027 vs "One Piece" 1999)
+  if (isFarFutureMedia || (isMediaFuture && realScrapedEps.length > 3)) {
+    realScrapedEps = [];
+    statusAr = 'قادم';
+  } else if (statusAr === 'قادم' && realScrapedEps.length > 0 && realScrapedEps.length <= 3) {
+    // Allow genuine pre-air Ep 1–3 released shortly before official premiere
     statusAr = 'مستمر';
   }
 
@@ -2930,13 +2944,20 @@ export async function handleEdgeAnimeDetails(
   // Reconcile status with authoritative official MAL details (dates & broadcast status)
   if (!isDirectDubbed && malDetails) {
     const malFutureStart = isFutureFuzzyDate(malDetails.start_date);
+    const malDaysUntilStart = getDaysUntilFuzzyDate(malDetails.start_date);
+    const malFarFuture = malFutureStart && (malDaysUntilStart === null || malDaysUntilStart > 14);
     const malFutureEnd = isFutureFuzzyDate(malDetails.end_date);
-    if ((malDetails.status === 'not_yet_aired' || malFutureStart) && realScrapedEps.length === 0) {
+    if (
+      (malDetails.status === 'not_yet_aired' || malFutureStart) &&
+      (realScrapedEps.length === 0 || malFarFuture || realScrapedEps.length > 3)
+    ) {
       statusAr = 'قادم';
       finalEpisodes = [];
     } else if (
       (malDetails.status === 'not_yet_aired' || malFutureStart) &&
       realScrapedEps.length > 0 &&
+      realScrapedEps.length <= 3 &&
+      !malFarFuture &&
       statusAr === 'قادم'
     ) {
       statusAr = 'مستمر';
@@ -3171,6 +3192,8 @@ export async function handleEdgeAnimeDetails(
       ? Number((effectiveMeta.averageScore / 10).toFixed(1))
       : malDetails?.mean
       ? Number(malDetails.mean.toFixed(1))
+      : isMediaFuture || statusAr === 'قادم'
+      ? null
       : 8.4;
 
   const payloadId = isDirectDubbed ? cleanIdPart : String(resolvedCanonicalId || malDetails?.id || preferredSlug);
@@ -3223,7 +3246,7 @@ export async function handleEdgeAnimeDetails(
     characters,
     related,
     relatedGraphVersion: 3,
-    catalogSchemaVersion: 13,
+    catalogSchemaVersion: 14,
     ...(isDirectDubbed ? { isDubbed: true } : {}),
     ...(sourceManga?.id ? { sourceManga } : {}),
     jikanRecommendations,
@@ -6879,36 +6902,8 @@ export async function handleEdgeAnimeSearch(url: URL, metaCreds?: EdgeMetaCreden
   );
 }
 
-async function fetchJikanEdgeList(jikanUrl: string): Promise<{ items: any[]; hasNext: boolean }> {
-  if (Date.now() < jikanBlockedUntil) {
-    return { items: [], hasNext: false };
-  }
-  try {
-    const res = await fetchEdgeTimeout(
-      jikanUrl,
-      { headers: { 'User-Agent': EDGE_API_UA, Accept: 'application/json' } },
-      2800,
-    );
-    if (res.status === 403 || res.status === 429 || res.status >= 500) {
-      jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
-      return { items: [], hasNext: false };
-    }
-    if (!res.ok) return { items: [], hasNext: false };
-    const json: any = await res.json();
-    const raw: any[] = Array.isArray(json?.data) ? json.data : [];
-    const items = raw
-      .map((j) => mapJikanToEdgeMedia(j))
-      .filter(Boolean)
-      .map((m) => mapAniListCardEdge(m));
-    if (items.length > 0) jikanBlockedUntil = 0;
-    return {
-      items,
-      hasNext: Boolean(json?.pagination?.has_next_page),
-    };
-  } catch {
-    jikanBlockedUntil = Date.now() + EDGE_PROVIDER_COOLDOWN_MS;
-    return { items: [], hasNext: false };
-  }
+async function fetchJikanEdgeList(_jikanUrl: string): Promise<{ items: any[]; hasNext: boolean }> {
+  return { items: [], hasNext: false };
 }
 
 async function fetchKitsuEdgeList(kitsuUrl: string): Promise<{ items: any[]; hasNext: boolean }> {
@@ -8541,15 +8536,11 @@ export async function handleEdgeMangaSearch(url: URL): Promise<Response> {
           : originParam === 'JP'
           ? '&originalLanguage[]=ja'
           : '';
-      const [mdRes, jikanRes] = await Promise.all([
-        fetchEdgeJsonSafe(
-          `${EDGE_MANGADEX_API}/manga?title=${encodeURIComponent(primaryQ)}&limit=16&includes[]=cover_art&order[relevance]=desc&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica${langFilter}`,
-          4800,
-        ),
-        combined.length < 5
-          ? fetchEdgeJsonSafe(`https://api.jikan.moe/v4/manga?q=${encodeURIComponent(primaryQ)}&limit=10&sfw=true`, 4800)
-          : Promise.resolve(null),
-      ]);
+      const mdRes = await fetchEdgeJsonSafe(
+        `${EDGE_MANGADEX_API}/manga?title=${encodeURIComponent(primaryQ)}&limit=16&includes[]=cover_art&order[relevance]=desc&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica${langFilter}`,
+        4800,
+      );
+      const jikanRes: any = null;
 
       const seenIds = new Set(combined.map((i) => String(i._id)));
       const seenTitles = new Set(

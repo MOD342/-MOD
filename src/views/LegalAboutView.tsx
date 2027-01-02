@@ -20,6 +20,7 @@ import {
   RefreshCw,
   Sparkles,
   Award,
+  Download,
 } from 'lucide-react';
 import { openExternalUrl } from '../utils/externalNavigation';
 import { ViewportPortal } from '../components/ViewportPortal';
@@ -32,6 +33,11 @@ import {
   DEVELOPER_EMAIL,
   PACKAGE_ID,
 } from '../utils/appInfo';
+import {
+  fetchAppUpdateStatus,
+  triggerAppUpdateAction,
+  type AppUpdateStatus,
+} from '../services/appUpdateService';
 
 export type LegalSectionId = 'about' | 'privacy' | 'terms' | 'data_safety';
 
@@ -74,7 +80,7 @@ export default function LegalAboutView({
   const [webPreviewHtml, setWebPreviewHtml] = useState<string>('');
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [updateCheckState, setUpdateCheckState] = useState<'idle' | 'checking' | 'latest' | 'available' | 'error'>('idle');
-  const [remoteVersion, setRemoteVersion] = useState<string | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
 
   useEffect(() => {
     setActiveSection(initialSection);
@@ -83,17 +89,13 @@ export default function LegalAboutView({
   const handleCheckUpdate = async () => {
     if (updateCheckState === 'checking') return;
     setUpdateCheckState('checking');
-    setRemoteVersion(null);
+    setUpdateStatus(null);
     try {
-      const res = await fetch('/api/system/health', { cache: 'no-store' });
-      if (!res.ok) throw new Error('Health request failed');
-      const json = await res.json();
-      const serverVer = String(json?.data?.appVersion || '').trim();
-      if (serverVer && serverVer !== APP_VERSION) {
-        setRemoteVersion(serverVer);
+      const status = await fetchAppUpdateStatus({ force: true });
+      setUpdateStatus(status);
+      if (status.hasUpdate) {
         setUpdateCheckState('available');
       } else {
-        setRemoteVersion(serverVer || APP_VERSION);
         setUpdateCheckState('latest');
       }
     } catch {
@@ -101,16 +103,9 @@ export default function LegalAboutView({
     }
   };
 
-  const handleRefreshAppCache = async () => {
-    try {
-      if ('caches' in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.map((k) => caches.delete(k)));
-      }
-    } catch {
-      // Ignore cache cleanup errors safely
-    }
-    window.location.reload();
+  const handleApplyUpdate = async () => {
+    if (!updateStatus) return;
+    await triggerAppUpdateAction(updateStatus);
   };
 
   const webOrigin = resolveWebBaseOrigin();
@@ -289,14 +284,18 @@ export default function LegalAboutView({
                     <RefreshCw size={14} className={updateCheckState === 'checking' ? 'animate-spin' : ''} />
                     <span>{updateCheckState === 'checking' ? 'جاري التحقق...' : 'التحقق من التحديثات'}</span>
                   </button>
-                  {updateCheckState === 'available' && (
+                  {updateCheckState === 'available' && updateStatus && (
                     <button
                       type="button"
-                      onClick={() => void handleRefreshAppCache()}
+                      onClick={() => void handleApplyUpdate()}
                       className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black inline-flex items-center gap-2 transition cursor-pointer"
                     >
-                      <RefreshCw size={14} />
-                      <span>تحديث الآن</span>
+                      {updateStatus.hasApkLink ? <Download size={14} /> : <RefreshCw size={14} />}
+                      <span>
+                        {updateStatus.hasApkLink
+                          ? `تحميل التحديث (v${updateStatus.latestVersion})`
+                          : 'تحديث الملفات الآن'}
+                      </span>
                     </button>
                   )}
                 </div>
@@ -305,19 +304,29 @@ export default function LegalAboutView({
               {updateCheckState !== 'idle' && updateCheckState !== 'checking' && (
                 <div
                   className={`rounded-xl px-3.5 py-2.5 text-xs font-bold ${
-                    updateCheckState ==='latest' ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300' : updateCheckState ==='available' ? 'bg-amber-500/10 border-amber-500/25 text-amber-200' : 'bg-rose-500/10 border-rose-500/25 text-rose-300'}`}
+                    updateCheckState === 'latest'
+                      ? 'bg-emerald-500/10 border border-emerald-500/25 text-emerald-300'
+                      : updateCheckState === 'available'
+                      ? 'bg-amber-500/10 border border-amber-500/25 text-amber-200'
+                      : 'bg-rose-500/10 border border-rose-500/25 text-rose-300'
+                  }`}
                 >
                   {updateCheckState === 'latest' &&
-                    `التطبيق محدث على أحدث إصدار متاح (v${remoteVersion || APP_VERSION}).`}
+                    `التطبيق محدث على أحدث إصدار متاح (v${updateStatus?.latestVersion || APP_VERSION}).`}
                   {updateCheckState === 'available' &&
-                    `يتوفر إصدار أحدث (v${remoteVersion}) على الخادم؛ اضغط «تحديث الآن» لتحديث الملفات المؤقتة.`}
+                    (updateStatus?.hasApkLink
+                      ? `يتوفر إصدار جديد (v${updateStatus.latestVersion})${updateStatus.isForced ? ' [إلزامي]' : ''}؛ اضغط «تحميل التحديث» لتنزيل أحدث نسخة APK.`
+                      : `يتوفر إصدار أحدث (v${updateStatus?.latestVersion || ''}) على الخادم؛ اضغط «تحديث الملفات الآن» لإعادة التحميل.`)}
                   {updateCheckState === 'error' &&
                     'تعذر التحقق من الخادم حالياً. يرجى التأكد من الاتصال والمحاولة مجدداً.'}
                 </div>
               )}
 
               <ul className="space-y-2 text-xs text-neutral-300 leading-relaxed pr-1">
-                {APP_LATEST_RELEASE.highlights.map((note, idx) => (
+                {(updateCheckState === 'available' && updateStatus?.changelog?.length
+                  ? updateStatus.changelog
+                  : APP_LATEST_RELEASE.highlights
+                ).map((note, idx) => (
                   <li key={idx} className="flex items-start gap-2">
                     <CheckCircle2 size={14} className="text-emerald-400 shrink-0 mt-0.5" />
                     <span>{note}</span>

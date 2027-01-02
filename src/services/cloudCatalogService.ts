@@ -974,7 +974,7 @@ async function fetchLiveAndSyncBundle<T>(
 // ============================================================================
 // Domain 2: Unified Anime Details + Episodes Segmentation (`catalog_anime`)
 // ============================================================================
-const ANIME_CATALOG_SCHEMA_VERSION = 13;
+const ANIME_CATALOG_SCHEMA_VERSION = 14;
 const ANIME_LOCAL_KEY_PREFIX = 'anime_v14:';
 const SLUG_HINTS_STORAGE_KEY = 'otaku_anime_slug_hints_v2';
 const RECENT_TITLES_IDX_KEY = 'otaku_recent_titles_idx_v2';

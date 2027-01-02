@@ -284,7 +284,7 @@ router.get(
       const isCachedIncomplete =
         !cached ||
         cachedTitleMismatch ||
-        Number(cached.catalogSchemaVersion || 0) < 13 ||
+        Number(cached.catalogSchemaVersion || 0) < 14 ||
         Number(cached.relatedGraphVersion || 0) < 3 ||
         cachedSectionsEmpty ||
         (cached.status !== "قادم" &&
@@ -295,7 +295,7 @@ router.get(
         cached !== null &&
         !isCachedIncomplete &&
         !isGarbageAnimeBadgeTitle(cached.title) &&
-        Number(cached.catalogSchemaVersion || 0) >= 13 &&
+        Number(cached.catalogSchemaVersion || 0) >= 14 &&
         (!slugHint || cached.okanimeSlug === slugHint || (Array.isArray(cached.episodes) && cached.episodes.length > 0)) &&
         cached.description &&
         cached.description !== "جاري تحديث قصة وتفاصيل هذا الأنمي قريباً."
@@ -1040,7 +1040,7 @@ router.get(
       data.characters = characters.slice(0, 100);
       data.related = related.sort((a, b) => (Number(a.mal_id) || 0) - (Number(b.mal_id) || 0));
       data.relatedGraphVersion = 3;
-      data.catalogSchemaVersion = 13;
+      data.catalogSchemaVersion = 14;
       if (isDirectDubbedSource) {
         data.isDubbed = true;
       }
